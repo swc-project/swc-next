@@ -9,8 +9,8 @@ use swc_next_ecma_ast::{
 use super::arguments::TrailingCommaPolicy;
 use super::parentheses::{ExpressionContent, ResolvedExpressionHead, SourceParentheses};
 use super::{
-    CopiedRawExpression, ExpressionContext, ExpressionLayout, ExpressionOutput, ExpressionPosition,
-    ExpressionStart, Formatter, JsxCallbackContext, SourceTailOwner, TailOwner,
+    CopiedRawExpression, ExpressionContext, ExpressionLayout, ExpressionOpening, ExpressionOutput,
+    ExpressionPosition, ExpressionStart, Formatter, JsxCallbackContext, SourceTailOwner, TailOwner,
 };
 use crate::formatter::comments::{
     CommentBinding, CommentRunLayout, ExpressionTail, HeadGapPlacement, NodeHead,
@@ -132,12 +132,15 @@ pub(super) enum ArrowOpening {
 }
 
 impl ArrowOpening {
-    pub(super) fn needs_asi_guard(self) -> bool {
-        matches!(self, Self::TypeParameters | Self::Parenthesis)
+    pub(super) fn statement_opening(self) -> ExpressionOpening {
+        match self {
+            Self::TypeParameters | Self::Parenthesis => ExpressionOpening::AsiContinuation,
+            Self::Async | Self::Identifier => ExpressionOpening::Other,
+        }
     }
 
     fn write_guard(self, start: ExpressionStart, writer: &mut Writer<'_>) {
-        if start.needs_asi_guard() && self.needs_asi_guard() {
+        if start.needs_asi_guard() && self.statement_opening().needs_asi_guard() {
             start.write_statement_guard(writer);
         }
     }

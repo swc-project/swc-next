@@ -8,6 +8,7 @@ use super::binary::BinaryLike;
 use super::parentheses::{
     ExpressionContent, PreparedAnnotationParentheses, PreparedExpressionPlan,
 };
+use super::targets::SourceTarget;
 use super::{
     EmittedHeadBinding, ExpressionContext, ExpressionOutput, ExpressionPosition, Formatter,
     OperandIndent, ParenthesesOwner, ResolvedExpressionHead,
@@ -521,6 +522,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
+    pub(super) fn postfix_target_mode(
+        &self,
+        update: UpdateExpression,
+        target: &SourceTarget,
+    ) -> ContentMode {
+        if self.has_suppression {
+            let span = target.span();
+            if self.source_content_mode(Span::new(update.span(self.ast).start, span.start))
+                == ContentMode::Verbatim
+            {
+                return ContentMode::Verbatim;
+            }
+            return self.source_content_mode(Span::new(span.end, target.operator_span.start));
+        }
+        ContentMode::Formatted
+    }
+
     pub(in crate::formatter) fn format_update(
         &mut self,
         update: UpdateExpression,
@@ -569,13 +587,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 CommentRunLayout::Leading(target_span.start),
                 writer,
             )?;
-            let boundary = Span::new(target_span.end, target.operator_span.start);
-            let mode = self.source_content_mode(boundary);
-            let mode = if self.content_mode(leading) == ContentMode::Verbatim {
-                ContentMode::Verbatim
-            } else {
-                mode
-            };
+            let mode = self.postfix_target_mode(update, &target);
             let tail =
                 self.format_source_target(&target, context.with_content_mode(mode), writer)?;
             let source_end = tail

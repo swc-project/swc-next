@@ -515,6 +515,54 @@ fn member_statement_boundaries() {
     let output = check("import alias = require;\n(client).field;");
     assert_eq!(output, "import alias = require\nclient.field\n");
 
+    let output = check("import alias = require;\n(new Box()).x /* prettier-ignore */ = 1;");
+    assert_eq!(
+        output,
+        "import alias = require;\n(new Box()).x /* prettier-ignore */ = 1\n"
+    );
+
+    let output = check("import alias = require;\n(v /* @__PURE__ */) /* prettier-ignore */.x=1;");
+    assert_eq!(
+        output,
+        "import alias = require\nv /* @__PURE__ */ /* prettier-ignore */.x = 1\n"
+    );
+
+    let output = check("type T = abstract;\nnew Service().value;");
+    assert_eq!(output, "type T = abstract;\nnew Service().value\n");
+
+    let output = check("type T = abstract;\nnew Service().value = 1;");
+    assert_eq!(output, "type T = abstract;\nnew Service().value = 1\n");
+
+    let output = check("type T = abstract;\nnew Service().value++;");
+    assert_eq!(output, "type T = abstract;\nnew Service().value++\n");
+
+    let output = check("type T = abstract;\n++new Service().value;");
+    assert_eq!(output, "type T = abstract\n++new Service().value\n");
+
+    let output = check("function f() { type T = abstract;\nnew.target.name; }");
+    assert_eq!(
+        output,
+        "function f() {\n  type T = abstract;\n  new.target.name\n}\n"
+    );
+
+    let output = check("type T = abstract;\n(new Box()) /* prettier-ignore */ .x;");
+    assert_eq!(
+        output,
+        "type T = abstract\n(new Box()) /* prettier-ignore */.x\n"
+    );
+
+    let output = check("type T = abstract;\n(new Box() /* @__PURE__ */) /* prettier-ignore */ .x;");
+    assert_eq!(
+        output,
+        "type T = abstract;\nnew Box() /* @__PURE__ */ /* prettier-ignore */.x\n"
+    );
+
+    let output = check("type T = abstract;\n(new Box() /* @__PURE__ */) /* prettier-ignore */ ();");
+    assert_eq!(
+        output,
+        "type T = abstract;\nnew Box() /* @__PURE__ */ /* prettier-ignore */\n()\n"
+    );
+
     let output = check("type Factory = abstract;\nnew Service()\n  // prettier-ignore\n  .field;");
     assert_eq!(
         output,

@@ -3757,7 +3757,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
         let write_guard = match context.expression_start {
             ExpressionStart::StatementPending => {
-                parenthesize || self.formatted_head_needs_asi_guard(data)
+                parenthesize || self.formatted_expression_opening(data).needs_asi_guard()
             }
             ExpressionStart::StatementGuard => {
                 parenthesize
