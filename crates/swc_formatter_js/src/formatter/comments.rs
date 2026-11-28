@@ -988,6 +988,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         comments_in_range(all, span)
     }
 
+    /// Preserve the source between already emitted comments, then hand off the pending suffix.
+    pub(super) fn claim_source_gap(
+        &mut self,
+        span: Span,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(u32, &'ast [Comment]), FormatError> {
+        let all = self.source_comments_in_range(span);
+        let pending = self.comments.claim_between(span)?;
+        let mut start = span.start;
+        for comment in &all[..all.len() - pending.len()] {
+            writer.literal_text(self.source(Span::new(start, comment.span.start)));
+            start = comment.span.end;
+        }
+        Ok((start, pending))
+    }
+
     /// Source-bound punctuation keeps its geometry without making its comments
     /// part of a protected node's verbatim contents.
     pub(super) fn format_source_gap(
@@ -995,9 +1011,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         span: Span,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let comments = self.comments.between(span)?;
-        self.comments.claim(comments)?;
-        let mut start = span.start;
+        let (mut start, comments) = self.claim_source_gap(span, writer)?;
         for &comment in comments {
             let Some(text) =
                 self.prepare_source_comment_text(comment, SourceCommentText::Alignable)?

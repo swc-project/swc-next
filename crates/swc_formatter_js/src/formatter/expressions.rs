@@ -980,7 +980,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ExprData::ParenthesizedExpression(pair)
                     if matches!(
                         context.position,
-                        ExpressionPosition::ConditionalTest | ExpressionPosition::NonNullOperand
+                        ExpressionPosition::ConditionalTest
+                            | ExpressionPosition::NonNullOperand
+                            | ExpressionPosition::TypeBinaryOperand
                     ) =>
                 {
                     let Some((inner, mode)) = self.source_parentheses_head_operand(pair, context)
@@ -1067,22 +1069,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ExprData::MemberExpression(member) => {
                     self.source_member_receiver(member, context)?
                 }
-                ExprData::TsAsExpression(node) => (
-                    node.expression(self.ast),
-                    context.type_operand(
-                        ExpressionPosition::TypeBinaryOperand,
-                        context.content_mode,
-                        context.tail_owner,
-                    ),
-                ),
-                ExprData::TsSatisfiesExpression(node) => (
-                    node.expression(self.ast),
-                    context.type_operand(
-                        ExpressionPosition::TypeBinaryOperand,
-                        context.content_mode,
-                        context.tail_owner,
-                    ),
-                ),
+                ExprData::TsAsExpression(node) => self.type_binary_head_operand(
+                    typescript::BinaryTypeExpression::As(node),
+                    context,
+                )?,
+                ExprData::TsSatisfiesExpression(node) => self.type_binary_head_operand(
+                    typescript::BinaryTypeExpression::Satisfies(node),
+                    context,
+                )?,
                 ExprData::TsNonNullExpression(node) => {
                     let source = self.source_non_null(node)?;
                     (source.expression, source.operand_context(context))
@@ -1807,7 +1801,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if plan.grammar_barrier {
             writer.text("(");
         }
-        self.format_verbatim(plan.span, writer)?;
+        self.format_verbatim_with_comments(
+            plan.span,
+            self.source_comments_in_range(plan.span),
+            writer,
+        )?;
         if plan.grammar_barrier {
             writer.text(")");
         }
@@ -1869,18 +1867,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             ExprData::TsAsExpression(node) => {
                 return self.format_binary_type_expression_output(
-                    node.expression(self.ast),
-                    node.type_annotation(self.ast),
-                    typescript::TypeBinaryOperator::As,
+                    typescript::BinaryTypeExpression::As(node),
                     context,
                     writer,
                 );
             }
             ExprData::TsSatisfiesExpression(node) => {
                 return self.format_binary_type_expression_output(
-                    node.expression(self.ast),
-                    node.type_annotation(self.ast),
-                    typescript::TypeBinaryOperator::Satisfies,
+                    typescript::BinaryTypeExpression::Satisfies(node),
                     context,
                     writer,
                 );

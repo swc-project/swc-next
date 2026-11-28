@@ -45689,6 +45689,26 @@
         "prettierNative": "import alias = require\nvalue! // note\n"
       }
     ],
+    "ts/statements/omitted-tails/import-equals-before-type-expression.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "import alias = require;\n(value) /* prettier-ignore */ as User;\n",
+        "prettierNative": "import alias = require;\nvalue /* prettier-ignore */ as User;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "import alias = require;\n(value) /* prettier-ignore */ as User\n",
+        "prettierNative": "import alias = require\nvalue /* prettier-ignore */ as User\n"
+      }
+    ],
     "ts/statements/omitted-tails/interface-diagnostic-separator.ts": [
       {
         "options": {

@@ -383,8 +383,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if gap.break_parent {
             writer.break_parent();
         }
-        let comments = self.comments.claim_between(gap.source)?;
-        let mut start = gap.source.start;
+        let (mut start, comments) = self.claim_source_gap(gap.source, writer)?;
         for &comment in comments {
             let prefix = self.source(Span::new(start, comment.span.start));
             let trimmed = prefix.trim_end_matches(is_source_horizontal_whitespace);
