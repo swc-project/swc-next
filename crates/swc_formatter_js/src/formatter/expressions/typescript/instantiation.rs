@@ -198,7 +198,7 @@ pub(super) fn needs_parentheses(position: ExpressionPosition) -> bool {
             | ExpressionPosition::MemberAssignmentObject
             | ExpressionPosition::TemplateTag
             | ExpressionPosition::NonNullOperand
-            | ExpressionPosition::InstantiationOperand
+            | ExpressionPosition::InstantiationOperand { .. }
             | ExpressionPosition::CallCallee {
                 access: AccessKind::Ordinary,
                 ..

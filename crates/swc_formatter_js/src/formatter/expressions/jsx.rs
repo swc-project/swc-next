@@ -116,7 +116,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 | ExpressionPosition::TypeBinaryOperand
                 | ExpressionPosition::TypeAssertionOperand
                 | ExpressionPosition::NonNullOperand
-                | ExpressionPosition::InstantiationOperand
+                | ExpressionPosition::InstantiationOperand { .. }
                 | ExpressionPosition::MemberObject(_)
                 | ExpressionPosition::MemberAssignmentObject
                 | ExpressionPosition::CallCallee { .. }

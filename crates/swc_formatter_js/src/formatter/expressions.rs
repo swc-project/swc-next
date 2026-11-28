@@ -82,7 +82,9 @@ pub(super) enum ExpressionPosition {
     TypeBinaryOperand,
     TypeAssertionOperand,
     NonNullOperand,
-    InstantiationOperand,
+    InstantiationOperand {
+        binary_enclosure: bool,
+    },
     Superclass,
     SpreadArgument,
     MemberObject(AccessKind),
@@ -129,7 +131,7 @@ impl ExpressionPosition {
                 | Self::TypeBinaryOperand
                 | Self::NonNullOperand
                 | Self::TemplateTag
-                | Self::InstantiationOperand
+                | Self::InstantiationOperand { .. }
         )
     }
 }
@@ -1202,7 +1204,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     } else {
                         context.content_mode
                     };
-                    (expression, context.instantiation_operand(mode))
+                    (
+                        expression,
+                        self.instantiation_operand_context(node, context, mode),
+                    )
                 }
                 ExprData::ChainExpression(chain) => (chain.expression(self.ast), context),
                 ExprData::ConditionalExpression(conditional) => {
@@ -1548,7 +1553,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Both TypeScript suffixes attach to left-hand-side expressions.
         if matches!(
             position,
-            ExpressionPosition::NonNullOperand | ExpressionPosition::InstantiationOperand
+            ExpressionPosition::NonNullOperand | ExpressionPosition::InstantiationOperand { .. }
         ) && matches!(
             data,
             ExprData::UnaryExpression(_) | ExprData::UpdateExpression(_)
@@ -1560,7 +1565,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExpressionPosition::TypeBinaryOperand
                 | ExpressionPosition::TypeAssertionOperand
                 | ExpressionPosition::NonNullOperand
-                | ExpressionPosition::InstantiationOperand
+                | ExpressionPosition::InstantiationOperand { .. }
         ) && matches!(
             data,
             ExprData::ArrowFunctionExpression(_)
@@ -1621,7 +1626,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         | ExpressionPosition::ConditionalTest
                         | ExpressionPosition::TypeBinaryOperand
                         | ExpressionPosition::NonNullOperand
-                        | ExpressionPosition::InstantiationOperand
+                        | ExpressionPosition::InstantiationOperand { .. }
                 );
                 let awaited_yield = matches!(data, ExprData::YieldExpression(_))
                     && matches!(position, ExpressionPosition::AwaitArgument);

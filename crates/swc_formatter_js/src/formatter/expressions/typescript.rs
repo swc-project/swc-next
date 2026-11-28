@@ -238,14 +238,6 @@ struct TypeOperatorRun<'a> {
 }
 
 impl<'ast> ExpressionContext<'ast> {
-    pub(super) fn instantiation_operand(self, mode: ContentMode) -> Self {
-        self.type_operand(
-            ExpressionPosition::InstantiationOperand,
-            mode,
-            TailOwner::ParentOperation,
-        )
-    }
-
     fn type_binary_operand(self, mode: ContentMode) -> Self {
         self.type_operand(
             ExpressionPosition::TypeBinaryOperand,
@@ -532,6 +524,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )
     }
 
+    pub(super) fn instantiation_operand_context(
+        &self,
+        node: TsInstantiationExpression,
+        context: ExpressionContext<'ast>,
+        mode: ContentMode,
+    ) -> ExpressionContext<'ast> {
+        let binary_enclosure = matches!(context.position, ExpressionPosition::BinaryOperand { .. })
+            && self.expression_is_parenthesized(ExprData::TsInstantiationExpression(node), context);
+        context.type_operand(
+            ExpressionPosition::InstantiationOperand { binary_enclosure },
+            mode,
+            TailOwner::ParentOperation,
+        )
+    }
+
     pub(super) fn format_instantiation(
         &mut self,
         node: TsInstantiationExpression,
@@ -546,7 +553,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )?;
         let tail = self.format_expression(
             expression,
-            context.instantiation_operand(arguments.callee_mode),
+            self.instantiation_operand_context(node, context, arguments.callee_mode),
             writer,
         )?;
         self.format_expression_type_arguments(arguments, tail, writer)?;
@@ -1834,7 +1841,7 @@ pub(super) fn type_expression_needs_parentheses(
                 | ExpressionPosition::ConditionalAlternate
                 | ExpressionPosition::TypeAssertionOperand
                 | ExpressionPosition::NonNullOperand
-                | ExpressionPosition::InstantiationOperand
+                | ExpressionPosition::InstantiationOperand { .. }
         )),
         ExprData::TsTypeAssertion(_) => Some(matches!(
             position,
@@ -1852,7 +1859,7 @@ pub(super) fn type_expression_needs_parentheses(
                 | ExpressionPosition::Superclass
                 | ExpressionPosition::TypeBinaryOperand
                 | ExpressionPosition::NonNullOperand
-                | ExpressionPosition::InstantiationOperand
+                | ExpressionPosition::InstantiationOperand { .. }
                 | ExpressionPosition::BinaryOperand {
                     operator: BinaryOperatorKind::Binary(
                         BinaryOperator::BitwiseOr

@@ -730,6 +730,33 @@ fn instantiation_expression_parents() {
 }
 
 #[test]
+fn instantiation_operand_comments() {
+    let ts = ParserOptions {
+        lang: Lang::Ts,
+        comments: CommentMode::Flat,
+        preserve_parens: true,
+        ..ParserOptions::default()
+    };
+    for semicolons in [Semicolons::Always, Semicolons::AsNeeded] {
+        let options = FormatOptions {
+            line_width: 20,
+            semicolons,
+            ..FormatOptions::prettier()
+        };
+        let check = |source| format_checked(source, ts, options);
+
+        let output = check("send((a < b), c > (// note\nfn)<X>);");
+        assert!(output.contains("((\n      // note\n      fn\n    )<X>)"));
+
+        let output = check("c > (// @ts-expect-error\nfn) // prettier-ignore\n<X>;");
+        assert!(output.contains("((// @ts-expect-error\n    fn) // prettier-ignore\n<X>)"));
+
+        let output = check("const r = (// note\nfn)<X>;");
+        assert!(output.contains("// note\n  fn<X>"));
+    }
+}
+
+#[test]
 fn export_default_expressions() {
     let fmt = format_ts_as_needed;
 

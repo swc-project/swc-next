@@ -2793,6 +2793,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
             }
         }
+        if matches!(
+            context.position,
+            ExpressionPosition::InstantiationOperand {
+                binary_enclosure: true
+            }
+        ) && !self
+            .source_comments_in_range(Span::new(span.start, child_span.start))
+            .is_empty()
+        {
+            // The binary grammar pair surrounds the type arguments as well. Keep
+            // the operand's own opening distinct so it still owns its leading comments.
+            return SourceParenthesesChoice::Retained {
+                kind: RetainedParentheses::Operand,
+                mode: context.content_mode,
+            };
+        }
         if Self::conditional_test_pair_is_enclosed(context.position)
             && matches!(
                 self.ast.expr_data(child),
