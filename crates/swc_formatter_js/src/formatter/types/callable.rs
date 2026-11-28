@@ -837,9 +837,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> SignatureReturn<'ast> {
         let ast = self.ast;
         let delimiter_start = annotation.span(ast).start;
-        let before = self
-            .comments
-            .in_range(Span::new(preceding_end, delimiter_start));
+        let before = self.source_comments_in_range(Span::new(preceding_end, delimiter_start));
         let mut preceding_mode = ContentMode::Formatted;
         let mut source_before = false;
         let mut wrapper_mode =
@@ -875,7 +873,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let mut node = self.prepare_type(annotation.type_annotation(ast), ContentMode::Formatted);
         let type_start = node.node.span(ast).start;
-        let after = self.comments.in_range(Span::new(
+        let after = self.source_comments_in_range(Span::new(
             delimiter_start + delimiter.token().len() as u32,
             type_start,
         ));
@@ -1216,10 +1214,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<TypeOutput<'ast>, FormatError> {
         let layout = match result.prefix {
             TypeBoundaryLayout::Source(gap) => {
-                self.format_verbatim(gap, writer)?;
+                self.format_verbatim_with_comments(
+                    gap,
+                    self.source_comments_in_range(gap),
+                    writer,
+                )?;
                 TypeLayout::OpeningProvided
             }
             TypeBoundaryLayout::Formatted { before, after } => {
+                let before = before.pending(&self.comments);
                 match result.delimiter {
                     SignatureReturnDelimiter::Colon => {
                         self.format_annotation_colon(&before, writer)?;
@@ -1232,6 +1235,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer.text("=>");
                     }
                 }
+                let after = after.pending(&self.comments);
                 if let FunctionReturnContent::Annotation(AnnotationContent::Type(node)) =
                     &result.content
                 {
@@ -1355,7 +1359,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         annotation: TsTypeAnnotation,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
-        self.format_verbatim(annotation.span(self.ast), writer)?;
+        let span = annotation.span(self.ast);
+        self.format_verbatim_with_comments(span, self.source_comments_in_range(span), writer)?;
         Ok(TypeOutput::copied(annotation.type_annotation(self.ast)))
     }
 
@@ -2059,5 +2064,112 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             false,
             ParameterConsumer::Runtime,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::types::tests::with_asserted_type;
+    use swc_next_ecma_ast::TsTypeElementData;
+
+    fn check(source: &str, copy_parameter: bool, owner: Option<&str>) {
+        with_asserted_type(source, |formatter, node| {
+            let ast = formatter.ast;
+            let (params, annotation, delimiter) = match ast.ts_type_data(node) {
+                TsTypeData::TsFunctionType(n) => (
+                    n.params(ast),
+                    n.return_type(ast),
+                    SignatureReturnDelimiter::Arrow,
+                ),
+                TsTypeData::TsTypeLiteral(n) => {
+                    let member = ast.get_node_in_sub_range(n.members(ast).first().unwrap());
+                    let TsTypeElementData::TsMethodSignature(m) = ast.ts_type_element_data(member)
+                    else {
+                        panic!("expected method signature")
+                    };
+                    (
+                        m.params(ast),
+                        m.return_type(ast).unwrap(),
+                        SignatureReturnDelimiter::Colon,
+                    )
+                }
+                _ => panic!("expected callable signature"),
+            };
+            let preceding_end = params.span(ast).end;
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                let before = f.prepare_signature_return(
+                    preceding_end,
+                    SignatureReturnEolTarget::Parameter,
+                    annotation,
+                    None,
+                    delimiter,
+                );
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let after = f.prepare_signature_return(
+                    preceding_end,
+                    SignatureReturnEolTarget::Parameter,
+                    annotation,
+                    None,
+                    delimiter,
+                );
+                assert_eq!(
+                    after.preceding_mode == ContentMode::Verbatim,
+                    copy_parameter
+                );
+                let span = match after.content {
+                    AnnotationContent::Wrapper(n) => Some(n.span(ast)),
+                    AnnotationContent::Type(n) => n.source_owner.map(|o| o.span(ast)),
+                };
+                assert_eq!(span.map(|s| f.source(s)), owner);
+                let mut writer = Writer::new(f.allocator);
+                let result = f.format_signature_return(before, &mut writer).unwrap();
+                f.format_expression_tail(result.pending, &mut writer)
+                    .unwrap();
+                assert!(f.comments.first().is_none());
+                let printed = writer.finish().print(f.options.into());
+                for (i, comment) in comments.iter().enumerate() {
+                    assert_eq!(
+                        printed.matches(f.source(comment.span)).count(),
+                        usize::from(i >= claimed)
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn signature_return_comments() {
+        check(
+            "value as (x: T) /* prettier-ignore */ => N /* nested */ . V;",
+            false,
+            Some("=> N /* nested */ . V"),
+        );
+
+        check(
+            "value as (x: T) => /* prettier-ignore */ N . V;",
+            false,
+            Some("N . V"),
+        );
+
+        check(
+            "value as { m(x: T) /* prettier-ignore */\n: V };",
+            true,
+            None,
+        );
+
+        check(
+            "value as { m(x: T): /* prettier-ignore */ N . V };",
+            false,
+            Some("N . V"),
+        );
+
+        check(
+            "value as (x: T) /* fake => */ => /* after */ V;",
+            false,
+            None,
+        );
     }
 }
