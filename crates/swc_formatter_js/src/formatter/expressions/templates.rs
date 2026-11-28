@@ -1,7 +1,7 @@
 //! Runtime expression slots and the distinct tagged-template operand edge.
 
 use swc_next_ecma_ast::{
-    Comment, CommentKind, Expr, ExprData, GetSpan, Span, TaggedTemplateExpression, TemplateLiteral,
+    Comment, Expr, ExprData, GetSpan, Span, TaggedTemplateExpression, TemplateLiteral,
 };
 
 use super::arrays::ArrayLayout;
@@ -12,6 +12,7 @@ use super::{
 use crate::formatter::Formatter;
 use crate::formatter::comments::{
     CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
+    PreparedCommentAdjacency,
 };
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
@@ -345,22 +346,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let head = self.prepare_template_tag(node)?;
         let tail = self.format_expression(head.tag, context.template_tag(head.tag_mode), writer)?;
         let mut gap = head.gap;
+        let mut starts_line = false;
         if let Some(types) = head.types {
             self.format_expression_type_arguments(types, tail, writer)?;
         } else if let Some(tail) = tail {
             let span = Span::new(tail.source_end, head.quasi.span(self.ast).start);
             let comments = self.source_comments_in_range(span);
-            let ends_with_line_comment = tail
-                .comments
-                .last()
-                .is_some_and(|comment| comment.kind == CommentKind::Line);
-            if !ends_with_line_comment && self.template_comments_lead_quasi(comments) {
+            starts_line =
+                PreparedCommentAdjacency::after_comments(tail.comments).ends_in_line_comment();
+            if !starts_line && self.template_comments_lead_quasi(comments) {
                 // Removing the tag's closing parenthesis joins ordinary comments
                 // on both sides of it into the quasi's leading run.
                 gap = TemplateTagGap::QuasiHead { span, comments };
             } else {
                 self.format_expression_tail(Some(tail), writer)?;
-                if ends_with_line_comment {
+                if starts_line {
                     writer.hard_line();
                 }
             }
@@ -374,18 +374,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if let Some(first) = pending.first() {
                     let claimed = &comments[..comments.len() - pending.len()];
                     let start = claimed.last().map_or(span.start, |last| last.span.end);
-                    self.line_constraint(start, first.span.start).write(
-                        writer,
-                        FlatSeparator::Space,
-                        |writer| {
-                            if self.line_breaks(start, first.span.start) == 0 {
-                                writer.space();
-                            } else {
-                                // A flat quasi head still separates its comment from the tag.
+                    // An emitted tag-tail line already separates a comment that
+                    // followed the removed closer on the same source line.
+                    let flat = if starts_line {
+                        FlatSeparator::Empty
+                    } else {
+                        FlatSeparator::Space
+                    };
+                    self.line_constraint(start, first.span.start)
+                        .write(writer, flat, |writer| {
+                            if self.line_breaks(start, first.span.start) != 0 {
                                 writer.line();
+                            } else if !starts_line {
+                                writer.space();
                             }
-                        },
-                    );
+                        });
                 }
                 self.comments.claim(pending)?;
                 self.format_comment_run(
@@ -487,6 +490,14 @@ mod tests {
         let source = "const s = (tag\n/* first */) /* next */ `raw`;";
         let output = format_tag_source(source);
         assert_eq!(output, "const s = tag /* first */ /* next */ `raw`;\n");
+        assert_eq!(format_tag_source(&output), output);
+
+        let source = "function f() { return (tag // first\n) // next\n`raw`; }";
+        let output = format_tag_source(source);
+        assert_eq!(
+            output,
+            "function f() {\n  return tag // first\n  // next\n  `raw`;\n}\n"
+        );
         assert_eq!(format_tag_source(&output), output);
     }
 }
