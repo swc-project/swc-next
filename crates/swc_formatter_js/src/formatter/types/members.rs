@@ -1522,7 +1522,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None
         };
         let closing_span = Span::new(last_end, closing);
-        let closing_comments = self.comments.in_range(closing_span);
+        let closing_comments = self.source_comments_in_range(closing_span);
         let mut source_return = None;
         let mut source_tail = None;
         if self.has_suppression {
@@ -1534,10 +1534,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         }
-        let closing_gap = self.prepare_type_gap(
-            closing_span,
-            self.content_mode(closing_comments) == ContentMode::Verbatim,
-        );
+        let closing_gap = if self.content_mode(closing_comments) == ContentMode::Verbatim {
+            TypeGap::Source(closing_span)
+        } else {
+            TypeGap::Formatted(self.prepare_comment_boundary(closing_comments, last_end, closing))
+        };
         let result = self.prepare_signature_return(
             closing + 1,
             SignatureReturnEolTarget::Parameter,
@@ -1977,7 +1978,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         item.set_leading_mode(ContentMode::Verbatim);
                     }
                     let tail = if item.mode == ContentMode::Verbatim {
-                        self.format_verbatim(span, writer)?;
+                        self.format_verbatim_with_comments(
+                            span,
+                            self.source_comments_in_range(span),
+                            writer,
+                        )?;
                         None
                     } else {
                         let name = node.name(ast);
@@ -2003,10 +2008,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 match index.closing_gap {
                     TypeGap::Source(span) => {
-                        self.format_verbatim(span, writer)?;
+                        self.format_verbatim_with_comments(
+                            span,
+                            self.source_comments_in_range(span),
+                            writer,
+                        )?;
                         Ok::<_, FormatError>(None)
                     }
                     TypeGap::Formatted(boundary) => {
+                        let boundary = boundary.pending(&self.comments);
                         self.format_comment_boundary(&boundary, writer)?;
                         Ok(Some(boundary.gap()))
                     }
@@ -2028,5 +2038,70 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let member: TsTypeElement = ast.get_node_in_sub_range(id);
             self.type_body_expands(node.span(ast).start + 1, member.span(ast).start)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::types::tests::with_asserted_type;
+
+    fn check(source: &str, copy_parameter: bool, copy_return: bool) {
+        with_asserted_type(source, |formatter, node| {
+            let ast = formatter.ast;
+            let TsTypeData::TsTypeLiteral(literal) = ast.ts_type_data(node) else {
+                panic!("expected type literal")
+            };
+            let member = ast.get_node_in_sub_range(literal.members(ast).first().unwrap());
+            let TsTypeElementData::TsIndexSignature(index) = ast.ts_type_element_data(member)
+            else {
+                panic!("expected index signature")
+            };
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                let prepared = f.prepare_index_signature(index).unwrap();
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let after = f.prepare_index_signature(index).unwrap();
+                assert_eq!(after.closing, prepared.closing);
+                assert_eq!(after.source_tail.is_some(), copy_parameter);
+                assert_eq!(
+                    matches!(after.result.content, AnnotationContent::Wrapper(_)),
+                    copy_return
+                );
+                let mut writer = Writer::new(f.allocator);
+                let tail = f.format_index_signature(prepared, &mut writer).unwrap();
+                f.format_expression_tail(tail, &mut writer).unwrap();
+                assert!(f.comments.first().is_none());
+                let printed = writer.finish().print(f.options.into());
+                for (i, c) in comments.iter().enumerate() {
+                    assert_eq!(
+                        printed.matches(f.source(c.span)).count(),
+                        usize::from(i >= claimed)
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn index_signature_closing() {
+        check(
+            "value as { [key /* nested */: string /* prettier-ignore */]: User };",
+            true,
+            false,
+        );
+
+        check(
+            "value as { [key: string\n/* prettier-ignore */\n]: N /* nested */ . User };",
+            false,
+            true,
+        );
+
+        check(
+            "value as { [key: string /* fake ] */ /* tail */]: User };",
+            false,
+            false,
+        );
     }
 }
