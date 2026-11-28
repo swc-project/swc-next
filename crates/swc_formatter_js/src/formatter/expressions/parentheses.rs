@@ -244,6 +244,18 @@ pub(super) struct SourceParenthesesTail {
     span: Span,
 }
 
+impl SourceParenthesesTail {
+    pub(super) fn owns_line(self, formatter: &Formatter<'_, '_>) -> bool {
+        formatter
+            .source_comments_in_range(self.span)
+            .iter()
+            .any(|comment| {
+                comment.kind == CommentKind::Line
+                    || formatter.layout_position_starts_line(comment.span.start)
+            })
+    }
+}
+
 struct RemovableSourceParentheses {
     head: SourceParenthesesHead,
     has_tail_comments: bool,
@@ -6213,18 +6225,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             },
             None => PreparedDiagnosticHeadFrame::Inside(frame),
         }
-    }
-
-    pub(super) fn source_pair_has_line_owned_tail(&self, content: &ExpressionContent) -> bool {
-        content
-            .parentheses
-            .and_then(|removed| removed.tail)
-            .is_some_and(|tail| {
-                self.comments.in_range(tail.span).iter().any(|comment| {
-                    comment.kind == CommentKind::Line
-                        || self.layout_position_starts_line(comment.span.start)
-                })
-            })
     }
 
     pub(super) fn protected_grammar_parentheses(

@@ -87,12 +87,11 @@ pub(super) enum ArrowBodyGroup {
 struct ArrowLink<'a> {
     signature: Fragment<'a>,
     following: Option<Fragment<'a>>,
-    trailing: Option<ArrowLinkTail<'a>>,
+    trailing: Option<ArrowLinkTail>,
 }
 
-struct ArrowLinkTail<'a> {
+struct ArrowLinkTail {
     span: Span,
-    comments: &'a [Comment],
     owner: ArrowLinkTailOwner,
 }
 
@@ -1065,9 +1064,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     for link in links.iter().rev().chain(std::iter::once(&first)) {
                         if let Some(trailing) = &link.trailing {
                             if inline_tails {
-                                self.comments.claim(trailing.comments)?;
+                                let pending = self.comments.claim_between(trailing.span)?;
                                 self.format_comment_run(
-                                    trailing.comments,
+                                    pending,
                                     CommentRunLayout::SourceAfter(trailing.span.start),
                                     writer,
                                 )?;
@@ -1103,28 +1102,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         else {
             return false;
         };
-        if content
-            .parentheses
-            .is_some_and(|removed| removed.tail.is_some())
-            && (matches!(content.data, ExprData::ArrowFunctionExpression(_))
-                || self.source_pair_has_line_owned_tail(content))
-        {
-            // Keep the body's trailing comment before the enclosing operation's separator.
-            *content = ExpressionContent {
-                expression: *expression,
-                data: self.ast.expr_data(*expression),
-                parentheses: None,
-            };
-            source.flat_conditional_pair = false;
-            true
-        } else {
-            false
+        let Some(tail) = content.parentheses.and_then(|removed| removed.tail) else {
+            return false;
+        };
+        if !matches!(content.data, ExprData::ArrowFunctionExpression(_)) && !tail.owns_line(self) {
+            return false;
         }
+        // Keep the body's trailing comment before the enclosing operation's separator.
+        *content = ExpressionContent {
+            expression: *expression,
+            data: self.ast.expr_data(*expression),
+            parentheses: None,
+        };
+        source.flat_conditional_pair = false;
+        true
     }
 
-    fn prepare_arrow_link_tail(&self, boundary: SourceParentheses) -> ArrowLinkTail<'ast> {
+    fn prepare_arrow_link_tail(&self, boundary: SourceParentheses) -> ArrowLinkTail {
         let span = Span::new(boundary.inner.end, boundary.outer.end);
-        let comments = self.comments.in_range(span);
+        let comments = self.source_comments_in_range(span);
         let inline = !self.diagnostic_range_is_sensitive(span)
             && comments.iter().all(|&comment| {
                 comment.kind == CommentKind::Block
@@ -1133,7 +1129,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             });
         ArrowLinkTail {
             span,
-            comments,
             owner: if inline {
                 ArrowLinkTailOwner::Body
             } else {
@@ -1634,6 +1629,43 @@ mod tests {
                 .unwrap();
             (before, after)
         })
+    }
+
+    fn check_curried_tail(source: &str, retain: bool, parent_owns: bool) {
+        with_first_expression(source, |formatter, expression| {
+            let ast = formatter.ast;
+            let super::ExprData::ArrowFunctionExpression(arrow) = ast.expr_data(expression) else {
+                panic!("expected an arrow");
+            };
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = super::Formatter::new(ast, formatter.options, formatter.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let super::SourceArrow::Formatted(head) = f.source_arrow(arrow).unwrap() else {
+                    panic!("expected a formatted arrow");
+                };
+                let mut body = f.source_formatted_arrow(head, None).unwrap().body;
+                let super::PreparedArrowBody::Expression { content, .. } = &body.body else {
+                    panic!("expected an expression body");
+                };
+                let pair = content.parentheses.unwrap().source;
+                let tail = f.prepare_arrow_link_tail(pair);
+                assert_eq!(
+                    tail.owner == super::ArrowLinkTailOwner::ParentOperation,
+                    parent_owns
+                );
+                assert_eq!(f.retain_curried_body_tail_pair(&mut body), retain);
+            }
+        });
+    }
+
+    #[test]
+    fn curried_body_tails() {
+        check_curried_tail("x => (item /* note */ // close\n);", true, true);
+
+        check_curried_tail("x => (item\n/* close */);", true, true);
+
+        check_curried_tail("x => (item /* inline */);", false, false);
     }
 
     #[test]
