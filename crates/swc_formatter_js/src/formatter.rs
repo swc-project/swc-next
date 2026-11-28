@@ -368,9 +368,18 @@ fn with_first_statement<T>(
     source: &str,
     check: impl FnOnce(&mut Formatter<'_, '_>, swc_next_ecma_ast::Stmt) -> T,
 ) -> T {
+    with_first_statement_in(source, swc_next_ecma_ast::Lang::Ts, check)
+}
+
+#[cfg(test)]
+fn with_first_statement_in<T>(
+    source: &str,
+    lang: swc_next_ecma_ast::Lang,
+    check: impl FnOnce(&mut Formatter<'_, '_>, swc_next_ecma_ast::Stmt) -> T,
+) -> T {
     let allocator = swc_next_allocator::Allocator::new();
     let parser = swc_next_ecma_parser::Options {
-        lang: swc_next_ecma_ast::Lang::Ts,
+        lang,
         ..Default::default()
     };
     let parsed = crate::EcmaDocumentProducer::new(parser)
