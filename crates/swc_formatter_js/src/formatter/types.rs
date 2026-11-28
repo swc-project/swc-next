@@ -4283,23 +4283,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    /// Copy the selected syntax and trivia while leaving previously emitted comments with their owner.
-    fn format_type_source_span(
-        &mut self,
-        span: Span,
-        comments: &'ast [Comment],
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        let pending = self.comments.claim_between(span)?;
-        let mut start = span.start;
-        for comment in &comments[..comments.len() - pending.len()] {
-            self.write_verbatim_source(Span::new(start, comment.span.start), writer);
-            start = comment.span.end;
-        }
-        self.write_verbatim_source(Span::new(start, span.end), writer);
-        Ok(())
-    }
-
     fn format_prepared_type_parentheses(
         &mut self,
         parentheses: PreparedTypeParentheses<'ast>,
@@ -4334,7 +4317,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && !comments.is_empty()
             && arrow_return_pair_needs_source_syntax(child.node, self.ast)
         {
-            self.format_type_source_span(span, comments, writer)?;
+            self.format_verbatim_with_comments(span, comments, writer)?;
             return Ok(TypeOutput::closed());
         }
         if movable && !context.preserves_union_head(child.node, self.ast) {
@@ -4424,13 +4407,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             line_tail && trailing_unbound && leading_comments.is_empty() && !source;
         if source || compact_tail && !formatted_line_tail {
             if source && child.source_owner == Some(child.node) {
-                self.format_type_source_span(span, self.source_comments_in_range(span), writer)?;
+                self.format_verbatim_with_comments(
+                    span,
+                    self.source_comments_in_range(span),
+                    writer,
+                )?;
                 return Ok(TypeOutput::closed());
             }
             return writer.group(false, |writer| {
                 writer.text("(");
                 let opening = Span::new(span.start + 1, child_span.start);
-                self.format_type_source_span(opening, leading_comments, writer)?;
+                self.format_verbatim_with_comments(opening, leading_comments, writer)?;
                 // A retained continuation pair uses the same body indentation
                 // as the generated pair on the first pass.
                 let tail = if source
@@ -4460,7 +4447,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 self.format_expression_tail(tail.pending, writer)?;
                 let closing = Span::new(child_span.end, span.end - 1);
-                self.format_type_source_span(closing, trailing_comments, writer)?;
+                self.format_verbatim_with_comments(closing, trailing_comments, writer)?;
                 writer.text(")");
                 Ok(TypeOutput::closed())
             });

@@ -175,8 +175,8 @@ struct PreparedTypeAssertion<'ast> {
 pub(super) struct SourceNonNull<'ast> {
     pub(super) expression: Expr,
     mode: ContentMode,
-    prefix: TypeExpressionGap<'ast>,
-    has_comments: bool,
+    prefix: CommentBoundary<'ast>,
+    operator: u32,
 }
 
 impl<'ast> SourceNonNull<'ast> {
@@ -200,12 +200,11 @@ impl<'ast> SourceNonNull<'ast> {
     }
 
     pub(in crate::formatter) fn has_comments(&self) -> bool {
-        self.has_comments
+        !self.prefix.is_empty()
     }
 
     pub(super) fn source_break(&self) -> bool {
-        self.has_comments
-            || matches!(&self.prefix, TypeExpressionGap::Formatted(boundary) if boundary.gap().requires_line())
+        self.has_comments() || self.prefix.gap().requires_line()
     }
 }
 
@@ -1015,24 +1014,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<SourceNonNull<'ast>, FormatError> {
         let expression = node.expression(self.ast);
         let suffix = Span::new(expression.span(self.ast).end, node.span(self.ast).end);
-        let comments = self.comments.in_range(suffix);
+        let comments = self.source_comments_in_range(suffix);
         let Some(operator) = self.find_token(suffix, comments, "!") else {
             return Err(self.unsupported("non-null assertion token", node));
         };
-        let gap = Span::new(suffix.start, operator);
-        let mode = self.content_mode(comments);
-        let prefix = if mode == ContentMode::Verbatim {
-            TypeExpressionGap::Source(gap)
-        } else {
-            TypeExpressionGap::Formatted(
-                self.prepare_comment_boundary(comments, gap.start, gap.end),
-            )
-        };
         Ok(SourceNonNull {
             expression,
-            mode,
-            prefix,
-            has_comments: !comments.is_empty(),
+            mode: self.content_mode(comments),
+            prefix: self.prepare_comment_boundary(comments, suffix.start, operator),
+            operator,
         })
     }
 
@@ -1043,7 +1033,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         self.format_expression_tail(tail, writer)?;
-        self.format_type_expression_gap(source.prefix, FlatSeparator::Empty, writer)?;
+        if source.mode == ContentMode::Verbatim {
+            let span = Span::new(source.prefix.source_end(), source.operator);
+            self.format_verbatim_with_comments(span, source.prefix.comments(), writer)?;
+        } else {
+            let boundary = source.prefix.pending(&self.comments);
+            self.format_comment_boundary(&boundary, writer)?;
+            boundary.gap().write(writer, FlatSeparator::Empty, |_| {});
+        }
         writer.text("!");
         Ok(())
     }
@@ -1803,9 +1800,54 @@ pub(super) fn type_expression_needs_parentheses(
 mod tests {
     use crate::document::Writer;
     use crate::formatter::expressions::{
-        ExpressionContext, ExpressionPosition, ExpressionRightEdge,
+        ExpressionContext, ExpressionPosition, ExpressionRightEdge, assert_statement_head,
     };
     use crate::formatter::with_first_expression;
+
+    #[test]
+    fn non_null_statement_heads() {
+        assert_statement_head("(value // note\n)!;", ";(\n  value // note\n)!\n");
+
+        assert_statement_head("((value // note\n))!;", ";(\n  value // note\n)!\n");
+
+        assert_statement_head("(value /* note */)!;", "value /* note */!\n");
+
+        assert_statement_head(
+            "(value) /* prettier-ignore */ !;",
+            ";(value) /* prettier-ignore */ !\n",
+        );
+    }
+
+    #[test]
+    fn non_null_suffix_comments() {
+        fn remaining_suffix(source: &str) -> String {
+            with_first_expression(source, |formatter, expression| {
+                let super::ExprData::TsNonNullExpression(node) =
+                    formatter.ast.expr_data(expression)
+                else {
+                    panic!("expected a non-null assertion");
+                };
+                let first = &formatter.ast.comments()[..1];
+                formatter.comments.claim(first).unwrap();
+                let suffix = formatter.source_non_null(node).unwrap();
+                let mut writer = Writer::new(formatter.allocator);
+                formatter
+                    .format_source_non_null(suffix, None, &mut writer)
+                    .unwrap();
+                writer.finish().print(formatter.options.into())
+            })
+        }
+
+        assert_eq!(
+            remaining_suffix("value /* ! */ /* note */ !;"),
+            " /* note */!"
+        );
+
+        assert_eq!(
+            remaining_suffix("value /* prettier-ignore */  /* ! */ !;"),
+            "   /* ! */ !",
+        );
+    }
 
     fn copied_tail(source: &str) -> Option<String> {
         with_first_expression(source, |formatter, expression| {

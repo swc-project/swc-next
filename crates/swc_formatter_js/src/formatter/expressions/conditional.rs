@@ -136,6 +136,32 @@ struct ConditionalSuppression<'ast> {
     following: &'ast [Comment],
 }
 
+/// Both the test's printed head and the branch layout use this same source operator.
+struct ConditionalOperator<'ast> {
+    start: u32,
+    before_count: usize,
+    suppression: Option<ConditionalSuppression<'ast>>,
+}
+
+impl ConditionalOperator<'_> {
+    fn previous_mode(&self, formatter: &Formatter<'_, '_>) -> ContentMode {
+        self.suppression
+            .as_ref()
+            .map_or(ContentMode::Formatted, |packet| {
+                formatter.content_mode(packet.previous)
+            })
+    }
+}
+
+impl<'ast> ExpressionContext<'ast> {
+    fn conditional_test(self, mode: ContentMode) -> Self {
+        Self::at(ExpressionPosition::ConditionalTest)
+            .with_parent_head(self)
+            .with_content_mode(mode)
+            .with_tail_owner(TailOwner::ParentOperation)
+    }
+}
+
 impl ConditionalBoundary<'_> {
     fn previous_mode(&self) -> ContentMode {
         self.source
@@ -283,12 +309,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let mut test = PreparedConditionalTest {
             content: self.expression_content(prepared.test.original),
-            context: ExpressionContext::at(ExpressionPosition::ConditionalTest)
-                .with_parent_head(context)
+            context: context
+                .conditional_test(prepared.question.previous_mode())
                 .with_operand_indent(operand_indent)
-                .with_conditional_chain(self.conditional_test_chain(chain, prepared.test.original))
-                .with_content_mode(prepared.question.previous_mode())
-                .with_tail_owner(TailOwner::ParentOperation),
+                .with_conditional_chain(self.conditional_test_chain(chain, prepared.test.original)),
         };
         test.context = self.with_head_scope(test.context, &test.content);
         // The complete conditional owns this exposed prefix. Emitting it inside
@@ -465,6 +489,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    pub(super) fn conditional_statement_head_operand(
+        &self,
+        conditional: ConditionalExpression,
+        parent: ExpressionContext<'ast>,
+    ) -> Result<(Expr, ExpressionContext<'ast>), FormatError> {
+        let test = conditional.test(self.ast);
+        let mut mode = ContentMode::Formatted;
+        if self.has_suppression {
+            let span = Span::new(
+                test.span(self.ast).end,
+                conditional.consequent(self.ast).span(self.ast).start,
+            );
+            let comments = self.source_comments_in_range(span);
+            if !comments.is_empty() {
+                mode = self
+                    .conditional_operator(
+                        span,
+                        comments,
+                        "?",
+                        self.conditional_operand(test).operand_end,
+                    )?
+                    .previous_mode(self);
+            }
+        }
+        Ok((test, parent.conditional_test(mode)))
+    }
+
     fn format_conditional_contents(
         &mut self,
         prepared: PreparedConditional<'ast>,
@@ -612,26 +663,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if comments.is_empty() && !sensitive {
             return Ok(boundary);
         }
-        let Some(operator_start) = self.find_token(span, comments, operator) else {
-            return Err(FormatError::unsupported(
-                "conditional operator boundary",
-                None,
-                span,
-            ));
-        };
-        let before_count = comments.partition_point(|comment| comment.span.end <= operator_start);
+        let source_operator =
+            self.conditional_operator(span, comments, operator, previous.operand_end)?;
+        let previous_mode = source_operator.previous_mode(self);
+        let ConditionalOperator {
+            start: operator_start,
+            before_count,
+            suppression,
+        } = source_operator;
         let (before, after) = comments.split_at(before_count);
-        // Placement around punctuation does not determine the ignored operand:
-        // own-line packets lead the next operand, while end-of-line packets
-        // after the operator still trail the preceding operand.
-        let suppression = (self.content_mode(comments) == ContentMode::Verbatim).then(|| {
-            self.conditional_suppression(
-                comments,
-                before_count,
-                previous.operand_end,
-                next.source_start,
-            )
-        });
         let previous_binding = self.comment_run_binding(before.iter().copied(), |comment| {
             let semantics = self.comment_semantics(comment);
             if semantics.is_ordinary() || semantics.suppression {
@@ -694,7 +734,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let previous_end = before.last().map_or(span.start, |comment| comment.span.end);
         let next_start = after.first().map_or(span.end, |comment| comment.span.start);
         let trailing = suppression.as_ref().map_or(&[][..], |run| run.previous);
-        let previous_mode = self.content_mode(trailing);
         let mut before_operator = self.line_constraint(previous_end, operator_start);
         if previous_mode == ContentMode::Verbatim
             && self
@@ -742,6 +781,32 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 after_operator: self.line_constraint(operator_start + 1, next_start),
             }),
             ..boundary
+        })
+    }
+
+    fn conditional_operator(
+        &self,
+        span: Span,
+        comments: &'ast [Comment],
+        operator: &str,
+        operand_end: u32,
+    ) -> Result<ConditionalOperator<'ast>, FormatError> {
+        let Some(start) = self.find_token(span, comments, operator) else {
+            return Err(FormatError::unsupported(
+                "conditional operator boundary",
+                None,
+                span,
+            ));
+        };
+        let before_count = comments.partition_point(|comment| comment.span.end <= start);
+        // Own-line packets can lead the next operand, while end-of-line packets
+        // after the operator can still select the preceding operand.
+        let suppression = (self.content_mode(comments) == ContentMode::Verbatim)
+            .then(|| self.conditional_suppression(comments, before_count, operand_end, span.end));
+        Ok(ConditionalOperator {
+            start,
+            before_count,
+            suppression,
         })
     }
 
@@ -1473,6 +1538,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::formatter::expressions::assert_statement_head;
     use crate::formatter::with_first_expression;
 
     fn with_conditional(
@@ -1485,6 +1551,34 @@ mod tests {
             };
             check(formatter, node);
         });
+    }
+
+    #[test]
+    fn conditional_statement_heads() {
+        assert_statement_head(
+            "(value) /* prettier-ignore */ ? yes : no;",
+            ";(value) /* prettier-ignore */ ? yes : no\n",
+        );
+
+        assert_statement_head(
+            "(value) ? /* prettier-ignore */ yes : no;",
+            "value ? /* prettier-ignore */ yes : no\n",
+        );
+
+        assert_statement_head(
+            "(value /* @__PURE__ */) /* prettier-ignore */ ? yes : no;",
+            "value /* @__PURE__ */ /* prettier-ignore */ ? yes : no\n",
+        );
+
+        assert_statement_head(
+            "(value /* prettier-ignore */) ? yes : no;",
+            ";(value /* prettier-ignore */) ? yes : no\n",
+        );
+
+        assert_statement_head(
+            "(ready ? yes : no) ? x : y;",
+            ";(ready ? yes : no) ? x : y\n",
+        );
     }
 
     fn ignored_operands<'ast>(

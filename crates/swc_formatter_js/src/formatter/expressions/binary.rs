@@ -1840,90 +1840,51 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ExpressionContext, ExpressionPosition, Formatter, Writer};
-    use crate::Semicolons;
-    use crate::formatter::expressions::StringStatement;
-    use crate::formatter::with_first_expression;
-
-    fn assert_statement_head(source: &str, guard: bool, expected: &str) {
-        with_first_expression(source, |formatter, expression| {
-            let context = ExpressionContext::at(ExpressionPosition::Statement(
-                StringStatement::Parenthesized,
-            ));
-            assert_eq!(
-                formatter
-                    .expression_needs_asi_guard(expression, context)
-                    .unwrap(),
-                guard
-            );
-            formatter.comments.claim(formatter.ast.comments()).unwrap();
-            assert_eq!(
-                formatter
-                    .expression_needs_asi_guard(expression, context)
-                    .unwrap(),
-                guard
-            );
-
-            let mut options = formatter.options;
-            options.semicolons = Semicolons::AsNeeded;
-            let mut writer = Writer::new(formatter.allocator);
-            Formatter::new(formatter.ast, options, formatter.allocator)
-                .format_program(&mut writer)
-                .unwrap();
-            assert_eq!(writer.finish().print(options.into()), expected);
-        });
-    }
+    use crate::formatter::expressions::assert_statement_head;
 
     #[test]
     fn binary_statement_heads() {
-        assert_statement_head("first & second & third;", false, "first & second & third\n");
+        assert_statement_head("first & second & third;", "first & second & third\n");
 
         assert_statement_head(
             "/*#__PURE__*/ read() | mask | limit;",
-            false,
             "/*#__PURE__*/ read() | mask | limit\n",
         );
 
         assert_statement_head(
             "/*#__PURE__*/ [slot].at(0) | mask | limit;",
-            true,
             ";\n/*#__PURE__*/ [slot].at(0) | mask | limit\n",
         );
 
-        assert_statement_head("x << y << z;", true, ";(x << y) << z\n");
+        assert_statement_head("x << y << z;", ";(x << y) << z\n");
 
-        assert_statement_head("(fn<T>) < limit;", true, ";(fn<T>) < limit\n");
+        assert_statement_head("(fn<T>) < limit;", ";(fn<T>) < limit\n");
     }
 
     #[test]
     fn ignored_binary_statement_heads() {
         assert_statement_head(
             "(value) /* prettier-ignore */ + end;",
-            true,
             ";(value) /* prettier-ignore */ + end\n",
         );
 
         assert_statement_head(
             "(left + right) /* prettier-ignore */ + end;",
-            false,
             "left + right /* prettier-ignore */ + end\n",
         );
 
         assert_statement_head(
             "(<T>v + i) /* prettier-ignore */ + end;",
-            true,
             ";<T>v + i /* prettier-ignore */ + end\n",
         );
 
         assert_statement_head(
             "(++v + i) /* prettier-ignore */ + end;",
-            false,
             "++v + i /* prettier-ignore */ + end\n",
         );
 
         assert_statement_head(
             "(function(){}.x + i) /* prettier-ignore */ + end;",
-            true,
             ";(function(){}.x + i) /* prettier-ignore */ + end\n",
         );
     }

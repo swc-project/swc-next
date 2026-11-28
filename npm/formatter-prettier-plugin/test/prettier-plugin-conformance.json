@@ -45638,6 +45638,26 @@
         "prettierNative": "global\n{\n  f()\n}\n"
       }
     ],
+    "ts/statements/omitted-tails/import-equals-before-conditional.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "import alias = require;\n(value) /* prettier-ignore */ ? yes : no;\n",
+        "prettierNative": "import alias = require;\nvalue /* prettier-ignore */ ? yes : no;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "import alias = require;\n(value) /* prettier-ignore */ ? yes : no\n",
+        "prettierNative": "import alias = require\nvalue /* prettier-ignore */ ? yes : no\n"
+      }
+    ],
     "ts/statements/omitted-tails/import-equals-before-expression.ts": [
       {
         "options": {
@@ -45647,6 +45667,26 @@
         },
         "swcPlugin": "import alias = require;\n({ value: 1 })\n",
         "prettierNative": "import alias = require\n;({ value: 1 })\n"
+      }
+    ],
+    "ts/statements/omitted-tails/import-equals-before-non-null.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "import alias = require;\n(\n  value // note\n)!;\n",
+        "prettierNative": "import alias = require;\nvalue!; // note\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "import alias = require;\n(\n  value // note\n)!\n",
+        "prettierNative": "import alias = require\nvalue! // note\n"
       }
     ],
     "ts/statements/omitted-tails/interface-diagnostic-separator.ts": [

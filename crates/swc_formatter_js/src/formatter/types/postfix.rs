@@ -535,7 +535,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<TypeOutput<'ast>, FormatError> {
         match prefix {
             TypePrefix::Source { gap, comments } => {
-                self.format_type_source_span(gap, comments, writer)?
+                self.format_verbatim_with_comments(gap, comments, writer)?
             }
             TypePrefix::Formatted(gap) => {
                 let span = node.node.span(self.ast);
@@ -581,7 +581,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         match prefix {
             TypePrefix::Source { gap, comments } => {
-                self.format_type_source_span(gap, comments, writer)
+                self.format_verbatim_with_comments(gap, comments, writer)
             }
             TypePrefix::Formatted(gap) => {
                 let boundary = self.pending_type_prefix(gap)?;
