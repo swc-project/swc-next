@@ -279,7 +279,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let expression = node.test(self.ast).span(self.ast);
                     let end = node.span(self.ast).end;
                     let span = Span::new(expression.end, end);
-                    let closing = self.find_token(span, self.source_comments_in_range(span), ")");
+                    let closing = self.find_source_token(span, ")");
                     return Semicolon(closing.map_or(end, |closing| closing + 1));
                 }
                 StmtData::WithStatement(node) => {

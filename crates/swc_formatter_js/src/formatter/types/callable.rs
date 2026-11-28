@@ -1600,11 +1600,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         annotation.span(ast).end
                     } else if optional {
                         let gap = Span::new(pattern.span(ast).end, right.span(ast).start);
-                        self.find_token(gap, self.comments.in_range(gap), "?")
-                            .ok_or_else(|| {
-                                self.unsupported("optional callable default", parameter)
-                            })?
-                            + 1
+                        self.find_source_token(gap, "?").ok_or_else(|| {
+                            self.unsupported("optional callable default", parameter)
+                        })? + 1
                     } else {
                         pattern.span(ast).end
                     };

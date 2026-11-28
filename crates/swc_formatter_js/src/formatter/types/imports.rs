@@ -42,7 +42,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         );
         let closing_gap = Span::new(last_end, suffix_start);
         let closing = self
-            .find_token(closing_gap, self.comments.in_range(closing_gap), ")")
+            .find_source_token(closing_gap, ")")
             .ok_or_else(|| self.unsupported("import type closing boundary", node))?;
         let content = Span::new(
             if move_prefix && !prefix.is_empty() {

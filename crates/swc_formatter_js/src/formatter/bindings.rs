@@ -1476,7 +1476,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let value_span = value.span(ast);
         let key_end = if property.computed(ast) {
             let gap = Span::new(key.span(ast).end, value_span.start);
-            self.find_token(gap, self.comments.in_range(gap), "]")
+            self.find_source_token(gap, "]")
                 .map(|end| end + 1)
                 .ok_or_else(|| self.unsupported("binding computed key boundary", property))?
         } else {

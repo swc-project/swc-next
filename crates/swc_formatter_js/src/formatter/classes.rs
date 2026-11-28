@@ -1967,7 +1967,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let opening = match opening {
                 Some(opening) => opening,
                 None => self
-                    .find_token(before, self.comments.in_range(before), "[")
+                    .find_source_token(before, "[")
                     .ok_or_else(|| self.unsupported("computed field opening boundary", node))?,
             };
             let after = Span::new(
@@ -1978,7 +1978,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ),
             );
             let closing = self
-                .find_token(after, self.comments.in_range(after), "]")
+                .find_source_token(after, "]")
                 .ok_or_else(|| self.unsupported("computed field closing boundary", node))?;
             Some(Span::new(opening, closing + 1))
         } else {
@@ -2223,7 +2223,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let gap = Span::new(key_end, gap_end);
             let token = if node.optional(ast) { "?" } else { "!" };
             let start = self
-                .find_token(gap, self.comments.in_range(gap), token)
+                .find_source_token(gap, token)
                 .ok_or_else(|| self.unsupported("class field suffix marker", node))?;
             Some((Span::new(start, start + 1), token))
         } else {
@@ -2585,7 +2585,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             first.map_or(span.end - 1, |statement| statement.span(ast).start),
         );
         let opening = self
-            .find_token(header, self.comments.in_range(header), "{")
+            .find_source_token(header, "{")
             .ok_or_else(|| self.unsupported("static block opening boundary", node))?;
         let braces = Span::new(opening, span.end);
         let mut whole = false;

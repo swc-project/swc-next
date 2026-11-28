@@ -448,7 +448,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .map(|keyword| {
                     let position = if is_static {
                         let gap = Span::new(prefix_end, key_span.start);
-                        self.find_token(gap, self.comments.in_range(gap), keyword)
+                        self.find_source_token(gap, keyword)
                             .ok_or_else(|| self.unsupported("method keyword boundary", key))?
                     } else {
                         start
@@ -466,7 +466,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else if generator {
             let gap = Span::new(keyword_end, key_span.start);
             Some(
-                self.find_token(gap, self.comments.in_range(gap), "*")
+                self.find_source_token(gap, "*")
                     .ok_or_else(|| self.unsupported("method generator boundary", key))?,
             )
         } else {
@@ -478,12 +478,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let opening = match prepared_opening {
                 Some(opening) => opening,
                 None => self
-                    .find_token(before, self.comments.in_range(before), "[")
+                    .find_source_token(before, "[")
                     .ok_or_else(|| self.unsupported("computed method opening boundary", key))?,
             };
             let after = Span::new(key_span.end, header_start);
             let closing = self
-                .find_token(after, self.comments.in_range(after), "]")
+                .find_source_token(after, "]")
                 .ok_or_else(|| self.unsupported("computed method closing boundary", key))?;
             Some(Span::new(opening, closing + 1))
         } else {
