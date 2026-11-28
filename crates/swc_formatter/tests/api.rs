@@ -706,6 +706,24 @@ fn restricted_operand_comments() {
         output,
         "function* f() {\n  yield* // @ts-ignore\n  tag // prettier-ignore\n`q`\n}\n"
     );
+
+    let output = check("function f() { return (get() // tail\n) /* lookup */ .name; }");
+    assert_eq!(
+        output,
+        "function f() {\n  return (\n    get() // tail\n      /* lookup */\n      .name\n  )\n}\n"
+    );
+
+    let output = check("function f() { throw (x // tail\n) // lookup\n.name; }");
+    assert_eq!(
+        output,
+        "function f() {\n  throw (\n    x // tail\n      // lookup\n      .name\n  )\n}\n"
+    );
+
+    let output = check("function f() { return (x /* tail */) /* lookup */ .name; }");
+    assert_eq!(
+        output,
+        "function f() {\n  return x /* tail */ /* lookup */.name\n}\n"
+    );
 }
 
 #[test]

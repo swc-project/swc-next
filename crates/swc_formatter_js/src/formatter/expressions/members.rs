@@ -723,6 +723,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &comments[..if move_lines { comments.len() } else { split }]
     }
 
+    /// Measure the emitted packet after receiver parentheses and punctuation are removed.
+    pub(in crate::formatter) fn member_lookup_starts_line(
+        &self,
+        mut previous_end: u32,
+        comments: &[Comment],
+    ) -> bool {
+        comments.iter().any(|comment| {
+            let starts_line = self.line_breaks(previous_end, comment.span.start) != 0;
+            previous_end = comment.span.end;
+            starts_line
+        })
+    }
+
     pub(super) fn prepare_member_boundary(
         &self,
         member: &SourceMember,
@@ -735,15 +748,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let gap = Span::new(source_end, member.property_span.start);
         let comments = self.member_gap_comments(gap);
         let before = self.member_lookup_comments(comments, gap, operator.start, computed);
-        // Ownership follows the emitted packet's gaps after punctuation and
-        // receiver parentheses have been removed, rather than native line starts.
-        let mut previous_end = source_end;
-        let owns_lookup_comments = !computed
-            && before.iter().any(|comment| {
-                let starts_line = self.line_breaks(previous_end, comment.span.start) != 0;
-                previous_end = comment.span.end;
-                starts_line
-            });
+        let owns_lookup_comments = !computed && self.member_lookup_starts_line(source_end, before);
         let after = &comments[before.len()..];
         let has_boundary_comments = match &member.punctuation {
             MemberPunctuation::Computed { brackets, .. } => comments

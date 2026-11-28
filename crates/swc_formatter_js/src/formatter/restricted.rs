@@ -533,29 +533,46 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     child
                 }
                 ExprData::MemberExpression(member) => {
-                    if matches!(grammar, RestrictedGrammar::ReturnOrThrow)
-                        && !member.computed(self.ast)
-                    {
-                        let gap = Span::new(
-                            member.object(self.ast).span(self.ast).end,
-                            member.property(self.ast).span(self.ast).start,
-                        );
-                        let comments = comments.lookup(gap);
-                        let token = if member.optional(self.ast) { "?." } else { "." };
-                        let Some(operator) = self.find_token(gap, comments, token) else {
-                            return Err(self.unsupported("member operator boundary", member));
-                        };
-                        let lookup = self.member_lookup_comments(comments, gap, operator, false);
-                        requires_envelope |= lookup.iter().any(|comment| {
-                            self.source_line_breaks(comment.span.start, comment.span.end) != 0
-                                || self.source_position_starts_line(comment.span.start)
-                        });
-                    }
                     let Some((child, child_context)) =
                         self.expression_head_operand(data, context)?
                     else {
                         break;
                     };
+                    if matches!(grammar, RestrictedGrammar::ReturnOrThrow)
+                        && !member.computed(self.ast)
+                    {
+                        let receiver_end = child.span(self.ast).end;
+                        let tail_start = if let ExprData::ParenthesizedExpression(pair) =
+                            self.ast.expr_data(child)
+                            && let Some((inner, _)) =
+                                self.source_parentheses_head_operand(pair, child_context)
+                        {
+                            inner.span(self.ast).end
+                        } else {
+                            receiver_end
+                        };
+                        let property_start = member.property(self.ast).span(self.ast).start;
+                        let comments = comments.lookup(Span::new(tail_start, property_start));
+                        // Only a comment inside the released pair extends the lookup packet.
+                        let source_end = if comments
+                            .first()
+                            .is_some_and(|c| c.span.start < receiver_end)
+                        {
+                            tail_start
+                        } else {
+                            receiver_end
+                        };
+                        let gap = Span::new(source_end, property_start);
+                        let token = if member.optional(self.ast) { "?." } else { "." };
+                        let Some(operator) = self.find_token(gap, comments, token) else {
+                            return Err(self.unsupported("member operator boundary", member));
+                        };
+                        let lookup = self.member_lookup_comments(comments, gap, operator, false);
+                        requires_envelope |= self.member_lookup_starts_line(source_end, lookup)
+                            || lookup.iter().any(|comment| {
+                                self.source_line_breaks(comment.span.start, comment.span.end) != 0
+                            });
+                    }
                     context = child_context;
                     child
                 }
