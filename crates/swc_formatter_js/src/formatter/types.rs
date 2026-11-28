@@ -3837,7 +3837,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
         if node.source_owner == Some(node.node) {
-            self.format_verbatim(node.node.span(self.ast), writer)?;
+            let span = node.node.span(self.ast);
+            self.format_verbatim_with_comments(span, self.source_comments_in_range(span), writer)?;
             return Ok(TypeOutput::copied(node.node));
         }
         let keyword = match node.data {
@@ -5837,7 +5838,7 @@ mod tests {
     use super::*;
     use crate::formatter::with_first_expression;
 
-    fn with_asserted_type<T>(
+    pub(super) fn with_asserted_type<T>(
         source: &str,
         check: impl FnOnce(&mut Formatter<'_, '_>, TsType) -> T,
     ) -> T {
@@ -5875,7 +5876,7 @@ mod tests {
         formatter.prepare_type_parentheses(pair, None, None, TypeContext::Root)
     }
 
-    fn check_each_claim<T: PartialEq + std::fmt::Debug>(
+    pub(super) fn check_each_claim<T: PartialEq + std::fmt::Debug>(
         formatter: &mut Formatter<'_, '_>,
         decision: impl Fn(&Formatter<'_, '_>) -> T,
     ) -> T {
