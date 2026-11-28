@@ -37,11 +37,11 @@ enum TemplateTagGap<'ast> {
     Formatted(CommentBoundary<'ast>),
 }
 
-impl<'ast> TemplateTagHead<'ast> {
-    fn context(&self, outer: ExpressionContext<'ast>) -> ExpressionContext<'ast> {
-        outer.type_operand(
+impl ExpressionContext<'_> {
+    fn template_tag(self, mode: ContentMode) -> Self {
+        self.type_operand(
             ExpressionPosition::TemplateTag,
-            self.tag_mode,
+            mode,
             TailOwner::ParentOperation,
         )
     }
@@ -316,15 +316,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !self.has_suppression || context.content_mode == ContentMode::Verbatim {
             return Ok((
                 node.tag(self.ast),
-                context.type_operand(
-                    ExpressionPosition::TemplateTag,
-                    context.content_mode,
-                    TailOwner::ParentOperation,
-                ),
+                context.template_tag(context.content_mode),
             ));
         }
         let head = self.prepare_template_tag(node)?;
-        Ok((head.tag, head.context(context)))
+        Ok((head.tag, context.template_tag(head.tag_mode)))
     }
 
     pub(super) fn format_tagged_template(
@@ -334,7 +330,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         let head = self.prepare_template_tag(node)?;
-        let tail = self.format_expression(head.tag, head.context(context), writer)?;
+        let tail = self.format_expression(head.tag, context.template_tag(head.tag_mode), writer)?;
         if let Some(types) = head.types {
             self.format_expression_type_arguments(types, tail, writer)?;
         } else {

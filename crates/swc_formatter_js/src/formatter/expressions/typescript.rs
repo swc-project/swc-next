@@ -238,6 +238,14 @@ struct TypeOperatorRun<'a> {
 }
 
 impl<'ast> ExpressionContext<'ast> {
+    pub(super) fn instantiation_operand(self, mode: ContentMode) -> Self {
+        self.type_operand(
+            ExpressionPosition::InstantiationOperand,
+            mode,
+            TailOwner::ParentOperation,
+        )
+    }
+
     fn type_binary_operand(self, mode: ContentMode) -> Self {
         self.type_operand(
             ExpressionPosition::TypeBinaryOperand,
@@ -538,11 +546,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )?;
         let tail = self.format_expression(
             expression,
-            context.type_operand(
-                ExpressionPosition::InstantiationOperand,
-                arguments.callee_mode,
-                TailOwner::ParentOperation,
-            ),
+            context.instantiation_operand(arguments.callee_mode),
             writer,
         )?;
         self.format_expression_type_arguments(arguments, tail, writer)?;

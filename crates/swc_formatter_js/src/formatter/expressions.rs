@@ -123,6 +123,22 @@ pub(super) enum ExpressionPosition {
     },
 }
 
+impl ExpressionPosition {
+    fn is_operation_head_operand(self) -> bool {
+        matches!(
+            self,
+            Self::BinaryOperand {
+                side: OperandSide::Left,
+                ..
+            } | Self::ConditionalTest
+                | Self::TypeBinaryOperand
+                | Self::NonNullOperand
+                | Self::TemplateTag
+                | Self::InstantiationOperand
+        )
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum StringStatement {
     Parenthesized,
@@ -1039,12 +1055,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let data = match self.ast.expr_data(expression) {
                 ExprData::ParenthesizedExpression(pair)
                     if context.is_call_or_member_receiver()
-                        || matches!(
-                            context.position,
-                            ExpressionPosition::ConditionalTest
-                                | ExpressionPosition::NonNullOperand
-                                | ExpressionPosition::TypeBinaryOperand
-                        ) =>
+                        || context.position.is_operation_head_operand() =>
                 {
                     let Some((inner, mode)) = self.source_parentheses_head_operand(pair, context)
                     else {
@@ -1175,20 +1186,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 ExprData::TsInstantiationExpression(node) => {
                     let expression = node.expression(self.ast);
-                    let mut child_context = context.type_operand(
-                        ExpressionPosition::InstantiationOperand,
-                        context.content_mode,
-                        context.tail_owner,
-                    );
-                    if self.has_suppression {
-                        let arguments = self.prepare_expression_type_arguments(
+                    let mode = if self.has_suppression {
+                        self.prepare_expression_type_arguments(
                             expression,
                             node.type_arguments(self.ast),
                             AccessKind::Ordinary,
-                        )?;
-                        child_context.content_mode = arguments.callee_mode;
-                    }
-                    (expression, child_context)
+                        )?
+                        .callee_mode
+                    } else {
+                        context.content_mode
+                    };
+                    (expression, context.instantiation_operand(mode))
                 }
                 ExprData::ChainExpression(chain) => (chain.expression(self.ast), context),
                 ExprData::ConditionalExpression(conditional) => {

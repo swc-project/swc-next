@@ -6386,12 +6386,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 side: super::binary::OperandSide::Left,
             } => super::binary::BinaryLike::from_data(self.ast.expr_data(expression), self.ast)
                 .is_none_or(|child| !operator.flattens(child.operator)),
-            ExpressionPosition::ConditionalTest
-            | ExpressionPosition::TypeBinaryOperand
-            | ExpressionPosition::NonNullOperand
-            | ExpressionPosition::InstantiationOperand
-            | ExpressionPosition::TemplateTag => true,
-            _ => false,
+            _ => position.is_operation_head_operand(),
         }
     }
 }
