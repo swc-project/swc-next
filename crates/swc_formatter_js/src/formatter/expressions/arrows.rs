@@ -576,7 +576,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let head_comments = match body {
             PreparedArrowBody::FunctionBody(_) => leading,
             PreparedArrowBody::Expression { .. } => {
-                self.comments.in_range(Span::new(operator + 2, head_end))
+                self.source_comments_in_range(Span::new(operator + 2, head_end))
             }
         };
         let released_opening = match &body {
@@ -822,7 +822,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         source.opening.write_guard(context.expression_start, writer);
-        self.format_verbatim(source.span, writer)
+        self.format_verbatim_with_comments(
+            source.span,
+            self.source_comments_in_range(source.span),
+            writer,
+        )
     }
 
     fn arrow_chain_child(
@@ -840,7 +844,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(None);
         };
         let start = arrow.span(self.ast).start;
-        let leading = self.comments.in_range(Span::new(body.operator + 2, start));
+        let leading = self.source_comments_in_range(Span::new(body.operator + 2, start));
         if body.mode != ContentMode::Formatted
             || !self
                 .comment_binding(leading, Span::new(body.operator + 2, start), None)
@@ -1159,9 +1163,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             },
         );
-        self.comments.claim(child.leading)?;
+        let pending = self.comments.pending_suffix(child.leading);
+        self.comments.claim(pending)?;
         self.format_comment_run(
-            child.leading,
+            pending,
             CommentRunLayout::GroupedLeading(child.start),
             writer,
         )
@@ -1260,8 +1265,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             Ok::<_, FormatError>(())
         })?;
-        self.comments.claim(before)?;
-        self.format_comment_run(before, CommentRunLayout::SourceAfter(signature_end), writer)?;
+        let pending = self.comments.pending_suffix(before);
+        self.comments.claim(pending)?;
+        self.format_comment_run(
+            pending,
+            CommentRunLayout::SourceAfter(signature_end),
+            writer,
+        )?;
         let before_end = before
             .last()
             .map_or(signature_end, |comment| comment.span.end);
@@ -1434,6 +1444,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             });
         let write_exterior_head =
             |formatter: &mut Self, writer: &mut Writer<'ast>| -> Result<_, FormatError> {
+                let leading = formatter.comments.pending_suffix(leading);
                 formatter.comments.claim(leading)?;
                 if matches!(block_head_line, Some(LineConstraint::NewLine(_))) {
                     // The exterior packet keeps its line even if the expression's
@@ -1666,6 +1677,54 @@ mod tests {
         check_curried_tail("x => (item\n/* close */);", true, true);
 
         check_curried_tail("x => (item /* inline */);", false, false);
+    }
+
+    fn check_chain_head(source: &str) {
+        with_first_expression(source, |formatter, expression| {
+            let ast = formatter.ast;
+            let super::ExprData::ArrowFunctionExpression(arrow) = ast.expr_data(expression) else {
+                panic!("expected an arrow");
+            };
+            let comments = ast.comments();
+            let prepared = |f: &super::Formatter<'_, '_>| {
+                let super::SourceArrow::Formatted(head) = f.source_arrow(arrow).unwrap() else {
+                    panic!("expected a formatted arrow");
+                };
+                let source = f.source_formatted_arrow(head, None).unwrap();
+                (
+                    source.body.body_starts_line,
+                    source.next.map(|link| link.leading.len()),
+                )
+            };
+            let expected = prepared(formatter);
+            for claimed in 0..=comments.len() {
+                let mut f = super::Formatter::new(ast, formatter.options, formatter.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                assert_eq!(prepared(&f), expected);
+                let mut writer = super::Writer::new(f.allocator);
+                let context = ExpressionContext::at(ExpressionPosition::Nested);
+                let tail = f
+                    .format_expression(expression, context, &mut writer)
+                    .unwrap();
+                f.format_expression_tail(tail, &mut writer).unwrap();
+                let output = writer.finish().print(f.options.into());
+                for (i, comment) in comments.iter().enumerate() {
+                    assert_eq!(
+                        output.matches(f.source(comment.span)).count(),
+                        usize::from(i >= claimed)
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn curried_body_heads() {
+        check_chain_head("x /* signature */ => // body\ny => y;");
+
+        check_chain_head("x => (// inner\ny => y);");
+
+        check_chain_head("x => /* prettier-ignore */ (y  =>  y);");
     }
 
     #[test]
