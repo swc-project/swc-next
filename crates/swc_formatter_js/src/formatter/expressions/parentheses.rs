@@ -738,9 +738,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         position: ExpressionPosition,
     ) -> ExprData {
         match self.ast.expr_data(expression) {
-            ExprData::ParenthesizedExpression(_) => {
-                self.expression_content_for_position(expression, position)
-                    .data
+            ExprData::ParenthesizedExpression(pair) => {
+                self.parenthesized_content_for_position(pair, position).data
             }
             data => data,
         }
@@ -751,20 +750,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         expression: Expr,
         position: ExpressionPosition,
     ) -> ExpressionContent {
-        let data = self.ast.expr_data(expression);
-        if !matches!(data, ExprData::ParenthesizedExpression(_)) {
-            return ExpressionContent {
+        match self.ast.expr_data(expression) {
+            ExprData::ParenthesizedExpression(pair) => {
+                self.parenthesized_content_for_position(pair, position)
+            }
+            data => ExpressionContent {
                 expression,
                 data,
                 parentheses: None,
-            };
+            },
         }
+    }
+
+    pub(super) fn parenthesized_content_for_position(
+        &self,
+        pair: ParenthesizedExpression,
+        position: ExpressionPosition,
+    ) -> ExpressionContent {
+        let expression = Expr::ParenthesizedExpression(pair);
         let statement = if matches!(position, ExpressionPosition::Statement(_))
             && !self.diagnostic_lines.is_empty()
         {
             // Inspect the transparent source chain once. Every wrapper below still
             // resolves its own cast, comment, grammar and suppression boundaries.
-            let mut destination = expression;
+            let mut destination = pair.expression(self.ast);
             while let ExprData::ParenthesizedExpression(pair) = self.ast.expr_data(destination) {
                 destination = pair.expression(self.ast);
             }
@@ -3678,31 +3687,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             );
         }
 
-        let binary = super::binary::BinaryLike::from_data(data, self.ast);
-        if context.expression_start == ExpressionStart::StatementPending {
-            let mut asi_guard = parenthesize || self.formatted_head_needs_asi_guard(data);
-            if let Some(binary) = binary {
-                asi_guard |= self.expression_needs_parentheses(
-                    self.expression_data(binary.left),
-                    ExpressionPosition::BinaryOperand {
-                        operator: binary.operator,
-                        side: super::binary::OperandSide::Left,
-                    },
-                    ContentMode::Formatted,
-                ) == Some(true);
+        let write_guard = match context.expression_start {
+            ExpressionStart::StatementPending => {
+                parenthesize || self.formatted_head_needs_asi_guard(data)
             }
-            if asi_guard {
-                context.expression_start = ExpressionStart::StatementGuard;
+            ExpressionStart::StatementGuard => {
+                parenthesize
+                    || !matches!(
+                        data,
+                        ExprData::BinaryExpression(_)
+                            | ExprData::LogicalExpression(_)
+                            | ExprData::ConditionalExpression(_)
+                    )
             }
-        }
-        let conditional = matches!(data, ExprData::ConditionalExpression(_));
-        if context.expression_start == ExpressionStart::StatementGuard
-            && (binary.is_none() && !conditional || parenthesize)
-        {
+            _ => false,
+        };
+        if write_guard {
             writer.text(";");
             context.expression_start = ExpressionStart::None;
         }
-        if let Some(binary) = binary {
+        if let Some(binary) = super::binary::BinaryLike::from_data(data, self.ast) {
             let _scope = self.recursion_scope(expression)?;
             if parenthesize && Self::binary_grammar_pair_owns_indent(context.position) {
                 return writer.group(false, |writer| {

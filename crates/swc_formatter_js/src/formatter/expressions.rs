@@ -959,20 +959,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
         parenthesized: bool,
     ) -> bool {
-        let data = self.ast.expr_data(expression);
-        if parenthesized
-            || context.is_verbatim_statement_string(data)
-            || matches!(
-                data,
-                ExprData::TsTypeAssertion(_) | ExprData::JsxElement(_) | ExprData::JsxFragment(_)
-            )
-        {
+        if parenthesized || context.is_verbatim_statement_string(self.ast.expr_data(expression)) {
             return true;
         }
-        let source = self.source(expression.span(self.ast));
-        let prefix_update = matches!(data, ExprData::UpdateExpression(node) if node.prefix(self.ast))
-            && (source.starts_with("++") || source.starts_with("--"));
-        !prefix_update && source.starts_with(['(', '[', '/', '+', '-', '`'])
+        // A copied operand may be a whole chain. Its first token can belong to a child.
+        match self.source(expression.span(self.ast)).as_bytes() {
+            [b'+', b'+', ..] | [b'-', b'-', ..] => false,
+            [b'(' | b'[' | b'/' | b'+' | b'-' | b'`' | b'<', ..] => true,
+            _ => false,
+        }
     }
 
     pub(super) fn expression_needs_asi_guard(
@@ -986,7 +981,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return Ok(self.verbatim_head_needs_asi_guard(
                     expression,
                     context,
-                    self.expression_is_parenthesized(data, context),
+                    self.verbatim_expression_is_parenthesized(data, context),
                 ));
             }
             let data = self.expression_data_for_position(expression, context.position);
@@ -999,7 +994,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 return Ok(true);
             }
-            if let Some((child, child_context)) = self.expression_head_operand(data, context)? {
+            let operand = if let Some(binary) = BinaryLike::from_data(data, self.ast) {
+                Some(self.binary_statement_head_operand(binary, context)?)
+            } else {
+                self.expression_head_operand(data, context)?
+            };
+            if let Some((child, child_context)) = operand {
                 expression = child;
                 context = child_context;
                 continue;
@@ -1729,6 +1729,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    fn verbatim_expression_is_parenthesized(
+        &self,
+        data: ExprData,
+        context: ExpressionContext<'ast>,
+    ) -> bool {
+        self.expression_is_parenthesized(data, context)
+            || context.parentheses_owner == ParenthesesOwner::Expression
+                && context.expression_start.is_statement()
+                && self.expression_has_declaration_head(data, ContentMode::Verbatim)
+            || context.jsx_field_initializer
+                && matches!(data, ExprData::JsxElement(_) | ExprData::JsxFragment(_))
+            || matches!(context.expression_head, ExpressionHead::Iteration(_))
+    }
+
     fn prepare_verbatim_expression(
         &self,
         expression: Expr,
@@ -1736,13 +1750,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<PreparedVerbatimExpression, FormatError> {
         let data = self.ast.expr_data(expression);
         let span = expression.span(self.ast);
-        let parenthesize = self.expression_is_parenthesized(data, context)
-            || context.parentheses_owner == ParenthesesOwner::Expression
-                && context.expression_start.is_statement()
-                && self.expression_has_declaration_head(data, ContentMode::Verbatim)
-            || context.jsx_field_initializer
-                && matches!(data, ExprData::JsxElement(_) | ExprData::JsxFragment(_))
-            || matches!(context.expression_head, ExpressionHead::Iteration(_));
+        let parenthesize = self.verbatim_expression_is_parenthesized(data, context);
         let grammar_barrier = if matches!(
             data,
             ExprData::TsTypeAssertion(_)
