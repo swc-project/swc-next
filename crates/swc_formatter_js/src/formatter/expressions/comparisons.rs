@@ -2,7 +2,7 @@
 
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionBodyData, Ast, BinaryExpression, BinaryOperator,
-    CommentKind, Expr, ExprData, GetSpan, Span, UnaryOperator,
+    CommentKind, Expr, ExprData, GetSpan, MemberExpression, PropertyKeyData, Span, UnaryOperator,
 };
 
 use swc_next_ecma_parser::{TokenReader, TokenTag};
@@ -238,29 +238,40 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     // Ordinary calls and arithmetic already rule out a speculative type list.
     fn comparison_type_spelling(&self, mut expression: Expr) -> bool {
         let ast = self.ast;
+        // A type query takes a qualified name, while an import type takes a type argument.
+        let mut type_query = false;
         loop {
             match self.expression_data(expression) {
                 ExprData::IdentifierReference(_)
                 | ExprData::ThisExpression(_)
-                | ExprData::NumericLiteral(_)
-                | ExprData::BigIntLiteral(_)
+                | ExprData::Super(_)
                 | ExprData::BooleanLiteral(_)
-                | ExprData::StringLiteral(_)
                 | ExprData::NullLiteral(_)
-                | ExprData::TemplateLiteral(_)
                 | ExprData::ArrayExpression(_)
-                | ExprData::ObjectExpression(_)
                 | ExprData::TsInstantiationExpression(_) => return true,
-                ExprData::BinaryExpression(binary) => {
+                ExprData::NumericLiteral(_)
+                | ExprData::BigIntLiteral(_)
+                | ExprData::StringLiteral(_)
+                | ExprData::TemplateLiteral(_)
+                | ExprData::ObjectExpression(_) => return !type_query,
+                ExprData::BinaryExpression(binary) if !type_query => {
                     return matches!(
                         binary.operator(ast),
                         BinaryOperator::BitwiseAnd | BinaryOperator::BitwiseOr
                     );
                 }
-                ExprData::MemberExpression(member) if !member.optional(ast) => {
+                ExprData::MemberExpression(member)
+                    if self.comparison_type_access(member, type_query) =>
+                {
                     expression = member.object(ast);
                 }
-                ExprData::ArrowFunctionExpression(arrow) => {
+                ExprData::ImportExpression(import) => {
+                    type_query = false;
+                    expression = import.source(ast);
+                }
+                // TypeScript also reads JSDoc non-null types in speculative type arguments.
+                ExprData::TsNonNullExpression(node) => expression = node.expression(ast),
+                ExprData::ArrowFunctionExpression(arrow) if !type_query => {
                     let ArrowFunctionBodyData::Expr(body) =
                         ast.arrow_function_body_data(arrow.body(ast))
                     else {
@@ -268,16 +279,48 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     };
                     expression = body;
                 }
-                ExprData::UnaryExpression(unary)
-                    if unary.operator(ast) == UnaryOperator::Negate =>
-                {
-                    return matches!(
-                        self.expression_data(unary.argument(ast)),
-                        ExprData::NumericLiteral(_) | ExprData::BigIntLiteral(_)
-                    );
+                ExprData::UnaryExpression(unary) if !type_query => {
+                    expression = unary.argument(ast);
+                    match unary.operator(ast) {
+                        UnaryOperator::Typeof => type_query = true,
+                        UnaryOperator::LogicalNot => {}
+                        UnaryOperator::Negate => {
+                            return matches!(
+                                self.expression_data(expression),
+                                ExprData::NumericLiteral(_) | ExprData::BigIntLiteral(_)
+                            );
+                        }
+                        _ => return false,
+                    }
                 }
                 _ => return false,
             }
+        }
+    }
+
+    fn comparison_type_access(&self, member: MemberExpression, type_query: bool) -> bool {
+        let ast = self.ast;
+        if member.optional(ast) {
+            return false;
+        }
+        if member.computed(ast) {
+            let PropertyKeyData::Expr(index) = ast.property_key_data(member.property(ast)) else {
+                return false;
+            };
+            // A runtime invocation cannot be the index of an indexed-access type.
+            return !matches!(
+                self.expression_data(index),
+                ExprData::CallExpression(_)
+                    | ExprData::NewExpression(_)
+                    | ExprData::ChainExpression(_)
+            );
+        }
+        // A dot continues a qualified name, before any type-level suffix.
+        match self.expression_data(member.object(ast)) {
+            ExprData::MemberExpression(prefix) => !prefix.computed(ast),
+            ExprData::TsNonNullExpression(_) => false,
+            ExprData::ThisExpression(_) => type_query,
+            _ => true,
         }
     }
 

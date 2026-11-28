@@ -614,6 +614,28 @@ fn comparison_arguments() {
     let output = format_ts_as_needed("send((a < b), c > value // prettier-ignore\n);");
     assert!(!output.contains("(a < b)"));
 
+    let output = format_ts_as_needed("send((a < b), typeof value > (x => x)(n));");
+    assert!(output.contains("(a < b), typeof value >"));
+
+    let output =
+        format_ts_as_needed("const terms = [(a < typeof entry.name), c > /rx/.test(value)];");
+    assert!(output.contains("(a < typeof entry.name), c >"));
+
+    let output = format_ts_as_needed("send((a < flag!), c > `raw`);");
+    assert!(output.contains("(a < flag!),"));
+
+    let output = format_ts_as_needed("send((a < b), !flag > `raw`);");
+    assert!(output.contains("(a < b), !flag >"));
+
+    let output = format_ts_as_needed("send((a < b), typeof item[Key] > (x => x)(n));");
+    assert!(output.contains("(a < b),"));
+
+    let output = format_ts_as_needed("send((a < b), typeof item[key()] > (x => x)(n));");
+    assert!(output.starts_with("send(a < b,"));
+
+    let output = format_ts_as_needed("send((a < b), typeof lookup() > (x => x)(n));");
+    assert!(output.starts_with("send(a < b,"));
+
     let output = format_ts_as_needed("send((a < b), c > config.limit);");
     assert_eq!(output, "send(a < b, c > config.limit)\n");
 }
