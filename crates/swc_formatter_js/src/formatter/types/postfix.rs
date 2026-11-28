@@ -1,8 +1,9 @@
 //! Type postfix delimiters and prefix operands retain their actual owners.
 
 use swc_next_ecma_ast::{
-    GetSpan, Span, TsArrayType, TsIndexedAccessType, TsJsDocNonNullableType, TsJsDocNullableType,
-    TsType, TsTypeData, TsTypeOperator, TsTypeOperatorKind, TsTypeQuery, TsTypeQueryExprNameData,
+    Comment, GetSpan, Span, TsArrayType, TsIndexedAccessType, TsJsDocNonNullableType,
+    TsJsDocNullableType, TsType, TsTypeData, TsTypeOperator, TsTypeOperatorKind, TsTypeQuery,
+    TsTypeQueryExprNameData,
 };
 
 use super::compound::{PendingTypeHead, PreparedTypeContent};
@@ -16,14 +17,27 @@ use crate::formatter::diagnostics::FlatSeparator;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{FormatError, document::Writer};
 
-enum TypePrefixLayout<'ast> {
-    Source(Span),
-    Formatted(CommentBoundary<'ast>),
+pub(super) enum TypePrefix<'ast> {
+    Source {
+        gap: Span,
+        comments: &'ast [Comment],
+    },
+    Formatted(Span),
 }
 
-pub(super) struct TypePrefix<'ast> {
-    pub(super) mode: ContentMode,
-    layout: TypePrefixLayout<'ast>,
+impl TypePrefix<'_> {
+    pub(super) fn mode(&self) -> ContentMode {
+        match self {
+            Self::Source { .. } => ContentMode::Verbatim,
+            Self::Formatted(_) => ContentMode::Formatted,
+        }
+    }
+
+    pub(super) fn select_operand(&self, formatter: &Formatter<'_, '_>, operand: &mut PreparedType) {
+        if let Self::Source { gap, comments } = self {
+            formatter.select_type_head_comments(operand, comments, gap.end);
+        }
+    }
 }
 
 struct TypeBrackets {
@@ -179,7 +193,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let (before, after) = comments.split_at(split);
         let mut object_mode = self.content_mode(before);
         let suffix = self.prepare_type_prefix(Span::new(index_span.end, brackets.closing.start));
-        if suffix.mode == ContentMode::Verbatim {
+        if suffix.mode() == ContentMode::Verbatim {
             index_type.source_owner = Some(index);
         }
         if self.has_suppression && self.content_mode(after) == ContentMode::Verbatim {
@@ -400,7 +414,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let boundary = self.prepare_type_prefix(gap);
         if postfix {
-            if boundary.mode == ContentMode::Verbatim {
+            if boundary.mode() == ContentMode::Verbatim {
                 child.source_owner = Some(operand);
             }
             let tail = self.format_prepared_type_body(child, context, TypeLayout::Root, writer)?;
@@ -409,9 +423,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text(marker);
             return Ok(TypeOutput::closed());
         }
-        if boundary.mode == ContentMode::Verbatim {
-            self.select_type_head_comments(&mut child, self.comments.in_range(gap), gap.end);
-        }
+        boundary.select_operand(self, &mut child);
         writer.text(marker);
         self.format_type_prefix(boundary, FlatSeparator::Empty, writer)?;
         self.format_prepared_type_body(child, context, TypeLayout::Root, writer)
@@ -435,9 +447,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             operand.span(ast).start,
         );
         let prefix = self.prepare_type_prefix(gap);
-        if prefix.mode == ContentMode::Verbatim {
-            self.select_type_head_comments(&mut operand_type, self.comments.in_range(gap), gap.end);
-        }
+        prefix.select_operand(self, &mut operand_type);
         writer.text(keyword);
         self.format_type_prefix(prefix, FlatSeparator::Space, writer)?;
         self.format_prepared_type_body(
@@ -474,7 +484,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             ContentMode::Verbatim
         } else {
-            prefix.mode
+            prefix.mode()
         };
         writer.text("typeof");
         self.format_type_prefix(prefix, FlatSeparator::Space, writer)?;
@@ -505,14 +515,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     pub(super) fn prepare_type_prefix(&self, gap: Span) -> TypePrefix<'ast> {
-        let comments = self.comments.in_range(gap);
-        let mode = self.content_mode(comments);
-        let layout = if mode == ContentMode::Verbatim {
-            TypePrefixLayout::Source(gap)
-        } else {
-            TypePrefixLayout::Formatted(self.prepare_comment_boundary(comments, gap.start, gap.end))
-        };
-        TypePrefix { mode, layout }
+        if self.has_suppression {
+            let comments = self.source_comments_in_range(gap);
+            if self.content_mode(comments) == ContentMode::Verbatim {
+                return TypePrefix::Source { gap, comments };
+            }
+        }
+        TypePrefix::Formatted(gap)
     }
 
     // Resolve both leading runs before either claims comments from a removed pair.
@@ -524,32 +533,44 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         layout: TypeLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
-        let span = node.node.span(self.ast);
-        if node.source_owner.is_none()
-            && self
-                .comments
-                .first()
-                .is_some_and(|comment| comment.span.start < span.end)
-            && let TypePrefixLayout::Formatted(after) = &prefix.layout
-            && matches!(
-                self.comment_boundary_binding(after, span),
-                CommentBinding::Unbound
-            )
-        {
-            let leading_head = self.type_movable_head(node, context);
-            if !after.is_empty() || leading_head.is_some() {
-                return self.format_prepared_type_with_caller_head_body(
-                    node,
-                    leading_head,
-                    context,
-                    after,
-                    layout,
-                    writer,
-                );
+        match prefix {
+            TypePrefix::Source { gap, comments } => {
+                self.format_type_source_span(gap, comments, writer)?
+            }
+            TypePrefix::Formatted(gap) => {
+                let span = node.node.span(self.ast);
+                let after = self.pending_type_prefix(gap)?;
+                if node.source_owner.is_none()
+                    && self
+                        .comments
+                        .first()
+                        .is_some_and(|comment| comment.span.start < span.end)
+                    && matches!(
+                        self.comment_boundary_binding(&after, span),
+                        CommentBinding::Unbound
+                    )
+                {
+                    let leading_head = self.type_movable_head(node, context);
+                    if !after.is_empty() || leading_head.is_some() {
+                        return self.format_prepared_type_with_caller_head_body(
+                            node,
+                            leading_head,
+                            context,
+                            &after,
+                            layout,
+                            writer,
+                        );
+                    }
+                }
+                self.format_type_comment_gap(&after, FlatSeparator::Empty, writer)?;
             }
         }
-        self.format_type_prefix(prefix, FlatSeparator::Empty, writer)?;
         self.format_prepared_type_body(node, context, layout, writer)
+    }
+
+    fn pending_type_prefix(&self, gap: Span) -> Result<CommentBoundary<'ast>, FormatError> {
+        let pending = self.comments.between(gap)?;
+        Ok(self.prepare_comment_boundary(pending, gap.start, gap.end))
     }
 
     pub(super) fn format_type_prefix(
@@ -558,9 +579,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         separator: FlatSeparator,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        match prefix.layout {
-            TypePrefixLayout::Source(gap) => self.format_verbatim(gap, writer),
-            TypePrefixLayout::Formatted(boundary) => {
+        match prefix {
+            TypePrefix::Source { gap, comments } => {
+                self.format_type_source_span(gap, comments, writer)
+            }
+            TypePrefix::Formatted(gap) => {
+                let boundary = self.pending_type_prefix(gap)?;
                 self.format_type_comment_gap(&boundary, separator, writer)
             }
         }

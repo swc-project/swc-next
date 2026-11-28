@@ -20,7 +20,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             node.span(self.ast).start + 5,
             parameter.span(self.ast).start,
         ));
-        let prepared = if prefix.mode == ContentMode::Verbatim {
+        let prepared = if prefix.mode() == ContentMode::Verbatim {
             None
         } else {
             Some(self.prepare_type_parameter(parameter, TypeParameterContext::Infer)?)

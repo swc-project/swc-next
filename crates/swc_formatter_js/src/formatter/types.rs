@@ -304,7 +304,7 @@ struct PreparedTypeParentheses<'ast> {
     retained: bool,
     movable: bool,
     leading_comments: &'ast [Comment],
-    trailing: CommentBoundary<'ast>,
+    trailing_comments: &'ast [Comment],
     trailing_unbound: bool,
     source: bool,
 }
@@ -1308,11 +1308,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .write(writer, FlatSeparator::Space, Writer::space);
                 writer.text("=");
                 let (head, content) = writer.record_with_value(|writer| {
+                    let leading = self.comments.pending_suffix(parentheses.leading_comments);
                     self.format_comment_boundary_with_layout(
                         after,
                         CommentRunLayout::GroupedLeading(
-                            parentheses
-                                .leading_comments
+                            leading
                                 .first()
                                 .map_or(parentheses.child_span.start, |comment| comment.span.start),
                         ),
@@ -1321,7 +1321,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.format_movable_type_head(
                         parentheses.child,
                         &mut PendingTypeHead::new(
-                            parentheses.leading_comments,
+                            leading,
                             parentheses.child_span.start,
                             self.type_movable_head(parentheses.child, TypeContext::Root),
                         ),
@@ -2151,27 +2151,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 TsTypeData::TsParenthesizedType(parentheses) => {
                     removable_parentheses = true;
                     let child = parentheses.type_annotation(self.ast);
-                    if !self
-                        .comments
-                        .in_range(Span::new(
-                            parentheses.span(self.ast).start + 1,
-                            child.span(self.ast).start,
-                        ))
-                        .is_empty()
-                    {
+                    let comments = self.source_comments_in_range(Span::new(
+                        parentheses.span(self.ast).start + 1,
+                        child.span(self.ast).start,
+                    ));
+                    if !comments.is_empty() {
                         prefix_carrier = Some(node);
                     }
                     if matches!(
                         self.ast.ts_type_data(child),
                         TsTypeData::TsParenthesizedType(_)
-                    ) {
-                        let comments = self.comments.in_range(Span::new(
-                            parentheses.span(self.ast).start + 1,
-                            child.span(self.ast).start,
-                        ));
-                        if self.type_union_frame_has_comments(child, comments) {
-                            interior_frame = Some(child);
-                        }
+                    ) && self.type_union_frame_has_comments(child, comments)
+                    {
+                        interior_frame = Some(child);
                     }
                     node = child;
                     continue;
@@ -2186,7 +2178,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let first: TsType = self.ast.get_node_in_sub_range(first);
             let prefix = Span::new(node.span(self.ast).start, first.span(self.ast).start);
             if self
-                .find_token(prefix, self.comments.in_range(prefix), token)
+                .find_token(prefix, self.source_comments_in_range(prefix), token)
                 .is_some()
             {
                 source_barrier = Some(node);
@@ -2209,7 +2201,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             prefix: self.prepare_type_comment_tie(
                 node,
                 union,
-                self.comments.in_range(Span::new(
+                self.source_comments_in_range(Span::new(
                     source.span(self.ast).start,
                     node.span(self.ast).start,
                 )),
@@ -2704,14 +2696,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return None;
         }
-        let comments = self.comments.in_range(span);
+        let comments = self.source_comments_in_range(span);
         let packet_start = if attachment.union {
             if first_owner != Some(owner) {
                 return None;
             }
             let first = packet.first()?;
             let prefix_span = Span::new(span.start, attachment.node.span(self.ast).start);
-            let prefix = self.comments.in_range(prefix_span);
+            let prefix = self.source_comments_in_range(prefix_span);
             if !self.layout_position_starts_line(first.span.start)
                 || comments.len() != prefix.len()
                 || !matches!(
@@ -4166,12 +4158,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         child_type.source_owner = source_owner;
         child_type.source_head =
             source_head.filter(|&owner| owner != TsType::TsParenthesizedType(node));
-        let before = self
-            .comments
-            .in_range(Span::new(span.start + 1, child_span.start));
-        let after = self
-            .comments
-            .in_range(Span::new(child_span.end, span.end - 1));
+        let before = self.source_comments_in_range(Span::new(span.start + 1, child_span.start));
+        let after = self.source_comments_in_range(Span::new(child_span.end, span.end - 1));
         // Interior directives belong to the child, unless a covered delimiter
         // or an ignored/commented boundary needs the original outer frame.
         let sensitive = self.diagnostic_line_is_sensitive(span.start)
@@ -4289,10 +4277,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             retained,
             movable,
             leading_comments: before,
-            trailing: self.prepare_comment_boundary(after, child_span.end, span.end - 1),
+            trailing_comments: after,
             trailing_unbound,
             source,
         }
+    }
+
+    /// Copy the selected syntax and trivia while leaving previously emitted comments with their owner.
+    fn format_type_source_span(
+        &mut self,
+        span: Span,
+        comments: &'ast [Comment],
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        let pending = self.comments.claim_between(span)?;
+        let mut start = span.start;
+        for comment in &comments[..comments.len() - pending.len()] {
+            self.write_verbatim_source(Span::new(start, comment.span.start), writer);
+            start = comment.span.end;
+        }
+        self.write_verbatim_source(Span::new(start, span.end), writer);
+        Ok(())
     }
 
     fn format_prepared_type_parentheses(
@@ -4320,15 +4325,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             retained,
             movable,
             leading_comments,
-            trailing,
+            trailing_comments,
             trailing_unbound,
             source,
         } = parentheses;
         if matches!(context, TypeContext::ArrowReturn)
-            && !self.comments.in_range(span).is_empty()
+            && let comments = self.source_comments_in_range(span)
+            && !comments.is_empty()
             && arrow_return_pair_needs_source_syntax(child.node, self.ast)
         {
-            self.format_verbatim(span, writer)?;
+            self.format_type_source_span(span, comments, writer)?;
             return Ok(TypeOutput::closed());
         }
         if movable && !context.preserves_union_head(child.node, self.ast) {
@@ -4340,7 +4346,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     formatter.format_movable_type_head(
                         child,
                         &mut PendingTypeHead::new(
-                            leading_comments,
+                            formatter.comments.pending_suffix(leading_comments),
                             child_span.start,
                             formatter.type_movable_head(child, context),
                         ),
@@ -4359,8 +4365,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             context,
             TypeContext::UnionMember | TypeContext::IntersectionMember { .. }
         );
-        let line_tail = trailing
-            .comments()
+        let line_tail = trailing_comments
             .iter()
             .any(|comment| comment.kind == CommentKind::Line);
         let frame = context.frame(child.data, self.ast);
@@ -4386,8 +4391,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // Both the postfix suffix and the conditional keyword need the
             // preceding operand to end on the same source line.
             && !(matches!(context, TypeContext::PostfixOperand | TypeContext::ConditionalCheck)
-                && trailing
-                    .comments()
+                && trailing_comments
                     .last()
                     .is_some_and(|last| self.source_line_breaks(child_span.end, last.span.end) != 0))
             && (matches!(
@@ -4401,7 +4405,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 layout,
                 TypeLayout::ConditionalConsequent | TypeLayout::ConditionalAlternate
             ));
-        let fenced_tail = !trailing.is_empty()
+        let fenced_tail = !trailing_comments.is_empty()
             && (!matches!(
                 context,
                 TypeContext::CompoundMember
@@ -4420,12 +4424,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             line_tail && trailing_unbound && leading_comments.is_empty() && !source;
         if source || compact_tail && !formatted_line_tail {
             if source && child.source_owner == Some(child.node) {
-                self.format_verbatim(span, writer)?;
+                self.format_type_source_span(span, self.source_comments_in_range(span), writer)?;
                 return Ok(TypeOutput::closed());
             }
             return writer.group(false, |writer| {
                 writer.text("(");
-                self.format_verbatim(Span::new(span.start + 1, child_span.start), writer)?;
+                let opening = Span::new(span.start + 1, child_span.start);
+                self.format_type_source_span(opening, leading_comments, writer)?;
                 // A retained continuation pair uses the same body indentation
                 // as the generated pair on the first pass.
                 let tail = if source
@@ -4433,8 +4438,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     && leading_comments.is_empty()
                     && self.diagnostic_line_is_sensitive(span.start)
                     && self.source_line_breaks(span.start + 1, child_span.start) == 0
-                    && trailing
-                        .comments()
+                    && trailing_comments
                         .iter()
                         .all(|&comment| self.comment_semantics(comment).is_ordinary())
                 {
@@ -4455,11 +4459,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     )?
                 };
                 self.format_expression_tail(tail.pending, writer)?;
-                self.format_verbatim(Span::new(child_span.end, span.end - 1), writer)?;
+                let closing = Span::new(child_span.end, span.end - 1);
+                self.format_type_source_span(closing, trailing_comments, writer)?;
                 writer.text(")");
                 Ok(TypeOutput::closed())
             });
         }
+        let trailing = self.prepare_comment_boundary(
+            self.comments.pending_suffix(trailing_comments),
+            child_span.end,
+            span.end - 1,
+        );
         if compact_tail && formatted_line_tail {
             let gap = trailing.gap();
             return writer.group(false, |writer| {
@@ -4476,15 +4486,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Ok(TypeOutput::closed())
             });
         }
-        let leading =
-            self.prepare_comment_boundary(leading_comments, span.start + 1, child_span.start);
+        let leading = self.prepare_comment_boundary(
+            self.comments.pending_suffix(leading_comments),
+            span.start + 1,
+            child_span.start,
+        );
         if matches!(
             context,
             TypeContext::IntersectionMember {
                 line_continuation: true,
                 ..
             }
-        ) && trailing.is_empty()
+        ) && trailing_comments.is_empty()
         {
             self.format_comment_boundary_with_layout(
                 &leading,
@@ -5829,5 +5842,177 @@ fn arrow_return_pair_needs_source_syntax(mut node: TsType, ast: &Ast<'_>) -> boo
             _ => return false,
         };
         disambiguating_syntax = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::with_first_expression;
+
+    fn with_asserted_type<T>(
+        source: &str,
+        check: impl FnOnce(&mut Formatter<'_, '_>, TsType) -> T,
+    ) -> T {
+        with_first_expression(source, |formatter, expression| {
+            let ast = formatter.ast;
+            let ExprData::TsAsExpression(assertion) = ast.expr_data(expression) else {
+                panic!("expected a type assertion");
+            };
+            check(formatter, assertion.type_annotation(ast))
+        })
+    }
+
+    fn with_keyof_operand<T>(
+        source: &str,
+        check: impl FnOnce(&mut Formatter<'_, '_>, Span, TsType) -> T,
+    ) -> T {
+        with_asserted_type(source, |formatter, node| {
+            let ast = formatter.ast;
+            let TsTypeData::TsTypeOperator(operator) = ast.ts_type_data(node) else {
+                panic!("expected a type operator");
+            };
+            let operand = operator.type_annotation(ast);
+            let gap = Span::new(node.span(ast).start + 5, operand.span(ast).start);
+            check(formatter, gap, operand)
+        })
+    }
+
+    fn type_pair<'ast>(
+        formatter: &Formatter<'ast, '_>,
+        node: TsType,
+    ) -> PreparedTypeParentheses<'ast> {
+        let TsTypeData::TsParenthesizedType(pair) = formatter.ast.ts_type_data(node) else {
+            panic!("expected a parenthesized type");
+        };
+        formatter.prepare_type_parentheses(pair, None, None, TypeContext::Root)
+    }
+
+    fn check_each_claim<T: PartialEq + std::fmt::Debug>(
+        formatter: &mut Formatter<'_, '_>,
+        decision: impl Fn(&Formatter<'_, '_>) -> T,
+    ) -> T {
+        let expected = decision(formatter);
+        for comment in formatter.ast.comments() {
+            formatter
+                .comments
+                .claim(std::slice::from_ref(comment))
+                .unwrap();
+            assert_eq!(decision(formatter), expected);
+        }
+        expected
+    }
+
+    fn check_prefix(source: &str, raw_owner: Option<&str>) {
+        with_keyof_operand(source, |formatter, gap, operand| {
+            let (verbatim, owner, _) = check_each_claim(formatter, |formatter| {
+                let prefix = formatter.prepare_type_prefix(gap);
+                let mut operand = formatter.prepare_type(operand, ContentMode::Formatted);
+                prefix.select_operand(formatter, &mut operand);
+                (
+                    prefix.mode() == ContentMode::Verbatim,
+                    operand.source_owner,
+                    operand.source_head,
+                )
+            });
+            assert_eq!(verbatim, raw_owner.is_some());
+            assert_eq!(
+                owner.map(|node| formatter.source(node.span(formatter.ast))),
+                raw_owner
+            );
+        });
+    }
+
+    fn check_parentheses(source: &str, retained: bool, raw_owner: Option<&str>) {
+        with_asserted_type(source, |formatter, node| {
+            let (kept, owner, ..) = check_each_claim(formatter, |formatter| {
+                let pair = type_pair(formatter, node);
+                (
+                    pair.retained,
+                    pair.child.source_owner,
+                    pair.child.source_head,
+                    pair.source,
+                    pair.movable,
+                )
+            });
+            assert_eq!(kept, retained);
+            assert_eq!(
+                owner.map(|node| formatter.source(node.span(formatter.ast))),
+                raw_owner
+            );
+        });
+    }
+
+    #[test]
+    fn type_source_decisions() {
+        check_prefix(
+            "value as keyof /* prettier-ignore */ (A | B);",
+            Some("A | B"),
+        );
+
+        check_prefix("value as keyof /* note */ (A | B);", None);
+
+        check_prefix("value as keyof\n/* prettier-ignore */\n(A | B);", Some("A"));
+
+        check_prefix(
+            "value as keyof /* prettier-ignore */ (/* frame */ (A | B));",
+            Some("A | B"),
+        );
+
+        check_parentheses("value as (/* owner */ User);", true, None);
+
+        check_parentheses("value /* note */ as (User);", false, None);
+
+        check_parentheses(
+            "value as (/* note */ User /* prettier-ignore */);",
+            true,
+            Some("User"),
+        );
+    }
+
+    fn remaining_prefix(source: &str) -> String {
+        with_keyof_operand(source, |formatter, gap, _| {
+            let prefix = formatter.prepare_type_prefix(gap);
+            formatter.comments.take(1);
+            let mut writer = Writer::new(formatter.allocator);
+            formatter
+                .format_type_prefix(prefix, FlatSeparator::Space, &mut writer)
+                .unwrap();
+            writer.finish().print(Default::default())
+        })
+    }
+
+    fn remaining_parentheses(source: &str) -> String {
+        with_asserted_type(source, |formatter, node| {
+            let pair = type_pair(formatter, node);
+            formatter.comments.take(1);
+            let mut writer = Writer::new(formatter.allocator);
+            formatter
+                .format_prepared_type_parentheses_body(
+                    pair,
+                    TypeContext::Root,
+                    TypeLayout::Root,
+                    &mut writer,
+                )
+                .unwrap();
+            writer.finish().print(Default::default())
+        })
+    }
+
+    #[test]
+    fn type_comment_emission() {
+        let output =
+            remaining_prefix("value as keyof /* prettier-ignore */ /* still pending */ T;");
+        assert!(!output.contains("prettier-ignore"));
+        assert_eq!(output.matches("/* still pending */").count(), 1);
+
+        let output = remaining_prefix("value as keyof /* claimed */ /* still pending */ T;");
+        assert!(!output.contains("claimed"));
+        assert_eq!(output.matches("/* still pending */").count(), 1);
+
+        let output = remaining_parentheses("value as (/* claimed */ T /* prettier-ignore */);");
+        assert!(!output.contains("claimed"));
+        assert_eq!(output.matches("/* prettier-ignore */").count(), 1);
+        assert!(output.trim().starts_with('(') && output.trim().ends_with(')'));
     }
 }
