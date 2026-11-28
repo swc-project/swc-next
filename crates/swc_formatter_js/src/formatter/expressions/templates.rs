@@ -276,11 +276,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 span: gap,
                 comments,
             }
-        } else if !comments.is_empty()
-            && comments
-                .iter()
-                .all(|&comment| self.comment_semantics(comment).is_ordinary())
-        {
+        } else if self.template_comments_lead_quasi(comments) {
             // Ordinary tag-edge comments lead the quasi, including end-of-line runs.
             // https://github.com/prettier/prettier/commit/b35943fa92110ec69dafb08fb98bbe37545a35d9
             TemplateTagGap::QuasiHead {
@@ -298,6 +294,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             quasi_mode,
             gap,
         })
+    }
+
+    fn template_comments_lead_quasi(&self, comments: &[Comment]) -> bool {
+        !comments.is_empty()
+            && comments
+                .iter()
+                .all(|&comment| self.comment_semantics(comment).is_ordinary())
     }
 
     fn template_tag_gap_is_trivia(&self, gap: Span, comments: &[Comment]) -> bool {
@@ -341,20 +344,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         let head = self.prepare_template_tag(node)?;
         let tail = self.format_expression(head.tag, context.template_tag(head.tag_mode), writer)?;
+        let mut gap = head.gap;
         if let Some(types) = head.types {
             self.format_expression_type_arguments(types, tail, writer)?;
-        } else {
-            let ends_with_line_comment = tail.as_ref().is_some_and(|tail| {
-                tail.comments
-                    .last()
-                    .is_some_and(|comment| comment.kind == CommentKind::Line)
-            });
-            self.format_expression_tail(tail, writer)?;
-            if ends_with_line_comment {
-                writer.hard_line();
+        } else if let Some(tail) = tail {
+            let span = Span::new(tail.source_end, head.quasi.span(self.ast).start);
+            let comments = self.source_comments_in_range(span);
+            let ends_with_line_comment = tail
+                .comments
+                .last()
+                .is_some_and(|comment| comment.kind == CommentKind::Line);
+            if !ends_with_line_comment && self.template_comments_lead_quasi(comments) {
+                // Removing the tag's closing parenthesis joins ordinary comments
+                // on both sides of it into the quasi's leading run.
+                gap = TemplateTagGap::QuasiHead { span, comments };
+            } else {
+                self.format_expression_tail(Some(tail), writer)?;
+                if ends_with_line_comment {
+                    writer.hard_line();
+                }
             }
         }
-        match head.gap {
+        match gap {
             TemplateTagGap::Source { span, comments } => {
                 self.format_verbatim_with_comments(span, comments, writer)?;
             }
@@ -455,5 +466,27 @@ mod tests {
         check_tag("tag /* first */ /* second */ `raw`;", false, false);
 
         check_tag("tag /* @__PURE__ */ `raw`;", false, false);
+    }
+    fn format_tag_source(source: &str) -> String {
+        crate::formatter::with_first_statement(source, |formatter, _| {
+            let mut writer = Writer::new(formatter.allocator);
+            Formatter::new(formatter.ast, formatter.options, formatter.allocator)
+                .format_program(&mut writer)
+                .unwrap();
+            writer.finish().print(formatter.options.into())
+        })
+    }
+
+    #[test]
+    fn tag_parentheses() {
+        let source = "const s = (tag /* note */)`raw`;";
+        let output = format_tag_source(source);
+        assert_eq!(output, "const s = tag /* note */ `raw`;\n");
+        assert_eq!(format_tag_source(&output), output);
+
+        let source = "const s = (tag\n/* first */) /* next */ `raw`;";
+        let output = format_tag_source(source);
+        assert_eq!(output, "const s = tag /* first */ /* next */ `raw`;\n");
+        assert_eq!(format_tag_source(&output), output);
     }
 }
