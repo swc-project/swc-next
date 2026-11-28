@@ -97,7 +97,7 @@ struct TypeReferenceFrame {
 }
 
 enum TypeListPrefixLayout<'ast> {
-    Source(Span),
+    Source(Span, &'ast [Comment]),
     Formatted(CommentBoundary<'ast>),
     TrailingName(CommentBoundary<'ast>),
 }
@@ -264,7 +264,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 layout: TypeListPrefixLayout::Formatted(CommentBoundary::adjacent(gap.start)),
             };
         }
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let mut left_mode = ContentMode::Formatted;
         let mut right_mode = ContentMode::Formatted;
         if self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim {
@@ -289,7 +289,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         let layout = if left_mode == ContentMode::Verbatim || right_mode == ContentMode::Verbatim {
-            TypeListPrefixLayout::Source(gap)
+            TypeListPrefixLayout::Source(gap, comments)
         } else {
             TypeListPrefixLayout::Formatted(
                 self.prepare_comment_boundary(comments, gap.start, gap.end),
@@ -331,8 +331,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let semantics = self.comment_semantics(*comment);
         if semantics.diagnostic
             || !self
-                .comments
-                .in_range(Span::new(node.span(self.ast).start, following_start))
+                .source_comments_in_range(Span::new(node.span(self.ast).start, following_start))
                 .is_empty()
         {
             return prefix;
@@ -354,8 +353,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TypeListPrefixLayout::TrailingName(boundary) => {
                 // Claim in source order, then attach the suffix to the completed
                 // angle group so its internal breaks cannot flush this Line.
-                let (tail, ()) = writer
-                    .record_with_value(|writer| self.format_comment_boundary(boundary, writer))?;
+                let (tail, ()) = writer.record_with_value(|writer| {
+                    self.format_comment_boundary(&boundary.pending(&self.comments), writer)
+                })?;
                 Some(tail)
             }
             _ => {
@@ -376,12 +376,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         match &prefix.layout {
-            TypeListPrefixLayout::Source(gap) => self.format_verbatim(*gap, writer),
-            TypeListPrefixLayout::Formatted(boundary) => {
-                self.format_type_comment_gap(boundary, FlatSeparator::Empty, writer)
+            TypeListPrefixLayout::Source(gap, comments) => {
+                self.format_verbatim_with_comments(*gap, comments, writer)
             }
+            TypeListPrefixLayout::Formatted(boundary) => self.format_type_comment_gap(
+                &boundary.pending(&self.comments),
+                FlatSeparator::Empty,
+                writer,
+            ),
             TypeListPrefixLayout::TrailingName(boundary) => {
-                self.format_comment_boundary(boundary, writer)
+                self.format_comment_boundary(&boundary.pending(&self.comments), writer)
             }
         }
     }
@@ -667,7 +671,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         if mode == ContentMode::Verbatim {
-            return self.format_verbatim(node.span(self.ast), writer);
+            let span = node.span(self.ast);
+            return self.format_verbatim_with_comments(
+                span,
+                self.source_comments_in_range(span),
+                writer,
+            );
         }
         let ast = self.ast;
         let members = node
@@ -1949,5 +1958,66 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         first.visit_with(&mut breaks);
         !breaks.required
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::with_first_statement;
+
+    fn check_prefix(source: &str, kind: TypeListKind, left: bool, right: bool) {
+        with_first_statement(source, |formatter, _| {
+            let ast = formatter.ast;
+            let gap = Span::new(
+                (source.find("Box").unwrap() + 3) as u32,
+                source.find('<').unwrap() as u32,
+            );
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                let prefix = f.prepare_type_list_prefix(gap, kind);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let after = f.prepare_type_list_prefix(gap, kind);
+                assert_eq!(after.left_mode == ContentMode::Verbatim, left);
+                assert_eq!(after.right_mode == ContentMode::Verbatim, right);
+                let mut writer = Writer::new(f.allocator);
+                f.format_type_list_prefix(&prefix, &mut writer).unwrap();
+                let output = writer.finish().print(f.options.into());
+                for (i, comment) in comments.iter().enumerate() {
+                    assert_eq!(
+                        output.matches(f.source(comment.span)).count(),
+                        usize::from(i >= claimed)
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn type_list_prefixes() {
+        let parameters = TypeListKind::Parameters {
+            has_left_owner: true,
+        };
+        check_prefix(
+            "class Box // prettier-ignore\n<T> {}",
+            parameters,
+            true,
+            false,
+        );
+
+        check_prefix(
+            "type Result = Box /* note */ /* prettier-ignore */ <T>;",
+            TypeListKind::Arguments,
+            false,
+            true,
+        );
+
+        check_prefix(
+            "type Result = Box /* first */ /* second */ <T>;",
+            TypeListKind::Arguments,
+            false,
+            false,
+        );
     }
 }
