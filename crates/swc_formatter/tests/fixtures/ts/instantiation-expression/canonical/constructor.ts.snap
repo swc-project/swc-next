@@ -6,4 +6,4 @@ new (Ctor<T>)();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-new Ctor<T>();
+new (Ctor<T>)();

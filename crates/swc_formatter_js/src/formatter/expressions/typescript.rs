@@ -564,7 +564,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.prepare_binary_type_expression(expression, annotation, operator, &context)?;
         writer.group(false, |writer| {
             let receiver = (context.is_call_or_member_receiver()
-                || matches!(context.position, ExpressionPosition::NewCallee { .. }))
+                || matches!(context.position, ExpressionPosition::NewCallee))
                 && context.parentheses_owner == ParenthesesOwner::Expression;
             let closing = if receiver {
                 self.expression_closing_constraint(annotation.span(self.ast).end)
@@ -1812,7 +1812,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 pub(super) fn type_expression_needs_parentheses(
     data: ExprData,
     position: ExpressionPosition,
-    ast: &Ast<'_>,
 ) -> Option<bool> {
     match data {
         ExprData::TsAsExpression(_) | ExprData::TsSatisfiesExpression(_) => Some(matches!(
@@ -1828,8 +1827,8 @@ pub(super) fn type_expression_needs_parentheses(
                 | ExpressionPosition::UpdateArgument
                 | ExpressionPosition::CallCallee { .. }
                 | ExpressionPosition::TemplateTag
-                | ExpressionPosition::NewCallee { .. }
-                | ExpressionPosition::Superclass { .. }
+                | ExpressionPosition::NewCallee
+                | ExpressionPosition::Superclass
                 | ExpressionPosition::ConditionalTest
                 | ExpressionPosition::ConditionalConsequent
                 | ExpressionPosition::ConditionalAlternate
@@ -1849,8 +1848,8 @@ pub(super) fn type_expression_needs_parentheses(
                 | ExpressionPosition::UpdateArgument
                 | ExpressionPosition::CallCallee { .. }
                 | ExpressionPosition::TemplateTag
-                | ExpressionPosition::NewCallee { .. }
-                | ExpressionPosition::Superclass { .. }
+                | ExpressionPosition::NewCallee
+                | ExpressionPosition::Superclass
                 | ExpressionPosition::TypeBinaryOperand
                 | ExpressionPosition::NonNullOperand
                 | ExpressionPosition::InstantiationOperand
@@ -1870,9 +1869,7 @@ pub(super) fn type_expression_needs_parentheses(
                     side: OperandSide::Left,
                 }
         )),
-        ExprData::TsInstantiationExpression(node) => {
-            Some(instantiation::needs_parentheses(node, position, ast))
-        }
+        ExprData::TsInstantiationExpression(_) => Some(instantiation::needs_parentheses(position)),
         _ => None,
     }
 }

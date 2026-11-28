@@ -2821,7 +2821,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         | ExpressionPosition::MemberObject(_)
                         | ExpressionPosition::MemberAssignmentObject
                         | ExpressionPosition::CallCallee { .. }
-                        | ExpressionPosition::NewCallee { .. }
+                        | ExpressionPosition::NewCallee
                         | ExpressionPosition::ArrowBody
                         | ExpressionPosition::RestrictedArgument
                         | ExpressionPosition::YieldArgument
@@ -5046,7 +5046,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let tail = content(self, inner_context, array_comments.as_deref_mut(), writer)?;
             if matches!(
                 context.position,
-                ExpressionPosition::TypeBinaryOperand | ExpressionPosition::Superclass { .. }
+                ExpressionPosition::TypeBinaryOperand | ExpressionPosition::Superclass
             ) {
                 let source_end = tail.as_ref().map_or(inner_span.end, |tail| tail.source_end);
                 let tail_comments = self.comments.between(Span::new(source_end, span.end))?;
@@ -6321,7 +6321,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 context.position,
                 ExpressionPosition::TypeBinaryOperand
                     | ExpressionPosition::NonNullOperand
-                    | ExpressionPosition::Superclass { .. }
+                    | ExpressionPosition::Superclass
             )
         {
             return None;

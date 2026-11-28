@@ -1,8 +1,6 @@
 //! Parentheses at the boundary between an expression's type arguments and its parent.
 
-use swc_next_ecma_ast::{
-    Ast, BinaryOperator, Expr, ExprData, GetSpan, Span, TsInstantiationExpression,
-};
+use swc_next_ecma_ast::{BinaryOperator, ExprData, GetSpan, Span};
 
 use super::super::binary::{BinaryLike, BinaryOperatorKind, OperandSide};
 use super::super::{AccessKind, ExpressionPosition, Formatter};
@@ -192,41 +190,22 @@ pub(super) fn is_left_shift_right_operand(position: ExpressionPosition) -> bool 
     )
 }
 
-pub(super) fn needs_parentheses(
-    node: TsInstantiationExpression,
-    position: ExpressionPosition,
-    ast: &Ast<'_>,
-) -> bool {
-    match position {
+pub(super) fn needs_parentheses(position: ExpressionPosition) -> bool {
+    // An ordinary call, constructor or superclass otherwise adopts the operand's type arguments.
+    matches!(
+        position,
         ExpressionPosition::MemberObject(_)
-        | ExpressionPosition::MemberAssignmentObject
-        | ExpressionPosition::TemplateTag
-        | ExpressionPosition::NonNullOperand
-        | ExpressionPosition::InstantiationOperand => true,
-        ExpressionPosition::CallCallee {
-            access: AccessKind::Ordinary,
-            has_type_arguments,
-            ..
-        }
-        | ExpressionPosition::NewCallee { has_type_arguments }
-        | ExpressionPosition::Superclass { has_type_arguments } => {
-            has_type_arguments || has_nested_instantiation(node.expression(ast), ast)
-        }
-        _ => false,
-    }
-}
-
-// An outer call, new, or heritage may absorb the last angle list. For
-// nested instantiations that would turn two separate instantiations into one.
-fn has_nested_instantiation(mut expression: Expr, ast: &Ast<'_>) -> bool {
-    loop {
-        match ast.expr_data(expression) {
-            ExprData::ParenthesizedExpression(pair) => expression = pair.expression(ast),
-            ExprData::ChainExpression(chain) => expression = chain.expression(ast),
-            ExprData::TsInstantiationExpression(_) => return true,
-            _ => return false,
-        }
-    }
+            | ExpressionPosition::MemberAssignmentObject
+            | ExpressionPosition::TemplateTag
+            | ExpressionPosition::NonNullOperand
+            | ExpressionPosition::InstantiationOperand
+            | ExpressionPosition::CallCallee {
+                access: AccessKind::Ordinary,
+                ..
+            }
+            | ExpressionPosition::NewCallee
+            | ExpressionPosition::Superclass
+    )
 }
 
 #[cfg(test)]

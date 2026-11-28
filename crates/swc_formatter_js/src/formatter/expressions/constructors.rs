@@ -23,7 +23,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .type_arguments(self.ast)
             .map(|node| self.prepare_expression_type_arguments(callee, node, AccessKind::Ordinary))
             .transpose()?;
-        let has_type_arguments = types.is_some();
         let suffix_end = types
             .as_ref()
             .map_or(callee_span.end, |types| types.node.span(self.ast).end);
@@ -86,7 +85,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 layout: CommentRunLayout::FlatLeading(callee_span.start),
                 gap_end: None,
             },
-            ExpressionContext::at(ExpressionPosition::NewCallee { has_type_arguments })
+            ExpressionContext::at(ExpressionPosition::NewCallee)
                 .with_tail_owner(TailOwner::ParentOperation)
                 .with_member_layout(MemberLayout::Tight)
                 .with_content_mode(mode)
@@ -122,22 +121,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mut data: ExprData,
         mut mode: ContentMode,
     ) -> bool {
-        let instantiation_callee = if let ExprData::TsInstantiationExpression(node) = data {
-            let operand = node.expression(self.ast);
-            data = if mode == ContentMode::Formatted {
-                self.expression_data(operand)
-            } else {
-                self.ast.expr_data(operand)
-            };
-            // The instantiation can hide an optional chain at the callee root.
-            if matches!(data, ExprData::ChainExpression(_)) {
-                return true;
-            }
-            true
-        } else {
-            false
-        };
-
         loop {
             let receiver = match data {
                 ExprData::CallExpression(_) | ExprData::ImportExpression(_) => return true,
@@ -153,14 +136,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 ExprData::TsNonNullExpression(node) => node.expression(self.ast),
                 ExprData::MemberExpression(member) => member.object(self.ast),
-                // Keep the instantiation distinct from the constructor's own
-                // type arguments when its receiver spine contains a call.
-                ExprData::TsInstantiationExpression(node) if instantiation_callee => {
-                    node.expression(self.ast)
-                }
-                ExprData::ChainExpression(node) if instantiation_callee => {
-                    node.expression(self.ast)
-                }
                 _ => return false,
             };
             data = if mode == ContentMode::Formatted {

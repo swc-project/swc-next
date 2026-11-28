@@ -597,6 +597,23 @@ fn comparison_arguments() {
         "send((a < b), c > /* prettier-ignore */ threshold)\n"
     );
 
+    let output = format_ts_as_needed("send((a < b), c > (value) // prettier-ignore\n);");
+    assert!(output.contains("(a < b),"));
+    assert!(output.contains("c > (value), // prettier-ignore"));
+
+    let output =
+        format_ts_as_needed("const values = [(a < b), /* prettier-ignore */ c > (value)];");
+    assert!(output.contains("[(a < b), /* prettier-ignore */ c > (value)]"));
+
+    let output = format_ts_as_needed("send((a < b), c > (value) // prettier-ignore\n && y);");
+    assert!(output.contains("(a < b),"));
+
+    let output = format_ts_as_needed("send((a < b), c > (// note\nvalue + n) + y);");
+    assert!(output.contains("(a < b),"));
+
+    let output = format_ts_as_needed("send((a < b), c > value // prettier-ignore\n);");
+    assert!(!output.contains("(a < b)"));
+
     let output = format_ts_as_needed("send((a < b), c > config.limit);");
     assert_eq!(output, "send(a < b, c > config.limit)\n");
 }
@@ -656,6 +673,38 @@ fn operand_statement_boundaries() {
 
     let output = check("import alias = require;\n(fn)<T>;");
     assert_eq!(output, "import alias = require\nfn<T>\n");
+}
+
+#[test]
+fn instantiation_expression_parents() {
+    let check = format_ts_as_needed;
+
+    let output = check("// @ts-expect-error\nconst result = (foo<number>)();");
+    assert_eq!(
+        output,
+        "// @ts-expect-error\nconst result = (foo<number>)()\n"
+    );
+
+    let output = check("// @ts-expect-error\nconst result = new (Generic<number>)();");
+    assert_eq!(
+        output,
+        "// @ts-expect-error\nconst result = new (Generic<number>)()\n"
+    );
+
+    let output = check("// @ts-expect-error\nclass D<T> extends (db?.read<T>) {}");
+    assert_eq!(
+        output,
+        "// @ts-expect-error\nclass D<T> extends (db?.read<T>) {}\n"
+    );
+
+    let output = check("const result = foo<number>();");
+    assert_eq!(output, "const result = foo<number>()\n");
+
+    let output = check("const result = new Generic<number>();");
+    assert_eq!(output, "const result = new Generic<number>()\n");
+
+    let output = check("class D<T> extends db.read<T> {}");
+    assert_eq!(output, "class D<T> extends db.read<T> {}\n");
 }
 
 #[test]
