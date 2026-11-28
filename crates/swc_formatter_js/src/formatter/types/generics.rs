@@ -626,7 +626,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         if mode == ContentMode::Verbatim {
-            self.format_verbatim(node.span(self.ast), writer)?;
+            let span = node.span(self.ast);
+            self.format_verbatim_with_comments(span, self.source_comments_in_range(span), writer)?;
             return Ok(());
         }
         let ast = self.ast;
