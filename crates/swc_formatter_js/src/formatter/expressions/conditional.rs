@@ -110,17 +110,17 @@ struct JsxConditionalCastTailPair<'ast> {
     exterior_tail: Span,
 }
 
-/// Source effects are prepared before either operand is printed. Ordinary
-/// attachment waits for the preceding operand's complete pending packet.
+/// The source gap determines directive targets before either operand is printed.
+/// A preceding operand can also release comments from inside its closing pair.
 struct ConditionalBoundary<'ast> {
     operator: &'static str,
     source_range: Span,
     source_enclosed: bool,
-    comments: &'ast [Comment],
     source: Option<ConditionalSourceBoundary<'ast>>,
 }
 
 struct ConditionalSourceBoundary<'ast> {
+    comments: &'ast [Comment],
     operator_start: u32,
     binding: CommentBinding,
     previous_mode: ContentMode,
@@ -598,19 +598,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         operator: &'static str,
     ) -> Result<ConditionalBoundary<'ast>, FormatError> {
         let span = Span::new(previous.source_end, next.source_start);
-        let comments = self.comments.in_range(span);
+        let comments = self.source_comments_in_range(span);
+        let boundary = ConditionalBoundary {
+            operator,
+            source_range: span,
+            source_enclosed: matches!(
+                self.ast.expr_data(previous.original),
+                ExprData::ParenthesizedExpression(_)
+            ),
+            source: None,
+        };
         let sensitive = self.diagnostic_range_is_sensitive(span);
         if comments.is_empty() && !sensitive {
-            return Ok(ConditionalBoundary {
-                operator,
-                source_range: span,
-                source_enclosed: matches!(
-                    self.ast.expr_data(previous.original),
-                    ExprData::ParenthesizedExpression(_)
-                ),
-                comments,
-                source: None,
-            });
+            return Ok(boundary);
         }
         let Some(operator_start) = self.find_token(span, comments, operator) else {
             return Err(FormatError::unsupported(
@@ -632,15 +632,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 next.source_start,
             )
         });
-        let (trailing, leading) = match &suppression {
-            Some(suppression) => (suppression.previous, suppression.following),
-            None => self.split_separator_comments(
-                comments,
-                before_count,
-                previous.source_end,
-                Some(next.source_start),
-            ),
-        };
         let previous_binding = self.comment_run_binding(before.iter().copied(), |comment| {
             let semantics = self.comment_semantics(comment);
             if semantics.is_ordinary() || semantics.suppression {
@@ -702,6 +693,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let previous_end = before.last().map_or(span.start, |comment| comment.span.end);
         let next_start = after.first().map_or(span.end, |comment| comment.span.start);
+        let trailing = suppression.as_ref().map_or(&[][..], |run| run.previous);
         let previous_mode = self.content_mode(trailing);
         let mut before_operator = self.line_constraint(previous_end, operator_start);
         if previous_mode == ContentMode::Verbatim
@@ -737,22 +729,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             before_operator = LineConstraint::SameLine;
         }
         Ok(ConditionalBoundary {
-            operator,
-            source_range: span,
-            source_enclosed: matches!(
-                self.ast.expr_data(previous.original),
-                ExprData::ParenthesizedExpression(_)
-            ),
-            comments,
             source: Some(ConditionalSourceBoundary {
+                comments,
                 operator_start,
                 binding,
                 previous_mode,
-                next_mode: self.content_mode(leading),
+                next_mode: suppression.as_ref().map_or(ContentMode::Formatted, |run| {
+                    self.content_mode(run.following)
+                }),
                 suppression,
                 before_operator,
                 after_operator: self.line_constraint(operator_start + 1, next_start),
             }),
+            ..boundary
         })
     }
 
@@ -799,14 +788,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn split_conditional_suppression_comments(
+    fn conditional_suppression_trailing_count(
         &self,
         suppression: &ConditionalSuppression<'ast>,
         comments: &'ast [Comment],
         source_range: Span,
         source_end: u32,
         before_operator: usize,
-    ) -> ((&'ast [Comment], &'ast [Comment]), usize) {
+    ) -> usize {
         let inner_count =
             comments.partition_point(|comment| comment.span.end <= source_range.start);
         let inner = &comments[..inner_count];
@@ -819,10 +808,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .iter()
                 .any(|&comment| !self.comment_semantics(comment).is_ordinary())
         {
-            let end = suppression.previous.last().map_or(inner_count, |last| {
+            return suppression.previous.last().map_or(inner_count, |last| {
                 comments.partition_point(|comment| comment.span.end <= last.span.end)
             });
-            return (comments.split_at(end), inner_count);
         }
         // Classify the complete emitted run, while the source packet keeps its
         // prepared following-operand target regardless of ordinary placement.
@@ -839,10 +827,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .iter()
             .position(|&comment| !self.comment_semantics(comment).is_ordinary())
             .map_or(comments.len(), |offset| inner_count + offset);
-        (
-            comments.split_at(trailing.len().min(protected)),
-            inner_count,
-        )
+        trailing.len().min(protected)
     }
 
     fn resolve_conditional_boundary(
@@ -854,27 +839,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         enclosed: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<ResolvedConditionalBoundary<'ast>, FormatError> {
-        let source_end = tail
-            .as_ref()
-            .map_or(boundary.source_range.start, |tail| tail.source_end);
-        let comments = match tail {
-            Some(tail) => {
-                let comments = self
-                    .comments
-                    .between(Span::new(source_end, boundary.source_range.end))?;
-                debug_assert!(
-                    comments.starts_with(tail.comments),
-                    "conditional packet must begin with the preceding operand's pending lease",
-                );
-                comments
-            }
-            None => boundary.comments,
+        let source = boundary.source.as_ref();
+        let source_end = tail.map_or(boundary.source_range.start, |tail| tail.source_end);
+        let comments = if source_end < boundary.source_range.start {
+            // Include the released closing pair in the source run even if a child
+            // already emitted part of it. Its geometry still determines attachment.
+            self.source_comments_in_range(Span::new(source_end, boundary.source_range.end))
+        } else {
+            source.map_or(&[][..], |source| source.comments)
         };
-        let suppression = boundary
-            .source
-            .as_ref()
-            .and_then(|source| source.suppression.as_ref());
-        let leading_before_operator = boundary.source.as_ref().is_some_and(|source| {
+        let (pending, trailing_count) = if comments.is_empty() {
+            (comments, 0)
+        } else {
+            let trailing =
+                self.conditional_trailing_comment_count(&boundary, comments, source_end, enclosed);
+            let pending = self.comments.pending_suffix(comments);
+            let already_claimed = comments.len() - pending.len();
+            (pending, trailing.saturating_sub(already_claimed))
+        };
+        let (trailing, leading) = pending.split_at(trailing_count);
+
+        let suppression = source.and_then(|source| source.suppression.as_ref());
+        let leading_before_operator = source.is_some_and(|source| {
             !source.binding.allows_relocation(None)
                 && source.next_mode == ContentMode::Verbatim
                 && suppression.is_some_and(|suppression| {
@@ -884,88 +870,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .is_some_and(|comment| comment.span.start < source.operator_start)
                 })
         });
-        let (trailing, leading, next_mode, before_operator, after_operator, inner_count) =
-            match boundary.source.as_ref() {
-                Some(source) => {
-                    let before_count = comments
-                        .partition_point(|comment| comment.span.end <= source.operator_start);
-                    let ((trailing, leading), inner_count) =
-                        if source.binding.allows_relocation(None) {
-                            if let Some(suppression) = &source.suppression {
-                                let (split, inner_count) = self
-                                    .split_conditional_suppression_comments(
-                                        suppression,
-                                        comments,
-                                        boundary.source_range,
-                                        source_end,
-                                        before_count,
-                                    );
-                                (split, Some(inner_count))
-                            } else {
-                                (
-                                    self.split_conditional_comments(
-                                        comments,
-                                        before_count,
-                                        source_end,
-                                        boundary.source_range.end,
-                                        enclosed && boundary.source_enclosed,
-                                    ),
-                                    None,
-                                )
-                            }
-                        } else {
-                            (comments.split_at(before_count), None)
-                        };
-                    (
-                        trailing,
-                        leading,
-                        source.next_mode,
-                        source.before_operator,
-                        source.after_operator,
-                        inner_count,
-                    )
-                }
-                None if comments.is_empty() => (
-                    &[][..],
-                    &[][..],
-                    ContentMode::Formatted,
-                    LineConstraint::Unconstrained,
-                    LineConstraint::Unconstrained,
-                    None,
-                ),
-                None => {
-                    // An ordinary source-envelope tail can arrive on the direct
-                    // path. Locate only this original inter-operand operator.
-                    let Some(operator_start) = self.find_token(
-                        boundary.source_range,
-                        boundary.comments,
-                        boundary.operator,
-                    ) else {
-                        return Err(FormatError::unsupported(
-                            "conditional operator boundary",
-                            None,
-                            boundary.source_range,
-                        ));
-                    };
-                    let before_count =
-                        comments.partition_point(|comment| comment.span.end <= operator_start);
-                    let (trailing, leading) = self.split_conditional_comments(
-                        comments,
-                        before_count,
-                        source_end,
-                        boundary.source_range.end,
-                        enclosed && boundary.source_enclosed,
-                    );
-                    (
-                        trailing,
-                        leading,
-                        ContentMode::Formatted,
-                        LineConstraint::Unconstrained,
-                        LineConstraint::Unconstrained,
-                        None,
-                    )
-                }
-            };
+        let (next_mode, before_operator, after_operator) = source.map_or(
+            (
+                ContentMode::Formatted,
+                LineConstraint::Unconstrained,
+                LineConstraint::Unconstrained,
+            ),
+            |source| {
+                (
+                    source.next_mode,
+                    source.before_operator,
+                    source.after_operator,
+                )
+            },
+        );
         // Prepare the child only after its complete emitted head is known.
         // Source coverage stays immutable while the remaining packet determines
         // which foreign comments still belong to this operand's opening scope.
@@ -1018,13 +936,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let (tail, deferred_tail) = if trailing.is_empty() {
             (ConditionalTail::Empty, DeferredConditionalTail::Empty)
         } else if let Some(suppression) = suppression {
-            let prefix = inner_count.map_or_else(
-                || {
-                    trailing
-                        .partition_point(|comment| comment.span.end <= boundary.source_range.start)
-                },
-                |inner_count| inner_count.min(trailing.len()),
-            );
+            let prefix =
+                trailing.partition_point(|comment| comment.span.end <= boundary.source_range.start);
             let (inner, outer) = trailing.split_at(prefix);
             let split_following = leading_before_operator && !outer.is_empty();
             let previous_count = if split_following {
@@ -1127,7 +1040,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 DeferredConditionalTail::Empty,
             )
         };
-        self.comments.claim(comments)?;
+        self.comments.claim(pending)?;
         self.format_conditional_tail(&tail, writer)?;
         Ok(ResolvedConditionalBoundary {
             operator: boundary.operator,
@@ -1142,27 +1055,45 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
-    fn split_conditional_comments(
+    fn conditional_trailing_comment_count(
         &self,
+        boundary: &ConditionalBoundary<'ast>,
         comments: &'ast [Comment],
-        before_operator: usize,
         source_end: u32,
-        following_start: u32,
-        source_enclosed: bool,
-    ) -> (&'ast [Comment], &'ast [Comment]) {
+        enclosed: bool,
+    ) -> usize {
+        let before_operator = if let Some(source) = &boundary.source {
+            let count =
+                comments.partition_point(|comment| comment.span.end <= source.operator_start);
+            if !source.binding.allows_relocation(None) {
+                return count;
+            }
+            if let Some(suppression) = &source.suppression {
+                return self.conditional_suppression_trailing_count(
+                    suppression,
+                    comments,
+                    boundary.source_range,
+                    source_end,
+                    count,
+                );
+            }
+            count
+        } else {
+            // An empty source gap can only acquire comments from its left operand.
+            comments.len()
+        };
         let (trailing, _) = self.split_separator_comments(
             comments,
             before_operator,
             source_end,
-            Some(following_start),
+            Some(boundary.source_range.end),
         );
         // A released source pair cannot reclaim the following operator's head.
-        let trailing_count = if source_enclosed {
+        if enclosed && boundary.source_enclosed {
             trailing.len().min(before_operator)
         } else {
             trailing.len()
-        };
-        comments.split_at(trailing_count)
+        }
     }
 
     fn format_conditional_tail(
@@ -1536,5 +1467,160 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             IndentStyle::Space => writer.align(2, write),
             IndentStyle::Tab => writer.indent(write),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::with_first_expression;
+
+    fn with_conditional(
+        source: &str,
+        check: impl FnOnce(&mut Formatter<'_, '_>, ConditionalExpression),
+    ) {
+        with_first_expression(source, |formatter, expression| {
+            let ExprData::ConditionalExpression(node) = formatter.ast.expr_data(expression) else {
+                panic!("expected a conditional expression");
+            };
+            check(formatter, node);
+        });
+    }
+
+    fn ignored_operands<'ast>(
+        formatter: &Formatter<'ast, '_>,
+        prepared: &PreparedConditional<'ast>,
+    ) -> Vec<(&'static str, &'ast str)> {
+        let mut targets = Vec::new();
+        for (boundary, previous, next) in [
+            (&prepared.question, &prepared.test, &prepared.consequent),
+            (&prepared.colon, &prepared.consequent, &prepared.alternate),
+        ] {
+            if let Some(source) = &boundary.source {
+                for (mode, operand) in [(source.previous_mode, previous), (source.next_mode, next)]
+                {
+                    if mode == ContentMode::Verbatim {
+                        targets.push((
+                            boundary.operator,
+                            formatter.source(operand.original.span(formatter.ast)),
+                        ));
+                    }
+                }
+            }
+        }
+        targets
+    }
+
+    fn check_boundaries(source: &str, expected: &[(&str, &str)]) {
+        with_conditional(source, |formatter, node| {
+            let ast = formatter.ast;
+            let comments = ast.comments();
+            for count in 0..=comments.len() {
+                let mut formatter = Formatter::new(ast, formatter.options, formatter.allocator);
+                let prepared = formatter.prepare_conditional(node).unwrap();
+                formatter.comments.claim(&comments[..count]).unwrap();
+                let after = formatter.prepare_conditional(node).unwrap();
+                assert_eq!(ignored_operands(&formatter, &after), expected);
+
+                let mut writer = Writer::new(formatter.allocator);
+                let context = ExpressionContext::at(ExpressionPosition::Nested);
+                let result = formatter
+                    .format_prepared_conditional(prepared, context, &mut writer)
+                    .unwrap();
+                formatter
+                    .format_expression_tail(result.pending, &mut writer)
+                    .unwrap();
+                let output = writer.finish().print(Default::default());
+                for comment in comments {
+                    let text = formatter.source(comment.span);
+                    let remaining = comments[count..]
+                        .iter()
+                        .filter(|comment| formatter.source(comment.span) == text)
+                        .count();
+                    assert_eq!(output.matches(text).count(), remaining);
+                }
+                for (_, target) in expected {
+                    assert!(output.contains(target));
+                }
+                assert!(formatter.comments.first().is_none());
+            }
+        });
+    }
+
+    #[test]
+    fn conditional_boundaries() {
+        check_boundaries(
+            "test(  0 ) /* prettier-ignore */ ? /* branch */ yes : no;",
+            &[("?", "test(  0 )")],
+        );
+
+        check_boundaries(
+            "test /* tail */ ? /* prettier-ignore */ yes(  1 ) : no;",
+            &[("?", "yes(  1 )")],
+        );
+
+        check_boundaries(
+            "test ? yes(  1 ) /* prettier-ignore */ : /* branch */ no;",
+            &[(":", "yes(  1 )")],
+        );
+
+        check_boundaries(
+            "test ? yes /* tail */ : /* prettier-ignore */ no(  2 );",
+            &[(":", "no(  2 )")],
+        );
+
+        check_boundaries(
+            "test ? /* prettier-ignore */ yes(  1 ) : /* prettier-ignore */ no(  2 );",
+            &[("?", "yes(  1 )"), (":", "no(  2 )")],
+        );
+
+        check_boundaries(
+            "test\n// prettier-ignore\n? yes(  1 ) : no;",
+            &[("?", "yes(  1 )")],
+        );
+
+        check_boundaries(
+            "test ? yes(  1 ) : // prettier-ignore\nno;",
+            &[(":", "yes(  1 )")],
+        );
+
+        check_boundaries(
+            "test /* test */ ? /* yes */ yes /* separator */ : /* no */ no;",
+            &[],
+        );
+    }
+
+    #[test]
+    fn released_conditional_comments() {
+        let source =
+            "test ? (value /* first\ncomment */ /* inner */) /* outer */ : /* head */ next;";
+        with_conditional(source, |formatter, node| {
+            let prepared = formatter.prepare_conditional(node).unwrap();
+            let ast = formatter.ast;
+            let ExprData::ParenthesizedExpression(pair) =
+                ast.expr_data(prepared.consequent.original)
+            else {
+                panic!("expected a parenthesized branch");
+            };
+            formatter.comments.claim(&ast.comments()[..1]).unwrap();
+            let closing = Span::new(pair.expression(ast).span(ast).end, pair.span(ast).end);
+            let tail = formatter.capture_expression_tail(closing, None).unwrap();
+            let mut writer = Writer::new(formatter.allocator);
+            let boundary = formatter
+                .resolve_conditional_boundary(
+                    prepared.colon,
+                    &prepared.alternate,
+                    tail,
+                    LineConstraint::Unconstrained,
+                    false,
+                    &mut writer,
+                )
+                .unwrap();
+            let output = writer.finish().print(Default::default());
+            assert!(!output.contains("first"));
+            assert_eq!(output.matches("/* inner */").count(), 1);
+            assert_eq!(output.matches("/* outer */").count(), 1);
+            assert_eq!(boundary.leading, &ast.comments()[3..]);
+        });
     }
 }
