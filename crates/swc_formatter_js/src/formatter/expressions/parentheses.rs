@@ -1203,6 +1203,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         pair: ParenthesizedExpression,
         context: ExpressionContext<'ast>,
     ) -> bool {
+        // The source pair shields the export from a declaration and keeps its leading directives inside.
+        if context.expression_start == ExpressionStart::ExportDefault
+            && self.copied_expression_has_declaration_head(
+                self.ast.expr_data(pair.expression(self.ast)),
+            )
+        {
+            return false;
+        }
         self.prepared_source_pair(pair, context)
             .is_some_and(|pair| pair.verbatim_removable)
             || self.verbatim_parentheses_are_removable(pair, context.position)

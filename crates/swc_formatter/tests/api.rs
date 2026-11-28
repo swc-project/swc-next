@@ -644,6 +644,36 @@ fn operand_statement_boundaries() {
 }
 
 #[test]
+fn export_default_expressions() {
+    let fmt = format_ts_as_needed;
+
+    let output = fmt("export default (// @ts-ignore\nclass {}) // prettier-ignore\n`q`;");
+    assert_eq!(
+        output,
+        "export default (// @ts-ignore\nclass {}) // prettier-ignore\n`q`\n"
+    );
+
+    let output = fmt("export default ((class {}) /*#__PURE__*/) // prettier-ignore\n`q`;");
+    assert_eq!(
+        output,
+        "export default (class {} /*#__PURE__*/ // prettier-ignore\n`q`)\n"
+    );
+
+    let output =
+        fmt("export default (// @ts-ignore\nfunction(){}.bind()) // prettier-ignore\n`q`;");
+    assert_eq!(
+        output,
+        "export default (// @ts-ignore\nfunction(){}.bind()) // prettier-ignore\n`q`\n"
+    );
+
+    let output = fmt("export default class Named {}");
+    assert_eq!(output, "export default class Named {}\n");
+
+    let output = fmt("export default function named() {}");
+    assert_eq!(output, "export default function named() {}\n");
+}
+
+#[test]
 fn restricted_operand_comments() {
     let check = format_ts_as_needed;
 

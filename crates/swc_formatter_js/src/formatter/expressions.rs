@@ -157,6 +157,7 @@ pub(super) enum ExpressionStart {
     StatementGuarded,
     /// A controlled body cannot insert a leading empty statement.
     StatementBody,
+    ExportDefault,
     ArrowBody,
     ForInitializer,
 }
@@ -470,6 +471,7 @@ impl<'ast> ExpressionContext<'ast> {
             expression_start: match position {
                 // The statement boundary enables a guard for the emitted head when needed.
                 ExpressionPosition::Statement(_) => ExpressionStart::StatementGuarded,
+                ExpressionPosition::ExportDefault => ExpressionStart::ExportDefault,
                 ExpressionPosition::ArrowBody => ExpressionStart::ArrowBody,
                 ExpressionPosition::ForInitializer { .. }
                 | ExpressionPosition::ForInInitializer => ExpressionStart::ForInitializer,
@@ -1319,104 +1321,78 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ExprData::IdentifierReference(node) if node == identifier)
     }
 
-    fn expression_has_declaration_head(&self, mut data: ExprData, mut mode: ContentMode) -> bool {
+    fn expression_has_declaration_head(&self, mut data: ExprData, mode: ContentMode) -> bool {
+        if mode == ContentMode::Verbatim {
+            return self.copied_expression_has_declaration_head(data);
+        }
+        let mut context = ExpressionContext::at(ExpressionPosition::Nested)
+            .with_expression_start(ExpressionStart::ExportDefault);
         loop {
-            let (expression, position) = if let Some(binary) = BinaryLike::from_data(data, self.ast)
-            {
-                (
-                    binary.left,
-                    ExpressionPosition::BinaryOperand {
-                        operator: binary.operator,
-                        side: OperandSide::Left,
-                    },
-                )
-            } else {
-                match data {
-                    ExprData::Function(_) | ExprData::Class(_) => return true,
-                    ExprData::TaggedTemplateExpression(template) => {
-                        let Ok((tag, context)) = self.template_tag_head_operand(
-                            template,
-                            ExpressionContext::at(ExpressionPosition::Nested)
-                                .with_content_mode(mode),
-                        ) else {
-                            return true;
-                        };
-                        mode = context.content_mode;
-                        (tag, ExpressionPosition::TemplateTag)
-                    }
-                    ExprData::CallExpression(call) => (
-                        call.callee(self.ast),
-                        ExpressionPosition::CallCallee {
-                            access: if call.optional(self.ast) {
-                                AccessKind::Optional
-                            } else {
-                                AccessKind::Ordinary
-                            },
-                            has_type_arguments: call.type_arguments(self.ast).is_some(),
-                            curried_call: None,
-                        },
-                    ),
-                    ExprData::MemberExpression(member) => (
-                        member.object(self.ast),
-                        ExpressionPosition::MemberObject(if member.optional(self.ast) {
-                            AccessKind::Optional
-                        } else {
-                            AccessKind::Ordinary
-                        }),
-                    ),
-                    ExprData::ConditionalExpression(conditional) => (
-                        conditional.test(self.ast),
-                        ExpressionPosition::ConditionalTest,
-                    ),
-                    ExprData::TsAsExpression(node) => (
-                        node.expression(self.ast),
-                        ExpressionPosition::TypeBinaryOperand,
-                    ),
-                    ExprData::TsSatisfiesExpression(node) => (
-                        node.expression(self.ast),
-                        ExpressionPosition::TypeBinaryOperand,
-                    ),
-                    ExprData::TsNonNullExpression(node) => (
-                        node.expression(self.ast),
-                        ExpressionPosition::NonNullOperand,
-                    ),
-                    ExprData::TsInstantiationExpression(node) => (
-                        node.expression(self.ast),
-                        ExpressionPosition::InstantiationOperand,
-                    ),
-                    ExprData::ChainExpression(chain) => {
-                        (chain.expression(self.ast), ExpressionPosition::Nested)
-                    }
-                    ExprData::AssignmentExpression(assignment) => {
-                        let swc_next_ecma_ast::AssignmentTargetData::SimpleAssignmentTarget(target) =
-                            self.ast.assignment_target_data(assignment.left(self.ast))
-                        else {
-                            return false;
-                        };
-                        let target = targets::SimpleTarget::new(self.ast, target);
-                        (target.expression(), ExpressionPosition::AssignmentTarget)
-                    }
-                    ExprData::UpdateExpression(update) if !update.prefix(self.ast) => {
-                        let target =
-                            targets::SimpleTarget::new(self.ast, update.argument(self.ast));
-                        (target.expression(), ExpressionPosition::UpdateArgument)
-                    }
-                    _ => return false,
-                }
-            };
-            if mode == ContentMode::Verbatim {
-                data = self.ast.expr_data(expression);
+            if let ExprData::ParenthesizedExpression(pair) = data {
+                let Some((inner, mode)) = self.source_parentheses_head_operand(pair, context)
+                else {
+                    return false;
+                };
+                context.content_mode = mode;
+                data = self.ast.expr_data(inner);
                 continue;
             }
-            data = self.expression_data_for_position(expression, position);
-            let flattened = matches!(
-                position,
-                ExpressionPosition::BinaryOperand { operator, side: OperandSide::Left }
-                    if self.flattenable_binary_left(operator, expression, data).is_some()
-            );
-            if !flattened && self.expression_needs_parentheses(data, position, mode) == Some(true) {
+            if self.expression_is_parenthesized(data, context) {
                 return false;
             }
+            if context.is_verbatim() {
+                return self.copied_expression_has_declaration_head(data);
+            }
+            let operand = match data {
+                ExprData::Function(_) | ExprData::Class(_) => return true,
+                ExprData::AssignmentExpression(node) => self.assignment_head_operand(node, context),
+                ExprData::UpdateExpression(node) if !node.prefix(self.ast) => {
+                    self.update_source_target(node).map(|target| {
+                        let mode = self.postfix_target_mode(node, &target);
+                        target.statement_head_operand(context.with_content_mode(mode))
+                    })
+                }
+                _ => match self.printed_operand_head_step(data, context) {
+                    Ok(ExpressionHeadStep::Operand(child, next)) => Ok(Some((child, next))),
+                    Ok(ExpressionHeadStep::Verbatim(owner)) => {
+                        return self
+                            .copied_expression_has_declaration_head(self.ast.expr_data(owner));
+                    }
+                    Ok(ExpressionHeadStep::Leaf) => return false,
+                    Err(_) => return true,
+                },
+            };
+            let (child, next) = match operand {
+                Ok(Some(operand)) => operand,
+                Ok(None) => return false,
+                Err(_) => return true,
+            };
+            data = self.ast.expr_data(child);
+            context = next;
+        }
+    }
+
+    fn copied_expression_has_declaration_head(&self, mut data: ExprData) -> bool {
+        loop {
+            let next = match self.source_chain_head(data) {
+                ExprData::Function(_) | ExprData::Class(_) => return true,
+                ExprData::BinaryExpression(node) => node.left(self.ast),
+                ExprData::LogicalExpression(node) => node.left(self.ast),
+                ExprData::ConditionalExpression(node) => node.test(self.ast),
+                ExprData::AssignmentExpression(node) => {
+                    let swc_next_ecma_ast::AssignmentTargetData::SimpleAssignmentTarget(target) =
+                        self.ast.assignment_target_data(node.left(self.ast))
+                    else {
+                        return false;
+                    };
+                    targets::SimpleTarget::new(self.ast, target).expression()
+                }
+                ExprData::UpdateExpression(node) if !node.prefix(self.ast) => {
+                    targets::SimpleTarget::new(self.ast, node.argument(self.ast)).expression()
+                }
+                _ => return false,
+            };
+            data = self.ast.expr_data(next);
         }
     }
 
