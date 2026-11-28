@@ -341,7 +341,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if layout == TypeLayout::ConditionalConsequent {
                 self.format_expression_tail(output.pending, writer)?;
                 if let Some(trailing) = trailing {
-                    self.format_comment_boundary(&trailing, writer)?;
+                    self.format_comment_boundary(&trailing.pending(&self.comments), writer)?;
                 }
                 writer.if_flat(")");
                 Ok(TypeOutput::closed())
@@ -402,7 +402,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             left.node.span(self.ast).end,
             right.node.span(self.ast).start,
         );
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let token = separator.token();
         let Some(operator) = self.find_token(gap, comments, token) else {
             return Err(FormatError::unsupported(
@@ -593,10 +593,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 after.comments()
             }
             ConditionalTypeLayout::Source { span: gap, .. } => {
-                self.format_verbatim(gap, writer)?;
+                self.format_verbatim_with_comments(
+                    gap,
+                    self.source_comments_in_range(gap),
+                    writer,
+                )?;
                 &[][..]
             }
             ConditionalTypeLayout::Formatted { before, after } => {
+                let before = before.pending(&self.comments);
                 self.format_comment_boundary(&before, writer)?;
                 before
                     .gap()
@@ -608,7 +613,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let indent_style = self.options.indent_style;
         let print = |writer: &mut Writer<'ast>| {
-            let mut pending = PendingTypeHead::new(leading, node.node.span(self.ast).start, head);
+            let mut pending = PendingTypeHead::new(
+                self.comments.pending_suffix(leading),
+                node.node.span(self.ast).start,
+                head,
+            );
             if emitted_prefix {
                 pending = pending.with_emitted_prefix();
             }
@@ -688,6 +697,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.space();
                 writer.text(boundary.separator.token());
                 writer.space();
+                let after = after.pending(&self.comments);
                 let span = node.node.span(self.ast);
                 return self.format_type_body_before_continuation(
                     span,
@@ -712,6 +722,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 opening
             }
             ConditionalTypeLayout::Formatted { before, after } => {
+                let before = before.pending(&self.comments);
                 self.format_comment_boundary(&before, writer)?;
                 before.gap().write(writer, FlatSeparator::Space, |writer| {
                     match boundary.separator {
@@ -723,6 +734,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 });
                 writer.text(boundary.separator.token());
+                let after = after.pending(&self.comments);
                 self.format_comment_boundary(&after, writer)?;
                 after
                     .gap()
@@ -740,5 +752,140 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             )
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::types::tests::with_asserted_type;
+
+    fn check(source: &str, owners: &[&str]) {
+        with_asserted_type(source, |formatter, node| {
+            let ast = formatter.ast;
+            let TsTypeData::TsConditionalType(node) = ast.ts_type_data(node) else {
+                panic!("expected a conditional type")
+            };
+            let decisions = |check, body: &ConditionalBody<'_>| {
+                let types = [check, body.extends, body.consequent, body.alternate];
+                let tokens = [&body.head, &body.question, &body.colon];
+                (
+                    types.map(|t| (t.source_owner, t.source_head)),
+                    tokens.map(|b| match &b.layout {
+                        ConditionalTypeLayout::Formatted { after, .. } => {
+                            ("formatted", Some(after.source_end()))
+                        }
+                        ConditionalTypeLayout::Source { .. } => ("source", None),
+                        ConditionalTypeLayout::Preceding { .. } => ("preceding", None),
+                        ConditionalTypeLayout::Suppressed(_) => ("suppressed", None),
+                    }),
+                )
+            };
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                let (check, body) = f.prepare_conditional_type(node).unwrap();
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let (after, after_body) = f.prepare_conditional_type(node).unwrap();
+                let (targets, slots) = decisions(after, &after_body);
+                assert_eq!((targets, slots), decisions(check, &body));
+                let selected: Vec<_> = targets
+                    .iter()
+                    .filter_map(|(owner, _)| owner.map(|n| f.source(n.span(ast))))
+                    .collect();
+                assert_eq!(selected, owners);
+
+                let mut writer = Writer::new(f.allocator);
+                let output = f
+                    .format_conditional_members(
+                        ConditionalCheck::Type(check),
+                        body,
+                        TypeLayout::Root,
+                        None,
+                        &mut writer,
+                    )
+                    .unwrap();
+                f.format_expression_tail(output.pending, &mut writer)
+                    .unwrap();
+                assert!(f.comments.first().is_none());
+                let printed = writer.finish().print(f.options.into());
+                for comment in comments {
+                    let text = f.source(comment.span);
+                    let remaining = comments[claimed..]
+                        .iter()
+                        .filter(|c| f.source(c.span) == text)
+                        .count();
+                    assert_eq!(printed.matches(text).count(), remaining);
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn conditional_type_comments() {
+        check(
+            "value as T /* prettier-ignore */ extends U ? A : B;",
+            &["T"],
+        );
+
+        check(
+            "value as T extends /* prettier-ignore */ N . U ? A : B;",
+            &["N . U"],
+        );
+
+        check(
+            "value as T extends /* prettier-ignore */ (U /* inner */) ? A : B;",
+            &["U"],
+        );
+
+        check(
+            "value as T extends\n/* prettier-ignore */\nU | V ? A : B;",
+            &["U | V"],
+        );
+
+        check(
+            "value as T extends\n/* prettier-ignore */\n| U | V ? A : B;",
+            &["| U | V"],
+        );
+
+        check(
+            "value as T extends U /* prettier-ignore */ ? A : B;",
+            &["U"],
+        );
+
+        check(
+            "value as T extends U ? /* prettier-ignore */ N . A : B;",
+            &["N . A"],
+        );
+
+        check(
+            "value as T extends U ? A /* prettier-ignore */ : B;",
+            &["A"],
+        );
+
+        check(
+            "value as T extends U ? A : /* prettier-ignore */ N . B;",
+            &["N . B"],
+        );
+
+        check(
+            "value as T extends U ? A : /* prettier-ignore */ N /* nested */ . B;",
+            &["N /* nested */ . B"],
+        );
+
+        check(
+            "value as T extends U ? V extends W ? A : B /* tail */ : C;",
+            &[],
+        );
+
+        check(
+            "value as T /* prettier-ignore */ extends U ? A : /* prettier-ignore */ B;",
+            &["T", "B"],
+        );
+
+        check(
+            "value as T /* fake extends */ extends U /* fake ? */ ? A /* fake : */ : B;",
+            &[],
+        );
     }
 }
