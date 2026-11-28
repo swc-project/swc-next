@@ -74,12 +74,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let span = slot.content;
-        let leading = self
-            .comments
-            .in_range(Span::new(slot.interior.start, span.start));
-        let trailing = self
-            .comments
-            .in_range(Span::new(span.end, slot.interior.end));
+        let (leading, trailing) = self.template_slot_comments(slot);
         let leading_mode = self.content_mode(leading);
         let trailing_mode = self.content_mode(trailing);
         let mode =
@@ -145,6 +140,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             layout,
             writer,
             |formatter, layout, writer| {
+                let leading = formatter.comments.pending_suffix(leading);
                 formatter.comments.claim(leading)?;
                 let head = NodeHead {
                     comments: leading,
@@ -187,7 +183,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 }
                 let adjacency = formatter.format_expression_tail_adjacency(tail, writer)?;
-                formatter.format_comment_boundary_after(&after, adjacency, writer)?;
+                formatter.format_comment_boundary_after(
+                    &after.pending(&formatter.comments),
+                    adjacency,
+                    writer,
+                )?;
                 Ok(closing)
             },
         )

@@ -1,6 +1,6 @@
 //! TypeScript template slots retain their actual prepared type owners.
 
-use swc_next_ecma_ast::{GetSpan, Span, TsTemplateLiteralType, TsType};
+use swc_next_ecma_ast::{GetSpan, TsTemplateLiteralType, TsType};
 
 use super::{PreparedType, TypeContext, TypeLayout};
 use crate::formatter::Formatter;
@@ -33,12 +33,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let span = slot.content;
-        let leading = self
-            .comments
-            .in_range(Span::new(slot.interior.start, span.start));
-        let trailing = self
-            .comments
-            .in_range(Span::new(span.end, slot.interior.end));
+        let (leading, trailing) = self.template_slot_comments(slot);
         let leading_mode = self.content_mode(leading);
         let trailing_mode = self.content_mode(trailing);
         let mut node: PreparedType = self.prepare_type(annotation, trailing_mode);
@@ -69,6 +64,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             layout,
             writer,
             |formatter, layout, writer| {
+                let leading = formatter.comments.pending_suffix(leading);
                 formatter.comments.claim(leading)?;
                 formatter.format_comment_run(leading, head_layout, writer)?;
                 let layout = match layout {
@@ -93,7 +89,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     formatter.format_prepared_type_body(node, TypeContext::Root, layout, writer)?
                 };
                 formatter.format_expression_tail(output.pending, writer)?;
-                formatter.format_comment_boundary(&after, writer)?;
+                formatter.format_comment_boundary(&after.pending(&formatter.comments), writer)?;
                 Ok(after.gap())
             },
         )
