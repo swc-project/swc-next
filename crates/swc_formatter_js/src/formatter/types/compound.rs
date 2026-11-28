@@ -40,7 +40,7 @@ struct CompoundHead<'ast> {
     current: PreparedType,
     leading: Span,
     first_start: u32,
-    leading_comments: Option<&'ast [Comment]>,
+    leading_comments: &'ast [Comment],
     single: bool,
 }
 
@@ -537,13 +537,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let first = ast.get_node_in_sub_range(first);
             let first_span = first.span(ast);
             let leading = Span::new(current.span(ast).start, first_span.start);
-            let comments = self.comments.in_range(leading);
+            let comments = self.source_comments_in_range(leading);
             if !matches!(
                 self.comment_binding(comments, leading, Some(first_span)),
                 CommentBinding::Unbound
             ) {
                 return None;
             }
+            let comments = self.comments.pending_suffix(comments);
             if !comments.is_empty() {
                 return Some(MovableTypeHead {
                     owner: data,
@@ -630,11 +631,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             boundary,
             member_start,
         } = &intersection.leading
-            && !boundary.is_empty()
+            && let comments = self.comments.pending_suffix(boundary.comments())
+            && !comments.is_empty()
         {
             return Some(MovableTypeHead {
                 owner: intersection.data,
-                comments: boundary.comments(),
+                comments,
                 next_start: *member_start,
             });
         }
@@ -678,10 +680,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             boundary,
             member_start,
         } = std::mem::replace(&mut intersection.leading, IntersectionPrefix::Empty)
-            && let Some(first_start) = boundary.first_comment_start()
+            && let comments = self.comments.pending_suffix(boundary.comments())
+            && let Some(first) = comments.first()
         {
-            self.format_type_head_packet(pending, first_start, writer)?;
-            pending.comments = boundary.comments();
+            self.format_type_head_packet(pending, first.span.start, writer)?;
+            pending.comments = comments;
             pending.next_start = member_start;
         }
         let consumed_head = pending
@@ -768,7 +771,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let leading = if leading.start == leading.end {
             IntersectionPrefix::Empty
         } else {
-            let comments = self.comments.in_range(leading);
+            let comments = self.source_comments_in_range(leading);
             if node.source_head == Some(node.node) {
                 IntersectionPrefix::Source(leading)
             } else if matches!(
@@ -846,7 +849,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         left: &mut PreparedType,
         right: &mut PreparedType,
     ) -> Result<IntersectionBoundary<'ast>, FormatError> {
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let Some(operator) = self.find_token(gap, comments, "&") else {
             return Err(FormatError::unsupported(
                 "intersection type operator",
@@ -857,7 +860,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let split = comments.partition_point(|comment| comment.span.end <= operator);
         let (before, after) = comments.split_at(split);
         if self
-            .select_compound_boundary_suppression::<false>(operator, before, after, left, right)
+            .select_compound_boundary_suppression::<false>(operator, comments, split, left, right)
             .is_some()
         {
             return Ok(IntersectionBoundary::Source(SourceTypeOperator::new(
@@ -1064,7 +1067,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let mut receives_head_line = receives_head_line;
             match prefix {
                 IntersectionPrefix::Empty => {}
-                IntersectionPrefix::Source(span) => self.format_verbatim(span, writer)?,
+                IntersectionPrefix::Source(span) => self.format_verbatim_with_comments(
+                    span,
+                    self.source_comments_in_range(span),
+                    writer,
+                )?,
                 IntersectionPrefix::SourceMember { after, .. } => {
                     receives_head_line = matches!(
                         self.format_type_source_head_gap(after, writer)?,
@@ -1076,7 +1083,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     member_start,
                 } => {
                     self.format_comment_boundary_with_layout(
-                        &boundary,
+                        &boundary.pending(&self.comments),
                         CommentRunLayout::GroupedLeading(member_start),
                         writer,
                     )?;
@@ -1143,11 +1150,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn format_intersection_separator(
         &mut self,
-        boundary: IntersectionBoundary<'ast>,
+        mut boundary: IntersectionBoundary<'ast>,
         continuation: IntersectionContinuation,
         tail: Option<(crate::formatter::comments::ExpressionTail<'ast>, usize)>,
         writer: &mut Writer<'ast>,
     ) -> Result<IntersectionPrefix<'ast>, FormatError> {
+        if let IntersectionBoundary::Formatted { before, after, .. }
+        | IntersectionBoundary::Bound { before, after, .. } = &mut boundary
+        {
+            *before = before.pending(&self.comments);
+            *after = after.pending(&self.comments);
+        }
         if let (
             Some((pending, cut)),
             IntersectionBoundary::Formatted {
@@ -1367,7 +1380,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let leading = if leading.start == leading.end {
             UnionLeading::Empty
         } else {
-            let comments = self.comments.in_range(leading);
+            let comments = self.source_comments_in_range(leading);
             if self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim {
                 self.select_type_head_comments(&mut current, comments, first_start);
                 UnionLeading::Source(leading)
@@ -1642,7 +1655,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // therefore come from the source rather than the surrounding group.
         match leading {
             UnionLeading::Source(span) => {
-                self.format_verbatim(span, writer)?;
+                self.format_verbatim_with_comments(
+                    span,
+                    self.source_comments_in_range(span),
+                    writer,
+                )?;
                 Ok(None)
             }
             UnionLeading::Empty => {
@@ -1659,10 +1676,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             UnionLeading::Formatted {
                 before,
-                after,
+                mut after,
                 retain_operator,
             } => {
-                self.format_comment_boundary(&before, writer)?;
+                self.format_comment_boundary(&before.pending(&self.comments), writer)?;
                 before.gap().write(writer, FlatSeparator::Empty, |_| {});
                 // A leading packet starts at the member; its separator belongs to the operator.
                 let operator = match &after {
@@ -1695,6 +1712,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     );
                     Ok(None)
                 } else {
+                    let boundary = match &mut after {
+                        UnionMemberPrefix::Boundary(boundary)
+                        | UnionMemberPrefix::Leading { boundary, .. } => boundary,
+                    };
+                    *boundary = boundary.pending(&self.comments);
                     Ok(Some(after))
                 }
             }
@@ -1816,10 +1838,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     > {
         let (before, after) = match boundary {
             TypeBoundaryLayout::Source(span) => {
-                self.format_verbatim(span, writer)?;
+                self.format_verbatim_with_comments(
+                    span,
+                    self.source_comments_in_range(span),
+                    writer,
+                )?;
                 return Ok((None, None));
             }
-            TypeBoundaryLayout::Formatted { before, after } => (before, after),
+            TypeBoundaryLayout::Formatted { before, after } => (
+                before.pending(&self.comments),
+                after.pending(&self.comments),
+            ),
         };
         let head = if !hug
             && self
@@ -1921,20 +1950,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn prepare_single_compound_head(
         &self,
         node: PreparedType,
-        current: PreparedType,
+        mut current: PreparedType,
         leading: Span,
         first_span: Span,
         kind: CompoundTypeKind,
     ) -> Result<SingleCompoundHead<'ast>, FormatError> {
-        let comments = self.comments.in_range(leading);
+        let comments = self.source_comments_in_range(leading);
         let movable = node.source_owner.is_none()
             && node.source_head.is_none()
             && matches!(
                 self.comment_binding(comments, leading, Some(first_span)),
                 CommentBinding::Unbound
             );
-        if movable
-            && leading.start != leading.end
+        if !movable {
+            self.select_type_head_comments(&mut current, comments, first_span.start);
+        } else if leading.start != leading.end
             && self.find_token(leading, comments, kind.token()).is_none()
         {
             return Err(FormatError::unsupported(
@@ -1966,7 +1996,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_movable_type_head(
             single.current,
             &mut PendingTypeHead::new(
-                single.comments,
+                self.comments.pending_suffix(single.comments),
                 single.first_start,
                 self.type_movable_head(single.current, context),
             ),
@@ -2404,7 +2434,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             current: single.current,
                             leading: single.leading,
                             first_start: single.first_start,
-                            leading_comments: Some(single.comments),
+                            leading_comments: single.comments,
                             single: true,
                         },
                         std::iter::empty(),
@@ -2430,17 +2460,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             mut current,
             leading,
             first_start,
-            leading_comments,
+            leading_comments: comments,
             single,
         } = head;
         writer.group(false, |writer| {
             let content = |writer: &mut Writer<'ast>| {
                 let mut leading_operator = false;
                 if leading.start != leading.end {
-                    let comments =
-                        leading_comments.unwrap_or_else(|| self.comments.in_range(leading));
                     if self.content_mode(comments) == ContentMode::Verbatim {
-                        self.select_type_head_comments(&mut current, comments, first_start);
                         self.format_source_gap(leading, writer)?;
                         leading_operator = true;
                     } else if let Some(operator) = self.find_token(leading, comments, kind.token())
@@ -2515,7 +2542,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         left: &mut PreparedType,
         right: &mut PreparedType,
     ) -> Result<TypeBoundaryLayout<'ast>, FormatError> {
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let Some(operator) = self.find_token(gap, comments, kind.token()) else {
             return Err(FormatError::unsupported(
                 "compound type operator",
@@ -2528,11 +2555,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self.has_suppression {
             let source = match kind {
                 CompoundTypeKind::Union => self.select_compound_boundary_suppression::<true>(
-                    operator, before, after, left, right,
+                    operator, comments, split, left, right,
                 ),
                 CompoundTypeKind::Intersection => self
                     .select_compound_boundary_suppression::<false>(
-                        operator, before, after, left, right,
+                        operator, comments, split, left, right,
                     ),
             };
             if let Some(target) = source {
@@ -2627,14 +2654,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn select_compound_boundary_suppression<const UNION: bool>(
         &self,
         operator: u32,
-        before: &[Comment],
-        after: &[Comment],
+        comments: &[Comment],
+        split: usize,
         left: &mut PreparedType,
         right: &mut PreparedType,
     ) -> Option<TypeSuppressionTarget> {
         if !self.has_suppression {
             return None;
         }
+        let (before, after) = comments.split_at(split);
         let mut target: Option<TypeSuppressionTarget> = None;
         let mut attachment = None;
         for (_, position) in self.suppressed_comment_runs(before, operator) {
@@ -2676,15 +2704,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         if let Some(attachment) = attachment {
-            let start = before
-                .first()
-                .or(after.first())
-                .map_or(operator, |comment| comment.span.start);
-            let end = after
-                .last()
-                .or(before.last())
-                .map_or(operator, |comment| comment.span.end);
-            let comments = self.comments.in_range(Span::new(start, end));
             self.finalize_type_head(right, &attachment, comments);
         }
         target
@@ -2698,7 +2717,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         let (before, after) = match boundary {
             TypeBoundaryLayout::Source(gap) => return self.format_source_gap(gap, writer),
-            TypeBoundaryLayout::Formatted { before, after } => (before, after),
+            TypeBoundaryLayout::Formatted { before, after } => (
+                before.pending(&self.comments),
+                after.pending(&self.comments),
+            ),
         };
         self.format_comment_boundary(&before, writer)?;
         before
@@ -2742,5 +2764,191 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             PreparedTypeContent::Parentheses(parentheses) => parentheses.movable,
             PreparedTypeContent::Compound(single) => single.movable,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::types::tests::with_asserted_type;
+
+    fn operands<'a>(
+        f: &Formatter<'a, '_>,
+        node: TsType,
+    ) -> (PreparedTypeContent<'a>, [PreparedType; 2], Option<u32>) {
+        let root = f.prepare_type(node, ContentMode::Formatted);
+        match root.data {
+            TsTypeData::TsUnionType(n) => {
+                let u = f.prepare_union(root, n.types(f.ast)).unwrap();
+                let pair = [u.links[0].left, u.last];
+                let end = match &u.links[0].boundary {
+                    TypeBoundaryLayout::Formatted { after, .. } => Some(after.source_end()),
+                    TypeBoundaryLayout::Source(_) => None,
+                };
+                (PreparedTypeContent::Union(u), pair, end)
+            }
+            TsTypeData::TsIntersectionType(n) => {
+                let i = f.prepare_intersection(root, n.types(f.ast)).unwrap();
+                let (IntersectionMember::Type(left), IntersectionMember::Type(right)) =
+                    (&i.links[0].left, &i.last)
+                else {
+                    unreachable!()
+                };
+                let pair = [*left, *right];
+                let end = match &i.links[0].boundary {
+                    IntersectionBoundary::Source(source) => Some(source.prefix.end),
+                    IntersectionBoundary::Formatted { after, .. }
+                    | IntersectionBoundary::Bound { after, .. } => Some(after.source_end()),
+                };
+                (PreparedTypeContent::Intersection(i), pair, end)
+            }
+            _ => panic!("expected a compound type"),
+        }
+    }
+
+    fn check(source: &str, owners: [Option<&str>; 2]) {
+        with_asserted_type(source, |formatter, node| {
+            let ast = formatter.ast;
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                let (before, _, expected_end) = operands(&f, node);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let (_, pair, end) = operands(&f, node);
+                assert_eq!(end, expected_end);
+                assert_eq!(
+                    pair.map(|p| p.source_owner.map(|v| f.source(v.span(ast)))),
+                    owners
+                );
+                let mut writer = Writer::new(f.allocator);
+                let output = f
+                    .format_prepared_type_content_body(
+                        before,
+                        TypeContext::Root,
+                        TypeLayout::Root,
+                        &mut writer,
+                    )
+                    .unwrap();
+                f.format_expression_tail(output.pending, &mut writer)
+                    .unwrap();
+                assert!(f.comments.first().is_none());
+                let printed = writer.finish().print(f.options.into());
+                for (index, comment) in comments.iter().enumerate() {
+                    assert_eq!(
+                        printed.matches(f.source(comment.span)).count(),
+                        usize::from(index >= claimed)
+                    );
+                }
+            }
+        });
+    }
+
+    fn check_leading(source: &str, owner: Option<&str>, expected_type: &str) {
+        with_asserted_type(source, |formatter, node| {
+            let ast = formatter.ast;
+            let root = formatter.prepare_type(node, ContentMode::Formatted);
+            let members = match root.data {
+                TsTypeData::TsUnionType(union) => union.types(ast),
+                TsTypeData::TsIntersectionType(intersection) => intersection.types(ast),
+                _ => panic!("expected a compound type"),
+            };
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                let prepared = if members.len() == 1 {
+                    PreparedTypeContent::Type(root)
+                } else {
+                    operands(&f, node).0
+                };
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let first = if members.len() == 1 {
+                    f.prepare_single_compound(root).unwrap().current
+                } else {
+                    operands(&f, node).1[0]
+                };
+                assert_eq!(first.source_owner.map(|n| f.source(n.span(ast))), owner);
+                let mut writer = Writer::new(f.allocator);
+                let output = f
+                    .format_prepared_type_content_body(
+                        prepared,
+                        TypeContext::Root,
+                        TypeLayout::Root,
+                        &mut writer,
+                    )
+                    .unwrap();
+                f.format_expression_tail(output.pending, &mut writer)
+                    .unwrap();
+                assert!(f.comments.first().is_none());
+                let mut printed = writer.finish().print(f.options.into());
+                for (index, comment) in comments.iter().enumerate() {
+                    let text = f.source(comment.span);
+                    assert_eq!(printed.matches(text).count(), usize::from(index >= claimed));
+                    printed = printed.replace(text, "");
+                }
+                assert_eq!(
+                    printed.split_whitespace().collect::<Vec<_>>().join(" "),
+                    expected_type
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn compound_leading_operators() {
+        check_leading(
+            "value as | /* prettier-ignore */ N . T | B;",
+            Some("N . T"),
+            "| N . T | B",
+        );
+
+        check_leading(
+            "value as & /* prettier-ignore */ N . T & B;",
+            Some("N . T"),
+            "& N . T & B",
+        );
+
+        check_leading(
+            "value as | /* note | */ /* next */ N . T | B;",
+            None,
+            "N.T | B",
+        );
+
+        check_leading(
+            "value as & /* note & */ /* next */ N . T & B;",
+            None,
+            "N.T & B",
+        );
+
+        check_leading(
+            "value as | /* prettier-ignore */ N /* inner */ . T;",
+            Some("N /* inner */ . T"),
+            "| N . T",
+        );
+
+        check_leading("value as & /* note */ N . T;", None, "N.T");
+    }
+
+    #[test]
+    fn compound_separators() {
+        check("value as A /* prettier-ignore */ | B;", [Some("A"), None]);
+
+        check(
+            "value as A | /* prettier-ignore */ N /* nested */ . B;",
+            [None, Some("N /* nested */ . B")],
+        );
+
+        check("value as A /* fake | */ | /* after */ B;", [None, None]);
+
+        check(
+            "value as A /* fake & */ /* prettier-ignore */ & B;",
+            [Some("A"), None],
+        );
+
+        check(
+            "value as A & /* prettier-ignore */ N . B;",
+            [None, Some("N . B")],
+        );
+
+        check("value as A /* fake & */ & /* after */ B;", [None, None]);
     }
 }
