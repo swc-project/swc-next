@@ -13,8 +13,8 @@ use super::binary::{BinaryOperatorKind, OperandSide};
 use super::chains::PreparedChain;
 use super::parentheses::{ExpressionContent, ResolvedExpressionHead};
 use super::{
-    AccessKind, ExpressionContext, ExpressionOutput, ExpressionPosition, ParenthesesOwner,
-    TailOwner,
+    AccessKind, ExpressionContext, ExpressionHeadStep, ExpressionOutput, ExpressionPosition,
+    ParenthesesOwner, TailOwner,
 };
 use crate::formatter::Formatter;
 use crate::formatter::comments::{
@@ -1512,9 +1512,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ) {
                 return Ok(true);
             }
-            let Some((expression, child_context)) = self.expression_head_operand(data, context)?
-            else {
-                return Ok(false);
+            let (expression, child_context) = match self.expression_head_step(data, context)? {
+                ExpressionHeadStep::Operand(child, next) => (child, next),
+                ExpressionHeadStep::Verbatim(owner) => {
+                    (owner, context.with_content_mode(ContentMode::Verbatim))
+                }
+                ExpressionHeadStep::Leaf => return Ok(false),
             };
             context = child_context;
             data = match context.content_mode {
@@ -1577,24 +1580,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     /// A raw subtree keeps its actual openings and never re-enters formatted owners.
-    fn raw_type_assertion_head_needs_grammar_barrier(&self, mut data: ExprData) -> bool {
-        loop {
-            let expression = match data {
-                ExprData::ParenthesizedExpression(_)
+    fn raw_type_assertion_head_needs_grammar_barrier(&self, data: ExprData) -> bool {
+        matches!(
+            self.source_chain_head(data),
+            ExprData::ParenthesizedExpression(_)
                 | ExprData::TemplateLiteral(_)
-                | ExprData::RegExpLiteral(_) => return true,
-                ExprData::MemberExpression(member) => member.object(self.ast),
-                ExprData::CallExpression(call) => call.callee(self.ast),
-                ExprData::TaggedTemplateExpression(template) => template.tag(self.ast),
-                ExprData::TsNonNullExpression(node) => node.expression(self.ast),
-                ExprData::TsInstantiationExpression(node) => node.expression(self.ast),
-                ExprData::TsAsExpression(node) => node.expression(self.ast),
-                ExprData::TsSatisfiesExpression(node) => node.expression(self.ast),
-                ExprData::ChainExpression(chain) => chain.expression(self.ast),
-                _ => return false,
-            };
-            data = self.ast.expr_data(expression);
-        }
+                | ExprData::RegExpLiteral(_)
+        )
     }
 
     pub(super) fn left_shift_parentheses_position(

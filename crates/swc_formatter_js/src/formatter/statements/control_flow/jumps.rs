@@ -12,7 +12,9 @@ use super::{ControlledBodyEnd, ControlledBodyRole};
 use crate::formatter::LabelChainHead;
 use crate::formatter::comments::{CommentBinding, CommentRunLayout};
 use crate::formatter::diagnostics::FlatSeparator;
-use crate::formatter::expressions::{ExpressionContext, ExpressionPosition, StringStatement};
+use crate::formatter::expressions::{
+    ExpressionContext, ExpressionHeadStep, ExpressionPosition, StringStatement,
+};
 use crate::formatter::suppression::{
     CommentDirective, ContentMode, LintLineDirective, SuppressionPosition,
 };
@@ -466,14 +468,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         };
                         expression = self.ast.get_node_in_sub_range(first);
                     }
-                    _ => {
-                        let Some((operand, next)) = self.expression_head_operand(data, context)?
-                        else {
-                            break;
-                        };
-                        expression = operand;
-                        context = next;
-                    }
+                    _ => match self.expression_head_step(data, context)? {
+                        ExpressionHeadStep::Operand(operand, next) => {
+                            expression = operand;
+                            context = next;
+                        }
+                        ExpressionHeadStep::Verbatim(_) => {
+                            return Ok(self.comment_binding(comments, span, None));
+                        }
+                        ExpressionHeadStep::Leaf => break,
+                    },
                 }
             }
         }

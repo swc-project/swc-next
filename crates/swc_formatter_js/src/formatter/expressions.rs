@@ -189,6 +189,13 @@ enum ExpressionHead {
     Iteration(IdentifierReference),
 }
 
+/// A formatted head can descend only to a child. A copied subtree owns its first token.
+pub(in crate::formatter) enum ExpressionHeadStep<'ast> {
+    Leaf,
+    Verbatim(Expr),
+    Operand(Expr, ExpressionContext<'ast>),
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ParenthesesOwner {
     Expression,
@@ -983,6 +990,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         ExpressionPosition::ConditionalTest
                             | ExpressionPosition::NonNullOperand
                             | ExpressionPosition::TypeBinaryOperand
+                            | ExpressionPosition::MemberObject(_)
                     ) =>
                 {
                     let Some((inner, mode)) = self.source_parentheses_head_operand(pair, context)
@@ -994,11 +1002,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     continue;
                 }
                 data if context.is_verbatim() => {
-                    return Ok(self.verbatim_head_needs_asi_guard(
-                        expression,
-                        context,
-                        self.verbatim_expression_is_parenthesized(data, context),
-                    ));
+                    return Ok(self.copied_head_needs_asi_guard(expression, data, context));
                 }
                 ExprData::ParenthesizedExpression(pair) => {
                     self.parenthesized_content_for_position(pair, context.position)
@@ -1020,7 +1024,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else if let ExprData::ConditionalExpression(conditional) = data {
                 Some(self.conditional_statement_head_operand(conditional, context)?)
             } else {
-                self.expression_head_operand(data, context)?
+                match self.expression_head_step(data, context)? {
+                    ExpressionHeadStep::Verbatim(owner) => {
+                        return Ok(self.copied_head_needs_asi_guard(
+                            owner,
+                            self.ast.expr_data(owner),
+                            context.with_content_mode(ContentMode::Verbatim),
+                        ));
+                    }
+                    ExpressionHeadStep::Operand(child, next) => Some((child, next)),
+                    ExpressionHeadStep::Leaf => None,
+                }
             };
             if let Some((child, child_context)) = operand {
                 expression = child;
@@ -1044,13 +1058,37 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    /// One printed-head edge shared by ASI and restricted lexical envelopes.
+    fn copied_head_needs_asi_guard(
+        &self,
+        expression: Expr,
+        data: ExprData,
+        context: ExpressionContext<'ast>,
+    ) -> bool {
+        self.verbatim_head_needs_asi_guard(
+            expression,
+            context,
+            self.verbatim_expression_is_parenthesized(data, context),
+        )
+    }
+
+    /// Layout can inspect child operands up to a copied source boundary.
     pub(in crate::formatter) fn expression_head_operand(
         &self,
         data: ExprData,
         context: ExpressionContext<'ast>,
     ) -> Result<Option<(Expr, ExpressionContext<'ast>)>, FormatError> {
-        let operand = if let Some(binary) = BinaryLike::from_data(data, self.ast) {
+        Ok(match self.expression_head_step(data, context)? {
+            ExpressionHeadStep::Operand(child, next) => Some((child, next)),
+            ExpressionHeadStep::Leaf | ExpressionHeadStep::Verbatim(_) => None,
+        })
+    }
+
+    pub(in crate::formatter) fn expression_head_step(
+        &self,
+        data: ExprData,
+        context: ExpressionContext<'ast>,
+    ) -> Result<ExpressionHeadStep<'ast>, FormatError> {
+        let (child, next) = if let Some(binary) = BinaryLike::from_data(data, self.ast) {
             let mut child_context = context;
             child_context.position = ExpressionPosition::BinaryOperand {
                 operator: binary.operator,
@@ -1067,7 +1105,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     (callee.expression, callee.context(context))
                 }
                 ExprData::MemberExpression(member) => {
-                    self.source_member_receiver(member, context)?
+                    return self.source_member_receiver(member, context);
                 }
                 ExprData::TsAsExpression(node) => self.type_binary_head_operand(
                     typescript::BinaryTypeExpression::As(node),
@@ -1104,10 +1142,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     child_context.position = ExpressionPosition::ConditionalTest;
                     (conditional.test(self.ast), child_context)
                 }
-                _ => return Ok(None),
+                _ => return Ok(ExpressionHeadStep::Leaf),
             }
         };
-        Ok(Some(operand))
+        Ok(ExpressionHeadStep::Operand(child, next))
+    }
+
+    /// Follow a copied chain to its original opening, including any source parenthesis.
+    pub(in crate::formatter) fn source_chain_head(&self, mut data: ExprData) -> ExprData {
+        loop {
+            let child = match data {
+                ExprData::MemberExpression(member) => member.object(self.ast),
+                ExprData::CallExpression(call) => call.callee(self.ast),
+                ExprData::TaggedTemplateExpression(template) => template.tag(self.ast),
+                ExprData::TsNonNullExpression(node) => node.expression(self.ast),
+                ExprData::TsInstantiationExpression(node) => node.expression(self.ast),
+                ExprData::TsAsExpression(node) => node.expression(self.ast),
+                ExprData::TsSatisfiesExpression(node) => node.expression(self.ast),
+                ExprData::ChainExpression(chain) => chain.expression(self.ast),
+                _ => return data,
+            };
+            data = self.ast.expr_data(child);
+        }
     }
 
     /// Return the child's visible right edge after source and generated parentheses.

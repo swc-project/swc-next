@@ -1811,6 +1811,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }))
     }
 
+    /// A member lookup resolves relocation across the entire released receiver
+    /// tail, including comments that have already been written.
+    pub(super) fn capture_released_parentheses_tail(
+        &self,
+        span: Span,
+        tail: Option<ExpressionTail<'ast>>,
+        position: ExpressionPosition,
+    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+        let source_end = tail.as_ref().map_or(span.start, |tail| tail.source_end);
+        let pending = self.capture_expression_tail(span, tail)?;
+        Ok(pending.or_else(|| {
+            (matches!(
+                position,
+                ExpressionPosition::MemberObject(_) | ExpressionPosition::MemberAssignmentObject
+            ) && !self
+                .source_comments_in_range(Span::new(source_end, span.end))
+                .is_empty())
+            .then_some(ExpressionTail {
+                source_end,
+                comments: &[],
+            })
+        }))
+    }
+
     pub(in crate::formatter) fn parenthesis_has_type_cast(&self, start: u32) -> bool {
         self.source_type_cast(start).is_some()
     }
@@ -2406,26 +2430,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let span = parenthesized.span(self.ast);
         let child = parenthesized.expression(self.ast);
         let child_span = child.span(self.ast);
-        let mode = self.parentheses_content_mode(
-            SourceParentheses {
-                outer: span,
-                inner: child_span,
-                inner_target: ParenthesisInner::Expression(child),
-            },
-            mode,
-        );
+        let boundary = SourceParentheses {
+            outer: span,
+            inner: child_span,
+            inner_target: ParenthesisInner::Expression(child),
+        };
+        let mode = self.parentheses_content_mode(boundary, mode);
         if mode != ContentMode::Verbatim {
             return None;
         }
-        let head = self
-            .comments
-            .in_range(Span::new(span.start, child_span.start));
-        let trailing = Span::new(child_span.end, span.end - 1);
-        let tail = self.comments.in_range(trailing);
         self.ignored_parentheses_child_with_comments(
             child,
             mode,
-            SourceParenthesesComments { head, tail },
+            self.source_parentheses_comments(boundary),
         )
     }
 
@@ -4016,9 +4033,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 verbatim_removable: false,
             })
         } else if projected
-            && self
-                .expression_head_operand(content.data, context)?
-                .is_none()
+            && matches!(
+                self.expression_head_step(content.data, context)?,
+                super::ExpressionHeadStep::Leaf
+            )
         {
             None
         } else {
@@ -4319,12 +4337,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             )
         })?;
-        let source_tail = content.parentheses.and_then(|removed| removed.tail);
-        if ignored_child.is_some() {
+        let released = if ignored_child.is_some() {
+            Some(Span::new(inner_span.end, span.end))
+        } else {
+            content
+                .parentheses
+                .and_then(|removed| removed.tail)
+                .map(|tail| tail.span)
+        };
+        if let Some(span) = released {
             output.pending =
-                self.capture_expression_tail(Span::new(inner_span.end, span.end), output.pending)?;
-        } else if let Some(source_tail) = source_tail {
-            output.pending = self.capture_expression_tail(source_tail.span, output.pending)?;
+                self.capture_released_parentheses_tail(span, output.pending, context.position)?;
         }
         Ok(output)
     }
@@ -4571,9 +4594,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             entry,
             writer,
         )?;
-        output.pending = self.capture_expression_tail(
+        output.pending = self.capture_released_parentheses_tail(
             Span::new(source.inner.end, source.outer.end),
             output.pending,
+            context.position,
         )?;
         Ok(output)
     }

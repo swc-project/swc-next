@@ -546,14 +546,14 @@ impl<'ast> CommentBoundary<'ast> {
     }
 
     /// Keep the source gap to the next token when prior owners have emitted part of the run.
-    pub(super) fn pending(mut self, cursor: &CommentCursor<'ast>) -> Self {
+    pub(super) fn pending(&self, cursor: &CommentCursor<'ast>) -> Self {
         let pending = cursor.pending_suffix(self.comments);
         let claimed = &self.comments[..self.comments.len() - pending.len()];
-        if let Some(last) = claimed.last() {
-            self.source_end = last.span.end;
+        Self {
+            comments: pending,
+            source_end: claimed.last().map_or(self.source_end, |last| last.span.end),
+            gap: self.gap,
         }
-        self.comments = pending;
-        self
     }
 
     pub(super) fn first_comment_start(&self) -> Option<u32> {

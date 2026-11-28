@@ -8,7 +8,10 @@ use super::parentheses::{
     EmittedHeadAnnotation, ExpressionContent, PreparedExpressionPlan, PreparedReleasedRhsPair,
     ResolvedExpressionHead, SourceOpeningPacket,
 };
-use super::{ExpressionContext, ExpressionOutput, ExpressionPosition, Formatter, SourceTailOwner};
+use super::{
+    ExpressionContext, ExpressionHeadStep, ExpressionOutput, ExpressionPosition, Formatter,
+    SourceTailOwner,
+};
 use crate::formatter::bindings::BindingInitializerOwner;
 use crate::formatter::comments::{
     CommentBinding, CommentOpening, CommentRunLayout, ExpressionTail, HeadGapPlacement, NodeHead,
@@ -1134,10 +1137,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ) {
                 return Ok(None);
             }
-            let Some((expression, operand_context)) =
-                self.expression_head_operand(data, context)?
-            else {
-                return Ok(None);
+            let (expression, operand_context) = match self.expression_head_step(data, context)? {
+                ExpressionHeadStep::Operand(child, next) => (child, next),
+                ExpressionHeadStep::Verbatim(owner) => {
+                    (owner, context.with_content_mode(ContentMode::Verbatim))
+                }
+                ExpressionHeadStep::Leaf => return Ok(None),
             };
             let annotation = match data {
                 ExprData::TsAsExpression(node) => Some(node.type_annotation(self.ast)),

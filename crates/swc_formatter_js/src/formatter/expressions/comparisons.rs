@@ -6,7 +6,7 @@ use swc_next_ecma_ast::{
 };
 
 use super::binary::{BinaryLike, BinaryOperatorKind, OperandSide};
-use super::{ExpressionContext, ExpressionPosition, Formatter};
+use super::{ExpressionContext, ExpressionHeadStep, ExpressionPosition, Formatter};
 use crate::formatter::comments::CommentBinding;
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing};
 
@@ -309,27 +309,31 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             operator: BinaryOperatorKind::Binary(operator),
             side: OperandSide::Right,
         });
-        loop {
+        let head = loop {
             let data = self.expression_data_for_position(expression, context.position);
             if self.expression_is_parenthesized(data, context) {
                 return true;
             }
-            match data {
-                ExprData::TemplateLiteral(_)
-                | ExprData::RegExpLiteral(_)
-                | ExprData::ParenthesizedExpression(_) => return true,
-                ExprData::IdentifierReference(node) => {
-                    return matches!(self.ast.get_utf8(node.name(self.ast)), "as" | "satisfies");
+            match self.expression_head_step(data, context) {
+                Ok(ExpressionHeadStep::Operand(child, next)) => {
+                    expression = child;
+                    context = next;
                 }
-                _ => match self.expression_head_operand(data, context) {
-                    Ok(Some((child, next))) => {
-                        expression = child;
-                        context = next;
-                    }
-                    Ok(None) => return false,
-                    Err(_) => return true,
-                },
+                Ok(ExpressionHeadStep::Verbatim(owner)) => {
+                    break self.source_chain_head(self.ast.expr_data(owner));
+                }
+                Ok(ExpressionHeadStep::Leaf) => break data,
+                Err(_) => return true,
             }
+        };
+        match head {
+            ExprData::TemplateLiteral(_)
+            | ExprData::RegExpLiteral(_)
+            | ExprData::ParenthesizedExpression(_) => true,
+            ExprData::IdentifierReference(node) => {
+                matches!(self.ast.get_utf8(node.name(self.ast)), "as" | "satisfies")
+            }
+            _ => false,
         }
     }
 
