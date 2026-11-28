@@ -431,7 +431,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let abstract_gap = if constructor.r#abstract(ast) {
                     let gap = Span::new(start + 8, keyword);
                     let source = self.has_suppression
-                        && self.content_mode(self.comments.in_range(gap)) == ContentMode::Verbatim;
+                        && self.source_content_mode(gap) == ContentMode::Verbatim;
                     if source {
                         if parts.type_parameters.is_some() {
                             generic_mode = ContentMode::Verbatim;
@@ -451,8 +451,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         };
         let head_gap = Span::new(prefix_end, head_end);
-        let head_source = self.has_suppression
-            && self.content_mode(self.comments.in_range(head_gap)) == ContentMode::Verbatim;
+        let head_source =
+            self.has_suppression && self.source_content_mode(head_gap) == ContentMode::Verbatim;
         if head_source {
             if parts.type_parameters.is_some() {
                 generic_mode = ContentMode::Verbatim;
@@ -788,7 +788,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let parameters_span = parameters.node.span(ast);
         let content = Span::new(parameters_span.start + 1, parameters_span.end - 1);
-        let candidate = self.content_mode(self.comments.in_range(content)) == ContentMode::Verbatim;
+        let candidate = self.source_content_mode(content) == ContentMode::Verbatim;
         if candidate || preceding_mode == ContentMode::Verbatim {
             let last = self.last_callable_parameter(parameters)?;
             if preceding_mode == ContentMode::Verbatim {
@@ -796,7 +796,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             if let Some(last) = last {
                 let end = last.span(ast).end;
-                let comments = self.comments.in_range(Span::new(end, content.end));
+                let comments = self.source_comments_in_range(Span::new(end, content.end));
                 if self.content_mode(comments) == ContentMode::Verbatim {
                     parameters.suppressed_tail = Some(last);
                     let last_end = comments.last().map_or(end, |comment| comment.span.end);
@@ -1699,8 +1699,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if initializer.is_none()
             && annotation.is_none()
             && self.has_suppression
-            && self.content_mode(self.comments.in_range(Span::new(end, node.span(ast).end)))
-                == ContentMode::Verbatim
+            && self.source_content_mode(Span::new(end, node.span(ast).end)) == ContentMode::Verbatim
         {
             return Ok(PreparedParameterItem(ParameterItemState::Source(
                 consumer.source(node),
@@ -1884,9 +1883,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut name_mode = ContentMode::Formatted;
         let asserts_prefix = node.asserts(ast).then(|| {
             let gap = Span::new(node.span(ast).start + 7, name_span.start);
-            if self.has_suppression
-                && self.content_mode(self.comments.in_range(gap)) == ContentMode::Verbatim
-            {
+            if self.has_suppression && self.source_content_mode(gap) == ContentMode::Verbatim {
                 name_mode = ContentMode::Verbatim;
             }
             self.prepare_type_gap(gap, name_mode == ContentMode::Verbatim)

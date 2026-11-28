@@ -193,7 +193,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let child = node.type_annotation(ast);
         let gap = Span::new(child.span(ast).end, node.span(ast).end - 1);
-        let mode = self.content_mode(self.comments.in_range(gap));
+        let mode = self.source_content_mode(gap);
         let child = self.prepare_type(child, mode);
         let output = self.format_prepared_type_body(
             child,

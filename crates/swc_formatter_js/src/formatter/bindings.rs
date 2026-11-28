@@ -1195,9 +1195,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .map(|rest| Some(BindingPattern::BindingRestElement(rest))),
             );
         let mut slots = array_slots(elements).peekable();
-        if slots.peek().is_none()
-            && self.content_mode(self.comments.in_range(content)) == ContentMode::Verbatim
-        {
+        if slots.peek().is_none() && self.source_content_mode(content) == ContentMode::Verbatim {
             return self.format_verbatim(span, writer);
         }
         let has_content = slots.peek().is_some() || !self.comments.in_range(content).is_empty();

@@ -465,8 +465,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 source.from.map_or(source_start, |token| token.start),
                 |node| node.span(ast).start,
             );
-            let gap_mode =
-                self.content_mode(self.comments.in_range(Span::new(keyword_end, owner.start)));
+            let gap_mode = self.source_content_mode(Span::new(keyword_end, owner.start));
             let suppression = self.delimited_suppression(
                 owner,
                 target_end,
@@ -580,10 +579,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let span = node.span(ast);
         let keyword_end = span.start + 6;
         if let Some(declaration) = node.declaration(ast) {
-            let mode = self.content_mode(
-                self.comments
-                    .in_range(Span::new(keyword_end, declaration.span(ast).start)),
-            );
+            let mode =
+                self.source_content_mode(Span::new(keyword_end, declaration.span(ast).start));
             writer.text("export");
             self.format_module_gap(keyword_end, declaration.span(ast).start, true, writer)?;
             return self.format_declaration(
@@ -630,10 +627,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         list.relocated_tail = source.as_ref().map_or(&[], |source| source.relocated_tail);
         if first.is_none()
             && source.is_none()
-            && self.content_mode(
-                self.comments
-                    .in_range(Span::new(keyword_end, list.span.end - 1)),
-            ) == ContentMode::Verbatim
+            && self.source_content_mode(Span::new(keyword_end, list.span.end - 1))
+                == ContentMode::Verbatim
         {
             self.format_verbatim(Span::new(span.start, list.span.end), writer)?;
             return self.finish_statement(list.span.end, None, punctuation, writer);
@@ -671,7 +666,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let header = Span::new(keyword_end, list.span.start);
         // Suppression of the first specifier includes comments before the type keyword.
         let mode = if self.has_suppression {
-            self.content_mode(self.comments.in_range(header))
+            self.source_content_mode(header)
         } else {
             ContentMode::Formatted
         };
@@ -766,7 +761,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let source =
             self.prepare_module_source(node.source(ast), node.attributes(ast), span.end, prefix)?;
         let incoming = if self.has_suppression && namespace.is_some() {
-            self.content_mode(self.comments.in_range(Span::new(header.start, star)))
+            self.source_content_mode(Span::new(header.start, star))
         } else {
             ContentMode::Formatted
         };
@@ -816,7 +811,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let span = declaration.span(ast);
         let prefix = Span::new(node.span(ast).start + 6, span.start);
         let operator = self.module_operator(prefix, "default")?;
-        let mode = self.content_mode(self.comments.in_range(prefix));
+        let mode = self.source_content_mode(prefix);
         let prefix_comments = self.comments.in_range(prefix);
         let moved_prefix = !prefix_comments.is_empty()
             && prefix_comments
@@ -1093,7 +1088,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         if self.has_suppression
             && let ModuleSourcePrefix::Star(header) = &prefix
-            && self.content_mode(self.comments.in_range(*header)) == ContentMode::Verbatim
+            && self.source_content_mode(*header) == ContentMode::Verbatim
         {
             mode = ContentMode::Verbatim;
         }
@@ -1122,10 +1117,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if let Some(list) = list
             && preceding.is_none()
-            && self.content_mode(
-                self.comments
-                    .in_range(Span::new(list.span.start + 1, list.span.end - 1)),
-            ) == ContentMode::Verbatim
+            && self.source_content_mode(Span::new(list.span.start + 1, list.span.end - 1))
+                == ContentMode::Verbatim
         {
             mode = ContentMode::Verbatim;
         }
@@ -1184,7 +1177,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             _ => None,
         };
         if let Some(header) = empty_header
-            && self.content_mode(self.comments.in_range(header)) == ContentMode::Verbatim
+            && self.source_content_mode(header) == ContentMode::Verbatim
         {
             mode = ContentMode::Verbatim;
         }
@@ -1250,10 +1243,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if let Some(list) = attribute_list.as_ref()
             && first.is_none()
-            && self.content_mode(
-                self.comments
-                    .in_range(Span::new(list.span.start + 1, list.span.end - 1)),
-            ) == ContentMode::Verbatim
+            && self.source_content_mode(Span::new(list.span.start + 1, list.span.end - 1))
+                == ContentMode::Verbatim
         {
             mode = ContentMode::Verbatim;
         }
@@ -1804,8 +1795,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             .is_none(),
                     };
                     if key_printed
-                        && self
-                            .content_mode(self.comments.in_range(Span::new(gap.start, colon.start)))
+                        && self.source_content_mode(Span::new(gap.start, colon.start))
                             == ContentMode::Verbatim
                     {
                         modes.left = ContentMode::Verbatim;
@@ -1919,7 +1909,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let gap = Span::new(owner.start + 1, right.span(self).start);
         let operator = self.module_operator(gap, "as")?;
         let mode = if self.has_suppression {
-            self.content_mode(self.comments.in_range(gap))
+            self.source_content_mode(gap)
         } else {
             ContentMode::Formatted
         };

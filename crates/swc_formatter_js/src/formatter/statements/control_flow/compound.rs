@@ -225,10 +225,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .find(|&node| StatementItem::Statement(node).is_nonempty(self.ast));
         if target.is_none() && self.has_suppression {
             let span = body.node.span(self.ast);
-            if self.content_mode(
-                self.comments
-                    .in_range(Span::new(span.start + 1, span.end - 1)),
-            ) == ContentMode::Verbatim
+            if self.source_content_mode(Span::new(span.start + 1, span.end - 1))
+                == ContentMode::Verbatim
             {
                 return false;
             }

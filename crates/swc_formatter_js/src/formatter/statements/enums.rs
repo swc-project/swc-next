@@ -154,7 +154,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             EnumPrefix::Source {
                 ambient,
                 modifier: modifier.map(|span| {
-                    let mode = self.content_mode(self.comments.in_range(span));
+                    let mode = self.source_content_mode(span);
                     self.prepare_type_gap(span, mode == ContentMode::Verbatim)
                 }),
                 name: self.prepare_type_gap(

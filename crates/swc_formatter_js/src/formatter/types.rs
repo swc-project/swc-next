@@ -4033,7 +4033,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         let span =
                             Span::new(node.span(self.ast).start + 1, argument.span(self.ast).start);
                         let mode = if self.has_suppression {
-                            self.content_mode(self.comments.in_range(span))
+                            self.source_content_mode(span)
                         } else {
                             ContentMode::Formatted
                         };

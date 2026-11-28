@@ -78,8 +78,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> bool {
         self.has_suppression
             && !source.parameters.has_parameters()
-            && self.content_mode(self.comments.in_range(source.parameter_span))
-                == ContentMode::Verbatim
+            && self.source_content_mode(source.parameter_span) == ContentMode::Verbatim
     }
 
     pub(in crate::formatter) fn prepare_bodyless_signature_suffix(

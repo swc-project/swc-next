@@ -1884,7 +1884,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         });
         let first_span = first.map(|argument| argument.node.span(ast));
         let gap = argument_opening_gap(prefix_start, first_span, end);
-        let boundary_comments = self.comments.in_range(gap);
+        let boundary_comments = self.source_comments_in_range(gap);
         let ArgumentPunctuation { operator, opening } =
             self.source_argument_punctuation(gap, access, boundary_comments)?;
         let prefix_count = boundary_comments.partition_point(|comment| comment.span.end <= opening);
@@ -1926,8 +1926,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     && self.empty_call_prefix_can_relocate(
                         callee,
                         opening,
-                        self.comments
-                            .in_range(Span::new(callee_span.start, opening)),
+                        self.source_comments_in_range(Span::new(callee_span.start, opening)),
                     )
                 {
                     SourceArgumentPrefix::Empty { operator, comments }
@@ -2471,6 +2470,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             closing,
             callee_span,
             callee_mode,
+            call_mode,
             prefix_mode,
             type_arguments,
             source_opening,
@@ -2616,17 +2616,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let content_start = source_opening.map_or(content_start, |opening| opening.span.end);
         let content = Span::new(content_start, delimiters.end - 1);
         if first.is_none() {
-            let comments = self.comments.in_range(content);
-            if self.content_mode(comments) == ContentMode::Verbatim {
-                self.format_verbatim(Span::new(opening, delimiters.end), writer)?;
+            if call_mode == ContentMode::Verbatim {
+                self.format_verbatim(delimiters, writer)?;
                 return Ok(FormattedArguments {
                     tail: None,
                     has_outside_prefix,
                 });
             }
-            if comments.is_empty() {
+            if self.comments.between(content)?.is_empty() {
                 writer.text("(");
-                self.format_argument_dangling(content, writer)?;
                 writer.text(")");
                 return Ok(FormattedArguments {
                     tail: None,
@@ -3020,5 +3018,53 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(dangling
             .last()
             .map_or(span.start, |comment| comment.span.end))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use swc_next_ecma_ast::ExprData;
+
+    use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
+    use crate::formatter::suppression::ContentMode;
+    use crate::formatter::with_first_expression;
+
+    fn empty_call_is_protected(source: &str) -> (bool, bool) {
+        with_first_expression(source, |formatter, expression| {
+            let ast = formatter.ast;
+            let expression = match ast.expr_data(expression) {
+                ExprData::ChainExpression(chain) => chain.expression(ast),
+                _ => expression,
+            };
+            let ExprData::CallExpression(call) = ast.expr_data(expression) else {
+                panic!("expected a call")
+            };
+            let context = ExpressionContext::at(ExpressionPosition::Nested);
+            let before = formatter.source_call(call, &context).unwrap().call_mode;
+            formatter.comments.claim(ast.comments()).unwrap();
+            let after = formatter.source_call(call, &context).unwrap().call_mode;
+            (
+                before == ContentMode::Verbatim,
+                after == ContentMode::Verbatim,
+            )
+        })
+    }
+
+    #[test]
+    fn empty_call_ownership() {
+        assert_eq!(
+            empty_call_is_protected("run(/* prettier-ignore */);"),
+            (true, true)
+        );
+
+        assert_eq!(
+            empty_call_is_protected("run?.<T>(/* prettier-ignore */);"),
+            (true, true)
+        );
+
+        assert_eq!(
+            empty_call_is_protected("factory(/* prettier-ignore */)();"),
+            (false, false)
+        );
     }
 }

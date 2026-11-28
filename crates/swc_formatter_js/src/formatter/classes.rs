@@ -2051,10 +2051,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         if self.has_suppression {
-            if self.content_mode(
-                self.comments
-                    .in_range(Span::new(span.start, key_span.start)),
-            ) == ContentMode::Verbatim
+            if self.source_content_mode(Span::new(span.start, key_span.start))
+                == ContentMode::Verbatim
             {
                 key_mode = ContentMode::Verbatim;
             }
@@ -2605,7 +2603,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
             if first.is_none()
-                && self.content_mode(self.comments.in_range(Span::new(opening + 1, span.end - 1)))
+                && self.source_content_mode(Span::new(opening + 1, span.end - 1))
                     == ContentMode::Verbatim
             {
                 whole = true;

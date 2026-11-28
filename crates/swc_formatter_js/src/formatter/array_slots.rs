@@ -114,7 +114,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // Resolve the first real item's source prefix before its elisions claim comments.
             // Later real items inherit the mode prepared by the preceding boundary.
             let mode = if !has_slot && self.has_suppression && value_span.is_some() {
-                self.content_mode(self.comments.in_range(Span::new(content.start, start)))
+                self.source_content_mode(Span::new(content.start, start))
             } else {
                 previous.following_mode
             };
