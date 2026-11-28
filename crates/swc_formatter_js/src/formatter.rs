@@ -364,10 +364,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 }
 
 #[cfg(test)]
-fn with_first_statement(
+fn with_first_statement<T>(
     source: &str,
-    check: impl FnOnce(&mut Formatter<'_, '_>, swc_next_ecma_ast::Stmt),
-) {
+    check: impl FnOnce(&mut Formatter<'_, '_>, swc_next_ecma_ast::Stmt) -> T,
+) -> T {
     let allocator = swc_next_allocator::Allocator::new();
     let parser = swc_next_ecma_parser::Options {
         lang: swc_next_ecma_ast::Lang::Ts,
@@ -380,5 +380,18 @@ fn with_first_statement(
     let ast = unsafe { parsed.ast() };
     let first = ast.root_program().body(ast).iter().next().unwrap();
     let mut formatter = Formatter::new(ast, FormatOptions::prettier(), &allocator);
-    check(&mut formatter, ast.get_node_in_sub_range(first));
+    check(&mut formatter, ast.get_node_in_sub_range(first))
+}
+
+#[cfg(test)]
+fn with_first_expression<T>(
+    source: &str,
+    check: impl FnOnce(&mut Formatter<'_, '_>, swc_next_ecma_ast::Expr) -> T,
+) -> T {
+    with_first_statement(source, |formatter, statement| {
+        let StmtData::ExpressionStatement(statement) = formatter.ast.stmt_data(statement) else {
+            panic!("expected an expression statement")
+        };
+        check(formatter, statement.expression(formatter.ast))
+    })
 }

@@ -10,7 +10,7 @@ use super::arguments::TrailingCommaPolicy;
 use super::parentheses::{ExpressionContent, ResolvedExpressionHead, SourceParentheses};
 use super::{
     CopiedRawExpression, ExpressionContext, ExpressionLayout, ExpressionOutput, ExpressionPosition,
-    Formatter, JsxCallbackContext, SourceTailOwner, TailOwner,
+    ExpressionStart, Formatter, JsxCallbackContext, SourceTailOwner, TailOwner,
 };
 use crate::formatter::comments::{
     CommentBinding, CommentRunLayout, ExpressionTail, HeadGapPlacement, NodeHead,
@@ -26,7 +26,7 @@ use crate::formatter::types::callable::{
 };
 use crate::formatter::types::generics::TypeParameterContext;
 use crate::{
-    ArrowParentheses, FormatError, TrailingCommas,
+    FormatError, TrailingCommas,
     document::{ConditionTarget, Fragment, RecordedGroup, Writer},
 };
 
@@ -120,7 +120,27 @@ struct ArrowChainChild<'a> {
 
 pub(super) struct VerbatimArrow {
     span: Span,
-    is_async: bool,
+    opening: ArrowOpening,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ArrowOpening {
+    Async,
+    TypeParameters,
+    Parenthesis,
+    Identifier,
+}
+
+impl ArrowOpening {
+    pub(super) fn needs_asi_guard(self) -> bool {
+        matches!(self, Self::TypeParameters | Self::Parenthesis)
+    }
+
+    fn write_guard(self, start: ExpressionStart, writer: &mut Writer<'_>) {
+        if start.needs_asi_guard() && self.needs_asi_guard() {
+            start.write_statement_guard(writer);
+        }
+    }
 }
 
 struct ArrowReturnInput {
@@ -138,6 +158,7 @@ struct PreparedArrowGenerics<'ast> {
 
 pub(super) struct FormattedArrowHead<'a> {
     arrow: ArrowFunctionExpression,
+    opening: ArrowOpening,
     parameters: SourceParameters,
     generics: Option<PreparedArrowGenerics<'a>>,
     body_mode: ContentMode,
@@ -157,6 +178,13 @@ pub(super) enum SourceArrow<'a> {
 }
 
 impl SourceArrow<'_> {
+    pub(super) fn opening(&self) -> ArrowOpening {
+        match self {
+            Self::Formatted(head) => head.opening,
+            Self::Verbatim(head) => head.opening,
+        }
+    }
+
     pub(super) fn with_parameter_frame(mut self, frame: ParameterFrame) -> Self {
         if let Self::Formatted(head) = &mut self {
             head.parameters.set_frame(frame);
@@ -167,6 +195,7 @@ impl SourceArrow<'_> {
 
 pub(super) struct FormattedSourceArrow<'a> {
     arrow: ArrowFunctionExpression,
+    opening: ArrowOpening,
     next: Option<ArrowChainChild<'a>>,
     parameters: SourceParameters,
     generics: Option<PreparedArrowGenerics<'a>>,
@@ -242,46 +271,6 @@ impl SourceArrowBody<'_> {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
-    pub(super) fn arrow_needs_asi_guard(
-        &self,
-        arrow: ArrowFunctionExpression,
-    ) -> Result<bool, FormatError> {
-        if arrow.r#async(self.ast) {
-            return Ok(false);
-        }
-        if self.options.arrow_parentheses == ArrowParentheses::Always {
-            return Ok(true);
-        }
-        let annotation = arrow.return_type(self.ast);
-        let generics = arrow.type_parameters(self.ast);
-        if generics.is_some() || annotation.is_some() {
-            self.check_arrow_header_domain(arrow, generics, annotation)?;
-            // Generic heads start with `<`, nongeneric typed heads with `(`.
-            // Their ASI protection is separate from parameter parentheses.
-            return Ok(true);
-        }
-        let boundary = self.source_arrow_boundary(arrow, generics, annotation)?;
-        let parentheses = if boundary.before_count == 0 {
-            ArrowParameterParentheses::Optional
-        } else {
-            ArrowParameterParentheses::Required
-        };
-        let parameters = self.source_arrow_parameters(boundary.parameters, parentheses)?;
-        Ok(parameters.starts_with_parenthesis())
-    }
-
-    fn check_arrow_header_domain(
-        &self,
-        arrow: ArrowFunctionExpression,
-        generics: Option<TsTypeParameterDeclaration>,
-        annotation: Option<TsTypeAnnotation>,
-    ) -> Result<(), FormatError> {
-        if (generics.is_some() || annotation.is_some()) && !self.ast.is_ts() {
-            return Err(self.unsupported("typed arrow", arrow));
-        }
-        Ok(())
-    }
-
     #[inline(always)]
     fn source_arrow_boundary(
         &self,
@@ -289,14 +278,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         generics: Option<TsTypeParameterDeclaration>,
         annotation: Option<TsTypeAnnotation>,
     ) -> Result<ArrowBoundary<'ast>, FormatError> {
-        self.check_arrow_header_domain(arrow, generics, annotation)?;
+        if (generics.is_some() || annotation.is_some()) && !self.ast.is_ts() {
+            return Err(self.unsupported("typed arrow", arrow));
+        }
         let params = arrow.params(self.ast);
         let parameter_span = params.span(self.ast);
         let body = arrow.body(self.ast);
         let body_span = body.span(self.ast);
         let signature_end = annotation.map_or(parameter_span.end, |node| node.span(self.ast).end);
         let gap = Span::new(signature_end, body_span.start);
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let Some(operator) = self.find_token(gap, comments, "=>") else {
             return Err(self.unsupported("arrow token boundary", arrow));
         };
@@ -327,10 +318,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ArrowParameterParentheses::Optional
             };
         let mut parameters = self.source_arrow_parameters(boundary.parameters, parentheses)?;
+        let opening = if arrow.r#async(self.ast) {
+            ArrowOpening::Async
+        } else if generic_node.is_some() {
+            ArrowOpening::TypeParameters
+        } else if parameters.starts_with_parenthesis() {
+            ArrowOpening::Parenthesis
+        } else {
+            ArrowOpening::Identifier
+        };
         if parameters.enclosing_mode() == ContentMode::Verbatim {
             return Ok(SourceArrow::Verbatim(VerbatimArrow {
                 span: arrow.span(self.ast),
-                is_async: arrow.r#async(self.ast),
+                opening,
             }));
         }
         let mut source_return = None;
@@ -338,19 +338,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let generics = generic_node.map(|node| {
             let generic_span = node.span(self.ast);
             let prefix_start =
-                arrow.span(self.ast).start + if arrow.r#async(self.ast) { 5 } else { 0 };
+                arrow.span(self.ast).start + if opening == ArrowOpening::Async { 5 } else { 0 };
             let prefix_gap = Span::new(prefix_start, generic_span.start);
-            let prefix_source = self.has_suppression
-                && self.content_mode(self.comments.in_range(prefix_gap)) == ContentMode::Verbatim;
-            let mut mode = if prefix_source {
-                ContentMode::Verbatim
-            } else {
-                ContentMode::Formatted
-            };
+            let mut mode = self.source_content_mode(prefix_gap);
+            let prefix_source = mode == ContentMode::Verbatim;
             let following_gap = Span::new(generic_span.end, boundary.parameter_span.start);
             let mut following_source = false;
             if self.has_suppression {
-                let comments = self.comments.in_range(following_gap);
+                let comments = self.source_comments_in_range(following_gap);
                 following_source = self.content_mode(comments) == ContentMode::Verbatim;
                 if following_source {
                     for (_, position) in self.suppressed_comment_runs(comments, following_gap.end) {
@@ -394,6 +389,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         });
         Ok(SourceArrow::Formatted(FormattedArrowHead {
             arrow,
+            opening,
             parameters,
             generics,
             body_mode,
@@ -425,6 +421,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<FormattedSourceArrow<'ast>, FormatError> {
         let FormattedArrowHead {
             arrow,
+            opening,
             mut parameters,
             mut generics,
             body_mode,
@@ -642,6 +639,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let next = self.arrow_chain_child(&mut body)?;
         Ok(FormattedSourceArrow {
             arrow,
+            opening,
             next,
             parameters,
             generics,
@@ -821,9 +819,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        if context.expression_start.needs_asi_guard() && !source.is_async {
-            writer.text(";");
-        }
+        source.opening.write_guard(context.expression_start, writer);
         self.format_verbatim(source.span, writer)
     }
 
@@ -1192,6 +1188,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<SourceArrowBody<'ast>, FormatError> {
         let FormattedSourceArrow {
             arrow,
+            opening,
             parameters,
             generics,
             parameter_start,
@@ -1201,13 +1198,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             mut body,
             ..
         } = source;
-        if context.expression_start.needs_asi_guard()
-            && !arrow.r#async(self.ast)
-            && (generics.is_some() || parameters.starts_with_parenthesis())
-        {
-            writer.text(";");
-        }
-        if arrow.r#async(self.ast) {
+        opening.write_guard(context.expression_start, writer);
+        if opening == ArrowOpening::Async {
             writer.text("async");
             if generics.is_none() {
                 self.format_source_token_gap(
@@ -1234,7 +1226,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         writer.group(false, |writer| {
             if let Some(generic) = generics {
-                let prefix_separator = if arrow.r#async(self.ast) {
+                let prefix_separator = if opening == ArrowOpening::Async {
                     FlatSeparator::Space
                 } else {
                     FlatSeparator::Empty
@@ -1615,5 +1607,47 @@ impl<'a> RecordedArrowChain<'a> {
                 writer.soft_line();
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ExpressionContext, ExpressionPosition};
+    use crate::ArrowParentheses;
+    use crate::formatter::expressions::StringStatement;
+    use crate::formatter::with_first_expression;
+
+    fn statement_guard_before_and_after_claim(source: &str) -> (bool, bool) {
+        with_first_expression(source, |formatter, expression| {
+            formatter.options.arrow_parentheses = ArrowParentheses::AsNeeded;
+            let context =
+                ExpressionContext::at(ExpressionPosition::Statement(StringStatement::Bare));
+            let before = formatter
+                .expression_needs_asi_guard(expression, context)
+                .unwrap();
+            formatter.comments.claim(formatter.ast.comments()).unwrap();
+            let after = formatter
+                .expression_needs_asi_guard(expression, context)
+                .unwrap();
+            (before, after)
+        })
+    }
+
+    #[test]
+    fn arrow_statement_heads() {
+        assert_eq!(
+            statement_guard_before_and_after_claim("(value /* parameter */) => value;"),
+            (true, true)
+        );
+
+        assert_eq!(
+            statement_guard_before_and_after_claim("value /* signature */ => value;"),
+            (true, true)
+        );
+
+        assert_eq!(
+            statement_guard_before_and_after_claim("async (value /* parameter */) => value;"),
+            (false, false)
+        );
     }
 }

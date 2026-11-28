@@ -1015,7 +1015,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             match data {
                 ExprData::ArrowFunctionExpression(arrow) => {
-                    return self.arrow_needs_asi_guard(arrow);
+                    return Ok(self.source_arrow(arrow)?.opening().needs_asi_guard());
                 }
                 ExprData::AssignmentExpression(assignment) => {
                     let target = self.assignment_source_target(assignment)?;
