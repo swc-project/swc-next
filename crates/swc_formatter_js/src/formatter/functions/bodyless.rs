@@ -287,6 +287,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Default::default(),
                 writer,
             )
+            .map(|output| output.pending)
         })
     }
 }

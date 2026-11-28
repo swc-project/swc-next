@@ -6,8 +6,8 @@ use swc_next_ecma_ast::{
 };
 
 use super::{
-    ExpressionContext, ExpressionOutput, ExpressionPosition, ExpressionStart, Formatter,
-    OperandIndent, ParenthesesOwner, SourceTailOwner, TailBoundary, TailOwner,
+    CopiedRawExpression, ExpressionContext, ExpressionOutput, ExpressionPosition, ExpressionStart,
+    Formatter, OperandIndent, ParenthesesOwner, SourceTailOwner, TailBoundary, TailOwner,
 };
 use crate::formatter::comments::{
     ArrayCommentOwner, CommentBinding, CommentRunLayout, ExpressionTail, NodeHead,
@@ -3610,7 +3610,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if context.content_mode == ContentMode::Verbatim {
             if matches!(context.position, ExpressionPosition::ForInInitializer) {
                 self.format_verbatim(expression.span(self.ast), writer)?;
-                return Ok(ExpressionOutput::unreported(None));
+                return Ok(ExpressionOutput::copied(
+                    None,
+                    Some(CopiedRawExpression { owner: expression }),
+                ));
             }
             if let ExprData::ParenthesizedExpression(parenthesized) = self.ast.expr_data(expression)
                 && (self

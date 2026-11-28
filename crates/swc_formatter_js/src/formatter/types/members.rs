@@ -1799,6 +1799,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         },
                         writer,
                     )
+                    .map(|output| output.pending)
                 })
             }
             MemberContent::Index(index) => self.format_index_signature(index, writer),
@@ -2025,6 +2026,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Ok(())
         })?;
         self.format_signature_return(index.result, writer)
+            .map(|output| output.pending)
     }
 
     pub(super) fn type_literal_requires_break(&self, node: TsTypeLiteral) -> bool {

@@ -10,7 +10,7 @@ use super::{
     Formatter, PreparedPrecedingTypePacket, PreparedType, RhsLayout, SuppressedTypeHead,
     SuppressedTypeHeadRole, TypeLayout, TypeOperatorSlot, TypeOutput,
 };
-use crate::formatter::comments::{CommentBinding, CommentBoundary, ExpressionTail};
+use crate::formatter::comments::{CommentBinding, CommentBoundary};
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::source::SourceKeywordSpacing;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
@@ -313,18 +313,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         role: ConditionalBranchRole::Consequent(consequent_tail),
                     },
                     writer,
-                    |formatter, tail, writer| formatter.format_expression_tail(tail, writer),
+                    |formatter, output, writer| {
+                        formatter.format_expression_tail(output.pending, writer)
+                    },
                 )?;
-                let tail = self.format_conditional_type_branch(
+                self.format_conditional_type_branch(
                     ConditionalTypeBranch {
                         boundary: colon,
                         node: alternate,
                         role: ConditionalBranchRole::Alternate,
                     },
                     writer,
-                    |_, tail, _| Ok(tail),
-                )?;
-                Ok::<_, FormatError>(TypeOutput::from_pending(tail))
+                    |_, output, _| Ok(output),
+                )
             };
             let output = match layout {
                 TypeLayout::ConditionalConsequent => match options.indent_style {
@@ -345,7 +346,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.if_flat(")");
                 Ok(TypeOutput::closed())
             } else {
-                Ok(TypeOutput::from_pending(output.pending))
+                Ok(output)
             }
         };
         if matches!(
@@ -560,11 +561,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         branch: ConditionalTypeBranch<'ast>,
         writer: &mut Writer<'ast>,
-        finish: impl FnOnce(
-            &mut Self,
-            Option<ExpressionTail<'ast>>,
-            &mut Writer<'ast>,
-        ) -> Result<T, FormatError>,
+        finish: impl FnOnce(&mut Self, TypeOutput<'ast>, &mut Writer<'ast>) -> Result<T, FormatError>,
     ) -> Result<T, FormatError> {
         let ConditionalTypeBranch {
             boundary,
@@ -656,7 +653,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 print(self, layout, writer)?
             };
-            finish(self, output.pending, writer)
+            finish(self, output, writer)
         };
         match indent_style {
             IndentStyle::Space => writer.align(2, print),

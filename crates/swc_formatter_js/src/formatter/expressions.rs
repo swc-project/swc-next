@@ -664,11 +664,10 @@ impl CopiedRawOwner {
     }
 }
 
-/// A closed edge, a common source-fence candidate, or an unmigrated legacy path.
+/// Whether a copied expression or type reaches the end and can require a statement separator.
 pub(super) enum ExpressionRightEdge {
     Closed,
     SourceFenceCandidate(CopiedRawOwner),
-    Unreported,
 }
 
 /// Comment ownership and the independently reported expression right edge.
@@ -687,14 +686,6 @@ impl<'ast> ExpressionOutput<'ast> {
         Self {
             pending,
             right_edge,
-            operator_tail: None,
-        }
-    }
-
-    pub(super) fn unreported(pending: Option<ExpressionTail<'ast>>) -> Self {
-        Self {
-            pending,
-            right_edge: ExpressionRightEdge::Unreported,
             operator_tail: None,
         }
     }
@@ -1946,9 +1937,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 match eligibility {
                     FluentChainEligibility::Fluent => {
-                        return self
-                            .format_fluent_chain(expression, context, writer)
-                            .map(ExpressionOutput::closed);
+                        return self.format_fluent_chain(expression, context, writer);
                     }
                     FluentChainEligibility::MemberOnly => {
                         return self
@@ -1983,9 +1972,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         FluentChainEligibility::Fluent
                     )
                 {
-                    return self
-                        .format_fluent_chain(expression, context, writer)
-                        .map(ExpressionOutput::closed);
+                    return self.format_fluent_chain(expression, context, writer);
                 } else {
                     return self
                         .format_call(call, context, writer)

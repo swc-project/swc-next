@@ -18,7 +18,7 @@ use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
 use crate::formatter::expressions::targets::SourceTarget;
 use crate::formatter::expressions::{
-    ExpressionContext, ExpressionOutput, ExpressionPosition, ForInitializerGrammar, TailOwner,
+    ExpressionContext, ExpressionPosition, ForInitializerGrammar, TailOwner,
 };
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::formatter::variables::VariableContext;
@@ -32,6 +32,22 @@ pub(in crate::formatter::statements) enum IterationStatement {
 struct HeaderNode<'ast> {
     span: Span,
     data: HeaderData<'ast>,
+}
+
+/// Only comments and deferred operator suffixes pass from a header item to its separator.
+#[derive(Default)]
+struct HeaderItemTail<'ast> {
+    pending: Option<ExpressionTail<'ast>>,
+    operator_tail: Option<&'ast DeferredOperatorTail<'ast>>,
+}
+
+impl<'ast> HeaderItemTail<'ast> {
+    fn comments(pending: Option<ExpressionTail<'ast>>) -> Self {
+        Self {
+            pending,
+            operator_tail: None,
+        }
+    }
 }
 
 enum HeaderData<'ast> {
@@ -1291,7 +1307,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         head: NodeHead<'ast>,
         operator_tail_destination: OperatorTailDestination,
         writer: &mut Writer<'ast>,
-    ) -> Result<ExpressionOutput<'ast>, FormatError> {
+    ) -> Result<HeaderItemTail<'ast>, FormatError> {
         let initializer = match &node.data {
             HeaderData::Expression { context, .. }
             | HeaderData::SourceExpression { context, .. } => context.is_for_initializer(),
@@ -1321,12 +1337,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         head: NodeHead<'ast>,
         operator_tail_destination: OperatorTailDestination,
         writer: &mut Writer<'ast>,
-    ) -> Result<ExpressionOutput<'ast>, FormatError> {
+    ) -> Result<HeaderItemTail<'ast>, FormatError> {
         self.comments.claim(head.comments)?;
         if mode == ContentMode::Verbatim {
             self.format_comment_run(head.comments, head.layout, writer)?;
             self.format_verbatim(node.span, writer)?;
-            return Ok(ExpressionOutput::closed(None));
+            return Ok(HeaderItemTail::default());
         }
         match &node.data {
             HeaderData::Expression { node, context } => self
@@ -1339,7 +1355,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .with_operator_tail_destination(operator_tail_destination),
                     None,
                     writer,
-                ),
+                )
+                .map(|output| HeaderItemTail {
+                    pending: output.pending,
+                    operator_tail: output.operator_tail,
+                }),
             HeaderData::SourceExpression {
                 node: expression,
                 enclosure,
@@ -1357,7 +1377,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.format_verbatim(span, writer)?;
                     return self
                         .capture_expression_tail(Span::new(span.end, node.span.end), None)
-                        .map(ExpressionOutput::unreported);
+                        .map(HeaderItemTail::comments);
                 }
                 self.comments.claim(leading)?;
                 self.format_comment_run(leading, CommentRunLayout::Source, writer)?;
@@ -1378,7 +1398,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer,
                 )?;
                 self.capture_expression_tail(Span::new(span.end, node.span.end), tail)
-                    .map(ExpressionOutput::unreported)
+                    .map(HeaderItemTail::comments)
             }
             HeaderData::Variable {
                 node: declaration,
@@ -1392,9 +1412,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     operator_tail_destination,
                     writer,
                 )?;
-                let mut tail = ExpressionOutput::unreported(output.tail);
-                tail.operator_tail = output.operator_tail;
-                Ok(tail)
+                Ok(HeaderItemTail {
+                    pending: output.tail,
+                    operator_tail: output.operator_tail,
+                })
             }
             HeaderData::Target {
                 node: target,
@@ -1402,12 +1423,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } => {
                 self.format_comment_run(head.comments, head.layout, writer)?;
                 self.format_source_target(target, context.with_content_mode(mode), writer)
-                    .map(ExpressionOutput::unreported)
+                    .map(HeaderItemTail::comments)
             }
             HeaderData::Pattern(pattern) => {
                 self.format_comment_run(head.comments, head.layout, writer)?;
                 self.format_declaration_binding(*pattern, mode, writer)
-                    .map(ExpressionOutput::unreported)
+                    .map(HeaderItemTail::comments)
             }
         }
     }

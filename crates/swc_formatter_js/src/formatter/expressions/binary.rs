@@ -1100,8 +1100,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         chain: BinaryChain,
         context: ExpressionContext<'ast>,
-        tail: Option<ExpressionTail<'ast>>,
-        mut logical_tail: Option<PreparedLogicalTail>,
+        mut tail: Option<ExpressionTail<'ast>>,
+        logical_tail: Option<PreparedLogicalTail>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let parent = match context.position {
@@ -1112,34 +1112,34 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExpressionPosition::ControlCondition => BinaryContinuationLayout::ControlCondition,
             _ => BinaryContinuationLayout::Expression,
         };
-        let first = chain.first;
-        let mut nodes = std::iter::once(first)
-            .chain(chain.ancestors.into_iter().rev())
-            .peekable();
-        let mut output = ExpressionOutput::unreported(tail);
-        while let Some(entry) = nodes.next() {
-            let (parent, tail_owner) = match nodes.peek() {
-                Some(next) => (Some(next.binary.operator), TailOwner::ParentOperation),
-                None => (parent, context.tail_owner),
-            };
-            let prepared = if nodes.peek().is_none() {
-                logical_tail.take()
-            } else {
-                None
-            };
-            output = self.format_binary_right(
-                entry,
-                BinaryRightContext {
-                    parent,
-                    layout,
-                    tail_owner,
-                },
-                output.pending,
-                prepared,
-                writer,
-            )?;
+        let mut entry = chain.first;
+        for next in chain.ancestors.into_iter().rev() {
+            tail = self
+                .format_binary_right(
+                    entry,
+                    BinaryRightContext {
+                        parent: Some(next.binary.operator),
+                        layout,
+                        tail_owner: TailOwner::ParentOperation,
+                    },
+                    tail,
+                    None,
+                    writer,
+                )?
+                .pending;
+            entry = next;
         }
-        Ok(output)
+        self.format_binary_right(
+            entry,
+            BinaryRightContext {
+                parent,
+                layout,
+                tail_owner: context.tail_owner,
+            },
+            tail,
+            logical_tail,
+            writer,
+        )
     }
 
     pub(super) fn inline_logical_operand(

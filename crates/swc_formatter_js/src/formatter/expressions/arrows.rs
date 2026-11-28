@@ -1459,7 +1459,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if let Some(comments) = jsx_comments {
                     return self
                         .format_arrow_jsx_comments(content, comments, context, writer)
-                        .map(ExpressionOutput::unreported);
+                        .map(ExpressionOutput::closed);
                 }
                 let leading = write_exterior_head(self, writer)?;
                 self.format_prepared_expression_with_leading_comments_and_raw_end(

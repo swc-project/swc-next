@@ -1667,7 +1667,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         )?;
                         chain.set_expression_start(start);
                         self.format_prepared_chain(*chain, writer)
-                            .map(ExpressionOutput::unreported)
                     }
                 }
             }
@@ -1797,5 +1796,65 @@ pub(super) fn type_expression_needs_parentheses(
             Some(instantiation::needs_parentheses(node, position, ast))
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::document::Writer;
+    use crate::formatter::expressions::{
+        ExpressionContext, ExpressionPosition, ExpressionRightEdge,
+    };
+    use crate::formatter::with_first_expression;
+
+    fn copied_tail(source: &str) -> Option<String> {
+        with_first_expression(source, |formatter, expression| {
+            let mut writer = Writer::new(formatter.allocator);
+            let context = ExpressionContext::at(ExpressionPosition::Nested);
+            let output = formatter
+                .format_expression_output(expression, context, &mut writer)
+                .unwrap();
+            match output.right_edge {
+                ExpressionRightEdge::Closed => None,
+                ExpressionRightEdge::SourceFenceCandidate(raw) => {
+                    Some(formatter.source(raw.span(formatter.ast)).to_owned())
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn expression_right_edges() {
+        assert_eq!(copied_tail("<T>client.get(/* options */).send();"), None);
+
+        assert_eq!(
+            copied_tail("value as /* prettier-ignore */ T?;").as_deref(),
+            Some("T?")
+        );
+
+        assert_eq!(
+            copied_tail("(value as /* prettier-ignore */ T?).method();"),
+            None
+        );
+
+        assert_eq!(
+            copied_tail("value as Left | /* prettier-ignore */ Right;").as_deref(),
+            Some("Right")
+        );
+
+        assert_eq!(
+            copied_tail("value as Left & /* prettier-ignore */ Right;").as_deref(),
+            Some("Right")
+        );
+
+        assert_eq!(
+            copied_tail("value as T extends U ? A : /* prettier-ignore */ B;").as_deref(),
+            Some("B")
+        );
+
+        assert_eq!(
+            copied_tail("value as () => /* prettier-ignore */ Result;").as_deref(),
+            Some("Result")
+        );
     }
 }

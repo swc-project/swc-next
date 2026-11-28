@@ -988,7 +988,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     link.left,
                     prefix,
                     writer,
-                    |formatter, tail, writer| {
+                    |formatter, output, writer| {
+                        let tail = output.pending;
                         if let Some(pending) = tail.as_ref()
                             && let Some(cut) = formatter.intersection_tail_inline_prefix(pending)
                         {
@@ -1005,13 +1006,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer,
                 )?;
             }
-            let tail = self.format_intersection_member(
-                intersection.last,
-                prefix,
-                writer,
-                |_, tail, _| Ok(tail),
-            )?;
-            Ok(TypeOutput::from_pending(tail))
+            self.format_intersection_member(intersection.last, prefix, writer, |_, output, _| {
+                Ok(output)
+            })
         })
     }
 
@@ -1020,11 +1017,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         node: IntersectionMember<'ast>,
         prefix: IntersectionPrefix<'ast>,
         writer: &mut Writer<'ast>,
-        finish: impl FnOnce(
-            &mut Self,
-            Option<crate::formatter::comments::ExpressionTail<'ast>>,
-            &mut Writer<'ast>,
-        ) -> Result<T, FormatError>,
+        finish: impl FnOnce(&mut Self, TypeOutput<'ast>, &mut Writer<'ast>) -> Result<T, FormatError>,
     ) -> Result<T, FormatError> {
         let body_opening = match &prefix {
             IntersectionPrefix::Member { body_opening, .. } => *body_opening,
@@ -1139,7 +1132,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer,
                 )?,
             };
-            finish(self, output.pending, writer)
+            finish(self, output, writer)
         };
         if indent {
             writer.indent(content)
@@ -1551,8 +1544,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     (prefix, prepared) =
                         self.format_union_separator(link.boundary, next, hug, adjacency, writer)?;
                 }
-                let output = self.format_union_member(last, prefix, prepared, hug, writer)?;
-                let tail = output.pending;
+                let mut output = self.format_union_member(last, prefix, prepared, hug, writer)?;
+                let tail = output.pending.take();
                 let own_line = self.type_tail_closing_gap(tail.as_ref()).is_some();
                 let enclosed_line_tail = enclosure == super::TypeEnclosure::Parentheses
                     && tail.as_ref().is_some_and(|tail| {
@@ -1587,7 +1580,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.format_comment_boundary_after(&trailing, adjacency, writer)?;
                     Ok(TypeOutput::closed())
                 } else {
-                    Ok(TypeOutput::from_pending(tail))
+                    output.pending = tail;
+                    Ok(output)
                 }
             };
             let output = if hug || tuple_element {
