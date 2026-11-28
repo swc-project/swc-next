@@ -1082,38 +1082,31 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 return Ok(ExpressionOpening::AsiContinuation);
             }
-            let operand = if let Some(binary) = BinaryLike::from_data(data, self.ast) {
-                Some(self.binary_statement_head_operand(binary, context)?)
-            } else {
-                match data {
-                    ExprData::ConditionalExpression(conditional) => {
-                        Some(self.conditional_statement_head_operand(conditional, context)?)
-                    }
-                    ExprData::AssignmentExpression(assignment) => {
-                        self.assignment_head_operand(assignment, context)?
-                    }
-                    ExprData::UpdateExpression(update) if !update.prefix(self.ast) => {
-                        let target = self.update_source_target(update)?;
-                        let mode = self.postfix_target_mode(update, &target);
-                        target.statement_head_operand(context.with_content_mode(mode))
-                    }
-                    ExprData::ArrowFunctionExpression(arrow) => {
-                        return Ok(self.source_arrow(arrow)?.opening().statement_opening());
-                    }
-                    _ => match self.expression_head_step(data, context)? {
-                        ExpressionHeadStep::Operand(child, next) => Some((child, next)),
-                        ExpressionHeadStep::Verbatim(owner) => {
-                            return Ok(self.copied_expression_opening(
-                                owner,
-                                self.ast.expr_data(owner),
-                                context.with_content_mode(ContentMode::Verbatim),
-                            ));
-                        }
-                        ExpressionHeadStep::Leaf => {
-                            return Ok(self.formatted_expression_opening(data));
-                        }
-                    },
+            let operand = match data {
+                ExprData::AssignmentExpression(assignment) => {
+                    self.assignment_head_operand(assignment, context)?
                 }
+                ExprData::UpdateExpression(update) if !update.prefix(self.ast) => {
+                    let target = self.update_source_target(update)?;
+                    let mode = self.postfix_target_mode(update, &target);
+                    target.statement_head_operand(context.with_content_mode(mode))
+                }
+                ExprData::ArrowFunctionExpression(arrow) => {
+                    return Ok(self.source_arrow(arrow)?.opening().statement_opening());
+                }
+                _ => match self.printed_operand_head_step(data, context)? {
+                    ExpressionHeadStep::Operand(child, next) => Some((child, next)),
+                    ExpressionHeadStep::Verbatim(owner) => {
+                        return Ok(self.copied_expression_opening(
+                            owner,
+                            self.ast.expr_data(owner),
+                            context.with_content_mode(ContentMode::Verbatim),
+                        ));
+                    }
+                    ExpressionHeadStep::Leaf => {
+                        return Ok(self.formatted_expression_opening(data));
+                    }
+                },
             };
             let Some((child, child_context)) = operand else {
                 // The assignment or update target prints its own opening delimiter.
@@ -1135,6 +1128,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             context,
             self.verbatim_expression_is_parenthesized(data, context),
         )
+    }
+
+    /// Follow the operand selected for printing, including flattened or protected heads.
+    fn printed_operand_head_step(
+        &self,
+        data: ExprData,
+        context: ExpressionContext<'ast>,
+    ) -> Result<ExpressionHeadStep<'ast>, FormatError> {
+        let (child, next) = if let Some(binary) = BinaryLike::from_data(data, self.ast) {
+            self.binary_statement_head_operand(binary, context)?
+        } else if let ExprData::ConditionalExpression(node) = data {
+            self.conditional_statement_head_operand(node, context)?
+        } else {
+            return self.expression_head_step(data, context);
+        };
+        Ok(ExpressionHeadStep::Operand(child, next))
     }
 
     /// Layout can inspect child operands up to a copied source boundary.

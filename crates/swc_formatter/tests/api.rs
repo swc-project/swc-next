@@ -575,6 +575,18 @@ fn member_statement_boundaries() {
 }
 
 #[test]
+fn comparison_arguments() {
+    let output = format_ts_as_needed("send((a < b), c > (// @ts-ignore\nx) + y);");
+    assert!(output.contains("(a < b),"));
+
+    let output = format_ts_as_needed("send((a < b), c > (// upper bound\nconfig).limit);");
+    assert!(output.contains("(a < b),"));
+
+    let output = format_ts_as_needed("send((a < b), c > config.limit);");
+    assert_eq!(output, "send(a < b, c > config.limit)\n");
+}
+
+#[test]
 fn operand_statement_boundaries() {
     let check = format_ts_as_needed;
 
