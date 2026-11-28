@@ -866,6 +866,25 @@ fn instantiation_operand_comments() {
 }
 
 #[test]
+fn suppressed_function_receivers() {
+    let check = format_ts_as_needed;
+
+    let output =
+        check("import alias = require;\n(/* prettier-ignore */ (function() { return  7 }))`q`;");
+    assert!(output.starts_with("import alias = require;\n("));
+    assert!(output.contains("/* prettier-ignore */ (function() { return  7 })"));
+
+    let output = check("const r = (/* prettier-ignore */ ((x: number) =>  x))(1);");
+    assert_eq!(
+        output,
+        "const r = (/* prettier-ignore */ ((x: number) =>  x))(1)\n"
+    );
+
+    let output = check("const r = (/* prettier-ignore */ (fn))(1);");
+    assert_eq!(output, "const r = (/* prettier-ignore */ fn)(1)\n");
+}
+
+#[test]
 fn export_default_expressions() {
     let fmt = format_ts_as_needed;
 

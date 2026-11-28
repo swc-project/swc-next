@@ -2771,7 +2771,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             let receiver = match context.content_mode {
                 ContentMode::Formatted => self.expression_content(child).expression,
-                ContentMode::Verbatim => child,
+                ContentMode::Verbatim => {
+                    // Once the receiver pair encloses the call or tag, only the
+                    // nested operand can release more source parentheses.
+                    let nested = ExpressionContext::at(ExpressionPosition::Nested)
+                        .with_content_mode(ContentMode::Verbatim);
+                    self.source_parentheses_head_content(self.ast.expr_data(child), nested)
+                        .ignored
+                        .map_or(child, |owner| owner.expression)
+                }
             };
             if matches!(
                 self.ast.expr_data(receiver),
