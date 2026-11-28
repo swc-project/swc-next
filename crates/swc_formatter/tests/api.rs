@@ -644,6 +644,41 @@ fn operand_statement_boundaries() {
 }
 
 #[test]
+fn restricted_operand_comments() {
+    let check = format_ts_as_needed;
+
+    let output = check("function f() { return (// @ts-ignore\ntag) // prettier-ignore\n`q`; }");
+    assert_eq!(
+        output,
+        "function f() {\n  return (\n    // @ts-ignore\n    tag // prettier-ignore\n`q`\n  )\n}\n"
+    );
+
+    let output = check("function f() { throw (// @ts-ignore\nx) /* prettier-ignore */ ? a : b; }");
+    assert_eq!(
+        output,
+        "function f() {\n  throw (\n    // @ts-ignore\n    x /* prettier-ignore */ ? a : b) }\n"
+    );
+
+    let output = check("function* f() { yield (// @ts-ignore\nx) /* prettier-ignore */ + 1; }");
+    assert_eq!(
+        output,
+        "function* f() {\n  yield (\n    // @ts-ignore\n    x /* prettier-ignore */ + 1) }\n"
+    );
+
+    let output = check("function f() { return (// @ts-ignore\ntag)`q`; }");
+    assert_eq!(
+        output,
+        "function f() {\n  return (// @ts-ignore\n    tag)`q` }\n"
+    );
+
+    let output = check("function* f() { yield* (// @ts-ignore\ntag) // prettier-ignore\n`q`; }");
+    assert_eq!(
+        output,
+        "function* f() {\n  yield* // @ts-ignore\n  tag // prettier-ignore\n`q`\n}\n"
+    );
+}
+
+#[test]
 fn comment_token_boundaries() {
     fn assert_order(output: &str, fragments: &[&str]) {
         let mut remaining = output;

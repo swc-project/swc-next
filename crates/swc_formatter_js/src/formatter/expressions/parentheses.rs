@@ -1203,7 +1203,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     /// A retained pair starts with `(`. A released pair exposes the child's actual content mode.
-    pub(super) fn source_parentheses_head_operand(
+    pub(in crate::formatter) fn source_parentheses_head_operand(
         &self,
         pair: ParenthesizedExpression,
         mut context: ExpressionContext<'ast>,

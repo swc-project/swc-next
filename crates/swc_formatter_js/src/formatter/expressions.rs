@@ -1131,7 +1131,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     /// Follow the operand selected for printing, including flattened or protected heads.
-    fn printed_operand_head_step(
+    pub(in crate::formatter) fn printed_operand_head_step(
         &self,
         data: ExprData,
         context: ExpressionContext<'ast>,
