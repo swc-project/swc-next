@@ -496,6 +496,12 @@ enum SourceParenthesesChoice {
     },
 }
 
+enum SourceContentOpening {
+    Grammar(SourceParentheses),
+    Annotation,
+    Operand(Expr, ContentMode),
+}
+
 /// One actual lexical owner carries its source-frame choice to the printer.
 pub(super) struct PreparedHeadDestination {
     expression: Expr,
@@ -1220,24 +1226,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let content = self.expression_content(Expr::ParenthesizedExpression(pair));
         context.content_mode = mode;
-        if ignored_child.is_none()
-            && (content.parentheses.is_none()
-                || self.source_operand_frame(&content, context).is_some())
-        {
-            return None;
+        match self.source_content_opening(&content, ignored_child, context) {
+            SourceContentOpening::Operand(inner, mode) => Some((inner, mode)),
+            SourceContentOpening::Grammar(_) | SourceContentOpening::Annotation => None,
         }
-        Some(self.released_parentheses_operand(&content, ignored_child, mode))
     }
 
-    fn released_parentheses_operand(
+    fn source_content_opening(
         &self,
         content: &ExpressionContent,
         ignored_child: Option<Expr>,
-        mode: ContentMode,
-    ) -> (Expr, ContentMode) {
+        context: ExpressionContext<'ast>,
+    ) -> SourceContentOpening {
         if let Some(child) = ignored_child {
-            return (child, ContentMode::Verbatim);
+            return SourceContentOpening::Operand(child, ContentMode::Verbatim);
         }
+        if let Some(frame) = self.source_operand_frame(content, context) {
+            return SourceContentOpening::Grammar(frame);
+        }
+        if content.parentheses.is_none() {
+            return SourceContentOpening::Annotation;
+        }
+        let mode = context.content_mode;
         let mode = if mode == ContentMode::Formatted
             && let Some(removed) = content.parentheses
             && removed.head.has_comments
@@ -1249,7 +1259,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             mode
         };
-        (content.expression, mode)
+        SourceContentOpening::Operand(content.expression, mode)
     }
 
     /// The selected Multiple-array owner drops a view once its decision is false.
@@ -4239,37 +4249,36 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some(plan) = source_pair {
             debug_assert!(plan.value == content.expression);
         }
-        if ignored_child.is_none()
-            && let Some(boundary) = self.source_operand_frame(&content, context)
-        {
-            return self
-                .format_protected_grammar_parentheses(
-                    boundary,
-                    content,
-                    context,
-                    array_comments.as_deref_mut(),
-                    writer,
-                )
-                .map(ExpressionOutput::closed);
-        }
-        if ignored_child.is_none() && content.parentheses.is_none() {
-            return self
-                .format_retained_parentheses(
-                    parenthesized,
-                    context,
-                    RetainedParentheses::Annotation,
-                    array_comments.as_deref_mut(),
-                    writer,
-                )
-                .map(ExpressionOutput::closed);
-        }
+        let (inner, mode) = match self.source_content_opening(&content, ignored_child, context) {
+            SourceContentOpening::Grammar(boundary) => {
+                return self
+                    .format_protected_grammar_parentheses(
+                        boundary,
+                        content,
+                        context,
+                        array_comments.as_deref_mut(),
+                        writer,
+                    )
+                    .map(ExpressionOutput::closed);
+            }
+            SourceContentOpening::Annotation => {
+                return self
+                    .format_retained_parentheses(
+                        parenthesized,
+                        context,
+                        RetainedParentheses::Annotation,
+                        array_comments.as_deref_mut(),
+                        writer,
+                    )
+                    .map(ExpressionOutput::closed);
+            }
+            SourceContentOpening::Operand(inner, mode) => (inner, mode),
+        };
         if context.protected_head_start == Some(span.start) {
             context.protected_head_start = ignored_child
                 .is_none()
                 .then_some(content.expression.span(self.ast).start);
         }
-        let (inner, mode) =
-            self.released_parentheses_operand(&content, ignored_child, context.content_mode);
         let inner_span = inner.span(self.ast);
         let leading = if ignored_child.is_some()
             || content
@@ -4624,7 +4633,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             SourceParenthesesChoice::Content {
                 mode: ContentMode::Formatted,
                 ignored_child: None,
-            } => self.source_operand_frame(content, context).is_none(),
+            } => matches!(
+                self.source_content_opening(content, None, context),
+                SourceContentOpening::Annotation
+            ),
             _ => false,
         };
         if !annotation {
