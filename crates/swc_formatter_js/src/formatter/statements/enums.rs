@@ -388,8 +388,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let rhs = self.assignment_rhs(right, &content).in_list_item(item);
         let initializer_context = ExpressionContext::at(position);
         let left_mode = equals.left_mode;
-        let boundary =
-            self.prepare_declarator_boundary(member.key.span, &rhs, equals, initializer_context)?;
+        let boundary = self.prepare_initializer_boundary(
+            member.key.span,
+            &rhs,
+            equals.operator,
+            equals.source,
+            initializer_context,
+        )?;
         let value_end = content.expression.span(ast).end;
         let rhs_layout = if !boundary.trailing.is_empty()
             && self.enum_value_has_multiline_tail(Span::new(value_end, item.suffix_end()))

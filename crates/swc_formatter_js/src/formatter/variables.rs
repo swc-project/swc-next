@@ -370,8 +370,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_decorated_function_call(decorated_function);
         let rhs = self.assignment_rhs(right, &content).in_list_item(item);
         let left_mode = equals.left_mode;
-        let boundary =
-            self.prepare_declarator_boundary(left.span(ast), &rhs, equals, initializer_context)?;
+        let boundary = self.prepare_initializer_boundary(
+            left.span(ast),
+            &rhs,
+            equals.operator,
+            equals.source,
+            initializer_context,
+        )?;
         let mut rhs_layout = self.ordinary_rhs_layout(&rhs, initializer_context, &boundary);
         if left_mode == ContentMode::Formatted
             && let Some(fixed_layout) =
@@ -491,7 +496,7 @@ mod tests {
                 VariableContext::Statement(TailBoundary::Adjacent),
             );
             let boundary = formatter
-                .prepare_declarator_boundary(left, &rhs, equals, context)
+                .prepare_initializer_boundary(left, &rhs, equals.operator, equals.source, context)
                 .unwrap();
             assert!(boundary.mode == ContentMode::Verbatim);
             assert!(boundary.rhs_requires_line());
