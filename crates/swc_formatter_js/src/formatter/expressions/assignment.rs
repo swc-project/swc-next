@@ -32,7 +32,8 @@ use crate::{
 };
 use swc_next_ecma_ast::{
     AssignmentExpression, AssignmentTarget, AssignmentTargetData, Comment, CommentKind, Expr,
-    ExprData, GetSpan, PropertyKeyData, SimpleAssignmentTargetData, Span, UnaryExpression,
+    ExprData, GetSpan, PropertyKeyData, SimpleAssignmentTargetData, Span, TaggedTemplateExpression,
+    UnaryExpression,
 };
 use swc_next_formatter_core::PrintOptions;
 
@@ -1373,6 +1374,37 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    fn assignment_released_head_requires_line(&self, comments: &[Comment], start: u32) -> bool {
+        comments.iter().enumerate().any(|(index, comment)| {
+            let next = comments
+                .get(index + 1)
+                .map_or(start, |next| next.span.start);
+            self.line_breaks(comment.span.start, comment.span.end) != 0
+                || self
+                    .prepare_leading_comment_gap(comment.span, comment.kind, next, false)
+                    .gap
+                    .requires_line()
+        })
+    }
+
+    fn assignment_released_tag_cast_requires_line(
+        &self,
+        template: TaggedTemplateExpression,
+        context: ExpressionContext<'ast>,
+    ) -> Result<bool, FormatError> {
+        let (tag, context) = self.template_tag_head_operand(template, context)?;
+        if context.content_mode != ContentMode::Formatted {
+            return Ok(false);
+        }
+        let content = self.expression_content(tag);
+        Ok(self
+            .prepare_released_source_cast_head(tag, &content, context)
+            .is_some_and(|cast| {
+                let head = cast.head();
+                self.assignment_released_head_requires_line(head.comments, head.content_start)
+            }))
+    }
+
     /// Source packet internals and source-owner attachment are summarized once.
     fn assignment_head_packet(
         &self,
@@ -1686,8 +1718,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 (right_start, comments)
             };
             let span = Span::new(left_end, right_start);
-            let tagged_head = matches!(content.data, ExprData::TaggedTemplateExpression(_));
-            let exposed = if !clear_rhs_source
+            let (exposed, released_tag_cast_line) = if !clear_rhs_source
                 && projected.is_none()
                 && before_mode == ContentMode::Formatted
                 && after_mode == ContentMode::Formatted
@@ -1706,43 +1737,40 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .allows_relocation(None)
             {
                 let source = &remaining[comments.len()..];
-                if tagged_head {
+                if let ExprData::TaggedTemplateExpression(template) = content.data {
                     // The tag selects its actual emitted head. The assignment
                     // only owns the continuation required by that released run.
-                    self.relocatable_released_expression_head(
+                    let head = self.relocatable_released_expression_head(
                         rhs.expression,
                         content,
                         context,
                         source,
-                    )?
-                    .filter(|head| {
-                        head.comments.iter().enumerate().any(|(index, comment)| {
-                            let next = head
-                                .comments
-                                .get(index + 1)
-                                .map_or(head.content_start, |next| next.span.start);
-                            self.line_breaks(comment.span.start, comment.span.end) != 0
-                                || self
-                                    .prepare_leading_comment_gap(
-                                        comment.span,
-                                        comment.kind,
-                                        next,
-                                        false,
-                                    )
-                                    .gap
-                                    .requires_line()
-                        })
-                    })
+                    )?;
+                    let cast_line = head.is_none()
+                        && self.has_type_casts
+                        && self.assignment_released_tag_cast_requires_line(template, context)?;
+                    (
+                        head.filter(|head| {
+                            self.assignment_released_head_requires_line(
+                                head.comments,
+                                head.content_start,
+                            )
+                        }),
+                        cast_line,
+                    )
                 } else {
-                    self.ordinary_released_expression_head(
-                        rhs.expression,
-                        content,
-                        context,
-                        source,
-                    )?
+                    (
+                        self.ordinary_released_expression_head(
+                            rhs.expression,
+                            content,
+                            context,
+                            source,
+                        )?,
+                        false,
+                    )
                 }
             } else {
-                None
+                (None, false)
             };
             // Inline logical collections already own their continuation.
             // The operator-leading packet belongs to the breaking RHS path.
@@ -1767,7 +1795,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .map_or(right_start, |head| head.content_start),
                 before_operator: LineConstraint::Unconstrained,
                 after_operator: LineConstraint::Unconstrained,
-                own_line: false,
+                own_line: released_tag_cast_line,
                 mode: if verbatim_rhs {
                     ContentMode::Verbatim
                 } else {

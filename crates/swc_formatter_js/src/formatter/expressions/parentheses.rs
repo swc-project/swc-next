@@ -320,6 +320,12 @@ pub(super) struct ReleasedSourceCastHead<'ast> {
     verbatim_removable: bool,
 }
 
+impl<'ast> ReleasedSourceCastHead<'ast> {
+    pub(super) fn head(&self) -> &NodeHead<'ast> {
+        &self.resolved.head
+    }
+}
+
 /// The prepared pair owner selects its body, independently of a leased head.
 pub(super) enum PreparedPairHead<'ast> {
     /// The expression's grammar owner selects its canonical body layout.
@@ -2032,12 +2038,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         }
         let comments = self.source_parentheses_comments(removed.source).head;
-        if !comments.contains(&annotation)
-            || self
-                .comments
-                .in_range(Span::new(removed.source.outer.start, inner_span.start))
-                != comments
-        {
+        if !comments.contains(&annotation) {
             return None;
         }
         Some(ReleasedSourceCastHead {
@@ -2063,7 +2064,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mut context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionContext<'ast>, FormatError> {
-        self.comments.claim(released.resolved.head.comments)?;
+        let comments = released.resolved.head.comments;
+        // Only a complete pending packet can move to this emitter. A read-only
+        // layout owner can use the source decision before or after this claim.
+        if self.comments.pending_suffix(comments) != comments {
+            return Ok(context);
+        }
+        self.comments.claim(comments)?;
         context.expression_start = self.format_expression_head(
             released.expression,
             released.resolved.head,
@@ -6595,6 +6602,34 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 mod tests {
     use super::*;
     use crate::formatter::with_first_expression;
+
+    #[test]
+    fn released_cast_head() {
+        let source = "( // note\n/** @type {() => string} */ (tag));";
+        with_first_expression(source, |formatter, expression| {
+            let context = ExpressionContext::at(ExpressionPosition::TemplateTag);
+            let content = formatter.expression_content(expression);
+            let comments = formatter.ast.comments();
+            let check = |formatter: &Formatter<'_, '_>| {
+                let cast = formatter
+                    .prepare_released_source_cast_head(expression, &content, context)
+                    .unwrap();
+                assert_eq!(cast.head().comments, comments);
+                assert!(matches!(
+                    cast.resolved.binding,
+                    CommentBinding::BoundTo(target) if target == content.expression.span(formatter.ast)
+                ));
+            };
+            check(formatter);
+            for comment in comments {
+                formatter
+                    .comments
+                    .claim(std::slice::from_ref(comment))
+                    .unwrap();
+                check(formatter);
+            }
+        });
+    }
 
     fn check_retained_layout(source: &str, hug: bool) {
         with_first_expression(source, |formatter, expression| {
