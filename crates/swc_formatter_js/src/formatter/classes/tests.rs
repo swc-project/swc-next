@@ -126,3 +126,15 @@ fn static_block_ownership() {
     let source = "class Service { static /* prettier-ignore */ {  /* inside */ } }";
     assert_output_after_claims(source, "{  ");
 }
+
+#[test]
+fn field_suffix_ownership() {
+    let source = "class Service { value\n/* prettier-ignore */\n?: Box<  Value  >; }";
+    assert_output_after_claims(source, "Box<  Value  >");
+
+    let source = "class Service { [first  +  second] /* prettier-ignore */ ?: Box<Value>; }";
+    assert_output_after_claims(source, "first  +  second");
+
+    let source = "class Service { [key\n/* prettier-ignore */\n]: Box<  Value  >; }";
+    assert_output_after_claims(source, "Box<  Value  >");
+}

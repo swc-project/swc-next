@@ -2039,7 +2039,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self.has_suppression
             && let Some((marker, _)) = suffix.as_ref().and_then(|suffix| suffix.marker)
         {
-            let before = self.comments.in_range(Span::new(key_end, marker.start));
+            let before = self.source_comments_in_range(Span::new(key_end, marker.start));
             for position in self.suppression_positions(before, marker.start) {
                 match position {
                     SuppressionPosition::OwnLine if annotation.is_some() => {
@@ -2059,7 +2059,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && let Some(annotation) = annotation
         {
             let colon = annotation.span(ast).start;
-            let before = self.comments.in_range(Span::new(key_end, colon));
+            let before = self.source_comments_in_range(Span::new(key_end, colon));
             if self
                 .suppression_positions(before, colon)
                 .any(|position| matches!(position, SuppressionPosition::EndOfLine))
@@ -2106,9 +2106,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 key_mode = ContentMode::Verbatim;
             }
             if let Some(computed) = computed {
-                let trailing = self
-                    .comments
-                    .in_range(Span::new(key_span.end, computed.end - 1));
+                let trailing =
+                    self.source_comments_in_range(Span::new(key_span.end, computed.end - 1));
                 for position in self.suppression_positions(trailing, computed.end - 1) {
                     match position {
                         SuppressionPosition::OwnLine if annotation.is_some() => {
