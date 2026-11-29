@@ -86,13 +86,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let after = self.prepare_comment_boundary(trailing, span.end, slot.interior.end);
         let content = (mode == ContentMode::Formatted && leading.is_empty() && trailing.is_empty())
             .then(|| self.expression_content(expression));
-        let layout = match &content {
+        let mut layout = match &content {
             Some(content) => self.template_expression_slot_layout(content.data),
             None => TemplateSlotLayout::Boundaries(mode),
         };
         let context = ExpressionContext::at(ExpressionPosition::TemplateInterpolation)
             .with_content_mode(mode)
             .with_tail_owner(TailOwner::ParentOperation);
+        if matches!(layout, TemplateSlotLayout::Child)
+            && let Some(content) = &content
+            && self.released_diagnostic_head_requires_line(content, context)
+        {
+            layout = TemplateSlotLayout::Boundaries(mode);
+        }
         let released = if matches!(layout, TemplateSlotLayout::Child)
             && let Some(content) = &content
             && content

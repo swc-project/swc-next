@@ -5721,21 +5721,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         });
         // A transparent pair can also release its head without a replacement
         // pair. The property must choose its RHS indentation for that head now.
-        let released_line = frame.is_none()
-            && content.parentheses.is_some_and(|removed| {
-                removed.head.diagnostic_frontier.is_some()
-                    && !self.expression_has_generated_head_frame(content, context)
-                    && self
-                        .source_parentheses_comments(removed.source)
-                        .head
-                        .iter()
-                        .any(|comment| comment.kind == CommentKind::Line)
-            });
+        let released_line =
+            frame.is_none() && self.released_diagnostic_head_requires_line(content, context);
         let breaks = released_line
             || frame
                 .as_ref()
                 .is_some_and(|frame| frame.has_leading_line_comment());
         (frame, breaks)
+    }
+
+    pub(super) fn released_diagnostic_head_requires_line(
+        &self,
+        content: &ExpressionContent,
+        context: ExpressionContext<'ast>,
+    ) -> bool {
+        content.parentheses.is_some_and(|removed| {
+            removed.head.diagnostic_frontier.is_some()
+                && !self.expression_has_generated_head_frame(content, context)
+                && self
+                    .source_parentheses_comments(removed.source)
+                    .head
+                    .iter()
+                    .any(|comment| comment.kind == CommentKind::Line)
+        })
     }
 
     pub(super) fn format_property_diagnostic_head(
