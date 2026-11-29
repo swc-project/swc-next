@@ -366,8 +366,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         gap: Span,
         text: &'static str,
     ) -> Result<MappedToken<'ast>, FormatError> {
-        let comments = self.comments.in_range(gap);
-        let Some(start) = self.find_token(gap, comments, text) else {
+        let Some(start) = self.find_source_token(gap, text) else {
             return Err(FormatError::unsupported(
                 "mapped type punctuation",
                 None,
@@ -970,7 +969,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TsMappedTypeModifier::Plus => "+",
             TsMappedTypeModifier::Minus => "-",
         };
-        self.find_token(prefix, &[], token)
+        self.find_source_token(prefix, token)
             .is_none_or(|first| self.type_body_expands(start, first))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Span;
+    use crate::formatter::with_first_statement;
+
+    #[test]
+    fn mapped_delimiters() {
+        let source = "value as { /* [ */ [K in Keys]: Value };";
+        with_first_statement(source, |formatter, _| {
+            let gap = Span::new(
+                source.find('{').unwrap() as u32 + 1,
+                source.find('K').unwrap() as u32,
+            );
+            let opening = source.rfind('[').unwrap() as u32;
+            assert_eq!(
+                formatter.prepare_mapped_token(gap, "[").unwrap().span.start,
+                opening
+            );
+            formatter.comments.claim(formatter.ast.comments()).unwrap();
+            let token = formatter.prepare_mapped_token(gap, "[").unwrap();
+            assert_eq!(token.span.start, opening);
+            assert!(token.leading.is_empty());
+        });
     }
 }
