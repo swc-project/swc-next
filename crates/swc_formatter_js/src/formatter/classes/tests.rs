@@ -117,3 +117,12 @@ fn class_member_gap() {
     let source = "class Service { a = build() // last\n}";
     assert_output_after_claims(source, "build()");
 }
+
+#[test]
+fn static_block_ownership() {
+    let source = "class Service { static /* prettier-ignore */ { build(  value  ); } }";
+    assert_output_after_claims(source, "build(  value  )");
+
+    let source = "class Service { static /* prettier-ignore */ {  /* inside */ } }";
+    assert_output_after_claims(source, "{  ");
+}

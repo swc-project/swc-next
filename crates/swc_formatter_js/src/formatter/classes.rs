@@ -2639,7 +2639,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let braces = Span::new(opening, span.end);
         let mut whole = false;
         let mut incoming = None;
-        let comments = self.comments.in_range(Span::new(span.start + 6, opening));
+        let comments = self.source_comments_in_range(Span::new(span.start + 6, opening));
         if self.has_suppression {
             if self.content_mode(comments) == ContentMode::Verbatim {
                 if let Some(first) = first {
@@ -2692,10 +2692,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             gap,
         } = block;
         if whole {
-            return self.format_verbatim(node.span(self.ast), writer);
+            return self.format_remaining_verbatim(node.span(self.ast), writer);
         }
         writer.text("static");
-        self.format_comment_boundary(&boundary, writer)?;
+        self.format_comment_boundary(&boundary.pending(&self.comments), writer)?;
         gap.write(writer, FlatSeparator::Space, Writer::space);
         self.format_static_block_body(node, braces, incoming, writer)
     }
