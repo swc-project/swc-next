@@ -473,7 +473,7 @@ impl StatementItem {
         }
     }
 
-    fn tail_syntax(mut self, ast: &Ast<'_>) -> Option<ExpressionOrType> {
+    fn terminal_statement(mut self, ast: &Ast<'_>) -> Self {
         // Only the final unbraced body reaches the enclosing statement boundary.
         while let Self::Statement(statement) = self {
             let next = match ast.stmt_data(statement) {
@@ -493,7 +493,12 @@ impl StatementItem {
             };
             self = Self::Statement(next);
         }
-        if let Self::Statement(statement) = self {
+        self
+    }
+
+    fn tail_syntax(self, ast: &Ast<'_>) -> Option<ExpressionOrType> {
+        let terminal = self.terminal_statement(ast);
+        if let Self::Statement(statement) = terminal {
             let expression = match ast.stmt_data(statement) {
                 StmtData::ExpressionStatement(node) => Some(node.expression(ast)),
                 StmtData::ReturnStatement(node) => node.argument(ast),
@@ -511,7 +516,7 @@ impl StatementItem {
                 return Some(ExpressionOrType::Expression(expression));
             }
         }
-        match ast.decl_data(self.declaration(ast)?) {
+        match ast.decl_data(terminal.declaration(ast)?) {
             DeclData::TsTypeAliasDeclaration(node) => {
                 Some(ExpressionOrType::Type(node.type_annotation(ast)))
             }

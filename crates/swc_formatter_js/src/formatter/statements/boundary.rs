@@ -10,6 +10,7 @@ use swc_next_ecma_ast::{
     Ast, CommentKind, DeclData, Expr, GetSpan, Span, StmtData, TsModuleReferenceData,
     TsTypeNameData, VariableDeclarator,
 };
+use swc_next_ecma_parser::{TokenReader, TokenTag};
 
 use super::tails::{StatementSourcePacket, StatementSuppressionTail, StatementTailRelation};
 use super::{
@@ -52,10 +53,12 @@ impl FollowingSyntax {
     }
 
     fn needs_asi_guard(self, formatter: &Formatter<'_, '_>) -> Result<bool, FormatError> {
-        Ok(self.expression_opening(formatter)?.needs_asi_guard())
+        Ok(self
+            .expression_opening::<false>(formatter)?
+            .needs_asi_guard())
     }
 
-    fn expression_opening(
+    fn expression_opening<const IDENTIFIERS: bool>(
         self,
         formatter: &Formatter<'_, '_>,
     ) -> Result<ExpressionOpening, FormatError> {
@@ -64,7 +67,7 @@ impl FollowingSyntax {
                 expression,
                 string_statement,
                 mode,
-            } => formatter.expression_statement_opening(
+            } => formatter.expression_statement_opening::<IDENTIFIERS>(
                 expression,
                 ExpressionContext::at(ExpressionPosition::Statement(string_statement))
                     .with_content_mode(mode),
@@ -508,11 +511,45 @@ impl<'ast> StatementGap<'_, 'ast> {
     ) -> Result<bool, FormatError> {
         let ast = formatter.ast;
         let previous = self.current.item;
-        if let Some(StatementItem::Statement(next)) = self.next.map(|next| next.item)
-            && matches!(ast.stmt_data(next), StmtData::BlockStatement(_))
-        {
-            return Ok(previous.needs_terminator_before_block(ast)
-                || previous.bare_identifier(ast) == Some("global"));
+        let Some(next) = self.next else {
+            return Ok(false);
+        };
+        let StatementItem::Statement(node) = next.item else {
+            return Ok(false);
+        };
+        let next_data = ast.stmt_data(node);
+        let terminal = match next_data {
+            StmtData::BlockStatement(_) => {
+                return Ok(previous.needs_terminator_before_block(ast)
+                    || previous.terminal_statement(ast).bare_identifier(ast) == Some("global"));
+            }
+            StmtData::LabeledStatement(_)
+            | StmtData::ExportNamedDeclaration(_)
+            | StmtData::ExportDefaultDeclaration(_)
+            | StmtData::ExportAllDeclaration(_)
+            | StmtData::TsExportAssignment(_)
+            | StmtData::TsNamespaceExportDeclaration(_)
+            | StmtData::ExpressionStatement(_) => previous.terminal_statement(ast),
+            _ => return Ok(false),
+        };
+        // TypeScript's declaration lookahead for `global` crosses a line break.
+        // A released source pair can expose the following identifier, while a
+        // required or copied pair still starts with punctuation.
+        if terminal.bare_identifier(ast) == Some("global") {
+            if let Some(head @ FollowingSyntax::ExpressionStatement { .. }) = following {
+                return Ok(
+                    head.expression_opening::<true>(formatter)? == ExpressionOpening::Identifier
+                );
+            }
+            let source = formatter.source(next.span);
+            return Ok(TokenReader::new(ast.allocator(), source, ast.source_type())
+                .read(0)
+                .is_some_and(|token| {
+                    matches!(
+                        token.tag(),
+                        TokenTag::Export | TokenTag::Identifier | TokenTag::Source
+                    )
+                }));
         }
         let Some(head @ FollowingSyntax::ExpressionStatement { .. }) = following else {
             return Ok(false);
@@ -526,10 +563,10 @@ impl<'ast> StatementGap<'_, 'ast> {
         {
             return head.needs_asi_guard(formatter);
         }
-        Ok(previous
+        Ok(terminal
             .tail_type(ast, true)
             .is_some_and(|node| type_tail_is_bare_abstract(node, ast))
-            && head.expression_opening(formatter)? == ExpressionOpening::New)
+            && head.expression_opening::<false>(formatter)? == ExpressionOpening::New)
     }
 }
 

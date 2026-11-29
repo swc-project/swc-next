@@ -1,0 +1,2 @@
+global;
+new Service().read();
