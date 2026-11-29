@@ -702,7 +702,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ControlledBodyEnd::Enclosing(_) => self.ast.source().len() as u32,
             _ => end.limit(),
         };
-        let comments = self.comments.in_range(Span::new(content_end, limit));
+        let comments = self.source_comments_in_range(Span::new(content_end, limit));
         let mut previous = content_end;
         let mut count = 0;
         for &comment in comments {
@@ -1060,7 +1060,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             detached.unwrap_or(body.span.end.max(source_end)),
             span.start,
         );
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let lint_lines = self.has_lint_line_directives()
             && (self.has_line_directive_in(gap)
                 || self.lint_line_intersects(Span::new(source_end, span.end)));
@@ -1241,5 +1241,30 @@ mod tests {
             assert_eq!(boundary.keyword.start, source.rfind("else").unwrap() as u32);
             assert!(boundary.enclosing_mode == ContentMode::Verbatim);
         });
+    }
+
+    #[test]
+    fn controlled_body_keyword_tail() {
+        let source = "if (ready) work(); /* before */ // note\nelse fallback();";
+        with_statement_claims(source, |f, stmt| {
+            let StmtData::IfStatement(node) = f.ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let keyword = f
+                .prepare_else_boundary(node.consequent(f.ast), node.alternate(f.ast).unwrap())
+                .unwrap()
+                .keyword;
+            let body = f.prepare_controlled_body(
+                node.consequent(f.ast),
+                source.find(')').unwrap() as u32 + 1,
+                ControlledBodyEnd::Alternate(keyword),
+                ControlledBodyRole::Body,
+                ControlledBodyContent::Formatted,
+            );
+            let tail = body.annotation_tail.unwrap();
+            assert_eq!(tail.tail.comments.len(), 2);
+            assert!(body.keyword.unwrap().preceding_line.is_some());
+        });
+        assert_output_after_claims(source, "fallback()");
     }
 }
