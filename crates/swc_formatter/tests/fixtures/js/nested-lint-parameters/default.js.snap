@@ -8,16 +8,14 @@ function test(x = (enabled && available // eslint-disable-line no-undef
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 function test(
-  x = enabled &&
-    available, // eslint-disable-line no-undef
+  x = enabled && available, // eslint-disable-line no-undef
 ) {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 function test(
-  x = enabled &&
-    available, // eslint-disable-line no-undef
+  x = enabled && available, // eslint-disable-line no-undef
 ) {}
 
 ---------- Options ----------

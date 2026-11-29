@@ -659,7 +659,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source: None,
         };
         let sensitive = self.diagnostic_range_is_sensitive(span);
-        if comments.is_empty() && !sensitive {
+        let keeps_lint_line = self.lint_gap_is_covered(span.start, span.end);
+        if comments.is_empty() && !sensitive && !keeps_lint_line {
             return Ok(boundary);
         }
         let source_operator =
@@ -725,7 +726,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Only a complete opening-only packet can use lexical placement. Real
         // operator coverage and all other bound heads keep their source boundary.
         let binding = previous_binding.combine(following_binding);
-        let binding = if sensitive && !opening_only {
+        let binding = if keeps_lint_line || sensitive && !opening_only {
             CommentBinding::SourceBound
         } else {
             binding
@@ -733,7 +734,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let previous_end = before.last().map_or(span.start, |comment| comment.span.end);
         let next_start = after.first().map_or(span.end, |comment| comment.span.start);
         let trailing = suppression.as_ref().map_or(&[][..], |run| run.previous);
-        let mut before_operator = self.line_constraint(previous_end, operator_start);
+        let operator_gap = |start, end| {
+            if keeps_lint_line {
+                self.source_line_constraint(start, end)
+            } else {
+                self.line_constraint(start, end)
+            }
+        };
+        let mut before_operator = operator_gap(previous_end, operator_start);
         if previous_mode == ContentMode::Verbatim
             && self
                 .ignored_expression_retained_parentheses(
@@ -777,7 +785,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }),
                 suppression,
                 before_operator,
-                after_operator: self.line_constraint(operator_start + 1, next_start),
+                after_operator: operator_gap(operator_start + 1, next_start),
             }),
             ..boundary
         })

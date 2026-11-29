@@ -1,0 +1,31 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+// eslint-disable-next-line consistent-return
+module.exports = /** @type {(t: import('tape').Test) => void | false} */ function runSymbolTests(t) {
+  t.equal(1);
+};
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+// eslint-disable-next-line consistent-return
+module.exports = /** @type {(t: import('tape').Test) => void | false} */ function runSymbolTests(t) {
+  t.equal(1);
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40}
+---------- Output ----------
+// eslint-disable-next-line consistent-return
+module.exports = /** @type {(t: import('tape').Test) => void | false} */ function runSymbolTests(t) {
+  t.equal(1);
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+// eslint-disable-next-line consistent-return
+module.exports = /** @type {(t: import('tape').Test) => void | false} */ function runSymbolTests(t) {
+  t.equal(1)
+}

@@ -589,6 +589,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .filter_map(|(index, node)| node.as_ref().map(|node| (index, node)))
             .peekable();
         let body_span = body.span(self.ast);
+        let lint_line_end = self.lint_header_line_end(syntax.keyword_end);
         let mut tokens = [None, None, None, None];
         let first_start = nodes
             .peek()
@@ -607,6 +608,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             &mut tokens,
             syntax.keyword_end,
         );
+        before.source |= lint_line_end.is_some_and(|end| before.span.start <= end.get());
         let classic_opening = if syntax.classic && !before.source {
             // The opener is part of the header, at the keyword's indentation.
             let opening = tokens[0].take().expect("classic for opener");
@@ -631,7 +633,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 (syntax.closing.start, HeaderRelation::Body(syntax.closing))
             };
-            let after = self.prepare_for_gap(
+            let mut after = self.prepare_for_gap(
                 Span::new(node.span.end, end),
                 relation,
                 body_span.start,
@@ -639,6 +641,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 &mut tokens,
                 node.span.start,
             );
+            after.source |= lint_line_end.is_some_and(|end| after.span.start <= end.get());
             let mode = if before.following == ContentMode::Verbatim
                 || after.preceding == ContentMode::Verbatim
             {
@@ -1141,6 +1144,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if gap.source {
             let adjacency = self.format_expression_tail_adjacency(pending, writer)?;
             let mut source = self.prepare_delimited_source_gap(gap.span, DelimitedFollowing::Node);
+            if let Some(constraint) = self.lint_gap_constraint(source.end, gap.span.end) {
+                source.following = constraint;
+            }
             if adjacency.ends_in_line_comment() && !source.leading_line && !gap.comments.is_empty()
             {
                 self.start_source_gap_on_new_line(&mut source, writer);

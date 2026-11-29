@@ -1628,7 +1628,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let source_comments = self.source_comments_in_range(boundary);
         let comments = self.comments.between(boundary)?;
         let operator = entry.binary.operator.as_str();
-        if entry.suppression.is_some()
+        let source_placement =
+            entry.suppression.is_some() || self.lint_gap_is_covered(left_end, right_start);
+        if source_placement
             || self.diagnostic_line_is_sensitive(left_end)
             || self.diagnostic_line_is_sensitive(right_start)
             || source_comments
@@ -1661,7 +1663,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let (before, after) = comments.split_at(split);
             self.format_comment_run(before, CommentRunLayout::SourceAfter(left_end), writer)?;
             let previous = before.last().map_or(left_end, |comment| comment.span.end);
-            let constraint = if entry.suppression.is_some() {
+            let constraint = if source_placement {
                 self.source_line_constraint(previous, operator_start)
             } else {
                 self.line_constraint_after_comments(before, left_end, operator_start)
@@ -1673,7 +1675,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .last()
                 .map_or(operator_end, |comment| comment.span.end);
             return Ok(OperandBoundary::Constrained {
-                constraint: if entry.suppression.is_some() {
+                constraint: if source_placement {
                     self.source_line_constraint(previous, right_start)
                 } else if after
                     .last()
