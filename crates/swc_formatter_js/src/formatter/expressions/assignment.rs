@@ -16,8 +16,8 @@ use super::{
 };
 use crate::formatter::bindings::BindingInitializerOwner;
 use crate::formatter::comments::{
-    CommentBinding, CommentOpening, CommentRunLayout, ExpressionTail, HeadGapPlacement, NodeHead,
-    PreparedCommentAdjacency, PreparedHeadGap, PreparedHeadGaps,
+    CommentBinding, CommentCursor, CommentOpening, CommentRunLayout, ExpressionTail,
+    HeadGapPlacement, NodeHead, PreparedCommentAdjacency, PreparedHeadGap, PreparedHeadGaps,
 };
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::literals::StringContext;
@@ -244,6 +244,18 @@ pub(in crate::formatter) struct AssignmentBoundary<'ast> {
 }
 
 impl<'ast> AssignmentBoundary<'ast> {
+    /// The initializer's layout and operand modes were chosen from the whole packet.
+    pub(in crate::formatter) fn retain_pending_comments(&mut self, cursor: &CommentCursor<'ast>) {
+        if cursor.has_claimed_after(self.left_end) {
+            self.before = cursor.pending_suffix(self.before);
+            self.operator_line = cursor.pending_suffix(self.operator_line);
+            self.moved = cursor.pending_suffix(self.moved);
+            self.leading = cursor.pending_suffix(self.leading);
+            self.trailing = cursor.pending_suffix(self.trailing);
+            self.released_head = cursor.pending_suffix(self.released_head);
+        }
+    }
+
     pub(in crate::formatter) fn has_value_tail_operator_prefix(&self) -> bool {
         self.value_tail_operator_prefix
     }

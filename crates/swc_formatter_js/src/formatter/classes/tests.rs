@@ -138,3 +138,15 @@ fn field_suffix_ownership() {
     let source = "class Service { [key\n/* prettier-ignore */\n]: Box<  Value  >; }";
     assert_output_after_claims(source, "Box<  Value  >");
 }
+
+#[test]
+fn field_initializer_ownership() {
+    let source = "class Service { field = /* prettier-ignore */ build(  value  ); }";
+    assert_output_after_claims(source, "build(  value  )");
+
+    let source = "class Service { field = build(  value  )\n/* prettier-ignore */\n; }";
+    assert_output_after_claims(source, "build(  value  )");
+
+    let source = "class Service { field /* = */ = /* prettier-ignore */ build(  value  ); }";
+    assert_output_after_claims(source, "build(  value  )");
+}

@@ -2003,8 +2003,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             |value| value.span(ast).end,
         );
         let internal = Span::new(end, span.end);
-        let comments = self.comments.in_range(internal);
-        let semicolon = self.find_token(internal, comments, ";");
+        let semicolon = self.find_source_token(internal, ";");
         let tail_end = semicolon.unwrap_or(span.end);
         let mut key_mode = ContentMode::Formatted;
         let mut right_mode = ContentMode::Formatted;
@@ -2071,7 +2070,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let end = value.map_or(left_end, |value| value.span(ast).end);
         let internal = Span::new(end, span.end);
         if self.has_suppression {
-            let tail = self.comments.in_range(Span::new(end, tail_end));
+            let tail = self.source_comments_in_range(Span::new(end, tail_end));
             // There is no following child after the value. Blocks and Lines
             // therefore do not share the forward EOL relation used by siblings.
             for (run, placement) in self.suppressed_comment_runs(tail, tail_end) {
@@ -2126,7 +2125,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let initializer = if let Some(right) = value {
             let right_start = right.span(ast).start;
             let gap = Span::new(left_end, right_start);
-            let comments = self.comments.in_range(gap);
+            let comments = self.source_comments_in_range(gap);
             let operator = self
                 .find_token(gap, comments, "=")
                 .ok_or_else(|| self.unsupported("class field initializer boundary", node))?;
