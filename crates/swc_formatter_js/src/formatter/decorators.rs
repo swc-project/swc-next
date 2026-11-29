@@ -96,7 +96,7 @@ pub(super) enum DecoratorLayout {
 }
 
 pub(super) struct RemovedDecoratorHead<'ast> {
-    comments: &'ast [Comment],
+    source_comments: &'ast [Comment],
     core_start: u32,
 }
 
@@ -113,11 +113,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if core_start == native.start || self.ast.comments().is_empty() {
             return Ok(None);
         }
-        let comments = self.comments.in_range(Span::new(native.start, core_start));
+        let span = Span::new(native.start, core_start);
+        let comments = self.source_comments_in_range(span);
         if comments.is_empty() {
             return Ok(None);
         }
-        let binding = self.comment_binding(comments, Span::new(native.start, core_start), None);
+        let binding = self.comment_binding(comments, span, None);
         if !binding.allows_relocation(None) {
             let construct = match binding {
                 CommentBinding::BoundTo(_) => "removed decorator bound source target",
@@ -127,7 +128,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Err(FormatError::unsupported(construct, None, native));
         }
         Ok(Some(RemovedDecoratorHead {
-            comments,
+            source_comments: comments,
             core_start,
         }))
     }
@@ -137,31 +138,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         head: RemovedDecoratorHead<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.comments.claim(head.comments)?;
-        self.format_comment_run(
-            head.comments,
-            CommentRunLayout::Leading(head.core_start),
-            writer,
-        )
+        let comments = self.comments.claim_pending(head.source_comments)?;
+        self.format_comment_run(comments, CommentRunLayout::Leading(head.core_start), writer)
     }
 
     /// Only the source geometry exception is scanned; canonical empty lists return directly.
     pub(super) fn removed_member_core_start(&self, native: Span, key_start: u32) -> u32 {
-        let comments = self.comments.in_range(Span::new(native.start, key_start));
+        let mut remaining = self.source_comments_in_range(Span::new(native.start, key_start));
+        let bytes = self.ast.source().as_bytes();
         let mut end = key_start;
         let mut core_start = key_start;
         loop {
             let source = self.source(Span::new(native.start, end));
             end = native.start + source.trim_end_matches(is_source_whitespace).len() as u32;
-            if let Some(comment) = comments
-                .iter()
-                .rev()
-                .find(|comment| comment.span.end == end)
+            if let Some((comment, earlier)) = remaining.split_last()
+                && comment.span.end == end
             {
                 end = comment.span.start;
+                remaining = earlier;
                 continue;
             }
-            let bytes = self.ast.source().as_bytes();
             if end > native.start && matches!(bytes[end as usize - 1], b'[' | b'*') {
                 end -= 1;
                 core_start = end;
@@ -196,9 +192,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let native = class.span(ast);
         let span = Span::new(native.start, limit);
-        let comments = self.comments.in_range(span);
+        let mut remaining = self.source_comments_in_range(span);
         let mut end = limit;
-        let mut remaining = comments;
         let mut heritage = if class
             .super_class(ast)
             .is_some_and(|node| node.span(ast).start == limit)
@@ -216,11 +211,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let keyword = loop {
             let source = self.source(Span::new(native.start, end));
             end = native.start + source.trim_end_matches(is_source_whitespace).len() as u32;
-            if let Some(comment) = remaining.last()
+            if let Some((comment, earlier)) = remaining.split_last()
                 && comment.span.end == end
             {
                 end = comment.span.start;
-                remaining = &remaining[..remaining.len() - 1];
+                remaining = earlier;
                 continue;
             }
             let source = self.source(Span::new(native.start, end));
@@ -312,7 +307,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ));
         }
         if !self.ast.comments().is_empty() {
-            for comment in self.comments.in_range(Span::new(start, limit)) {
+            for comment in self.source_comments_in_range(Span::new(start, limit)) {
                 if !self
                     .source(Span::new(start, comment.span.start))
                     .chars()
@@ -625,5 +620,167 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 _ => return false,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use swc_next_allocator::Allocator;
+    use swc_next_ecma_ast::Lang;
+    use swc_next_ecma_parser::Options;
+
+    use super::*;
+    use crate::{EcmaDocumentProducer, FormatOptions};
+
+    fn with_class(
+        source: &str,
+        edit: impl FnOnce(&mut Ast<'_>, Class),
+        check: impl FnOnce(&mut Formatter<'_, '_>, Class),
+    ) {
+        let allocator = Allocator::new();
+        let producer = EcmaDocumentProducer::new(Options {
+            lang: Lang::Ts,
+            ..Default::default()
+        });
+        let mut parsed = producer.parse(&allocator, source).unwrap();
+        // SAFETY: The handles used for the decorator edit come from this program.
+        let ast = unsafe { parsed.ast_mut() };
+        let statement = ast.root_program().body(ast).get_node(ast, 0).unwrap();
+        let StmtData::Declaration(declaration) = ast.stmt_data(statement) else {
+            panic!("expected a class declaration");
+        };
+        let DeclData::Class(class) = ast.decl_data(declaration) else {
+            panic!("expected a class");
+        };
+        edit(ast, class);
+        let mut formatter = Formatter::new(ast, FormatOptions::prettier(), &allocator);
+        check(&mut formatter, class);
+    }
+
+    fn check_after_claims(formatter: &mut Formatter<'_, '_>, check: impl Fn(&Formatter<'_, '_>)) {
+        check(formatter);
+        for _ in formatter.ast.comments() {
+            formatter.comments.take(1);
+            check(formatter);
+        }
+    }
+
+    fn first_method(ast: &Ast<'_>, class: Class) -> swc_next_ecma_ast::MethodDefinition {
+        let member = class.body(ast).body(ast).get_node(ast, 0).unwrap();
+        let ClassElementData::MethodDefinition(method) = ast.class_element_data(member) else {
+            panic!("expected a method");
+        };
+        method
+    }
+
+    fn remove_class_decorators(ast: &mut Ast<'_>, class: Class) {
+        class.set_decorators(ast, SubRange::empty());
+    }
+
+    #[test]
+    fn decorator_core() {
+        let source = "@memo\n/* abstract */\nclass C {}";
+        with_class(
+            source,
+            |_, _| {},
+            |formatter, class| {
+                let ast = formatter.ast;
+                let native = class.span(ast);
+                let name = class.id(ast).unwrap().span(ast).start;
+                let prefix = DecoratorPrefix::new(ast, class.decorators(ast), native).unwrap();
+                let expected = source.find("class C").unwrap() as u32;
+                check_after_claims(formatter, |formatter| {
+                    assert_eq!(
+                        formatter
+                            .decorator_core_start(prefix, native, name)
+                            .unwrap(),
+                        expected
+                    );
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn removed_class_core() {
+        let source = "@memo\nclass // class\nC {}";
+        with_class(source, remove_class_decorators, |formatter, class| {
+            let limit = class.id(formatter.ast).unwrap().span(formatter.ast).start;
+            let expected = source.find("class //").unwrap() as u32;
+            check_after_claims(formatter, |formatter| {
+                assert_eq!(
+                    formatter.removed_class_core_start(class, limit).unwrap(),
+                    expected
+                );
+            });
+        });
+    }
+
+    #[test]
+    fn removed_member_core() {
+        let source = "class C { @memo\n// static\npublic *[// [\nkey]() {} }";
+        with_class(
+            source,
+            |ast, class| first_method(ast, class).set_decorators(ast, SubRange::empty()),
+            |formatter, class| {
+                let ast = formatter.ast;
+                let method = first_method(ast, class);
+                let native = method.span(ast);
+                let key = method.key(ast).span(ast).start;
+                let expected = source.find("public").unwrap() as u32;
+                check_after_claims(formatter, |formatter| {
+                    assert_eq!(formatter.removed_member_core_start(native, key), expected);
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn removed_decorator_binding() {
+        let source = "@memo(/* prettier-ignore */ call( 1 ))\nclass C {}";
+        with_class(source, remove_class_decorators, |formatter, class| {
+            let native = class.span(formatter.ast);
+            let start = source.find("class C").unwrap() as u32;
+            check_after_claims(formatter, |formatter| {
+                assert!(matches!(
+                    formatter.removed_decorator_head(native, start),
+                    Err(FormatError::Unsupported { .. })
+                ));
+            });
+        });
+    }
+
+    #[test]
+    fn removed_decorator_comments() {
+        let source = "@memo(/* first */ call() /* second */)\nclass C {}";
+        with_class(source, remove_class_decorators, |formatter, class| {
+            let native = class.span(formatter.ast);
+            let start = source.find("class C").unwrap() as u32;
+            let comments = formatter.ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut formatter =
+                    Formatter::new(formatter.ast, formatter.options, formatter.allocator);
+                formatter.comments.claim(&comments[..claimed]).unwrap();
+                let head = formatter
+                    .removed_decorator_head(native, start)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(head.source_comments, comments);
+                let mut writer = Writer::new(formatter.allocator);
+                formatter
+                    .format_removed_decorator_head(head, &mut writer)
+                    .unwrap();
+                let output = writer.finish().print(formatter.options.into());
+                assert_eq!(
+                    output.matches("/* first */").count(),
+                    usize::from(claimed == 0)
+                );
+                assert_eq!(
+                    output.matches("/* second */").count(),
+                    usize::from(claimed < 2)
+                );
+                assert!(formatter.comments.first().is_none());
+            }
+        });
     }
 }
