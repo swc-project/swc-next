@@ -2351,16 +2351,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .into_iter()
                 .flat_map(|directives| directives.iter())
                 .map(|id| StatementItem::Directive(ast.get_node_in_sub_range(id)));
-            let body = body
+            let statements = body
                 .iter()
                 .map(|id| StatementItem::Statement(ast.get_node_in_sub_range(id)));
-            let mut items = directives.chain(body).peekable();
+            let mut items = directives.chain(statements).peekable();
             // Share the body's coverage with its statement frontier and brace gaps.
             let has_lint_lines = self.lint_line_intersects(content);
             let opening = if opening == LineConstraint::Unconstrained
                 && has_lint_lines
-                && self.lint_line_at(content.start - 1).is_some()
-            {
+                && self.lint_brace_owns_line(content.start - 1, span, || {
+                    items.peek().map(|item| item.span(ast))
+                }) {
                 let first = items.peek().map_or(content.end, |item| match *item {
                     StatementItem::Statement(node) => self
                         .statement_decorators(node)
@@ -2387,6 +2388,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let closing = self.line_constraint(sequence.end, content.end);
                 if closing == LineConstraint::Unconstrained && has_lint_lines {
                     self.lint_closing_constraint(sequence.end, content.end)
+                        .filter(|_| {
+                            self.lint_brace_owns_line(content.end, span, || {
+                                body.last()
+                                    .map(|id| ast.get_node_in_sub_range(id).span(ast))
+                            })
+                        })
                         .unwrap_or(closing)
                 } else {
                     closing

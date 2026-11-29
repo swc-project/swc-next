@@ -593,7 +593,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_expression_tail(tail, writer)?;
             return Ok(());
         }
-        let protect_runtime_items = has_parameters && self.has_line_directive_in(node.span(ast));
+        let protect_runtime_items = has_parameters && self.lint_list_owns_line(node.span(ast));
         let opening = first
             .map(|entry| entry.span.start)
             .or_else(|| {

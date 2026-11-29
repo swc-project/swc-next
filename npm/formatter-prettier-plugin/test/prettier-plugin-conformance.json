@@ -25250,6 +25250,120 @@
         "prettierNative": "function value() {}\nexport {\n  /* @ts-ignore */ /* eslint-disable-next-line semi */ // prettier-ignore\n  value,\n}\n"
       }
     ],
+    "js/nested-lint-statements/async-iteration.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "async function visit() {\n  for await (holder[\n    key\n  ] of // eslint-disable-line no-undef\n  values)\n    consume(value);\n}\n",
+        "prettierNative": "async function visit() {\n  for await (holder[\n    key\n  ] // eslint-disable-line no-undef\n    of values)\n    consume(value);\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "async function visit() {\n  for await (holder[\n    key\n  ] of // eslint-disable-line no-undef\n  values)\n    consume(value)\n}\n",
+        "prettierNative": "async function visit() {\n  for await (holder[\n    key\n  ] // eslint-disable-line no-undef\n    of values)\n    consume(value)\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "async function visit() {\n  for await (holder[key] of // eslint-disable-line no-undef\n  values)\n    consume(value);\n}\n",
+        "prettierNative": "async function visit() {\n  for await (holder[\n    key\n  ] // eslint-disable-line no-undef\n    of values)\n    consume(value);\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "async function visit() {\n  for await (holder[key] of // eslint-disable-line no-undef\n  values)\n    consume(value)\n}\n",
+        "prettierNative": "async function visit() {\n  for await (holder[\n    key\n  ] // eslint-disable-line no-undef\n    of values)\n    consume(value)\n}\n"
+      }
+    ],
+    "js/nested-lint-statements/covered-call.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "do {\n  work();\n} while (\n  // eslint-disable-next-line no-undef\n  sentinelReceiver(sentinelArg,\n  )\n);\n",
+        "prettierNative": "do {\n  work();\n} while ( // eslint-disable-next-line no-undef\n  sentinelReceiver(\n    sentinelArg,\n  )\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "do {\n  work()\n} while (\n  // eslint-disable-next-line no-undef\n  sentinelReceiver(sentinelArg,\n  )\n)\n",
+        "prettierNative": "do {\n  work()\n} while ( // eslint-disable-next-line no-undef\n  sentinelReceiver(\n    sentinelArg,\n  )\n)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "do {\n  work();\n} while (\n  // eslint-disable-next-line no-undef\n  sentinelReceiver(sentinelArg)\n);\n",
+        "prettierNative": "do {\n  work();\n} while ( // eslint-disable-next-line no-undef\n  sentinelReceiver(sentinelArg)\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "do {\n  work()\n} while (\n  // eslint-disable-next-line no-undef\n  sentinelReceiver(sentinelArg)\n)\n",
+        "prettierNative": "do {\n  work()\n} while ( // eslint-disable-next-line no-undef\n  sentinelReceiver(sentinelArg)\n)\n"
+      }
+    ],
+    "js/nested-lint-statements/next-line.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "async function visit() {\n  for await (holder[\n    key\n  ] of // eslint-disable-next-line no-undef\n  values)\n    consume(value);\n}\n",
+        "prettierNative": "async function visit() {\n  for await (holder[\n    key\n  ] // eslint-disable-next-line no-undef\n    of values)\n    consume(value);\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "async function visit() {\n  for await (holder[\n    key\n  ] of // eslint-disable-next-line no-undef\n  values)\n    consume(value)\n}\n",
+        "prettierNative": "async function visit() {\n  for await (holder[\n    key\n  ] // eslint-disable-next-line no-undef\n    of values)\n    consume(value)\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "async function visit() {\n  for await (holder[key] of // eslint-disable-next-line no-undef\n  values)\n    consume(value);\n}\n",
+        "prettierNative": "async function visit() {\n  for await (holder[\n    key\n  ] // eslint-disable-next-line no-undef\n    of values)\n    consume(value);\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "async function visit() {\n  for await (holder[key] of // eslint-disable-next-line no-undef\n  values)\n    consume(value)\n}\n",
+        "prettierNative": "async function visit() {\n  for await (holder[\n    key\n  ] // eslint-disable-next-line no-undef\n    of values)\n    consume(value)\n}\n"
+      }
+    ],
     "js/objects/computed-directive-packets/key.js": [
       {
         "options": {

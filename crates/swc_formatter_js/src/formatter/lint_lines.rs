@@ -46,28 +46,74 @@ impl SourceLine {
     }
 }
 
-fn push_line(lines: &mut Vec<Span>, line: SourceLine) {
+#[derive(Clone, Copy, Default)]
+enum LineOrigin {
+    #[default]
+    Uncovered,
+    Suffix(Span),
+    General,
+}
+
+impl LineOrigin {
+    fn record(&mut self, marker: Span, is_suffix: bool) {
+        *self = if matches!(self, Self::Uncovered) && is_suffix {
+            Self::Suffix(marker)
+        } else {
+            Self::General
+        };
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CoveredLine {
+    span: Span,
+    /// Present when one trailing directive accounts for all coverage.
+    suffix: Option<Span>,
+    from_next_line: bool,
+}
+
+fn push_line(
+    lines: &mut Vec<CoveredLine>,
+    line: SourceLine,
+    origin: LineOrigin,
+    from_next_line: bool,
+) {
     if line.start == line.end {
         return;
     }
+    let suffix = match origin {
+        LineOrigin::Uncovered => return,
+        LineOrigin::Suffix(span) => Some(span),
+        LineOrigin::General => None,
+    };
     let span = Span::new(line.start as u32, line.end as u32);
-    if lines.last() != Some(&span) {
-        lines.push(span);
+    if let Some(previous) = lines.last_mut().filter(|previous| previous.span == span) {
+        previous.suffix = None;
+        previous.from_next_line |= from_next_line;
+    } else {
+        lines.push(CoveredLine {
+            span,
+            suffix,
+            from_next_line,
+        });
     }
 }
 
 fn push_covered_lines(
     source: &str,
-    lines: &mut Vec<Span>,
+    lines: &mut Vec<CoveredLine>,
     line: SourceLine,
-    same_line: bool,
-    next_line: bool,
+    same_line: LineOrigin,
+    next_line: LineOrigin,
 ) {
-    if same_line {
-        push_line(lines, line);
-    }
-    if next_line && line.next < source.len() {
-        push_line(lines, SourceLine::from_start(source, line.next, line.next));
+    push_line(lines, line, same_line, false);
+    if !matches!(next_line, LineOrigin::Uncovered) && line.next < source.len() {
+        push_line(
+            lines,
+            SourceLine::from_start(source, line.next, line.next),
+            next_line,
+            true,
+        );
     }
 }
 
@@ -79,7 +125,7 @@ struct DirectiveMarker {
 
 #[derive(Default)]
 pub(super) struct LintLineCoverage {
-    lines: Vec<Span>,
+    lines: Vec<CoveredLine>,
     suppression_markers: Vec<Span>,
     directives: Vec<DirectiveMarker>,
     // Raw directive facts include invalid multiline same-line markers;
@@ -119,8 +165,8 @@ impl LintLineCoverage {
         let mut line_markers = Vec::new();
         let mut lines = Vec::new();
         let mut line: Option<SourceLine> = None;
-        let mut same_line = false;
-        let mut next_line = false;
+        let mut same_line = LineOrigin::Uncovered;
+        let mut next_line = LineOrigin::Uncovered;
         for (
             index,
             &DirectiveMarker {
@@ -152,12 +198,21 @@ impl LintLineCoverage {
                     0
                 };
                 line = Some(SourceLine::containing(source, offset, lower_bound));
-                same_line = false;
-                next_line = false;
+                same_line = LineOrigin::Uncovered;
+                next_line = LineOrigin::Uncovered;
             }
             match kind {
-                LintLineDirective::SameLine => same_line = true,
-                LintLineDirective::NextLine => next_line = true,
+                LintLineDirective::SameLine => {
+                    let is_suffix = line.is_some_and(|line| {
+                        source[offset..line.end]
+                            .chars()
+                            .all(super::source::is_source_horizontal_whitespace)
+                    });
+                    same_line.record(span, is_suffix);
+                }
+                LintLineDirective::NextLine => {
+                    next_line.record(span, source[span.start as usize..].starts_with("//"));
+                }
             }
         }
         if let Some(line) = line {
@@ -174,23 +229,35 @@ impl LintLineCoverage {
 
     pub(super) fn intersects(&self, span: Span) -> bool {
         if span.start >= span.end
-            || self.lines.first().is_none_or(|line| span.end <= line.start)
-            || self.lines.last().is_some_and(|line| line.end <= span.start)
+            || self
+                .lines
+                .first()
+                .is_none_or(|line| span.end <= line.span.start)
+            || self
+                .lines
+                .last()
+                .is_some_and(|line| line.span.end <= span.start)
         {
             return false;
         }
-        let first = self.lines.partition_point(|line| line.end <= span.start);
+        let first = self
+            .lines
+            .partition_point(|line| line.span.end <= span.start);
         self.lines
             .get(first)
-            .is_some_and(|line| line.start < span.end)
+            .is_some_and(|line| line.span.start < span.end)
+    }
+
+    fn covered_line_at(&self, offset: u32) -> Option<CoveredLine> {
+        let first = self.lines.partition_point(|line| line.span.end <= offset);
+        self.lines
+            .get(first)
+            .filter(|line| line.span.start <= offset)
+            .copied()
     }
 
     fn line_at(&self, offset: u32) -> Option<Span> {
-        let first = self.lines.partition_point(|line| line.end <= offset);
-        self.lines
-            .get(first)
-            .filter(|line| line.start <= offset)
-            .copied()
+        self.covered_line_at(offset).map(|line| line.span)
     }
 
     fn first_marker_at_or_after(&self, start: u32) -> Option<&DirectiveMarker> {
@@ -285,9 +352,19 @@ impl Formatter<'_, '_> {
         self.source_directive_lines().line_at(offset)
     }
 
-    /// Only a marker in a list's opening gap can constrain that separator.
+    /// A list owns its markers and can also start on the explicit target of a
+    /// next-line directive. A later suffix outside the list belongs to its parent.
+    pub(super) fn lint_list_owns_line(&self, span: Span) -> bool {
+        let lines = self.source_directive_lines();
+        lines.has_line_directives
+            && (lines.has_line_directive_in(span)
+                || lines
+                    .covered_line_at(span.start)
+                    .is_some_and(|line| line.from_next_line))
+    }
+
     pub(super) fn lint_list_opening_constraint(&self, gap: Span) -> Option<LineConstraint> {
-        if !self.has_line_directive_in(gap) {
+        if !self.lint_list_owns_line(Span::new(gap.start.checked_sub(1)?, gap.end)) {
             return None;
         }
         self.lint_opening_constraint(gap.start, gap.end)
@@ -304,6 +381,33 @@ impl Formatter<'_, '_> {
             .filter(|comment| comment.span.end <= first)
             .map_or(first, |comment| comment.span.start);
         Some(self.source_line_constraint(start, next))
+    }
+
+    /// A suffix inside a multiline child belongs to that child. A suffix
+    /// after a separate clause cannot bind the braces of a preceding block.
+    pub(super) fn lint_brace_owns_line(
+        &self,
+        brace: u32,
+        body: Span,
+        adjacent_item: impl FnOnce() -> Option<Span>,
+    ) -> bool {
+        let Some(line) = self.source_directive_lines().covered_line_at(brace) else {
+            return false;
+        };
+        let Some(marker) = line.suffix else {
+            return true;
+        };
+        if body.end <= marker.start {
+            return self
+                .source(Span::new(body.end, marker.start))
+                .chars()
+                .all(super::source::is_source_whitespace);
+        }
+        !adjacent_item().is_some_and(|item| {
+            item.start <= marker.start
+                && marker.end <= item.end
+                && (item.start < line.span.start || line.span.end < item.end)
+        })
     }
 
     /// Keep a real closing token with the covered source line before it.
@@ -372,6 +476,38 @@ mod tests {
         assert!(cursor.in_range(span).is_empty());
         assert!(coverage.has_line_directive_in(span));
         assert!(!coverage.has_line_directive_in(Span::new(0, span.start)));
+    }
+
+    #[test]
+    fn lint_layout_owners() {
+        let (source, lines) = coverage("value; // eslint-disable-line");
+        let line = lines.covered_line_at(0).unwrap();
+        assert_eq!(
+            line.suffix,
+            Some(text_span(source, "// eslint-disable-line"))
+        );
+
+        let (source, lines) = coverage("value /* eslint-disable-line */  \nnext;");
+        assert_eq!(
+            lines.covered_line_at(0).unwrap().suffix,
+            Some(text_span(source, "/* eslint-disable-line */")),
+        );
+
+        let (_, lines) = coverage("value /* eslint-disable-line */ + next;");
+        assert_eq!(lines.covered_line_at(0).unwrap().suffix, None);
+
+        let (source, lines) = coverage("// eslint-disable-next-line\nvalue;");
+        let value = text_span(source, "value");
+        assert_eq!(
+            lines.covered_line_at(value.start).unwrap().suffix,
+            Some(text_span(source, "// eslint-disable-next-line")),
+        );
+
+        let (source, lines) = coverage(
+            "/* eslint-disable-next-line */ call(); // eslint-disable-line\nvalue; // eslint-disable-line",
+        );
+        let value = text_span(source, "value");
+        assert_eq!(lines.covered_line_at(value.start).unwrap().suffix, None);
     }
 
     #[test]

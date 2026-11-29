@@ -2629,7 +2629,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // A borrowed prefix belongs to the argument list. A marker outside it
         // can share its source line without owning its items or opener.
         let protect_runtime_items = !arguments.is_empty()
-            && self.has_line_directive_in(Span::new(content.start.min(opening), delimiters.end));
+            && self.lint_list_owns_line(Span::new(content.start.min(opening), delimiters.end));
         let covered_opening = if protect_runtime_items && source_opening.is_none() {
             first.and_then(|argument| {
                 self.lint_list_opening_constraint(Span::new(
