@@ -8,6 +8,8 @@ use swc_next_ecma_ast::{
 };
 
 pub(in crate::formatter) mod member_prefix;
+#[cfg(test)]
+mod tests;
 
 use super::Formatter;
 use super::bindings::InitializerLayout;
@@ -400,7 +402,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         let head = match prepared.head {
             PreparedClassHead::Verbatim => {
-                return self.format_verbatim(
+                return self.format_remaining_verbatim(
                     if print_prefix {
                         prepared.span
                     } else {
@@ -460,7 +462,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     has_name
                 }
                 Some(SourceClassPrefix::Source(span)) => {
-                    self.format_verbatim(span, writer)?;
+                    self.format_remaining_verbatim(span, writer)?;
                     false
                 }
                 None => {
@@ -556,8 +558,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self.has_suppression {
             let prefix_start = if prefix.is_some() { core_start } else { start };
             let prefix_end = name.map_or(start, |name| name.span(ast).start);
-            let comments = self.comments.in_range(Span::new(prefix_start, prefix_end));
-            name_mode = self.content_mode(comments);
+            name_mode = self.source_content_mode(Span::new(prefix_start, prefix_end));
             if name.is_none() && name_mode == ContentMode::Verbatim {
                 return Ok(PreparedClassHead::Verbatim);
             }
@@ -916,7 +917,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             limit = name.span(ast).start;
         }
         let span = Span::new(core_start, limit);
-        let comments = self.comments.in_range(span);
+        let comments = self.source_comments_in_range(span);
         let keyword = self
             .find_token(span, comments, "class")
             .ok_or_else(|| self.unsupported("class modifier boundary", class))?;

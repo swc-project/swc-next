@@ -1,0 +1,33 @@
+use super::*;
+use crate::formatter::{assert_output_after_claims, with_first_statement};
+use swc_next_ecma_ast::DeclData;
+
+fn with_class(source: &str, check: impl Fn(&mut Formatter<'_, '_>, Class)) {
+    with_first_statement(source, |base, statement| {
+        let ast = base.ast;
+        let StmtData::Declaration(declaration) = ast.stmt_data(statement) else {
+            panic!("expected a declaration")
+        };
+        let DeclData::Class(class) = ast.decl_data(declaration) else {
+            panic!("expected a class")
+        };
+        for claimed in 0..=ast.comments().len() {
+            let mut formatter = Formatter::new(ast, base.options, base.allocator);
+            formatter.comments.claim(&ast.comments()[..claimed]).unwrap();
+            check(&mut formatter, class);
+        }
+    });
+}
+
+#[test]
+fn class_name_ownership() {
+    let source = r"class /* prettier-ignore */ S\u0065rvice {}";
+    assert_output_after_claims(source, r"S\u0065rvice");
+
+    with_class("abstract /* class */ class Service {}", |f, class| {
+        let PreparedClassHead::Source(head) = f.prepare_class(class, None).unwrap().head else {
+            panic!("expected a class header")
+        };
+        assert_eq!(&f.ast.source()[..head.keyword_end as usize], "abstract /* class */ class");
+    });
+}
