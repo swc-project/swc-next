@@ -1,0 +1,38 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function field(
+  node: Input,
+  // @ts-expect-error
+):
+  | StringField
+  | NumberField
+  | BooleanField
+  | undefined {
+  return node;
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+function field(
+  node: Input,
+  // @ts-expect-error
+):
+  StringField | NumberField | BooleanField | undefined {
+  return node;
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+function field(
+  node: Input,
+  // @ts-expect-error
+):
+  | StringField
+  | NumberField
+  | BooleanField
+  | undefined {
+  return node;
+}

@@ -1239,6 +1239,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer.text("=>");
                     }
                 }
+                if let FunctionReturnContent::Annotation(AnnotationContent::Type(node)) =
+                    &result.content
+                    && self.union_owns_opening_line(*node, after.gap(), after.comments())
+                {
+                    return self.format_union_on_opening_line(*node, context, continuation, writer);
+                }
                 let after = after.pending(&self.comments);
                 if let FunctionReturnContent::Annotation(AnnotationContent::Type(node)) =
                     &result.content

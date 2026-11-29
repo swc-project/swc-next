@@ -542,6 +542,63 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(PreparedAnnotation { content, prefix })
     }
 
+    fn union_owns_opening_line(
+        &self,
+        node: PreparedType,
+        gap: CommentGap,
+        comments: &[Comment],
+    ) -> bool {
+        if !matches!(gap, CommentGap::Source(LineConstraint::NewLine(_)))
+            || !comments.is_empty()
+            || node.source_owner.is_some()
+        {
+            return false;
+        }
+        let TsTypeData::TsUnionType(union) = node.data else {
+            return false;
+        };
+        let members = union.types(self.ast);
+        if members.len() < 2 {
+            return false;
+        }
+        let first = self.ast.get_node_in_sub_range(members.first().unwrap());
+        self.source_comments_in_range(Span::new(
+            node.node.span(self.ast).start,
+            first.span(self.ast).start,
+        ))
+        .is_empty()
+    }
+
+    /// The annotation delimiter requires a line and the union owns its indent.
+    fn format_union_on_opening_line(
+        &mut self,
+        node: PreparedType,
+        context: TypeContext,
+        continuation: Option<TypeContinuation>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<TypeOutput<'ast>, FormatError> {
+        let write = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+            writer.indent(|writer| {
+                writer.hard_line();
+                formatter.format_prepared_type_body(
+                    node,
+                    context,
+                    TypeLayout::CallerIndented,
+                    writer,
+                )
+            })
+        };
+        match continuation {
+            Some(continuation) => self.format_type_body_at_continuation(
+                node.node.span(self.ast),
+                continuation,
+                writer,
+                write,
+            ),
+            None => write(self, writer),
+        }
+    }
+
     fn format_annotation_content_with_layout(
         &mut self,
         content: PreparedAnnotation<'ast>,
@@ -559,6 +616,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TypeBoundaryLayout::Formatted { before, after } => {
                 let before = before.pending(&self.comments);
                 self.format_annotation_colon(&before, writer)?;
+                if let AnnotationContent::Formatted(node) = content.content
+                    && self.union_owns_opening_line(node, after.gap(), after.comments())
+                {
+                    return self
+                        .format_union_on_opening_line(
+                            node,
+                            TypeContext::Root,
+                            continuation.then_some(TypeContinuation::Syntax),
+                            writer,
+                        )
+                        .map(|output| output.pending);
+                }
                 let after = after.pending(&self.comments);
                 if let AnnotationContent::Formatted(node) = content.content {
                     if continuation
@@ -4888,6 +4957,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 end,
             } => {
                 writer.text(self.source(colon));
+                if let AnnotationContent::Formatted(node) = annotation.content
+                    && self.union_owns_opening_line(node, CommentGap::Source(before), comments)
+                {
+                    return self
+                        .format_union_on_opening_line(
+                            node,
+                            TypeContext::Root,
+                            continuation.then_some(TypeContinuation::Syntax),
+                            writer,
+                        )
+                        .map(|output| output.pending);
+                }
                 let comments = self.comments.pending_suffix(comments);
                 let candidate = match &annotation.content {
                     AnnotationContent::Formatted(node)

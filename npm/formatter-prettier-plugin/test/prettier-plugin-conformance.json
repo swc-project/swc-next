@@ -53997,6 +53997,26 @@
         "swcPlugin": "</* c */ div />;\n",
         "prettierNative": "< /* c */ div />;\n"
       }
+    ],
+    "ts/diagnostic-operand-boundary/annotated-union-line.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "// @ts-expect-error\nconst field:\n  StringField | NumberField | BooleanField = value;\n",
+        "prettierNative": "// @ts-expect-error\nconst field: StringField | NumberField | BooleanField = value;\n"
+      }
+    ],
+    "ts/diagnostic-operand-boundary/return-union-line.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function field(\n  node: Input,\n  // @ts-expect-error\n):\n  StringField | NumberField | BooleanField | undefined {\n  return node;\n}\n",
+        "prettierNative": "function field(\n  node: Input,\n  // @ts-expect-error\n): StringField | NumberField | BooleanField | undefined {\n  return node;\n}\n"
+      }
     ]
   }
 }
