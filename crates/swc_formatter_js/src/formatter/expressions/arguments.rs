@@ -2357,8 +2357,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             let span = first.node.span(ast);
             if !self
-                .comments
-                .in_range(Span::new(list.delimiters.start + 1, span.start))
+                .source_comments_in_range(Span::new(list.delimiters.start + 1, span.start))
                 .is_empty()
             {
                 return CallArgumentFrame::Ordinary;
@@ -2370,7 +2369,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .map(|id| ast.get_node_in_sub_range(id));
             let following_start = following.map(|argument: Argument| argument.span(ast).start);
             let gap = Span::new(span.end, following_start.unwrap_or(list.delimiters.end - 1));
-            let trailing = self.comments.in_range(gap);
+            let trailing = self.source_comments_in_range(gap);
             if !trailing.is_empty() {
                 let (owned, _) = self.delimited_comment_owners(gap, trailing, following_start);
                 if following.is_none() || !owned.is_empty() {
@@ -2384,8 +2383,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             let last: Argument = ast.get_node_in_sub_range(last);
             let trailing = self
-                .comments
-                .in_range(Span::new(last.span(ast).end, list.delimiters.end - 1));
+                .source_comments_in_range(Span::new(last.span(ast).end, list.delimiters.end - 1));
             if let Some(comment) = trailing.last()
                 && comment.kind == CommentKind::Line
             {
@@ -3118,6 +3116,37 @@ mod tests {
                 frame,
                 CallArgumentFrame::Fixed {
                     role: CallFrameRole::MultilineTemplate,
+                    ..
+                }
+            )
+        });
+    }
+
+    #[test]
+    fn module_argument_comments() {
+        assert_call_frame("require(/* head */ 'path');", |frame| {
+            matches!(frame, CallArgumentFrame::Ordinary)
+        });
+
+        assert_call_frame("require('path' /* tail */);", |frame| {
+            matches!(frame, CallArgumentFrame::Ordinary)
+        });
+
+        assert_call_frame("define([], factory // note\n);", |frame| {
+            matches!(
+                frame,
+                CallArgumentFrame::Fixed {
+                    role: CallFrameRole::Module { .. },
+                    closing: LineConstraint::NewLine(_)
+                }
+            )
+        });
+
+        assert_call_frame("require('path');", |frame| {
+            matches!(
+                frame,
+                CallArgumentFrame::Fixed {
+                    role: CallFrameRole::Module { .. },
                     ..
                 }
             )
