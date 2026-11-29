@@ -9,6 +9,7 @@ use crate::{FormatError, document::Writer};
 pub(super) struct DiagnosticLines {
     lines: Vec<DiagnosticLine>,
     directive_ends: Vec<u32>,
+    statement_terminators: Vec<u32>,
 }
 
 pub(super) struct DiagnosticLine {
@@ -93,10 +94,12 @@ impl LineConstraint {
 impl DiagnosticLines {
     pub(super) fn new(source: &str, comments: &[Comment], directive_ends: Vec<u32>) -> Self {
         let mut lines = Vec::new();
+        let mut statement_terminators = Vec::new();
         if directive_ends.is_empty() {
             return Self {
                 lines,
                 directive_ends,
+                statement_terminators,
             };
         }
         let mut directives = directive_ends.iter().copied().peekable();
@@ -130,7 +133,7 @@ impl DiagnosticLines {
                 (None, None) => None,
             };
             if let Some((sensitive_start, owner)) = sensitive {
-                let (terminal_suffix_start, opening_tokens) = covered_line_tokens(
+                let (terminal_suffix_start, opening_tokens, terminator) = covered_line_tokens(
                     source,
                     comments,
                     &mut comment_index,
@@ -138,6 +141,11 @@ impl DiagnosticLines {
                     end,
                     sensitive_start,
                 );
+                if covered.is_some()
+                    && let Some(terminator) = terminator
+                {
+                    statement_terminators.push(terminator);
+                }
                 lines.push(DiagnosticLine {
                     span: Span::new(start as u32, end as u32),
                     sensitive_start,
@@ -166,7 +174,13 @@ impl DiagnosticLines {
         Self {
             lines,
             directive_ends,
+            statement_terminators,
         }
+    }
+
+    #[inline]
+    pub(super) fn owns_statement_terminator(&self, end: u32) -> bool {
+        self.statement_terminators.binary_search(&end).is_ok()
     }
 
     pub(super) fn external_opening_tokens(&self, opening: u32) -> Option<(usize, Span)> {
@@ -233,7 +247,7 @@ fn covered_line_tokens(
     start: usize,
     end: usize,
     sensitive_start: u32,
-) -> (u32, Option<Span>) {
+) -> (u32, Option<Span>, Option<u32>) {
     while comments
         .get(*comment_index)
         .is_some_and(|comment| comment.span.end as usize <= start)
@@ -242,7 +256,7 @@ fn covered_line_tokens(
     }
     let mut position = start;
     let mut suffix = start;
-    let mut opening_tokens: Option<Span> = None;
+    let mut tokens: Option<Span> = None;
     let mut only_opening = true;
     while position < end {
         let comment = comments.get(*comment_index);
@@ -261,9 +275,9 @@ fn covered_line_tokens(
             if token_start >= sensitive_start && !is_source_whitespace(character) {
                 let token_end = token_start + character.len_utf8() as u32;
                 only_opening &= character == '(';
-                match &mut opening_tokens {
+                match &mut tokens {
                     Some(tokens) => tokens.end = token_end,
-                    None => opening_tokens = Some(Span::new(token_start, token_end)),
+                    None => tokens = Some(Span::new(token_start, token_end)),
                 }
             }
             if !is_source_whitespace(character) && !matches!(character, ')' | ']' | '}' | ',' | ';')
@@ -273,7 +287,11 @@ fn covered_line_tokens(
         }
         position = gap_end;
     }
-    (suffix as u32, opening_tokens.filter(|_| only_opening))
+    // A first semicolon on a line of terminal punctuation can itself be a diagnostic target.
+    let terminator = tokens
+        .filter(|tokens| suffix == start && source.as_bytes()[tokens.start as usize] == b';')
+        .map(|tokens| tokens.start + 1);
+    (suffix as u32, tokens.filter(|_| only_opening), terminator)
 }
 
 pub(super) fn is_diagnostic_directive(source: &str, kind: CommentKind) -> bool {

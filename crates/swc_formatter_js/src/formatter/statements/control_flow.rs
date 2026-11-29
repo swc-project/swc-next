@@ -641,6 +641,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             body.keyword = Some(keyword);
             body = self.with_controlled_body_keyword_fence(body, span);
+            if self
+                .diagnostic_lines
+                .owns_statement_terminator(body.span.end)
+                && let Some(terminator) = self.statement_source_terminator(body.span)
+            {
+                body.punctuation = StatementPunctuation::Source(terminator);
+            }
         }
         body
     }

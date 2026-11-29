@@ -36124,6 +36124,63 @@
         "prettierNative": "declare const fn: number\n// @ts-expect-error\nconst value: string =\n  // @ts-expect-error\n  [fn, unknown]\n"
       }
     ],
+    "ts/comments/directive-block-boundary/controlled-terminator.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "if (ready)\n  run()\n  // @ts-ignore\n  ;\nelse report();\n",
+        "prettierNative": "if (ready) run();\n// @ts-ignore\nelse report();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "if (ready)\n  run()\n  // @ts-ignore\n  ;\nelse report()\n",
+        "prettierNative": "if (ready) run()\n// @ts-ignore\nelse report()\n"
+      }
+    ],
+    "ts/comments/directive-block-boundary/empty-statement.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "if (ready) {\n}\n// @ts-expect-error\n;\nconst next: number = \"bad\";\n",
+        "prettierNative": "if (ready) {\n}\n// @ts-expect-error\nconst next: number = \"bad\";\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "if (ready) {\n}\n// @ts-expect-error\n;\nconst next: number = \"bad\"\n",
+        "prettierNative": "if (ready) {\n}\n// @ts-expect-error\nconst next: number = \"bad\"\n"
+      }
+    ],
+    "ts/comments/directive-block-boundary/statement-terminator.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const result = 1\n// @ts-expect-error\n;\nconst next: number = \"bad\";\n",
+        "prettierNative": "const result = 1;\n// @ts-expect-error\nconst next: number = \"bad\";\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const result = 1\n// @ts-expect-error\n;\nconst next: number = \"bad\"\n",
+        "prettierNative": "const result = 1\n// @ts-expect-error\nconst next: number = \"bad\"\n"
+      }
+    ],
     "ts/comments/expression-tail-boundaries/alias.ts": [
       {
         "options": {

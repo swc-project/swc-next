@@ -1390,6 +1390,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if !self
                 .empty_statement_binding(leading, span)
                 .allows_relocation(None)
+                || self.diagnostic_lines.owns_statement_terminator(span.end)
             {
                 StatementRetention::BoundEmpty
             } else if !preparation.source_line.owns() && preparation.header_barrier != Some(span) {
