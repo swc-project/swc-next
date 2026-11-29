@@ -64,14 +64,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let statement = node.body(self.ast);
         let body_span = statement.span(self.ast);
         let expression = node.test(self.ast);
-        let test_span = expression.span(self.ast);
-        let head = Span::new(body_span.end, test_span.start);
-        let comments = self.comments.in_range(head);
-        let keyword_start = self
-            .find_token(head, comments, "while")
-            .ok_or_else(|| self.unsupported("do-while keyword boundary", node))?;
-        let keyword = Span::new(keyword_start, keyword_start + "while".len() as u32);
-        let boundary = self.prepare_loop_boundary(statement, head, keyword, comments);
+        let (keyword, boundary) = self.do_while_boundary(node)?;
         // The condition opener is a grammar delimiter. Comments in the
         // keyword-to-opener gap belong to the header, outside the condition.
         let prefix = boundary
@@ -118,10 +111,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if let Some(terminator) = self.statement_source_terminator(body_span)
                 && let StatementContent::Semicolon(content_end) =
                     self.statement_content(StatementItem::Statement(statement))
-                && !self
-                    .comments
-                    .in_range(Span::new(content_end, terminator.start()))
-                    .is_empty()
+                && self.source_has_comment_in_range(Span::new(content_end, terminator.start()))
             {
                 // The retained while gap starts after the body terminator.
                 // Let the terminator claim its entire preceding comment run.
@@ -183,6 +173,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_condition(condition, writer)
         })?;
         self.finish_statement(closing + 1, None, punctuation, writer)
+    }
+
+    fn do_while_boundary(
+        &self,
+        node: DoWhileStatement,
+    ) -> Result<(Span, LoopBoundary), FormatError> {
+        let statement = node.body(self.ast);
+        let body_span = statement.span(self.ast);
+        let test_span = node.test(self.ast).span(self.ast);
+        let head = Span::new(body_span.end, test_span.start);
+        let comments = self.source_comments_in_range(head);
+        let keyword_start = self
+            .find_token(head, comments, "while")
+            .ok_or_else(|| self.unsupported("do-while keyword boundary", node))?;
+        let keyword = Span::new(keyword_start, keyword_start + "while".len() as u32);
+        let boundary = self.prepare_loop_boundary(statement, head, keyword, comments);
+        Ok((keyword, boundary))
     }
 
     fn prepare_do_condition_suffix(
@@ -283,5 +290,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         boundary
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::{assert_output_after_claims, with_statement_claims};
+
+    #[test]
+    fn do_while_keyword_packet() {
+        let source = "do { work(); } /* while */ while /* prettier-ignore */ (check(  x  ));";
+        with_statement_claims(source, |f, stmt| {
+            let StmtData::DoWhileStatement(node) = f.ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let (keyword, boundary) = f.do_while_boundary(node).unwrap();
+            assert_eq!(keyword.start, source.rfind("while").unwrap() as u32);
+            assert!(boundary.following == ContentMode::Verbatim);
+        });
+        assert_output_after_claims(source, "check(  x  )");
     }
 }
