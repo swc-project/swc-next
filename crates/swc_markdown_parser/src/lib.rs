@@ -932,6 +932,85 @@ mod tests {
     }
 
     #[test]
+    fn literal_autolinks() {
+        fn links(source: &str, options: ParseOptions) -> Vec<&str> {
+            let doc = parse_with_options(source, options);
+            doc.syntax()
+                .descendants()
+                .filter(|node| node.kind == SyntaxKind::Autolink)
+                .map(|node| node.span.text(source))
+                .collect()
+        }
+
+        for dialect in [Dialect::Markdown, Dialect::Extended] {
+            let options = ParseOptions {
+                dialect,
+                ..Default::default()
+            };
+            assert_eq!(links("http://localhost", options), ["http://localhost"]);
+
+            assert_eq!(links("git+https://ci/repo", options), ["https://ci/repo"]);
+
+            assert!(links("abchttp://ci", options).is_empty());
+
+            assert_eq!(
+                links("Server\nhttps://ci:8443/job", options),
+                ["https://ci:8443/job"]
+            );
+
+            assert!(links("http:///path", options).is_empty());
+
+            assert!(links("http://*host*", options).is_empty());
+
+            assert_eq!(
+                links("'https://build/docs(v1)'", options),
+                ["https://build/docs(v1)"]
+            );
+
+            assert_eq!(links("__https://内网__", options), ["https://内网"]);
+
+            assert_eq!(links("_https://a.b/c_", options), ["https://a.b/c"]);
+
+            assert_eq!(links("_www.a.b_", options), ["www.a.b"]);
+
+            assert!(links("__https://a.b__", options).is_empty());
+
+            assert!(links("x/www.a.b", options).is_empty());
+
+            assert_eq!(links("(www.a.b)", options), ["www.a.b"]);
+
+            assert!(links("[https://a.b/c](guide)", options).is_empty());
+
+            assert!(links("[see https://a.b/c]", options).is_empty());
+
+            assert!(links("[see www.a.b]", options).is_empty());
+
+            assert_eq!(links("[see user@a.b]", options), ["user@a.b"]);
+
+            assert_eq!(links("[see user@a.b][missing]", options), ["user@a.b"]);
+
+            assert!(links("[see user@a.b][ref]\n\n[ref]: /guide", options).is_empty());
+
+            assert!(links("[see [user@a.b]](guide)", options).is_empty());
+
+            assert_eq!(links("![user@a.b](icon)", options), ["user@a.b"]);
+
+            assert!(links("![see www.a.b](icon)", options).is_empty());
+
+            assert!(links("[![www.a.b](icon)](guide)", options).is_empty());
+
+            assert_eq!(
+                links("(see https://a.b/(doc).)", options),
+                ["https://a.b/(doc)"]
+            );
+
+            assert!(links("install typescript@4.9.5", options).is_empty());
+
+            assert_eq!(links("mail user@a.1b.", options), ["user@a.1b"]);
+        }
+    }
+
+    #[test]
     fn inline_delimiters() {
         let doc = parse("a <!--> b <!---> c");
         let comments: Vec<_> = paragraph(&doc, &doc.blocks[0])

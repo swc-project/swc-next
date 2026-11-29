@@ -601,8 +601,52 @@ fn inline_links() {
 
 #[test]
 fn inline_markers() {
+    fn emphasized_autolink(source: &str) -> Option<&str> {
+        let document = parse(source);
+        let BlockKind::Paragraph(nodes) = document.blocks.first()?.kind else {
+            return None;
+        };
+        let InlineKind::Emphasis(children) = document.inlines(nodes).first()?.kind else {
+            return None;
+        };
+        document.inlines(children).iter().find_map(|node| {
+            matches!(node.kind, InlineKind::Autolink).then(|| document.text(node.span))
+        })
+    }
+
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
+
+    let source = "__https://a.b__\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "__http://ci__\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "*See www.example.com* for details.\n";
+    let formatted = format(source, layout, syntax);
+    assert_eq!(emphasized_autolink(&formatted), Some("www.example.com"));
+    assert_eq!(formatted, source);
+
+    let source = "*See www.example.com/path* for details.\n";
+    let formatted = format(source, layout, syntax);
+    assert_eq!(
+        emphasized_autolink(&formatted),
+        Some("www.example.com/path")
+    );
+    assert_eq!(formatted, "_See www.example.com/path_ for details.\n");
+
+    let source = "*See www.example.com*\n";
+    assert_eq!(format(source, layout, syntax), "_See www.example.com_\n");
+
+    let source = "Download https://ci.example.com/artifact/*zip*/archive.zip\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "http://localhost:3000/artifact/*zip*/archive.zip\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "*pkg@1.0.0*\n";
+    assert_eq!(format(source, layout, syntax), "_pkg@1.0.0_\n");
 
     let result = format("*x [a *b] c*\n", layout, syntax);
     let document = parse(&result);

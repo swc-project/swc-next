@@ -1,7 +1,8 @@
 use std::cell::OnceCell;
 
 use swc_next_markdown_parser::{
-    Document, Inline, InlineKind, delimiter_flanking, emphasis_runs_match,
+    BlockKind, Document, Inline, InlineKind, ParseOptions, delimiter_flanking, emphasis_runs_match,
+    parse_with_options,
 };
 
 use super::is_word_char;
@@ -41,6 +42,7 @@ impl Emphasis {
 pub(super) struct EmphasisScope<'a> {
     document: &'a Document<'a>,
     nodes: &'a [Inline],
+    inline_end: usize,
     literals: OnceCell<LiteralRuns>,
 }
 
@@ -51,10 +53,11 @@ struct Pair<'a> {
 }
 
 impl<'a> EmphasisScope<'a> {
-    pub(super) fn new(document: &'a Document<'a>, nodes: &'a [Inline]) -> Self {
+    pub(super) fn new(document: &'a Document<'a>, nodes: &'a [Inline], inline_end: usize) -> Self {
         Self {
             document,
             nodes,
+            inline_end,
             literals: OnceCell::new(),
         }
     }
@@ -79,14 +82,22 @@ impl<'a> EmphasisScope<'a> {
                     .and_then(|n| n.span.text(self.document.source).chars().next())
                     .is_some_and(is_word_char)
         };
-        let preferred = if strong {
+        let preferred = if original == "__" && self.exposes_trailing_autolink(children) {
+            original
+        } else if strong {
             "**"
         } else if children
             .first()
             .is_some_and(|n| matches!(n.kind, InlineKind::Autolink))
         {
             original
-        } else if context.italic || context.strong_adjoins_word || adjoins_word() {
+        } else if context.italic
+            || context.strong_adjoins_word
+            || adjoins_word()
+            || original == "*"
+                && node.span.end < self.inline_end
+                && self.ends_in_autolink_host(children)
+        {
             "*"
         } else {
             "_"
@@ -105,6 +116,60 @@ impl<'a> EmphasisScope<'a> {
                 ..context
             },
         }
+    }
+
+    // Before the end of the inline input, a closing underscore extends a bare
+    // hostname. A URL path or the closing angle of an explicit link separates it.
+    fn ends_in_autolink_host(&self, children: &[Inline]) -> bool {
+        let Some(last) = children
+            .last()
+            .filter(|node| matches!(node.kind, InlineKind::Autolink))
+        else {
+            return false;
+        };
+        let link = self.document.text(last.span);
+        let host = link
+            .split_once("://")
+            .filter(|(scheme, _)| scheme.bytes().all(|byte| byte.is_ascii_alphabetic()))
+            .map_or(link, |(_, host)| host);
+        host.chars()
+            .all(|ch| ch.is_alphanumeric() || matches!(ch, '.' | '-' | '_'))
+    }
+
+    // Closing underscores can be part of a hostname. Replacing them with
+    // asterisks would turn the trailing word into a clickable link.
+    fn exposes_trailing_autolink(&self, children: &[Inline]) -> bool {
+        let Some(last) = children
+            .last()
+            .filter(|node| matches!(node.kind, InlineKind::Text))
+        else {
+            return false;
+        };
+        let word = self
+            .document
+            .text(last.span)
+            .rsplit(char::is_whitespace)
+            .next()
+            .unwrap_or_default();
+        if !word.contains([':', '.']) {
+            return false;
+        }
+        let doc = parse_with_options(
+            word,
+            ParseOptions {
+                dialect: self.document.dialect(),
+                ..Default::default()
+            },
+        );
+        let [block] = doc.blocks.as_slice() else {
+            return false;
+        };
+        let BlockKind::Paragraph(nodes) = block.kind else {
+            return false;
+        };
+        doc.inlines(nodes)
+            .iter()
+            .any(|node| matches!(node.kind, InlineKind::Autolink))
     }
 
     pub(super) fn pair(
@@ -215,7 +280,7 @@ impl<'a> EmphasisScope<'a> {
             opens: true,
         };
         parts.push(opening);
-        let scope = EmphasisScope::new(self.document, children);
+        let scope = EmphasisScope::new(self.document, children, self.inline_end);
         for (i, child) in children.iter().enumerate() {
             match &child.kind {
                 InlineKind::Emphasis(inner) | InlineKind::Strong(inner) => {
