@@ -1,0 +1,23 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+async function run() {
+  // @ts-expect-error
+  (await missingSource.load(request)).select({ first: firstValue, second: secondValue }).finish();
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+async function run() {
+  // @ts-expect-error
+  (await missingSource.load(request)).select({ first: firstValue, second: secondValue, }).finish();
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+async function run() {
+  // @ts-expect-error
+  (await missingSource.load(request)).select({ first: firstValue, second: secondValue, }).finish();
+}

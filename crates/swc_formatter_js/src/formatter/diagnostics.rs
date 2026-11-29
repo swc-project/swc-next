@@ -486,6 +486,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    /// A receiver's generated pair uses the source opener's line relationship.
+    /// The opener itself may be the only token on a covered line.
+    pub(super) fn receiver_parentheses_constraints(
+        &self,
+        span: Span,
+    ) -> (LineConstraint, LineConstraint) {
+        if self.diagnostic_lines.is_empty() {
+            return (LineConstraint::Unconstrained, LineConstraint::Unconstrained);
+        }
+        let before =
+            self.ast.source()[..span.start as usize].trim_end_matches(is_source_whitespace);
+        let opening = if before.ends_with('(') {
+            self.line_constraint(before.len() as u32, span.start)
+        } else {
+            LineConstraint::Unconstrained
+        };
+        (opening, self.expression_closing_constraint(span.end))
+    }
+
     /// A generated expression frame takes its closing gap from the source pair
     /// when that gap borders a diagnostic-sensitive line.
     pub(super) fn expression_closing_constraint(&self, end: u32) -> LineConstraint {

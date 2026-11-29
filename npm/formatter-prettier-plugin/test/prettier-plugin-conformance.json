@@ -53623,6 +53623,70 @@
         "swcPlugin": "</* c */ div />;\n",
         "prettierNative": "< /* c */ div />;\n"
       }
+    ],
+    "ts/diagnostic-operand-boundary/covered-as-call.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "// @ts-expect-error\n(missingSource as Service).select({ first: firstValue, second: secondValue, }).finish();\n",
+        "prettierNative": "// @ts-expect-error\n(missingSource as Service)\n  .select({ first: firstValue, second: secondValue })\n  .finish();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "// @ts-expect-error\n(missingSource as Service).select({ first: firstValue, second: secondValue, }).finish();\n",
+        "prettierNative": "// @ts-expect-error\n(\n  missingSource as Service\n)\n  .select({\n    first:\n      firstValue,\n    second:\n      secondValue,\n  })\n  .finish();\n"
+      }
+    ],
+    "ts/diagnostic-operand-boundary/covered-await-call.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function run() {\n  // @ts-expect-error\n  (await missingSource.load(request)).select({ first: firstValue, second: secondValue, }).finish();\n}\n",
+        "prettierNative": "async function run() {\n  // @ts-expect-error\n  (await missingSource.load(request))\n    .select({ first: firstValue, second: secondValue })\n    .finish();\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function run() {\n  // @ts-expect-error\n  (await missingSource.load(request)).select({ first: firstValue, second: secondValue, }).finish();\n}\n",
+        "prettierNative": "async function run() {\n  // @ts-expect-error\n  (\n    await missingSource.load(\n      request,\n    )\n  )\n    .select({\n      first:\n        firstValue,\n      second:\n        secondValue,\n    })\n    .finish();\n}\n"
+      }
+    ],
+    "ts/diagnostic-operand-boundary/covered-receiver-opener.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function run() {\n  // @ts-expect-error\n  (\n    await missingSource.load(request)\n  ).finish();\n}\n",
+        "prettierNative": "async function run() {\n  // @ts-expect-error\n  (await missingSource.load(request)).finish();\n}\n"
+      }
+    ],
+    "ts/diagnostic-operand-boundary/covered-satisfies-call.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "// @ts-ignore\n(missingSource satisfies Service).select({ first: firstValue, second: secondValue, }).finish();\n",
+        "prettierNative": "// @ts-ignore\n(missingSource satisfies Service)\n  .select({ first: firstValue, second: secondValue })\n  .finish();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "// @ts-ignore\n(missingSource satisfies Service).select({ first: firstValue, second: secondValue, }).finish();\n",
+        "prettierNative": "// @ts-ignore\n(\n  missingSource satisfies Service\n)\n  .select({\n    first:\n      firstValue,\n    second:\n      secondValue,\n  })\n  .finish();\n"
+      }
     ]
   }
 }

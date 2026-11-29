@@ -588,11 +588,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let receiver = (context.is_call_or_member_receiver()
                 || matches!(context.position, ExpressionPosition::NewCallee))
                 && context.parentheses_owner == ParenthesesOwner::Expression;
-            let closing = if receiver {
-                self.expression_closing_constraint(annotation.span(self.ast).end)
-            } else {
-                LineConstraint::Unconstrained
-            };
+            let lines = receiver.then(|| {
+                self.receiver_parentheses_constraints(Span::new(
+                    expression.span(self.ast).start,
+                    annotation.span(self.ast).end,
+                ))
+            });
             let write = |writer: &mut Writer<'ast>| {
                 let tail = self.format_expression(
                     expression,
@@ -601,9 +602,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )?;
                 self.format_binary_type_expression_suffix(source, tail, writer)
             };
-            if receiver {
+            if let Some((opening, closing)) = lines {
                 let tail = writer.indent(|writer| {
-                    writer.soft_line();
+                    opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
                     write(writer)
                 })?;
                 closing.write(writer, FlatSeparator::Empty, Writer::soft_line);

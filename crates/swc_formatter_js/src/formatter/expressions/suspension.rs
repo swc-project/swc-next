@@ -8,7 +8,7 @@ use super::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, Formatter, ParenthesesOwner, TailOwner,
 };
 use crate::formatter::comments::{CommentRunLayout, NodeHead};
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::diagnostics::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
@@ -41,25 +41,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && self.enclosing_await.is_some_and(|outer| {
                 self.await_argument_starts_with(outer.argument(self.ast), expression)
             });
-        let closing = if receiver {
-            self.expression_closing_constraint(expression.span(self.ast).end)
-        } else {
-            LineConstraint::Unconstrained
-        };
+        let span = expression.span(self.ast);
+        let lines = receiver.then(|| self.receiver_parentheses_constraints(span));
         let outer = self.enclosing_await.replace(expression);
         let mut write = |writer: &mut Writer<'ast>| {
             writer.text("await");
             self.format_unrestricted_keyword_argument(
-                expression.span(self.ast).start + 5,
+                span.start + 5,
                 expression.argument(self.ast),
                 ExpressionPosition::AwaitArgument,
                 writer,
             )
         };
-        let result = if receiver {
+        let result = if let Some((opening, closing)) = lines {
             let mut write = |writer: &mut Writer<'ast>| {
                 let tail = writer.indent(|writer| {
-                    writer.soft_line();
+                    opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
                     write(writer)
                 })?;
                 closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
