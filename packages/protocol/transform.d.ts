@@ -5,5 +5,5 @@
  */
 export declare function encodeTransformApiOptions(
   options: object | null | undefined,
-  withPlugins?: boolean,
+  pluginKey?: "plugins" | "nativePlugins" | "wasmPlugins",
 ): Uint8Array;

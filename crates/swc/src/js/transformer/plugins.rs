@@ -25,7 +25,7 @@ impl<E, F: FnMut(u32, Vec<u8>) -> Result<Vec<u8>, E>, M: Fn(String) -> E> Hooks
 {
     type Error = E;
 
-    fn run_js_plugins<'a>(
+    fn run_plugins<'a>(
         &mut self,
         stage: Stage,
         ast: &mut AstCtx<'a>,
@@ -45,6 +45,20 @@ impl<E, F: FnMut(u32, Vec<u8>) -> Result<Vec<u8>, E>, M: Fn(String) -> E> Hooks
             return Ok(false);
         }
 
+        #[cfg(all(feature = "transform_plugin_timing", not(target_family = "wasm")))]
+        return super::plugin_timing::stage(|| self.active_plugins(stage, ast, allocator));
+        #[cfg(not(all(feature = "transform_plugin_timing", not(target_family = "wasm"))))]
+        self.active_plugins(stage, ast, allocator)
+    }
+}
+
+impl<E, F: FnMut(u32, Vec<u8>) -> Result<Vec<u8>, E>, M: Fn(String) -> E> PluginHooks<F, M> {
+    fn active_plugins<'a>(
+        &mut self,
+        stage: u32,
+        ast: &mut AstCtx<'a>,
+        allocator: &'a Allocator,
+    ) -> Result<bool, E> {
         let mut input = vec![0; ast::buffer_size(ast, &[])];
         ast::serialize_into(ast, &[], &mut input, self.source_utf16_len);
         let edited = (self.callback)(stage, input)?;

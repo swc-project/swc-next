@@ -584,4 +584,4 @@ export { Lang }
 export { SourceType }
 export { transformSync }
 
-export const { __transformV1WithHooks } = nativeBinding
+export const { __transformV1WithHooks, __transformV1WithNativePlugins, __transformV1WithWasmPlugins } = nativeBinding

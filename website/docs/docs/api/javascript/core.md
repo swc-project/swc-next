@@ -102,3 +102,50 @@ Use `comments: "none"` to suppress output comments. `parser.comments` controls
 collection during parsing; the built-in transforms can still use collected pragmas.
 Parser-only context checks are not rerun after edits.
 Source spans remain the plugin author's responsibility.
+
+### Native transform plugins (experimental)
+
+On the native Node.js binding, both `@swc-next/core` and `@swc-next/transformer`
+accept `nativePlugins`, an ordered list of absolute shared-library paths:
+
+```js
+transformSync("const answer: number = 41;", {
+  filename: "input.ts",
+  nativePlugins: ["/tmp/swc-next-numbers.dylib"],
+});
+```
+
+Native plugins run after parsing and before built-in transforms. They edit the
+host AST without an ESTree round trip and can be used with source maps and
+preserved comments. Parse and built-in transform diagnostics are returned as
+usual; library loading and plugin failures throw. Wasm does not support nonempty
+`nativePlugins`, and this option cannot be combined with JavaScript `plugins`.
+
+The experimental C ABI in `crates/swc/include/swc_next_transform_plugin.h`
+supports numeric edits and a versioned AST projection with validated structural
+edits. Load only trusted libraries: they run in the SWC Next process with no
+sandbox.
+
+### Wasm transform plugins (experimental)
+
+The native Node.js bindings for `@swc-next/core` and `@swc-next/transformer`
+accept ordered pairs of absolute Wasm paths and opaque config strings:
+
+```js
+transformSync('export const answer: number = 20;', {
+  filename: 'input.ts',
+  wasmPlugins: [
+    ['/tmp/swc-next-numbers.wasm', 'add'],
+    ['/tmp/swc-next-numbers.wasm', 'double'],
+  ],
+});
+```
+
+Each guest sees the previous pass's edits and runs before built-in lowering.
+Modules are compiled once per binding and path, but instances are isolated per
+pass. Plugin errors throw; comments and source maps remain host-owned. The
+Wasm host/browser build does not run Wasm guests, and `wasmPlugins` cannot be
+combined with `plugins` or `nativePlugins`. This experimental protocol is not
+compatible with upstream SWC plugins. See
+[`wasm-transform-plugins.md`](https://github.com/swc-project/swc-next/blob/main/crates/swc/include/wasm-transform-plugins.md)
+for the minimal guest, protocol, and limitations. Load only trusted modules.

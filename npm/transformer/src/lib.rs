@@ -84,6 +84,61 @@ use swc_next::js::transformer::plugins::{NativePluginCallback, NativePluginOutpu
 
 #[cfg(not(target_family = "wasm"))]
 #[napi(
+    js_name = "__transformV1WithWasmPlugins",
+    ts_args_type = "source: Uint8Array, sourceUtf16Len: number, options: Uint8Array, paths: string[], configs: string[]",
+    ts_return_type = "string | Uint8Array"
+)]
+/// # Safety
+/// The source must be valid UTF-8 with the specified UTF-16 length.
+pub unsafe fn transform_v1_with_wasm_plugins(
+    env: napi::Env,
+    source: swc_next_bridge::NativeBytes<'_>,
+    source_utf16_len: u32,
+    options: swc_next_bridge::NativeBytes<'_>,
+    paths: Vec<String>,
+    configs: Vec<String>,
+) -> napi::Result<NativePluginOutput> {
+    unsafe {
+        swc_next::js::transformer::bridge::transform_with_wasm_plugins_to_node_output(
+            &env,
+            &source,
+            source_utf16_len,
+            &options,
+            paths,
+            configs,
+        )
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[napi(
+    js_name = "__transformV1WithNativePlugins",
+    ts_args_type = "source: Uint8Array, sourceUtf16Len: number, options: Uint8Array, paths: string[]",
+    ts_return_type = "string | Uint8Array"
+)]
+/// # Safety
+/// Source must be valid UTF-8 with the specified UTF-16 length. The paths must
+/// identify trusted libraries that uphold the native transform plugin ABI.
+pub unsafe fn transform_v1_with_native_plugins(
+    env: napi::Env,
+    source: swc_next_bridge::NativeBytes<'_>,
+    source_utf16_len: u32,
+    options: swc_next_bridge::NativeBytes<'_>,
+    paths: Vec<String>,
+) -> napi::Result<NativePluginOutput> {
+    unsafe {
+        swc_next::js::transformer::bridge::transform_with_native_plugins_to_node_output(
+            &env,
+            &source,
+            source_utf16_len,
+            &options,
+            &paths,
+        )
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[napi(
     js_name = "__transformV1WithHooks",
     ts_args_type = "source: Uint8Array, sourceUtf16Len: number, options: Uint8Array, stages: number, callback: (stage: number, ast: Uint8Array) => Uint8Array",
     ts_return_type = "string | Uint8Array"

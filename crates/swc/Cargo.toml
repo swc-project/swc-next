@@ -19,6 +19,9 @@ js_parser      = ["js", "dep:swc_next_ecma_parser", "dep:swc_next_ecma_semantic"
 js_transformer    = ["js", "js_parser", "js_generator"]
 js_transformer_v1 = ["js_transformer", "dep:swc_next_ecma_transformer_v1", "dep:serde_json"]
 js_transformer_v2 = ["js_transformer", "dep:swc_next_ecma_transformer", "dep:serde_json"]
+native_transform_plugins = ["js_transformer_v1", "dep:libloading"]
+wasm_transform_plugins = ["js_transformer_v1", "dep:wasmtime"]
+transform_plugin_timing = []
 
 [dependencies]
 serde                        = { workspace = true, optional = true, features = ["derive"] }
@@ -32,6 +35,10 @@ swc_next_ecma_parser         = { workspace = true, optional = true }
 swc_next_ecma_semantic       = { workspace = true, optional = true }
 swc_next_ecma_transformer    = { workspace = true, optional = true }
 swc_next_ecma_transformer_v1 = { workspace = true, optional = true }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+libloading = { version = "0.9.0", optional = true }
+wasmtime = { version = "36", default-features = false, features = ["cranelift", "runtime", "std"], optional = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

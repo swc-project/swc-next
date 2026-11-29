@@ -297,10 +297,10 @@ pub(super) enum Stage {
 }
 
 pub(super) trait Hooks {
-    const HAS_JS_PLUGINS: bool = true;
+    const HAS_BEFORE_CODEGEN: bool = true;
     type Error;
 
-    fn run_js_plugins<'a>(
+    fn run_plugins<'a>(
         &mut self,
         stage: Stage,
         ast: &mut AstCtx<'a>,
@@ -311,11 +311,11 @@ pub(super) trait Hooks {
 struct NoHooks;
 
 impl Hooks for NoHooks {
-    const HAS_JS_PLUGINS: bool = false;
+    const HAS_BEFORE_CODEGEN: bool = false;
     type Error = std::convert::Infallible;
 
     #[inline(always)]
-    fn run_js_plugins(
+    fn run_plugins(
         &mut self,
         _stage: Stage,
         _ast: &mut AstCtx<'_>,
@@ -349,7 +349,7 @@ pub(super) fn transform_with_hooks<const TRANSFORM: bool, H: Hooks>(
     if has_errors(&output.diagnostics) {
         return Ok(output);
     }
-    if hooks.run_js_plugins(Stage::AfterParse, &mut ast, &allocator)? {
+    if hooks.run_plugins(Stage::AfterParse, &mut ast, &allocator)? {
         check_input(&ast, parser_options, &mut output.diagnostics);
         if has_errors(&output.diagnostics) {
             return Ok(output);
@@ -366,8 +366,8 @@ pub(super) fn transform_with_hooks<const TRANSFORM: bool, H: Hooks>(
         output.diagnostics.push(diagnostic);
         return Ok(output);
     }
-    if H::HAS_JS_PLUGINS && !has_errors(&output.diagnostics) {
-        hooks.run_js_plugins(Stage::BeforeCodegen, &mut ast, &allocator)?;
+    if H::HAS_BEFORE_CODEGEN && !has_errors(&output.diagnostics) {
+        hooks.run_plugins(Stage::BeforeCodegen, &mut ast, &allocator)?;
     }
 
     // ======================= Generate =======================

@@ -11,6 +11,9 @@ version               = "0.8.1"
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+transform_plugin_timing = ["swc_next/transform_plugin_timing"]
+
 [dependencies]
 swc_next              = { workspace = true, features = ["bridge", "js_transformer_v1"] }
 swc_next_bridge       = { workspace = true }
@@ -18,6 +21,7 @@ swc_next_ecma_ast     = { workspace = true }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 mimalloc = { workspace = true, features = ["v2"] }
+swc_next = { workspace = true, features = ["native_transform_plugins", "wasm_transform_plugins"] }
 
 [build-dependencies]
 napi-build = { workspace = true }

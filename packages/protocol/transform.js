@@ -338,10 +338,10 @@ function writeTransformerConfig(transformer) {
  * The returned buffer is valid until the next call. Option getters and Proxy traps
  * must not reenter this encoder, including via any transformSync entry point.
  */
-export function encodeTransformApiOptions(options, withPlugins = false) {
+export function encodeTransformApiOptions(options, pluginKey) {
   if (options == null) return empty;
   assertObject(options, "options");
-  assertKnownKeys(options, transformApiKeys, "transform", withPlugins ? "plugins" : undefined);
+  assertKnownKeys(options, transformApiKeys, "transform", pluginKey);
   const parser = options.parser;
   if (parser != null) {
     assertObject(parser, "parser");

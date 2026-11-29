@@ -17,6 +17,7 @@ swc_next_bridge   = { workspace = true }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 mimalloc = { workspace = true, features = ["v2"] }
+swc_next = { workspace = true, features = ["native_transform_plugins", "wasm_transform_plugins"] }
 
 [build-dependencies]
 napi-build = { workspace = true }

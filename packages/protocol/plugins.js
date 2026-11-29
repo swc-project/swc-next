@@ -10,7 +10,7 @@ const BEFORE_CODEGEN = 2;
 
 export function runTransformPipeline(source, options, bindings) {
   const plugins = compilePlugins(options.plugins);
-  const packed = encodeTransformApiOptions(options, true);
+  const packed = encodeTransformApiOptions(options, "plugins");
   const stages = (plugins.afterParse === null ? 0 : AFTER_PARSE)
     | (plugins.beforeCodegen === null ? 0 : BEFORE_CODEGEN);
   if (stages === 0) {
@@ -46,6 +46,60 @@ export function runTransformPipeline(source, options, bindings) {
   const output = decodeJsOutput(result);
   throwOnDiagnostics(output.diagnostics, filename, source);
   return output;
+}
+
+export function runNativeTransformPipeline(source, options, bindings, paths) {
+  if (!Array.isArray(paths)) throw new TypeError("nativePlugins must be an array");
+  if (options.plugins !== undefined) {
+    throw new TypeError("nativePlugins cannot be combined with JavaScript plugins");
+  }
+  const libraries = [];
+  for (const path of paths) {
+    if (typeof path !== "string" || path.length === 0 || path.includes("\0")) {
+      throw new TypeError("nativePlugins entries must be absolute library paths");
+    }
+    libraries.push(path);
+  }
+  const packed = encodeTransformApiOptions(options, "nativePlugins");
+  if (libraries.length === 0) {
+    return decodeJsOutput(bindings.transformSync(encodeSource(source), source.length, packed));
+  }
+  if (!bindings.__transformV1WithNativePlugins) {
+    throw new TypeError("nativePlugins requires the native Node.js binding; Wasm is not supported");
+  }
+  return decodeJsOutput(bindings.__transformV1WithNativePlugins(
+    encodeSource(source),
+    source.length,
+    packed,
+    libraries,
+  ));
+}
+
+export function runWasmTransformPipeline(source, options, bindings, plugins) {
+  if (!Array.isArray(plugins)) throw new TypeError("wasmPlugins must be an array");
+  if (options.plugins !== undefined || options.nativePlugins !== undefined) {
+    throw new TypeError("wasmPlugins cannot be combined with JavaScript or native plugins");
+  }
+  const paths = [];
+  const configs = [];
+  for (const [index, entry] of plugins.entries()) {
+    if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== "string"
+        || entry[0].length === 0 || entry[0].includes("\0") || typeof entry[1] !== "string") {
+      throw new TypeError(`wasmPlugins[${index}] must be [absolute Wasm module path, config string]`);
+    }
+    paths.push(entry[0]);
+    configs.push(entry[1]);
+  }
+  const packed = encodeTransformApiOptions(options, "wasmPlugins");
+  if (paths.length === 0) {
+    return decodeJsOutput(bindings.transformSync(encodeSource(source), source.length, packed));
+  }
+  if (!bindings.__transformV1WithWasmPlugins) {
+    throw new TypeError("wasmPlugins requires the native Node.js binding; a Wasm host is not supported");
+  }
+  return decodeJsOutput(bindings.__transformV1WithWasmPlugins(
+    encodeSource(source), source.length, packed, paths, configs,
+  ));
 }
 
 function joinAstParts([header, spans, kinds, payloads, extra, strings]) {

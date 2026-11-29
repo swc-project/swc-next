@@ -295,6 +295,16 @@ export interface TypeScriptConfig {
 export declare function __transformV1WithHooks(source: Uint8Array, sourceUtf16Len: number, options: Uint8Array, stages: number, callback: (stage: number, ast: Uint8Array) => Uint8Array): string | Uint8Array
 
 /**
+ * # Safety
+ * Source must be valid UTF-8 with the specified UTF-16 length. The paths must
+ * identify trusted libraries that uphold the native transform plugin ABI.
+ */
+export declare function __transformV1WithNativePlugins(source: Uint8Array, sourceUtf16Len: number, options: Uint8Array, paths: string[]): string | Uint8Array
+
+/** Internal binding API. Source bytes must be valid UTF-8. */
+export declare function __transformV1WithWasmPlugins(source: Uint8Array, sourceUtf16Len: number, options: Uint8Array, paths: string[], configs: string[]): string | Uint8Array
+
+/**
  * Internal binding API and binary protocol, not covered by semver. Use a matching SWC Next wrapper.
  *
  * # Safety

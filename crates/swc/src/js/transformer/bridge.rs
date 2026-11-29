@@ -30,6 +30,11 @@ use crate::{
 
 #[cfg(not(target_family = "wasm"))]
 use swc_next_bridge::napi;
+#[cfg(not(target_family = "wasm"))]
+use swc_next_bridge::{
+    NativeAbi,
+    napi::bindgen_prelude::{Buffer, Either},
+};
 
 #[bridge(object, js_name = "JsOutput")]
 pub struct TransformOutput {
@@ -488,12 +493,75 @@ pub unsafe fn transform_to_node_output(
     source: &[u8],
     source_utf16_len: u32,
     options: &[u8],
-) -> napi::Result<
-    napi::bindgen_prelude::Either<
-        <String as swc_next_bridge::NativeAbi>::Abi,
-        napi::bindgen_prelude::Buffer,
-    >,
-> {
+) -> napi::Result<NodeTransformOutput> {
+    unsafe {
+        transform_node(env, source, source_utf16_len, options, |source, options| {
+            Ok(transform_js::<true>(source, options))
+        })
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+pub type NodeTransformOutput = Either<<String as NativeAbi>::Abi, Buffer>;
+
+/// # Safety
+/// The source must be valid UTF-8 with the specified UTF-16 length.
+#[cfg(all(feature = "wasm_transform_plugins", not(target_family = "wasm")))]
+pub unsafe fn transform_with_wasm_plugins_to_node_output(
+    env: &napi::Env,
+    source: &[u8],
+    source_utf16_len: u32,
+    options: &[u8],
+    paths: Vec<String>,
+    configs: Vec<String>,
+) -> napi::Result<NodeTransformOutput> {
+    if paths.len() != configs.len() {
+        return Err(napi::Error::from_reason(
+            "expected one config per Wasm plugin",
+        ));
+    }
+    let plugins = paths
+        .into_iter()
+        .zip(configs)
+        .map(|(path, config)| super::wasm_plugins::WasmPlugin { path, config })
+        .collect::<Vec<_>>();
+    unsafe {
+        transform_node(env, source, source_utf16_len, options, |source, options| {
+            super::wasm_plugins::transform_js_with_wasm_plugins(source, options, &plugins)
+                .map_err(napi::Error::from_reason)
+        })
+    }
+}
+
+/// Transform with trusted native libraries using the native JS binding transport.
+///
+/// # Safety
+/// The source must be valid UTF-8 with the specified UTF-16 length. Every
+/// library must be trusted and uphold the native transform plugin ABI.
+#[cfg(all(feature = "native_transform_plugins", not(target_family = "wasm")))]
+pub unsafe fn transform_with_native_plugins_to_node_output(
+    env: &napi::Env,
+    source: &[u8],
+    source_utf16_len: u32,
+    options: &[u8],
+    paths: &[String],
+) -> napi::Result<NodeTransformOutput> {
+    unsafe {
+        transform_node(env, source, source_utf16_len, options, |source, options| {
+            super::native_plugins::transform_js_with_native_plugins(source, options, paths)
+                .map_err(napi::Error::from_reason)
+        })
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+unsafe fn transform_node(
+    env: &napi::Env,
+    source: &[u8],
+    source_utf16_len: u32,
+    options: &[u8],
+    transform: impl FnOnce(&str, JsTransformApiOptions) -> napi::Result<JsOutput>,
+) -> napi::Result<NodeTransformOutput> {
     let options = decode_options(options).ok_or_else(|| {
         napi::Error::new(
             napi::Status::InvalidArg,
@@ -501,14 +569,12 @@ pub unsafe fn transform_to_node_output(
         )
     })?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
-    let output = transform_js::<true>(source, options.unwrap_or_default().into());
+    let output = transform(source, options.unwrap_or_default().into())?;
     if output.map.is_none() && output.diagnostics.is_empty() {
-        return Ok(napi::bindgen_prelude::Either::A(
-            <String as swc_next_bridge::NativeAbi>::into_native(output.code),
-        ));
+        return Ok(Either::A(<String as NativeAbi>::into_native(output.code)));
     }
     output_to_buffer(source, source_utf16_len, output, |size| {
         swc_next_bridge::create_buffer(env, size)
     })
-    .map(napi::bindgen_prelude::Either::B)
+    .map(Either::B)
 }

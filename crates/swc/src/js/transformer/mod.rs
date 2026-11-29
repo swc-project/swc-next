@@ -11,6 +11,19 @@ use crate::BoolOr;
 
 #[cfg(all(feature = "bridge", feature = "js_transformer_v1"))]
 pub mod bridge;
+#[cfg(all(feature = "native_transform_plugins", not(target_family = "wasm")))]
+pub mod native_plugins;
+#[cfg(all(
+    any(
+        feature = "native_transform_plugins",
+        feature = "wasm_transform_plugins"
+    ),
+    not(target_family = "wasm")
+))]
+mod plugin_edits;
+#[cfg(all(feature = "transform_plugin_timing", not(target_family = "wasm")))]
+#[doc(hidden)]
+pub mod plugin_timing;
 #[cfg(all(feature = "bridge", feature = "js_transformer_v1"))]
 #[doc(hidden)]
 pub mod plugins;
@@ -18,6 +31,8 @@ pub mod plugins;
 mod v1;
 #[cfg(feature = "js_transformer_v2")]
 mod v2;
+#[cfg(all(feature = "wasm_transform_plugins", not(target_family = "wasm")))]
+pub mod wasm_plugins;
 
 #[cfg(feature = "js_transformer_v1")]
 pub use v1::transform_js as transform_js_v1;
