@@ -10826,6 +10826,134 @@
         "prettierNative": ";[\n  first,\n  // @ts-ignore\n  second,\n] + third\n"
       }
     ],
+    "js/expressions/array/signed-number-lint-line/closing-next-line.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const values = [\n  -(90 /* eslint-disable-next-line */\n  )]\n",
+        "prettierNative": "const values = [\n  -(\n    90 /* eslint-disable-next-line */\n  )\n]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [\n  -(90 /* eslint-disable-next-line */\n  )];\n",
+        "prettierNative": "const values = [\n  -(\n    90 /* eslint-disable-next-line */\n  ),\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [\n  -(90 /* eslint-disable-next-line */\n  )];\n",
+        "prettierNative": "const values = [\n  -(90 /* eslint-disable-next-line */),\n];\n"
+      }
+    ],
+    "js/expressions/array/signed-number-lint-line/parenthesized-next-line.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */\n  (9007199254740993)]\n",
+        "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */\n    9007199254740993\n  )\n]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */\n  (9007199254740993)];\n",
+        "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */\n    9007199254740993\n  ),\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */\n  (9007199254740993)];\n",
+        "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */\n    9007199254740993\n  ),\n];\n"
+      }
+    ],
+    "js/expressions/array/signed-number-lint-line/same-line.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const values = [- /* eslint-disable-line no-loss-of-precision, no-extra-parens */ (9007199254740993)]\n",
+        "prettierNative": "const values = [\n  -(\n    /* eslint-disable-line no-loss-of-precision, no-extra-parens */ 9007199254740993\n  )\n]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [- /* eslint-disable-line no-loss-of-precision, no-extra-parens */ (9007199254740993)];\n",
+        "prettierNative": "const values = [\n  -(\n    /* eslint-disable-line no-loss-of-precision, no-extra-parens */ 9007199254740993\n  ),\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [- /* eslint-disable-line no-loss-of-precision, no-extra-parens */ (9007199254740993)];\n",
+        "prettierNative": "const values = [\n  -(\n    /* eslint-disable-line no-loss-of-precision, no-extra-parens */ 9007199254740993\n  ),\n];\n"
+      }
+    ],
+    "js/expressions/array/signed-number-lint-line/unparenthesized-next-line.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision */\n  9007199254740993]\n",
+        "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line no-loss-of-precision */\n    9007199254740993\n  )\n]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision */\n  9007199254740993];\n",
+        "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line no-loss-of-precision */\n    9007199254740993\n  ),\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision */\n  9007199254740993];\n",
+        "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line no-loss-of-precision */\n    9007199254740993\n  ),\n];\n"
+      }
+    ],
     "js/expressions/array/terminal-packet/controls/crlf.js": [
       {
         "options": {
@@ -28450,6 +28578,102 @@
         },
         "swcPlugin": "x = {\n  k: /** @type {number} */ ((a /* inside */) /* middle */) /* outside */,\n  // @ts-ignore\n  y: 1, };\n",
         "prettierNative": "x = {\n  k: /** @type {number} */ (\n    a /* inside */ /* middle */\n  ) /* outside */,\n  // @ts-ignore\n  y: 1,\n};\n"
+      }
+    ],
+    "js/objects/protected-property-line/covered-comma.js": [
+      {
+        "options": {
+          "lineWidth": 28,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef\n,\n  b: flag\n    ? longVeryVeryName\n    : otherMissing\n}\n",
+        "prettierNative": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */, // eslint-disable-next-line no-undef\n  b: flag\n    ? longVeryVeryName\n    : otherMissing\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 28,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef\n,\n  b: flag\n    ? longVeryVeryName\n    : otherMissing,\n};\n",
+        "prettierNative": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */, // eslint-disable-next-line no-undef\n  b: flag\n    ? longVeryVeryName\n    : otherMissing,\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 120,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef\n,\n  b: flag ? longVeryVeryName : otherMissing,\n};\n",
+        "prettierNative": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */, // eslint-disable-next-line no-undef\n  b: flag ? longVeryVeryName : otherMissing,\n};\n"
+      }
+    ],
+    "js/objects/protected-property-line/covered-predecessor.js": [
+      {
+        "options": {
+          "lineWidth": 28,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const obj = {\n  a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */ ,\n  b: missingAfter\n}\n",
+        "prettierNative": "const obj = {\n  a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */,\n  b: missingAfter\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 28,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const obj = {\n  a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */ ,\n  b: missingAfter,\n};\n",
+        "prettierNative": "const obj = {\n  a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */,\n  b: missingAfter,\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 120,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const obj = {\n  a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */ ,\n  b: missingAfter,\n};\n",
+        "prettierNative": "const obj = { a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */, b: missingAfter };\n"
+      }
+    ],
+    "js/objects/protected-property-line/covered-property.js": [
+      {
+        "options": {
+          "lineWidth": 28,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef\n, b: flag ? longVeryVeryName : otherMissing\n}\n",
+        "prettierNative": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */, // eslint-disable-next-line no-undef\n  b: flag\n    ? longVeryVeryName\n    : otherMissing\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 28,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef\n, b: flag ? longVeryVeryName : otherMissing,\n};\n",
+        "prettierNative": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */, // eslint-disable-next-line no-undef\n  b: flag\n    ? longVeryVeryName\n    : otherMissing,\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 120,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef\n, b: flag ? longVeryVeryName : otherMissing,\n};\n",
+        "prettierNative": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */, // eslint-disable-next-line no-undef\n  b: flag ? longVeryVeryName : otherMissing,\n};\n"
       }
     ],
     "js/objects/relocated-colon-gap/occupied-line.js": [
