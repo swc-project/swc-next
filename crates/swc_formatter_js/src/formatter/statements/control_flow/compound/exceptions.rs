@@ -118,26 +118,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         }
-        let finally_head = if let Some(finalizer) = finalizer.as_ref() {
-            let start = handler.map_or(body.node.span(ast).end, |handler| handler.span(ast).end);
-            let limit = Span::new(start, finalizer.node.span(ast).start);
-            let comments = self.comments.in_range(limit);
-            let Some(keyword) = self.find_token(limit, comments, "finally") else {
-                return Err(FormatError::unsupported(
-                    "finally keyword boundary",
-                    None,
-                    limit,
-                ));
-            };
-            let keyword = Span::new(keyword, keyword + 7);
-            Some(FinallyBoundary {
-                keyword,
-                before: self.exception_gap(Span::new(start, keyword.start)),
-                after: self.exception_gap(Span::new(keyword.end, limit.end)),
+        let finally_head = finalizer
+            .as_ref()
+            .map(|finalizer| {
+                let start =
+                    handler.map_or(body.node.span(ast).end, |handler| handler.span(ast).end);
+                self.prepare_finally(Span::new(start, finalizer.node.span(ast).start))
             })
-        } else {
-            None
-        };
+            .transpose()?;
         if let (Some(boundary), Some(finalizer)) = (finally_head.as_ref(), finalizer.as_mut()) {
             if boundary.before.has_suppression() {
                 for position in
@@ -180,6 +168,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(StatementBoundary::SourceEnd {
             end: span.end,
             has_terminator: false,
+        })
+    }
+
+    fn prepare_finally(&self, gap: Span) -> Result<FinallyBoundary<'ast>, FormatError> {
+        let Some(start) = self.find_source_token(gap, "finally") else {
+            return Err(FormatError::unsupported(
+                "finally keyword boundary",
+                None,
+                gap,
+            ));
+        };
+        let keyword = Span::new(start, start + 7);
+        Ok(FinallyBoundary {
+            keyword,
+            before: self.exception_gap(Span::new(gap.start, keyword.start)),
+            after: self.exception_gap(Span::new(keyword.end, gap.end)),
         })
     }
 
@@ -243,15 +247,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         tail.span,
                     ));
                 };
+                let split = tail
+                    .comments
+                    .partition_point(|comment| comment.span.end <= closing);
+                let (parameter_tail, after_close) = tail.comments.split_at(split);
                 let mut mode = self.catch_binding_mode(span);
                 if self.has_suppression {
-                    let before_close = self.comments.in_range(Span::new(span.end, closing));
                     if head.has_suppression()
-                        || self.content_mode(before_close) == ContentMode::Verbatim
+                        || self.content_mode(parameter_tail) == ContentMode::Verbatim
                     {
                         mode = ContentMode::Verbatim;
                     }
-                    let after_close = self.comments.in_range(Span::new(closing + 1, body_start));
                     for position in self.suppression_positions(after_close, body_start) {
                         match position {
                             SuppressionPosition::Inline => body.mode = ContentMode::Verbatim,
@@ -274,10 +280,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     &head.comments[head_split..]
                 };
                 let before_opening = if relocate { &[] } else { before_opening };
-                let tail_split = tail
-                    .comments
-                    .partition_point(|comment| comment.span.end <= closing);
-                let parameter_tail = &tail.comments[..tail_split];
                 let expanded = !head.has_suppression()
                     && !tail.has_suppression()
                     && (leading.iter().any(|comment| {
@@ -338,8 +340,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let body_start = body.node.span(self.ast).start;
         let head_span = Span::new(keyword_end, span.start);
         let tail_span = Span::new(span.end, body_start);
-        let head_comments = self.comments.in_range(head_span);
-        let tail_comments = self.comments.in_range(tail_span);
+        let head_comments = self.source_comments_in_range(head_span);
+        let tail_comments = self.source_comments_in_range(tail_span);
         let Some(opening) = self.find_token(head_span, head_comments, "(") else {
             return Err(FormatError::unsupported(
                 "catch opening boundary",
@@ -469,7 +471,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.soft_line();
             }
             if let Some((comments, end)) = formatted_head {
-                self.comments.claim(comments)?;
+                let comments = self.comments.claim_pending(comments)?;
                 self.format_comment_run(comments, CommentRunLayout::Leading(end), writer)?;
             }
             let tail =
@@ -479,7 +481,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 comments, start, ..
             } = binding.tail
             {
-                self.comments.claim(comments)?;
+                let comments = self.comments.claim_pending(comments)?;
                 self.format_comment_run(comments, CommentRunLayout::SourceAfter(start), writer)?;
             }
             Ok::<_, FormatError>(())
@@ -624,5 +626,73 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )?;
         }
         self.format_compound_block_part(handler.body, writer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::{assert_output_after_claims, with_statement_claims};
+
+    fn assert_binding_owner(source: &str, annotated: bool) {
+        with_statement_claims(source, |f, stmt| {
+            let swc_next_ecma_ast::StmtData::TryStatement(node) = f.ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let handler = f
+                .prepare_catch(
+                    node.handler(f.ast).unwrap(),
+                    ContentMode::Formatted,
+                    ContentMode::Formatted,
+                    false,
+                )
+                .unwrap()
+                .head
+                .unwrap();
+            assert!(handler.body.mode == ContentMode::Verbatim);
+            match handler.binding.unwrap() {
+                CatchBinding::Plain(binding) => {
+                    assert!(!annotated);
+                    assert_eq!(
+                        binding.closing,
+                        source.rfind(") /* prettier-ignore").unwrap() as u32
+                    );
+                }
+                CatchBinding::Annotated(_) => assert!(annotated),
+            }
+        });
+        assert_output_after_claims(source, "handle(  error  )");
+    }
+
+    #[test]
+    fn catch_parameter_owners() {
+        assert_binding_owner(
+            "try {} catch /* ( */ (error /* ) */) /* prettier-ignore */ { handle(  error  ); }",
+            false,
+        );
+
+        assert_binding_owner(
+            "try {} catch /* ( */ (error: unknown /* ) */) /* prettier-ignore */ { handle(  error  ); }",
+            true,
+        );
+    }
+
+    #[test]
+    fn finally_clause_owners() {
+        let source = "try {} /* finally */ finally /* prettier-ignore */ { end(  x  ); }";
+        with_statement_claims(source, |f, stmt| {
+            let swc_next_ecma_ast::StmtData::TryStatement(node) = f.ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let before = node.block(f.ast).span(f.ast).end;
+            let after = node.finalizer(f.ast).unwrap().span(f.ast).start;
+            let boundary = f.prepare_finally(Span::new(before, after)).unwrap();
+            assert_eq!(
+                boundary.keyword.start,
+                source.rfind("finally").unwrap() as u32
+            );
+            assert!(boundary.after.has_suppression());
+        });
+        assert_output_after_claims(source, "end(  x  )");
     }
 }
