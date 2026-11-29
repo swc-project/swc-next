@@ -644,6 +644,19 @@ fn comparison_arguments() {
     );
     assert!(output.contains("(a < b),"));
 
+    let output =
+        format_ts_as_needed("collect((before < start), names[keyof(entry)] > `prefix-${id}`);");
+    assert!(output.contains("collect((before < start),"));
+
+    let output = format_ts_as_needed("collect((a < b), names[keyof()] > `value`);");
+    assert!(output.contains("collect((a < b),"));
+
+    let output = format_ts_as_needed("collect((a < b), names[keyof(...entries)] > `value`);");
+    assert!(output.contains("collect(a < b,"));
+
+    let output = format_ts_as_needed("collect((before < start), names[lookup(entry)] > `value`);");
+    assert!(output.contains("collect(before < start,"));
+
     let output = format_ts_as_needed("send((a < b), c > config.limit);");
     assert_eq!(output, "send(a < b, c > config.limit)\n");
 }

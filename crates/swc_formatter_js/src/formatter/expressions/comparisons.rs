@@ -301,13 +301,31 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let PropertyKeyData::Expr(index) = ast.property_key_data(member.property(ast)) else {
                 return false;
             };
-            // A runtime invocation cannot be the index of an indexed-access type.
-            return !matches!(
-                self.expression_data(index),
-                ExprData::CallExpression(_)
-                    | ExprData::NewExpression(_)
-                    | ExprData::ChainExpression(_)
-            );
+            return match self.expression_data(index) {
+                // A contextual type operator can be followed by a parenthesized type.
+                ExprData::CallExpression(call) => {
+                    let ExprData::IdentifierReference(operator) =
+                        self.expression_data(call.callee(ast))
+                    else {
+                        return false;
+                    };
+                    let arguments = call.arguments(ast);
+                    matches!(
+                        ast.get_utf8(operator.name(ast)),
+                        "keyof" | "readonly" | "unique"
+                    ) && !call.optional(ast)
+                        && call.type_arguments(ast).is_none()
+                        && arguments.len() <= 1
+                        && arguments.first().is_none_or(|id| {
+                            matches!(
+                                ast.argument_data(ast.get_node_in_sub_range(id)),
+                                ArgumentData::Expr(_)
+                            )
+                        })
+                }
+                ExprData::NewExpression(_) | ExprData::ChainExpression(_) => false,
+                _ => true,
+            };
         }
         // A dot continues a qualified name, before any type-level suffix.
         match self.expression_data(member.object(ast)) {
