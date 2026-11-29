@@ -546,9 +546,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             .map_or(binding.opening, |comment| comment.span.start),
                     )
                     .write(writer, FlatSeparator::Space, Writer::space);
-                    self.comments.claim(binding.before_opening)?;
+                    let pending = self.comments.claim_pending(binding.before_opening)?;
                     self.format_comment_run(
-                        binding.before_opening,
+                        pending,
                         CommentRunLayout::FlatLeading(binding.opening),
                         writer,
                     )?;
@@ -560,9 +560,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         if binding.expanded {
                             writer.soft_line();
                         }
-                        self.comments.claim(binding.leading)?;
+                        let pending = self.comments.claim_pending(binding.leading)?;
                         self.format_comment_run(
-                            binding.leading,
+                            pending,
                             CommentRunLayout::GroupedLeading(binding.head.span.end),
                             writer,
                         )?;

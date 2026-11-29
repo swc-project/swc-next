@@ -241,8 +241,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if !first_gap.comments.is_empty() {
                 writer.indent(|writer| {
                     writer.hard_line();
-                    self.comments.claim(first_gap.comments)?;
-                    self.format_comment_run(first_gap.comments, CommentRunLayout::Lines, writer)
+                    let pending = self.comments.claim_pending(first_gap.comments)?;
+                    self.format_comment_run(pending, CommentRunLayout::Lines, writer)
                 })?;
             }
             writer.hard_line();
@@ -250,9 +250,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let trailing = writer.indent(|writer| {
                 if case_leading {
                     writer.hard_line();
-                    self.comments.claim(first_gap.comments)?;
+                    let pending = self.comments.claim_pending(first_gap.comments)?;
                     self.format_comment_run(
-                        first_gap.comments,
+                        pending,
                         CommentRunLayout::FlatLeading(first_gap.span.end),
                         writer,
                     )?;
@@ -370,13 +370,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && self
                 .comment_binding(packet, source.span, None)
                 .allows_relocation(None);
-        self.comments.claim(source.comments)?;
+        let preceding = if next_case_packet {
+            prefix
+        } else {
+            source.comments
+        };
+        let pending = self.comments.claim_pending(preceding)?;
         self.format_comment_run_after(
-            if next_case_packet {
-                prefix
-            } else {
-                source.comments
-            },
+            pending,
             CommentRunLayout::SourceAfter(source.span.start),
             adjacency,
             writer,
@@ -389,8 +390,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if self.next_line_is_empty(previous, packet[0].span.start) {
                 writer.hard_line();
             }
+            let pending = self.comments.claim_pending(packet)?;
             self.format_comment_run(
-                packet,
+                pending,
                 CommentRunLayout::FlatLeading(source.span.end),
                 writer,
             )?;
@@ -684,25 +686,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         if let Some(test) = node.test {
             writer.text("case");
-            if node.leading.has_suppression() {
+            let leading = if node.leading.has_suppression() {
                 self.format_compound_gap(
                     node.leading,
                     FlatSeparator::Space,
                     Writer::space,
                     writer,
                 )?;
+                &[][..]
             } else {
                 writer.space();
-                self.comments.claim(node.leading.comments)?;
-            }
+                self.comments.claim_pending(node.leading.comments)?
+            };
             let tail = self.format_expression_with_leading_comments(
                 test,
                 NodeHead {
-                    comments: if node.leading.has_suppression() {
-                        &[]
-                    } else {
-                        node.leading.comments
-                    },
+                    comments: leading,
                     content_start: test.span(ast).start,
                     layout: CommentRunLayout::FlatLeading(test.span(ast).start),
                     gap_end: None,
@@ -722,13 +721,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let mut end = last.map_or(test.span(ast).end, |comment| comment.span.end);
                 self.format_expression_tail(tail, writer)?;
                 if !node.test_tail_comments.is_empty() {
-                    self.comments.claim(node.test_tail_comments)?;
+                    let pending = self.comments.claim_pending(node.test_tail_comments)?;
                     writer.space();
-                    self.format_comment_run(
-                        node.test_tail_comments,
-                        CommentRunLayout::Source,
-                        writer,
-                    )?;
+                    self.format_comment_run(pending, CommentRunLayout::Source, writer)?;
                     end = node
                         .test_tail_comments
                         .last()
@@ -748,9 +743,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             writer.text("default");
             if !node.body_head.has_suppression() {
-                self.comments.claim(node.leading.comments)?;
+                let pending = self.comments.claim_pending(node.leading.comments)?;
                 self.format_comment_run(
-                    node.leading.comments,
+                    pending,
                     CommentRunLayout::SourceAfter(node.leading.span.start),
                     writer,
                 )?;
@@ -806,13 +801,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 CommentRunLayout::FlatLeading(_) | CommentRunLayout::InlineLeading(_)
             );
         if !node.colon_comments.is_empty() {
-            self.comments.claim(node.colon_comments)?;
+            let pending = self.comments.claim_pending(node.colon_comments)?;
             if !matches!(node.colon_layout, CommentRunLayout::SourceAfter(_)) {
                 writer.space();
             }
-            self.format_comment_run(node.colon_comments, node.colon_layout, writer)?;
+            self.format_comment_run(pending, node.colon_layout, writer)?;
         }
-        self.comments.claim(node.body_leading.comments())?;
+        let body_leading = StatementBodyLeading {
+            comments: self.comments.claim_pending(node.body_leading.comments())?,
+            ..node.body_leading
+        };
         let mut write_body = |writer: &mut Writer<'ast>| {
             if guarded_head {
                 let first_start = first.map_or(body_span.end, |first| first.span(ast).start);
@@ -868,7 +866,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 items,
                 body_span,
                 StatementSequenceKind::Case {
-                    leading: node.body_leading,
+                    leading: body_leading,
                     incoming: node.incoming,
                     retain_last_terminator,
                     has_following: node.has_following,
