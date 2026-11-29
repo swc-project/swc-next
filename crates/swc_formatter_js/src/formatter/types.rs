@@ -511,8 +511,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let node = annotation.type_annotation(ast);
         let gap = Span::new(preceding_end, node.span(ast).start);
-        let Some(geometry) = self.annotation_geometry(gap, self.source_comments_in_range(gap))
-        else {
+        let Some(geometry) = self.annotation_geometry(gap) else {
             return Err(self.unsupported("type annotation colon", annotation));
         };
         let content = if geometry.before_mode == ContentMode::Verbatim {
@@ -4774,11 +4773,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_recorded_type_head_body(recorded, context, layout, writer)
     }
 
-    fn annotation_geometry(
-        &self,
-        gap: Span,
-        comments: &'ast [Comment],
-    ) -> Option<AnnotationGeometry<'ast>> {
+    fn annotation_geometry(&self, gap: Span) -> Option<AnnotationGeometry<'ast>> {
+        let comments = self.source_comments_in_range(gap);
         let start = self.find_token(gap, comments, ":")?;
         let colon = Span::new(start, start + 1);
         let split = comments.partition_point(|comment| comment.span.end <= colon.start);
@@ -4821,7 +4817,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<PreparedBindingAnnotation<'ast>, FormatError> {
         let node = annotation.type_annotation(self.ast);
         let gap = Span::new(preceding_end, node.span(self.ast).start);
-        let Some(geometry) = self.annotation_geometry(gap, self.comments.in_range(gap)) else {
+        let Some(geometry) = self.annotation_geometry(gap) else {
             return Err(self.unsupported("type annotation colon", annotation));
         };
         let leading = geometry.before;
@@ -4890,24 +4886,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         continuation: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        if !annotation.leading.is_empty() {
+        let leading = self.comments.pending_suffix(annotation.leading);
+        if !leading.is_empty() {
             annotation
                 .before_leading
                 .write(writer, FlatSeparator::Space, Writer::space);
-            self.comments.claim(annotation.leading)?;
+            self.comments.claim(leading)?;
             let layout = if annotation.leading_source_gap.is_some() {
                 CommentRunLayout::Source
             } else {
                 CommentRunLayout::FlatLeading(annotation.colon)
             };
-            self.format_comment_run(annotation.leading, layout, writer)?;
+            self.format_comment_run(leading, layout, writer)?;
             if let Some(gap) = annotation.leading_source_gap {
                 gap.write(writer, FlatSeparator::Space, Writer::space);
             }
         }
         let layout = match annotation.prefix {
             BindingAnnotationPrefix::Source(span) => {
-                self.format_verbatim(span, writer)?;
+                self.format_remaining_verbatim(span, writer)?;
                 TypeLayout::OpeningProvided
             }
             BindingAnnotationPrefix::Formatted {
@@ -4917,6 +4914,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 end,
             } => {
                 writer.text(self.source(colon));
+                let comments = self.comments.pending_suffix(comments);
                 let candidate = match &annotation.content {
                     AnnotationContent::Formatted(node)
                         if node.source_owner.is_none()
@@ -5859,6 +5857,20 @@ mod tests {
             "class C { field /* prettier-ignore */ : N  .  Value; }",
             "N  .  Value",
         );
+    }
+
+    #[test]
+    fn binding_annotations() {
+        use crate::formatter::assert_output_after_claims;
+        assert_output_after_claims(
+            "let value /* : */ : /* prettier-ignore */ N  .  Type;",
+            "N  .  Type",
+        );
+        assert_output_after_claims(
+            "let value /* prettier-ignore */ : N  .  Value;",
+            "N  .  Value",
+        );
+        assert_output_after_claims("let value /* : */ : /* type */ N . Type;", "N.Type");
     }
 
     #[test]
