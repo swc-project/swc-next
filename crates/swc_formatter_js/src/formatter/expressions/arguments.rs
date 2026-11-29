@@ -2547,9 +2547,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     formatter.format_comment_boundary(&boundary, writer)?;
                     if prefix_mode == ContentMode::Verbatim
                         && formatter.content_mode(outside) == ContentMode::Verbatim
+                        && (first.is_some() || !formatter.diagnostic_line_is_covered(opening))
                     {
-                        // A same-line opening would reattach this marker to the first
-                        // argument after reparsing, even when its text stayed outside.
+                        // A line break keeps this marker attached to the callee.
+                        // With no first argument to receive it, the opener can
+                        // stay on a covered source line with the rest of the call.
                         writer.hard_line();
                     } else {
                         boundary.gap().write(writer, FlatSeparator::Empty, |_| {});

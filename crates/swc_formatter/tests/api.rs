@@ -915,6 +915,22 @@ fn export_default_expressions() {
 }
 
 #[test]
+fn empty_call_diagnostic_coverage() {
+    let check = format_ts_as_needed;
+
+    let output = check(
+        "function f(factory: () => {}) { return (// @ts-expect-error\nfactory) /* prettier-ignore */ ().missing; }",
+    );
+    assert!(output.contains("// @ts-expect-error\n    factory /* prettier-ignore */().missing"));
+
+    let output = check("function* f() { yield (// @ts-ignore\nfn) /* prettier-ignore */ (); }");
+    assert!(output.contains("// @ts-ignore\n    fn /* prettier-ignore */()"));
+
+    let output = check("fn /* prettier-ignore */ ();");
+    assert_eq!(output, "fn /* prettier-ignore */\n()\n");
+}
+
+#[test]
 fn restricted_operand_comments() {
     let check = format_ts_as_needed;
 
