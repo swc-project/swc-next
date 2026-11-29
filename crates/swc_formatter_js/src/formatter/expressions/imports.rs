@@ -1,7 +1,7 @@
 //! Shared import source/options slots retain their real expressions and delimiters.
 
 use swc_next_ecma_ast::{
-    Expr, ExprData, GetSpan, ImportExpression, ImportPhase, ObjectExpression, Span,
+    Comment, Expr, ExprData, GetSpan, ImportExpression, ImportPhase, ObjectExpression, Span,
 };
 
 use super::arguments::{ArgumentLayout, FollowingItem, ItemBoundary};
@@ -24,6 +24,13 @@ pub(in crate::formatter) struct ImportArguments {
     pub(in crate::formatter) last_mode: ContentMode,
 }
 
+/// Selects the real opening token and which side owns comments before it.
+pub(in crate::formatter) struct ImportOpening<'ast> {
+    pub(in crate::formatter) token: u32,
+    pub(in crate::formatter) retained_prefix: Option<&'ast [Comment]>,
+    pub(in crate::formatter) content_start: u32,
+}
+
 struct ImportSlot {
     expression: Expr,
     span: Span,
@@ -44,6 +51,29 @@ fn flat_import_fragment(fragment: Fragment<'_>) -> Option<FlatFragment<'_>> {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    pub(in crate::formatter) fn import_opening(
+        &self,
+        keyword_end: u32,
+        source: Span,
+    ) -> Option<ImportOpening<'ast>> {
+        let gap = Span::new(keyword_end, source.start);
+        let comments = self.source_comments_in_range(gap);
+        let token = self.find_token(gap, comments, "(")?;
+        let prefix = &comments[..comments.partition_point(|comment| comment.span.end <= token)];
+        let target = self.has_suppression.then_some(source);
+        let binding = self.comment_binding(prefix, Span::new(keyword_end, token + 1), target);
+        let movable = binding.allows_relocation(target);
+        Some(ImportOpening {
+            token,
+            retained_prefix: (!movable).then_some(prefix),
+            content_start: if movable && !prefix.is_empty() {
+                keyword_end
+            } else {
+                token + 1
+            },
+        })
+    }
+
     pub(super) fn format_import_expression(
         &mut self,
         node: ImportExpression,
@@ -55,17 +85,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let source = node.source(ast);
         let source_span = source.span(ast);
         let options = node.options(ast);
-        let opening_gap = Span::new(keyword_end, source_span.start);
-        let comments = self.comments.in_range(opening_gap);
         let opening = self
-            .find_token(opening_gap, comments, "(")
+            .import_opening(keyword_end, source_span)
             .ok_or_else(|| self.unsupported("import opening boundary", node))?;
-        let prefix_count = comments.partition_point(|comment| comment.span.end <= opening);
-        let prefix = &comments[..prefix_count];
-        let prefix_span = Span::new(keyword_end, opening);
-        let target = self.has_suppression.then_some(source_span);
-        let binding = self.comment_binding(prefix, Span::new(keyword_end, opening + 1), target);
-        let move_prefix = binding.allows_relocation(target);
+        let prefix_span = Span::new(keyword_end, opening.token);
         let modifier = if node.sync(ast) {
             Some("sync")
         } else {
@@ -75,14 +98,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 None => None,
             }
         };
-        let modifier_tokens = if !move_prefix {
+        let modifier_tokens = if let Some(prefix) = opening.retained_prefix {
             modifier
                 .map(|name| {
                     let dot = self
                         .find_token(prefix_span, prefix, ".")
                         .ok_or_else(|| self.unsupported("import phase dot boundary", node))?;
                     let start = self
-                        .find_token(Span::new(dot + 1, opening), prefix, name)
+                        .find_token(Span::new(dot + 1, opening.token), prefix, name)
                         .ok_or_else(|| self.unsupported("import phase keyword boundary", node))?;
                     Ok::<_, FormatError>((dot, Span::new(start, start + name.len() as u32)))
                 })
@@ -97,22 +120,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.text(".");
                 self.format_source_token_gap(dot + 1, token.start, false, writer)?;
                 writer.text(name);
-                self.format_source_token_gap(token.end, opening, false, writer)?;
+                self.format_source_token_gap(token.end, opening.token, false, writer)?;
             } else {
                 writer.text(".");
                 writer.text(name);
             }
-        } else if !move_prefix {
-            self.format_source_token_gap(keyword_end, opening, false, writer)?;
+        } else if opening.retained_prefix.is_some() {
+            self.format_source_token_gap(keyword_end, opening.token, false, writer)?;
         }
-        let content = Span::new(
-            if move_prefix && !prefix.is_empty() {
-                keyword_end
-            } else {
-                opening + 1
-            },
-            span.end - 1,
-        );
+        let content = Span::new(opening.content_start, span.end - 1);
         self.format_import_arguments(
             ImportArguments {
                 source,
@@ -409,5 +425,56 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Writer::soft_line,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::with_first_expression;
+
+    fn check(source: &str, argument: &str) {
+        with_first_expression(source, |formatter, expression| {
+            let ast = formatter.ast;
+            let keyword = source.find("import").unwrap() as u32;
+            let start = source.find(argument).unwrap() as u32;
+            let span = Span::new(start, start + argument.len() as u32);
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let opening = f.import_opening(keyword + 6, span).unwrap();
+                assert_eq!(opening.token, source.rfind('(').unwrap() as u32);
+                assert_eq!(opening.content_start, keyword + 6);
+                let mut writer = Writer::new(f.allocator);
+                f.format_expression(
+                    expression,
+                    ExpressionContext::at(ExpressionPosition::Nested),
+                    &mut writer,
+                )
+                .unwrap();
+                let output = writer.finish().print(f.options.into());
+                assert!(output.contains(argument));
+                for (index, comment) in comments.iter().enumerate() {
+                    assert_eq!(
+                        output.matches(f.source(comment.span)).count(),
+                        usize::from(index >= claimed)
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn import_opening_comments() {
+        check(
+            "import /* fake ( */ (/* prettier-ignore */ path  .  name);",
+            "path  .  name",
+        );
+
+        check(
+            "value as import /* prettier-ignore */ ('pkg').Name;",
+            "'pkg'",
+        );
     }
 }
