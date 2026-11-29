@@ -140,6 +140,7 @@ fn expression_lookahead(
     let mut tail = Continues;
     let mut may_have_angle = true;
     loop {
+        let mut child_mode = nested_mode;
         expr = match ast.expr_data(expr) {
             ExprData::ParenthesizedExpression(node) => {
                 if nested_mode.is_none() && mode == Some(ContentMode::Formatted) {
@@ -155,6 +156,13 @@ fn expression_lookahead(
             ExprData::AssignmentExpression(node)
                 if node.operator(ast) == AssignmentOperator::Assign =>
             {
+                if nested_mode.is_none() {
+                    // A copied RHS keeps its spelling even if the entire assignment
+                    // was copied. A formatted RHS needs a known enclosing mode.
+                    child_mode = formatter
+                        .suppressed_assignment_right_mode(node)
+                        .filter(|child| *child == ContentMode::Verbatim || mode.is_some());
+                }
                 node.right(ast)
             }
             ExprData::BinaryExpression(node) => {
@@ -213,12 +221,7 @@ fn expression_lookahead(
                 match ast.arrow_function_body_data(node.body(ast)) {
                     ArrowFunctionBodyData::Expr(body) => {
                         if nested_mode.is_none() && mode == Some(ContentMode::Formatted) {
-                            mode = formatter.concise_arrow_body_mode(node);
-                            if mode == Some(ContentMode::Verbatim) {
-                                nested_mode = mode;
-                            }
-                            expr = body;
-                            continue;
+                            child_mode = formatter.concise_arrow_body_mode(node);
                         }
                         body
                     }
@@ -242,7 +245,10 @@ fn expression_lookahead(
             | ExprData::TsInstantiationExpression(_) => return tail,
             _ => return Ends,
         };
-        mode = nested_mode;
+        mode = child_mode;
+        if mode == Some(ContentMode::Verbatim) {
+            nested_mode = mode;
+        }
     }
 }
 

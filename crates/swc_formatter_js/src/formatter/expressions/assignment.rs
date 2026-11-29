@@ -395,6 +395,16 @@ impl AssignmentSourceEnd<'_> {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    pub(in crate::formatter) fn suppressed_assignment_right_mode(
+        &self,
+        assignment: AssignmentExpression,
+    ) -> Option<ContentMode> {
+        let target = self.assignment_source_target(assignment).ok()?;
+        let source = self.assignment_suppression(&target, assignment.right(self.ast))?;
+        // Source openings can select a different owner inside their parentheses.
+        source.opening.is_none().then_some(source.right)
+    }
+
     pub(super) fn assignment_head_operand(
         &self,
         assignment: AssignmentExpression,
