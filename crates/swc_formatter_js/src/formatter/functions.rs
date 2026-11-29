@@ -5,7 +5,9 @@ use super::Formatter;
 use super::comments::{CommentBinding, CommentRunLayout};
 use super::diagnostics::{FlatSeparator, LineConstraint};
 use super::parameters::{CallbackParameterShape, FunctionParameters, ParameterFrame};
-use super::statements::{BracedBodyLayout, IncomingStatement, StatementBodyLeading};
+use super::statements::{
+    BracedBodyLayout, FunctionBodyLayout, IncomingStatement, StatementBodyLeading,
+};
 use super::suppression::{ContentMode, SuppressionPosition, is_suppression_comment};
 use super::types::TypeGap;
 use super::types::callable::{
@@ -184,7 +186,7 @@ pub(super) struct PreparedFunctionBody<'ast> {
     mode: ContentMode,
     first_statement: Option<IncomingStatement>,
     constraint: LineConstraint,
-    layout: Option<BracedBodyLayout>,
+    layout: FunctionBodyLayout,
 }
 
 pub(super) enum FunctionBodyAttachment {
@@ -549,7 +551,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
-        let body = self.prepare_function_body(body);
+        let body = self
+            .prepare_function_body(body, self.terminal_parameter_lint_owner(&parameters.source));
         Ok(PreparedFunctionSignature {
             span,
             parameters,
@@ -619,7 +622,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let body = &mut signature.body;
                     let layout =
                         self.prepare_function_body_layout(body.body, body.mode, body.leading);
-                    body.layout = Some(layout);
+                    body.layout.braces = Some(layout);
                     match layout {
                         BracedBodyLayout::Empty(
                             LineConstraint::Unconstrained | LineConstraint::SameLine,
@@ -674,6 +677,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn prepare_function_body(
         &self,
         source: SourceFunctionBody<'ast>,
+        parameter_lint_owner: Option<Span>,
     ) -> PreparedFunctionBody<'ast> {
         let SourceFunctionBody {
             body,
@@ -710,7 +714,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             mode,
             first_statement,
             constraint,
-            layout: None,
+            layout: FunctionBodyLayout::after_parameters(parameter_lint_owner),
         }
     }
 

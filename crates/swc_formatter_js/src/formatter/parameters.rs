@@ -299,6 +299,28 @@ impl SourceParameters {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    pub(super) fn terminal_parameter_lint_owner(
+        &self,
+        parameters: &SourceParameters,
+    ) -> Option<Span> {
+        if !self.has_lint_line_directives() {
+            return None;
+        }
+        let ast = self.ast;
+        let span = parameters.span(ast);
+        self.parameter_lint_owner(span, || {
+            if let Some(rest) = parameters.rest {
+                return Some(rest.span(ast));
+            }
+            parameters
+                .node
+                .items(ast)
+                .last()
+                .map(|last| ast.get_node_in_sub_range(last).span(ast))
+                .or_else(|| parameters.first.is_none().then_some(span))
+        })
+    }
+
     pub(super) fn source_arrow_parameters(
         &self,
         node: FormalParameters,
@@ -526,6 +548,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let ast = self.ast;
+        let terminal_lint_owner = self.terminal_parameter_lint_owner(&parameters);
         let SourceParameters {
             frame,
             node,
@@ -674,20 +697,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     next = parameters.next().transpose()?;
                     let span = parameter.span;
-                    if next.is_none() && private_boundary.is_none() {
-                        let source_closing = DelimitedClose::Terminal(
-                            self.terminal_close_boundary(content, || Some((span, end))),
-                        );
-                        closing = if protect_runtime_items
-                            && source_closing.constraint(self, span.end, content.end)
-                                == LineConstraint::Unconstrained
-                        {
-                            self.lint_closing_constraint(span.end, content.end)
-                                .map_or(source_closing, DelimitedClose::Fixed)
-                        } else {
-                            source_closing
-                        };
-                    }
                     if has_previous {
                         if frame == ParameterFrame::Ordinary
                             && matches!(separator, Separator::EmptyLine)
@@ -752,6 +761,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     };
                     let tail =
                         self.format_runtime_parameter(parameter, item.mode, hug, prepared, writer)?;
+                    if next.is_none() && private_boundary.is_none() {
+                        let source_closing = DelimitedClose::Terminal(
+                            self.terminal_close_boundary(content, || Some((span, end))),
+                        );
+                        closing = if protect_runtime_items
+                            && terminal_lint_owner.is_none()
+                            && source_closing.constraint(self, span.end, content.end)
+                                == LineConstraint::Unconstrained
+                        {
+                            // Releasing an operand pair leaves its comment at the end of
+                            // the parameter. Its old closing token can be on another line.
+                            let printed_end = tail.as_ref().map_or(span.end, |tail| {
+                                tail.comments
+                                    .last()
+                                    .map_or(tail.source_end, |last| last.span.end)
+                            });
+                            self.lint_closing_constraint(printed_end, content.end)
+                                .map_or(source_closing, DelimitedClose::Fixed)
+                        } else {
+                            source_closing
+                        };
+                    }
                     let boundary =
                         self.finish_delimited_item_with_closing(item, tail, closing, writer)?;
                     terminal_close = boundary.terminal_close;
@@ -769,6 +800,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .any(|comment| comment.kind == swc_next_ecma_ast::CommentKind::Line)
                 {
                     writer.break_parent();
+                }
+                if !has_parameters
+                    && terminal_lint_owner.is_some()
+                    && let Some(marker) = dangling.last()
+                {
+                    // The closer can share the target line with the body.
+                    closing = DelimitedClose::Fixed(
+                        self.source_line_constraint(marker.span.end, content.end),
+                    );
                 }
                 Ok::<_, FormatError>((
                     dangling.last().map_or(end, |comment| comment.span.end),

@@ -248,7 +248,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })?;
         let computed = prefix.computed;
         let key_span = key.span(ast);
-        let mut parameter_gap = None;
+        let mut parameter_gap =
+            if self.has_lint_line_directives() && !has_generics && signature.has_parameters() {
+                let gap = Span::new(prefix.end(ast), header_start);
+                self.parameter_prefix_owns_opening(gap).then_some(gap)
+            } else {
+                None
+            };
         let modes = match kind {
             _ if has_generics || prefix.question.is_some() => FunctionNameModes {
                 name: ContentMode::Formatted,

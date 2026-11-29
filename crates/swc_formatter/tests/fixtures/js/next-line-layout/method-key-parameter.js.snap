@@ -1,0 +1,42 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+class C { #read
+/* eslint-disable-next-line no-undef */
+(value = missingValue) { missingBody; } }
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"always"}
+---------- Output ----------
+class C {
+  #read
+  /* eslint-disable-next-line no-undef */
+  (value = missingValue) { missingBody; }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+class C {
+  #read
+  /* eslint-disable-next-line no-undef */
+  (value = missingValue) { missingBody }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+class C {
+  #read
+  /* eslint-disable-next-line no-undef */
+  (value = missingValue) { missingBody; }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+class C {
+  #read
+  /* eslint-disable-next-line no-undef */
+  (value = missingValue) { missingBody }
+}
