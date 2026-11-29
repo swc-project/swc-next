@@ -131,8 +131,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return self.find_token_in_gaps(span, comments, |source| memchr::memchr(*byte, source));
         }
         if comments.is_empty() {
-            return memchr::memmem::find(self.source(span).as_bytes(), token.as_bytes())
-                .map(|offset| span.start + offset as u32);
+            let bytes = self.ast.source().as_bytes();
+            return memchr::memmem::find(
+                &bytes[span.start as usize..span.end as usize],
+                token.as_bytes(),
+            )
+            .map(|offset| span.start + offset as u32);
         }
         let token = memchr::memmem::Finder::new(token.as_bytes());
         self.find_token_in_gaps(span, comments, |source| token.find(source))
@@ -144,6 +148,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         comments: &[Comment],
         find: impl Fn(&[u8]) -> Option<usize>,
     ) -> Option<u32> {
+        let bytes = self.ast.source().as_bytes();
         let mut start = span.start;
         for comment in comments {
             if comment.span.end <= start {
@@ -152,13 +157,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if comment.span.start >= span.end {
                 break;
             }
-            if let Some(offset) = find(self.source(Span::new(start, comment.span.start)).as_bytes())
-            {
+            if let Some(offset) = find(&bytes[start as usize..comment.span.start as usize]) {
                 return Some(start + offset as u32);
             }
             start = comment.span.end;
         }
-        find(self.source(Span::new(start, span.end)).as_bytes()).map(|offset| start + offset as u32)
+        find(&bytes[start as usize..span.end as usize]).map(|offset| start + offset as u32)
     }
 
     pub(super) fn source(&self, span: Span) -> &'ast str {
@@ -263,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn computed_delimiters() {
+    fn punctuation_outside_comments() {
         let source = "class Example { /* [ */ [key /* ] */]() {} }";
         with_first_statement(source, |formatter, _| {
             let span = Span::new(0, source.len() as u32);
@@ -275,6 +279,21 @@ mod tests {
                 assert_eq!(formatter.find_source_token(span, "]"), Some(close));
                 if let Some(next) = comments.get(claimed..claimed + 1) {
                     formatter.comments.claim(next).unwrap();
+                }
+            }
+        });
+
+        let source = "const π /* = */ = () /* λ => */ => π;";
+        with_first_statement(source, |formatter, _| {
+            let span = Span::new(0, source.len() as u32);
+            let equals = source.find("= ()").unwrap() as u32;
+            let arrow = source.rfind("=>").unwrap() as u32;
+            let comments = formatter.ast.comments();
+            for claimed in 0..=comments.len() {
+                assert_eq!(formatter.find_source_token(span, "="), Some(equals));
+                assert_eq!(formatter.find_source_token(span, "=>"), Some(arrow));
+                if claimed < comments.len() {
+                    formatter.comments.take(1);
                 }
             }
         });
