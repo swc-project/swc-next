@@ -121,18 +121,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             write_head(self, writer)?;
         }
         match body_prefix {
-            InterfaceBodyPrefix::Source(span) => self.format_verbatim(span, writer)?,
+            InterfaceBodyPrefix::Source(span) => self.format_remaining_verbatim(span, writer)?,
             InterfaceBodyPrefix::Comments {
                 boundary,
                 following,
             } => {
-                self.format_comment_boundary(&boundary, writer)?;
+                self.format_comment_boundary(&boundary.pending(&self.comments), writer)?;
                 following.write(writer, FlatSeparator::Space, Writer::space);
             }
         }
         let body_span = body.span(self.ast);
         if body_mode == ContentMode::Verbatim {
-            self.format_verbatim(body_span, writer)
+            self.format_remaining_verbatim(body_span, writer)
         } else {
             self.format_type_member_body(
                 body_span,
@@ -160,7 +160,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 keyword.name_prefix_start()
             });
         let head_gap = Span::new(keyword_end, name_span.start);
-        let comments = self.comments.in_range(head_gap);
+        let comments = self.source_comments_in_range(head_gap);
         let mut name_mode = self.content_mode(comments);
         if keyword.is_some_and(|keyword| keyword.suppresses_name(name)) {
             name_mode = ContentMode::Verbatim;
@@ -176,7 +176,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let mut parameters = node.type_parameters(ast).map(|node| {
             let gap = Span::new(name_span.end, node.span(ast).start);
-            let comments = self.comments.in_range(gap);
+            let comments = self.source_comments_in_range(gap);
             let source =
                 self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim;
             let mut mode = ContentMode::Formatted;
@@ -213,7 +213,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ast.get_node_in_sub_range(last).span(ast).end
             });
             let gap = Span::new(head_end, first.span(ast).start);
-            let comments = self.comments.in_range(gap);
+            let comments = self.source_comments_in_range(gap);
             let keyword = self
                 .find_token(gap, comments, "extends")
                 .ok_or_else(|| FormatError::unsupported("interface extends boundary", None, gap))?;
@@ -285,7 +285,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None
         };
         let body_gap = Span::new(end, body.span(ast).start);
-        let comments = self.comments.in_range(body_gap);
+        let comments = self.source_comments_in_range(body_gap);
         // The body opener must stay outside the covered line when the heritage
         // list ends on it.
         let body_starts_after_covered_heritage = covered_heritage_line_end
@@ -385,7 +385,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 },
             ),
             InterfaceHeritageFrame::Source(span) => {
-                self.format_verbatim(span, writer)?;
+                self.format_remaining_verbatim(span, writer)?;
                 writer.indent(|writer| {
                     writer.group(!list.remaining.is_empty(), |writer| {
                         self.format_heritage_items(items, ContentMode::Verbatim, list.end, writer)
@@ -393,5 +393,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 })
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::formatter::assert_type_output_after_claims;
+
+    #[test]
+    fn interface_ownership() {
+        assert_type_output_after_claims(
+            r"interface /* prettier-ignore */ \u004eame {}",
+            r"\u004eame",
+        );
+        assert_type_output_after_claims(
+            "interface Name /* prettier-ignore */ <T  extends  N . Type> {}",
+            "T  extends  N . Type",
+        );
+        assert_type_output_after_claims(
+            "interface Name /* fake extends */ extends /* prettier-ignore */ N . Base {}",
+            "N . Base",
+        );
+        assert_type_output_after_claims(
+            "interface Name /* prettier-ignore */ { /* member */ name   : N . T }",
+            "name   : N . T",
+        );
     }
 }
