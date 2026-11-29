@@ -35,7 +35,7 @@ struct UnaryOperandSource<'ast> {
     leading: &'ast [Comment],
     trailing: &'ast [Comment],
     comment_edges: Span,
-    preserve_numeric_operand_lines: bool,
+    preserve_signed_operand_lines: bool,
 }
 
 impl UnaryOperandSource<'_> {
@@ -106,7 +106,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(None);
         }
         let source = self.prepare_unary_operand_source(unary);
-        if source.preserve_numeric_operand_lines {
+        if source.preserve_signed_operand_lines {
             return Ok(None);
         }
         let head = self.prepare_unary_operand_head(&source)?;
@@ -177,20 +177,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let content = self.expression_content(source_argument);
         let span = unary.span(self.ast);
         let argument_span = content.expression.span(self.ast);
-        let leading = self.source_comments_in_range(Span::new(
-            span.start + operator.as_str().len() as u32,
-            argument_span.start,
-        ));
+        let operator_end = span.start + operator.as_str().len() as u32;
+        let leading = self.source_comments_in_range(Span::new(operator_end, argument_span.start));
         let trailing = self.source_comments_in_range(Span::new(argument_span.end, span.end));
-        let preserve_numeric_operand_lines = self.has_lint_line_directives()
-            && matches!(operator, UnaryOperator::Positive | UnaryOperator::Negate)
-            && matches!(content.data, ExprData::NumericLiteral(_))
-            && self.numeric_operand_has_lint_boundary(
-                source_argument.span(self.ast),
-                argument_span.start,
-                leading,
-                trailing,
-            );
+        let preserve_signed_operand_lines =
+            matches!(operator, UnaryOperator::Positive | UnaryOperator::Negate)
+                && self.has_line_directive_in(span)
+                && self.signed_operand_has_lint_boundary(
+                    &content,
+                    operator_end,
+                    source_argument.span(self.ast),
+                );
         let mode = self.content_mode(leading);
         let context = self.with_head_scope(
             ExpressionContext::at(ExpressionPosition::UnaryArgument(operator))
@@ -236,23 +233,38 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             leading,
             trailing,
             comment_edges,
-            preserve_numeric_operand_lines,
+            preserve_signed_operand_lines,
         }
     }
 
-    fn numeric_operand_has_lint_boundary(
+    /// Resolve the magnitude before checking the source frame. A non-null
+    /// assertion can hide both comment packets inside its own operand pair.
+    fn signed_operand_has_lint_boundary(
         &self,
+        content: &ExpressionContent,
+        operator_end: u32,
         operand: Span,
-        body_start: u32,
-        leading: &[Comment],
-        trailing: &[Comment],
     ) -> bool {
+        let value = match content.data {
+            ExprData::NumericLiteral(_) => content.expression,
+            ExprData::TsAsExpression(value) => value.expression(self.ast),
+            ExprData::TsSatisfiesExpression(value) => value.expression(self.ast),
+            ExprData::TsNonNullExpression(value) => value.expression(self.ast),
+            _ => return false,
+        };
+        let magnitude = self.expression_content(value);
+        if !matches!(magnitude.data, ExprData::NumericLiteral(_)) {
+            return false;
+        }
+        let body = magnitude.expression.span(self.ast);
+        let leading = self.source_comments_in_range(Span::new(operator_end, body.start));
+        let trailing = self.source_comments_in_range(Span::new(body.end, operand.end));
         leading.iter().any(|&comment| {
             let start = comment.span.end;
             let target = if start <= operand.start {
                 operand.start
             } else {
-                body_start
+                body.start
             };
             match self.comment_directive(comment) {
                 Some(CommentDirective::LintLine(LintLineDirective::NextLine)) => {
@@ -401,8 +413,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let mut source = self.prepare_unary_operand_source(unary);
         let span = unary.span(self.ast);
-        if source.preserve_numeric_operand_lines {
-            // A directive can also target the number's real delimiters.
+        if source.preserve_signed_operand_lines {
+            // The directive can also target the operand's original delimiters.
             self.format_remaining_verbatim(span, writer)?;
             return Ok(ExpressionOutput::closed(None));
         }
