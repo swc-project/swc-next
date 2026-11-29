@@ -724,9 +724,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         match gap {
-            TypeGap::Source(span) => self.format_verbatim(span, writer),
+            TypeGap::Source(span) => self.format_verbatim_with_comments(
+                span,
+                self.source_comments_in_range(span),
+                writer,
+            ),
             TypeGap::Formatted(boundary) => {
-                self.format_type_comment_gap(&boundary, separator, writer)
+                self.format_type_comment_gap(&boundary.pending(&self.comments), separator, writer)
             }
         }
     }

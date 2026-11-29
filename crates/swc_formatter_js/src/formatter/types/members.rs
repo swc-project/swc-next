@@ -423,7 +423,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let first_start = first.span(ast).start;
         let leading_span = Span::new(content.start, first_start);
         let leading_comments =
-            head_comments.unwrap_or_else(|| self.comments.in_range(leading_span));
+            head_comments.unwrap_or_else(|| self.source_comments_in_range(leading_span));
         let mut mode = incoming
             .filter(|member| member.node == first.node)
             .map_or_else(|| self.content_mode(leading_comments), |member| member.mode);
@@ -434,7 +434,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("{");
             let closing = writer.indent(|writer| {
                 self.format_member_opening(
-                    leading_comments,
+                    self.comments.pending_suffix(leading_comments),
                     opening_start,
                     first_start,
                     kind,
@@ -531,7 +531,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         MemberContent::Property(property) => property
                             .riding
                             .as_ref()
-                            .map(|packet| (packet.comments, packet.source_end)),
+                            .map(|packet| (self.comments.pending_suffix(packet.comments), packet.source_end)),
                         _ => None,
                     };
                     let mut tail = self.format_type_member(prepared, quoting, continuation_width, writer)?;
@@ -1156,7 +1156,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let mut type_node =
                     self.prepare_type(annotation.type_annotation(ast), ContentMode::Formatted);
                 let gap = Span::new(key.end, type_node.node.span(ast).start);
-                let comments = self.comments.in_range(gap);
+                let comments = self.source_comments_in_range(gap);
                 let Some(colon) = self.find_token(gap, comments, ":") else {
                     return Err(self.unsupported("type property colon", node));
                 };
@@ -1165,8 +1165,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if self.has_suppression {
                     let mut attachment = None;
                     let before = if key.computed.is_some() {
-                        self.comments
-                            .in_range(Span::new(key.node.span(ast).end, colon))
+                        self.source_comments_in_range(Span::new(key.node.span(ast).end, colon))
                     } else {
                         before
                     };
@@ -1199,7 +1198,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         comment.kind == CommentKind::Line
                             && self.line_breaks(colon + 1, comment.span.start) == 0
                     })
-                    && self.comments.in_range(type_node.node.span(ast)).is_empty()
+                    && self
+                        .source_comments_in_range(type_node.node.span(ast))
+                        .is_empty()
                     && self
                         .comment_binding(after, Span::new(colon + 1, gap.end), None)
                         .allows_relocation(None);
@@ -1262,8 +1263,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && let Some(computed) = key.computed
             {
                 let comments = self
-                    .comments
-                    .in_range(Span::new(key.node.span(ast).end, computed.end - 1));
+                    .source_comments_in_range(Span::new(key.node.span(ast).end, computed.end - 1));
                 if self.content_mode(comments) == ContentMode::Verbatim {
                     key.mode = ContentMode::Verbatim;
                 }
@@ -1740,7 +1740,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         match content {
             MemberContent::Source(span) => {
-                self.format_verbatim(span, writer)?;
+                self.format_verbatim_with_comments(
+                    span,
+                    self.source_comments_in_range(span),
+                    writer,
+                )?;
                 Ok(None)
             }
             MemberContent::Property(property) => {
@@ -1829,7 +1833,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             match prefix {
                 PropertyAnnotationPrefix::SourceKey(span) => {
-                    self.format_verbatim(span, writer)?;
+                    self.format_verbatim_with_comments(
+                        span,
+                        self.source_comments_in_range(span),
+                        writer,
+                    )?;
                     self.format_prepared_type_with_layout(
                         node,
                         TypeContext::Root,
@@ -1838,7 +1846,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     )
                 }
                 PropertyAnnotationPrefix::SourceType(source) => {
-                    self.format_verbatim(source.prefix, writer)?;
+                    self.format_verbatim_with_comments(
+                        source.prefix,
+                        self.source_comments_in_range(source.prefix),
+                        writer,
+                    )?;
                     let head = self.prepare_type_source_head_gap(source.after);
                     let own_line = head.leading_line;
                     let mut write = |writer: &mut Writer<'ast>| {
@@ -1865,10 +1877,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 }
                 PropertyAnnotationPrefix::Formatted { before, after } => {
-                    self.format_type_comment_gap(&before, FlatSeparator::Empty, writer)?;
+                    self.format_type_comment_gap(
+                        &before.pending(&self.comments),
+                        FlatSeparator::Empty,
+                        writer,
+                    )?;
                     writer.text(":");
                     if let Some(packet) = property.riding {
-                        self.comments.claim(packet.comments)?;
+                        self.comments
+                            .claim(self.comments.pending_suffix(packet.comments))?;
                     }
                     let previous = self.callable_type_continuation;
                     if continuation_width != 0
@@ -1883,7 +1900,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let output = self.format_prepared_type_after_comments(
                         node,
                         TypeContext::Root,
-                        &after,
+                        &after.pending(&self.comments),
                         TypeLayout::Root,
                         writer,
                     );
@@ -2045,6 +2062,95 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 mod tests {
     use super::*;
     use crate::formatter::types::tests::with_asserted_type;
+
+    fn check_member(
+        source: &str,
+        mode: ContentMode,
+        check: impl Fn(&Formatter<'_, '_>, &MemberContent<'_>),
+    ) {
+        with_asserted_type(source, |formatter, node| {
+            let ast = formatter.ast;
+            let TsTypeData::TsTypeLiteral(literal) = ast.ts_type_data(node) else {
+                panic!("expected type literal")
+            };
+            let node = ast.get_node_in_sub_range(literal.members(ast).first().unwrap());
+            let member = MemberHandle {
+                node,
+                data: ast.ts_type_element_data(node),
+            };
+            let body_end = literal.span(ast).end - 1;
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                let prepared = f.prepare_type_member(member, None, body_end, mode).unwrap();
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let after = f.prepare_type_member(member, None, body_end, mode).unwrap();
+                check(&f, &after.content);
+                let mut writer = Writer::new(f.allocator);
+                let tail = f
+                    .format_type_member(prepared, PropertyKeyQuoting::AsNeeded, 0, &mut writer)
+                    .unwrap();
+                f.format_expression_tail(tail, &mut writer).unwrap();
+                assert!(f.comments.first().is_none());
+                let printed = writer.finish().print(f.options.into());
+                for (index, comment) in comments.iter().enumerate() {
+                    assert_eq!(
+                        printed.matches(f.source(comment.span)).count(),
+                        usize::from(index >= claimed)
+                    );
+                }
+            }
+        });
+    }
+
+    fn check_property(source: &str, source_key: bool, value: Option<&str>) {
+        check_member(source, ContentMode::Formatted, |f, content| {
+            let MemberContent::Property(property) = content else {
+                panic!("expected property")
+            };
+            assert_eq!(property.key.mode == ContentMode::Verbatim, source_key);
+            let owner = property
+                .annotation
+                .as_ref()
+                .and_then(|(node, _)| node.source_owner);
+            assert_eq!(owner.map(|node| f.source(node.span(f.ast))), value);
+        });
+    }
+
+    #[test]
+    fn property_signatures() {
+        check_property(
+            "value as { name?: /* prettier-ignore */ N . T };",
+            false,
+            Some("N . T"),
+        );
+
+        check_property(
+            "value as { name /* prettier-ignore */ ?: N . T };",
+            true,
+            None,
+        );
+
+        check_property(
+            "value as { [name /* prettier-ignore */]?: N . T };",
+            true,
+            None,
+        );
+
+        check_property("value as { [name /* prettier-ignore */]? };", true, None);
+
+        check_property(
+            "value as { name /* fake ?: */ ? /* before */ : /* after */ N.T };",
+            false,
+            None,
+        );
+
+        check_member(
+            "value as { name /* inside */ ?: N . T };",
+            ContentMode::Verbatim,
+            |_, content| assert!(matches!(content, MemberContent::Source(_))),
+        );
+    }
 
     fn check(source: &str, copy_parameter: bool, copy_return: bool) {
         with_asserted_type(source, |formatter, node| {
