@@ -5,6 +5,8 @@ use swc_next_ecma_ast::{
     CommentKind, Expr, ExprData, GetSpan, Span, UnaryOperator,
 };
 
+use swc_next_ecma_parser::{TokenReader, TokenTag};
+
 use super::binary::{BinaryLike, BinaryOperatorKind, OperandSide};
 use super::{ExpressionContext, ExpressionHeadStep, ExpressionPosition, Formatter};
 use crate::formatter::comments::CommentBinding;
@@ -297,6 +299,35 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .is_some_and(|suppression| suppression.preceding == Some(item))
     }
 
+    // A copied comparison retains its RHS opening even when formatting that operand
+    // directly would release parentheses. Its first token can also belong to a chain.
+    fn copied_comparison_rhs_can_follow_type_arguments(&self, expression: Expr) -> bool {
+        let source = self.source(expression.span(self.ast));
+        match source.as_bytes() {
+            [b'(' | b'/' | b'`', ..] => true,
+            [b'a' | b's' | b'\\', ..] => {
+                TokenReader::new(self.ast.allocator(), source, self.ast.source_type())
+                    .read(0)
+                    .is_some_and(|token| matches!(token.tag(), TokenTag::As | TokenTag::Satisfies))
+            }
+            _ => false,
+        }
+    }
+
+    fn comparison_head_comments_require_fence(&self, start: u32, child: Expr) -> bool {
+        let target = child.span(self.ast);
+        let gap = Span::new(start, target.start);
+        let comments = self.source_comments_in_range(gap);
+        !comments.is_empty()
+            && (comments.iter().any(|comment| {
+                comment.kind == CommentKind::Line
+                    || self.source_line_breaks(comment.span.start, gap.end) != 0
+            }) || !matches!(
+                self.comment_binding(comments, gap, Some(target)),
+                CommentBinding::Unbound
+            ))
+    }
+
     // Even inline, these heads can follow a completed expression type list.
     fn comparison_rhs_can_follow_type_arguments(
         &self,
@@ -314,12 +345,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 else {
                     return true;
                 };
-                let gap = Span::new(pair.span(self.ast).start, inner.span(self.ast).start);
-                // Releasing a pair can move a line comment between the closing angle and its RHS.
-                if self.source_comments_in_range(gap).iter().any(|comment| {
-                    comment.kind == CommentKind::Line
-                        || self.source_line_breaks(comment.span.start, gap.end) != 0
-                }) {
+                if self.comparison_head_comments_require_fence(pair.span(self.ast).start, inner) {
                     return true;
                 }
                 context.content_mode = mode;
@@ -330,7 +356,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return true;
             }
             if context.is_verbatim() {
-                break self.source_chain_head(data);
+                return self.copied_comparison_rhs_can_follow_type_arguments(expression);
             }
             match self.printed_operand_head_step(data, context) {
                 Ok(ExpressionHeadStep::Operand(child, next)) => {
@@ -338,7 +364,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     context = next;
                 }
                 Ok(ExpressionHeadStep::Verbatim(owner)) => {
-                    break self.source_chain_head(self.ast.expr_data(owner));
+                    return self.copied_comparison_rhs_can_follow_type_arguments(owner);
                 }
                 Ok(ExpressionHeadStep::Leaf) => break data,
                 Err(_) => return true,

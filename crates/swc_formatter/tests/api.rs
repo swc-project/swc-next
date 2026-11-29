@@ -582,6 +582,21 @@ fn comparison_arguments() {
     let output = format_ts_as_needed("send((a < b), c > (// upper bound\nconfig).limit);");
     assert!(output.contains("(a < b),"));
 
+    let output =
+        format_ts_as_needed("send((a < b), c > `a` + suffix /* prettier-ignore */ + extra);");
+    assert!(output.contains("send((a < b),"));
+
+    let output = format_ts_as_needed(
+        "send((a < b), c > /a/.test(name) + suffix /* prettier-ignore */ + extra);",
+    );
+    assert!(output.contains("send((a < b),"));
+
+    let output = format_ts_as_needed("send((a < b), c > (/* prettier-ignore */ threshold));");
+    assert_eq!(
+        output,
+        "send((a < b), c > /* prettier-ignore */ threshold)\n"
+    );
+
     let output = format_ts_as_needed("send((a < b), c > config.limit);");
     assert_eq!(output, "send(a < b, c > config.limit)\n");
 }
