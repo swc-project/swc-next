@@ -2626,10 +2626,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 });
             }
         }
-        // A prefix may have been borrowed into the argument list before its
-        // opener. Include that packet and both source delimiters in the proof.
+        // A borrowed prefix belongs to the argument list. A marker outside it
+        // can share its source line without owning its items or opener.
         let protect_runtime_items = !arguments.is_empty()
-            && self.runtime_list_has_line_directive(Span::new(
+            && self.has_line_directive_in(Span::new(
                 content.start.min(opening),
                 delimiters.end,
             ));
