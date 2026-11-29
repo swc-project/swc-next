@@ -455,7 +455,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             let end = tail.map_or(content.start, |tail| tail.span(ast).end);
             let gap = Span::new(end, content.end);
-            let comments = self.comments.in_range(gap);
+            let comments = self.source_comments_in_range(gap);
             if self.content_mode(comments) == ContentMode::Verbatim {
                 let mut preceding = None;
                 for position in self.suppression_positions(comments, content.end) {
@@ -542,7 +542,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             body_target: _,
         } = parameters;
         if let ParameterSource::PrivateEmpty = source {
-            return self.format_verbatim(node.span(ast), writer);
+            return self.format_remaining_verbatim(node.span(ast), writer);
         }
         let first = first.map(|head| RuntimeParameterEntry::from_head(ast, head));
         let mut first_parameter = if hug.is_some()
@@ -1172,5 +1172,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer,
         )?;
         self.format_parameter_pattern(head.argument, head.mode, writer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use swc_next_ecma_ast::Lang;
+
+    use crate::formatter::assert_output_after_claims_in;
+
+    #[test]
+    fn private_parameter_tails() {
+        let method = "class C { #read(value\n/* prettier-ignore */\n) { return  read(  key  ); } }";
+        assert_output_after_claims_in(method, Lang::Js, "return  read(  key  );");
+
+        let rest = "class C { #read(...args\n/* prettier-ignore */\n) { return  args[  0 ]; } }";
+        assert_output_after_claims_in(rest, Lang::Js, "return  args[  0 ];");
+
+        let empty =
+            "class C { #read(\n/* before */\n/* prettier-ignore */\n) { return  read(  key  ); } }";
+        assert_output_after_claims_in(empty, Lang::Js, "return  read(  key  );");
+
+        let inline = "class C { #read(value = read(  key  ) /* prettier-ignore */) {} }";
+        assert_output_after_claims_in(inline, Lang::Js, "read(  key  )");
     }
 }

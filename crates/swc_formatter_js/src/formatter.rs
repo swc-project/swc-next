@@ -410,7 +410,12 @@ fn with_statement_claims(
 
 #[cfg(test)]
 fn assert_output_after_claims(source: &str, expected: &str) {
-    with_first_statement(source, |base, _| {
+    assert_output_after_claims_in(source, swc_next_ecma_ast::Lang::Ts, expected)
+}
+
+#[cfg(test)]
+fn assert_output_after_claims_in(source: &str, lang: swc_next_ecma_ast::Lang, expected: &str) {
+    with_first_statement_in(source, lang, |base, _| {
         let comments = base.ast.comments();
         for claimed in 0..=comments.len() {
             let mut formatter = Formatter::new(base.ast, base.options, base.allocator);
