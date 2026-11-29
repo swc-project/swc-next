@@ -1954,11 +1954,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Ok(self.format_try_statement(node, writer)?.into())
             }
             StmtData::BlockStatement(block) => {
-                if mode == ContentMode::Verbatim {
-                    self.format_verbatim(block.span(self.ast), writer)?;
-                } else {
-                    self.format_block(block, layout.empty_block, writer)?;
-                }
+                self.format_compound_block(
+                    block,
+                    mode,
+                    None,
+                    StatementBodyLeading::empty(),
+                    layout.empty_block,
+                    writer,
+                )?;
                 Ok(StatementBoundary::SourceEnd {
                     end: block.span(self.ast).end,
                     has_terminator: false,
@@ -2170,22 +2173,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(printed.boundary.with_end(end))
     }
 
-    fn format_block(
-        &mut self,
-        block: BlockStatement,
-        empty: EmptyBlock,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        self.format_compound_block(
-            block,
-            ContentMode::Formatted,
-            None,
-            StatementBodyLeading::empty(),
-            empty,
-            writer,
-        )
-    }
-
     fn format_compound_block(
         &mut self,
         node: BlockStatement,
@@ -2348,7 +2335,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let (opening, empty) = match layout.unwrap_or_else(|| {
             self.prepare_braced_body_layout(content, directives, body, mode, leading)
         }) {
-            BracedBodyLayout::Verbatim => return self.format_verbatim(span, writer),
+            BracedBodyLayout::Verbatim => return self.format_remaining_verbatim(span, writer),
             BracedBodyLayout::Empty(opening) => (opening, true),
             BracedBodyLayout::Nonempty(opening) => (opening, false),
         };

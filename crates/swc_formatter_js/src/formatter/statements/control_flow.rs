@@ -1198,6 +1198,15 @@ mod tests {
     }
 
     #[test]
+    fn protected_loop_bodies() {
+        let source = "for (const key in object) /* prettier-ignore */ { /* inside */ work(  key  ); }";
+        assert_output_after_claims(source, "work(  key  )");
+
+        let source = "for (const entry of list) /* prettier-ignore */ { save(  entry  ); /* tail */ }";
+        assert_output_after_claims(source, "save(  entry  )");
+    }
+
+    #[test]
     fn condition_comment_owners() {
         let source = "if /* ( */ (/* prettier-ignore */ check(  value  ) /* ) */) work();";
         with_statement_claims(source, |f, stmt| {
