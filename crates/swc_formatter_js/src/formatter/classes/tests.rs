@@ -72,3 +72,30 @@ fn superclass_comment_ownership() {
         },
     );
 }
+
+#[test]
+fn computed_member_prefix() {
+    let source = "class Service { public /* prettier-ignore */ readonly [key]: T; }";
+    with_class(source, |f, class| {
+        let member = f.class_body_first_member(class.body(f.ast)).unwrap();
+        let ClassElementData::PropertyDefinition(field) = f.ast.class_element_data(member) else {
+            panic!("expected a field")
+        };
+        let parts = f
+            .source_class_member_prefix_at(
+                ClassMemberPrefixOwner::Field(field),
+                field.span(f.ast).start,
+            )
+            .unwrap()
+            .unwrap();
+        assert!(parts.member.is_source());
+        assert_eq!(
+            parts.opening.unwrap() as usize,
+            source.find("[key]").unwrap()
+        );
+    });
+    assert_output_after_claims(source, "[key]");
+
+    let source = "class Service { public /* [ */ async [key]() {} }";
+    assert_output_after_claims(source, "async");
+}
