@@ -333,7 +333,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let keyword_end = span.start + 3;
         let body_start = body.span(ast).start;
-        let comments = self.comments.in_range(Span::new(keyword_end, body_start));
+        let comments = self.source_comments_in_range(Span::new(keyword_end, body_start));
         let left_span = left.span(ast);
         let right_span = right.span(ast);
         let opening_gap = Span::new(keyword_end, left_span.start);
@@ -766,7 +766,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             span.end
         };
-        let comments = self.source_comments_in_range(Span::new(span.start, end));
+        let comments = comments_in_range(syntax.comments, Span::new(span.start, end));
         for (run, position) in self.suppressed_comment_runs(comments, end) {
             let Some(last) = run.last() else {
                 continue;
@@ -1487,6 +1487,22 @@ mod tests {
 
         let closing = "for (start; ready /* before */; /* last */) work();";
         assert_output_after_claims(closing, "work()");
+    }
+
+    #[test]
+    fn iteration_separator_owners() {
+        let left = "for (const {  key  } /* of */ /* prettier-ignore */ of entries) work();";
+        assert_output_after_claims(left, "const {  key  }");
+
+        let right = "for (const item in keys(  value  ) /* ) */ /* prettier-ignore */) work();";
+        assert_output_after_claims(right, "keys(  value  )");
+
+        let binding = "for /* ( */ (const key /* in */ in entries) work();";
+        assert_output_after_claims(binding, "const key");
+
+        let awaited =
+            "for /* await */ await /* ( */ (const entry /* of */ of /* list */ stream) work();";
+        assert_output_after_claims(awaited, "work()");
     }
 
     #[test]
