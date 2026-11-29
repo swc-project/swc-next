@@ -384,9 +384,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None
         };
         let signature_end = result.map_or(span.end, |annotation| annotation.span(ast).end);
-        let comments = self
-            .comments
-            .in_range(Span::new(signature_end, body_span.start));
+        let comments = self.source_comments_in_range(Span::new(signature_end, body_span.start));
         let previous = if parameter_key_mode == ContentMode::Verbatim
             || (result.is_none() && self.content_mode(comments) == ContentMode::Verbatim)
         {
@@ -884,6 +882,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             constraint,
             layout,
         } = source;
+        let comments = if self.comments.has_claimed_after(signature_end) {
+            self.comments.pending_suffix(comments)
+        } else {
+            comments
+        };
         self.comments.claim(comments)?;
         self.format_comment_run(
             comments,

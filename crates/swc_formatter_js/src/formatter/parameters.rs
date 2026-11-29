@@ -1198,6 +1198,25 @@ mod tests {
     }
 
     #[test]
+    fn method_body_boundaries() {
+        let body =
+            "class C { #read()\n/* prettier-ignore */\n{ return  read(  key  /* inner */); } }";
+        assert_output_after_claims_in(body, Lang::Js, "return  read(  key  ");
+
+        let parameter = "class C { #read(value = read(  key  )) // prettier-ignore\n{} }";
+        assert_output_after_claims_in(parameter, Lang::Js, "read(  key  )");
+
+        let empty = "class C { #\\u0072ead() // prettier-ignore\n{} }";
+        assert_output_after_claims_in(empty, Lang::Js, "#\\u0072ead");
+
+        let ordinary = "class C { read() // prettier-ignore\n{ return  read(  key  ); } }";
+        assert_output_after_claims_in(ordinary, Lang::Js, "return  read(  key  )");
+
+        let typed = "class C { #read(): number // prettier-ignore\n{ return  read(  key  ); } }";
+        assert_output_after_claims_in(typed, Lang::Ts, "return  read(  key  )");
+    }
+
+    #[test]
     fn private_parameter_tails() {
         let method = "class C { #read(value\n/* prettier-ignore */\n) { return  read(  key  ); } }";
         assert_output_after_claims_in(method, Lang::Js, "return  read(  key  );");
