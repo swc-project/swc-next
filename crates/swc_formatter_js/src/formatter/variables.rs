@@ -8,12 +8,15 @@ use swc_next_ecma_ast::{
 
 use super::Formatter;
 use super::bindings::{
-    BindingGroup, BindingInitializerOwner, InitializerLayout, InitializerLeft, PreparedInitializer,
+    BindingGroup, BindingInitializerOwner, InitializerGap, InitializerLayout, InitializerLeft,
+    PreparedInitializer,
 };
 use super::comments::{CommentBinding, ExpressionTail};
 use super::diagnostics::FlatSeparator;
 use super::expressions::arguments::{ArgumentLayout, FollowingItem, Separator};
-use super::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
+use super::expressions::assignment::{
+    AssignmentBoundary, AssignmentRhs, DeferredOperatorTail, OperatorTailDestination,
+};
 use super::expressions::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, ForInitializerGrammar, TailBoundary,
 };
@@ -369,15 +372,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_operator_tail_destination(operator_tail_destination)
             .with_decorated_function_call(decorated_function);
         let rhs = self.assignment_rhs(right, &content);
-        let (left_mode, source) =
-            self.declarator_initializer_source(equals.comments, equals.operator.start);
-        let boundary = self.prepare_initializer_boundary(
-            left.span(ast),
-            &rhs,
-            equals.operator,
-            source,
-            initializer_context,
-        )?;
+        let (left_mode, boundary) =
+            self.variable_initializer_boundary(left.span(ast), &rhs, equals, initializer_context)?;
         let mut rhs_layout = self.ordinary_rhs_layout(&rhs, initializer_context, &boundary);
         if left_mode == ContentMode::Formatted
             && let Some(fixed_layout) =
@@ -417,5 +413,47 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer,
         )
         .map(VariableDeclaratorOutput::initializer)
+    }
+
+    fn variable_initializer_boundary(
+        &self,
+        left: Span,
+        rhs: &AssignmentRhs<'_>,
+        equals: InitializerGap<'ast>,
+        context: ExpressionContext<'ast>,
+    ) -> Result<(ContentMode, AssignmentBoundary<'ast>), FormatError> {
+        let (left_mode, source) =
+            self.declarator_initializer_source(equals.comments, equals.operator.start);
+        let boundary =
+            self.prepare_initializer_boundary(left, rhs, equals.operator, source, context)?;
+        Ok((left_mode, boundary))
+    }
+
+    pub(super) fn variable_initializer_mode(
+        &self,
+        declarator: VariableDeclarator,
+        value: Expr,
+        item_mode: ContentMode,
+    ) -> Option<ContentMode> {
+        let ast = self.ast;
+        if item_mode == ContentMode::Verbatim
+            || self.source_content_mode(declarator.span(ast)) == ContentMode::Formatted
+        {
+            return Some(item_mode);
+        }
+        if declarator.type_annotation(ast).is_some() || declarator.definite(ast) {
+            return None;
+        }
+        let left = declarator.id(ast).span(ast);
+        let equals = self.initializer_gap(Span::new(left.end, value.span(ast).start))?;
+        let content = self.expression_content(value);
+        let rhs = self.assignment_rhs(value, &content);
+        let context = self.variable_initializer_context(
+            value,
+            VariableContext::Statement(TailBoundary::Adjacent),
+        );
+        self.variable_initializer_boundary(left, &rhs, equals, context)
+            .ok()
+            .map(|(_, boundary)| boundary.mode)
     }
 }

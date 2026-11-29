@@ -12,7 +12,7 @@ use swc_next_ecma_ast::{
 use super::super::{ExpressionOrType, StatementItem};
 use super::StatementGap;
 use crate::formatter::Formatter;
-use crate::formatter::suppression::ContentMode;
+use crate::formatter::suppression::{ContentMode, ListPredecessor};
 
 /// A bare shift count can leave a type parameter list open across several statements.
 #[derive(Default)]
@@ -58,20 +58,22 @@ fn following_type_parameter(
     let StatementItem::Statement(statement) = statement else {
         return Ends;
     };
-    // A locally ignored initializer can keep a source pair that normal printing releases.
-    // Only discharge a possible closing angle when the operand's mode is known.
-    let mode = (mode == ContentMode::Verbatim
-        || !formatter.has_suppression
-        || formatter.source_content_mode(statement.span(ast)) == ContentMode::Formatted)
-        .then_some(mode);
     match ast.stmt_data(statement) {
         StmtData::ExpressionStatement(node) => {
+            let mode = (mode == ContentMode::Verbatim
+                || formatter.source_content_mode(statement.span(ast)) == ContentMode::Formatted)
+                .then_some(mode);
             expression_lookahead(formatter, node.expression(ast), mode)
         }
         StmtData::Declaration(decl) => match ast.decl_data(decl) {
             DeclData::VariableDeclaration(decl) => {
-                for id in decl.declarators(ast).iter() {
-                    let binding = ast.get_node_in_sub_range(id);
+                let mut items = decl
+                    .declarators(ast)
+                    .iter()
+                    .map(|id| ast.get_node_in_sub_range(id))
+                    .peekable();
+                let mut previous = ListPredecessor::Opening(decl.span(ast).start);
+                while let Some(binding) = items.next() {
                     if !matches!(
                         ast.binding_pattern_data(binding.id(ast)),
                         BindingPatternData::BindingIdentifier(_)
@@ -79,11 +81,24 @@ fn following_type_parameter(
                         return Ends;
                     }
                     if let Some(init) = binding.init(ast) {
+                        let span = binding.span(ast);
+                        let mode = if mode == ContentMode::Verbatim || !formatter.has_suppression {
+                            Some(mode)
+                        } else {
+                            let item = formatter.list_item_mode(
+                                span,
+                                previous,
+                                items.peek().map(|item| item.span(ast)),
+                                span.end,
+                            );
+                            formatter.variable_initializer_mode(binding, init, item)
+                        };
                         let result = expression_lookahead(formatter, init, mode);
                         if result != Continues {
                             return result;
                         }
                     }
+                    previous = ListPredecessor::Item(binding.span(ast));
                 }
                 Continues
             }
@@ -99,10 +114,16 @@ fn following_type_parameter(
 fn expression_lookahead(
     formatter: &Formatter<'_, '_>,
     mut expr: Expr,
-    mode: Option<ContentMode>,
+    mut mode: Option<ContentMode>,
 ) -> TypeParameterLookahead {
     use TypeParameterLookahead::*;
     let ast = formatter.ast;
+    // A copied root copies all descendants. A formatted root can contain a
+    // separately protected operand whose own source parentheses survive.
+    let nested_mode = mode.filter(|mode| {
+        *mode == ContentMode::Verbatim
+            || formatter.source_content_mode(expr.span(ast)) == ContentMode::Formatted
+    });
     let mut tail = Continues;
     let mut may_have_angle = true;
     loop {
@@ -187,7 +208,8 @@ fn expression_lookahead(
             | ExprData::NullLiteral(_)
             | ExprData::TsInstantiationExpression(_) => return tail,
             _ => return Ends,
-        }
+        };
+        mode = nested_mode;
     }
 }
 
