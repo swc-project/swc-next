@@ -11,8 +11,8 @@ use super::{
     PrintedStatement, StatementPunctuation,
 };
 use crate::formatter::comments::{
-    CommentBinding, CommentCursor, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
-    PreparedCommentAdjacency,
+    CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
+    PreparedCommentAdjacency, comments_in_range,
 };
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
@@ -85,7 +85,7 @@ struct HeaderToken {
 }
 
 struct HeaderSyntax<'ast> {
-    comments: CommentCursor<'ast>,
+    comments: &'ast [Comment],
     keyword_end: u32,
     closing: Span,
     tokens: [Option<HeaderToken>; 4],
@@ -222,10 +222,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 );
             }
         }
-        let comments =
-            CommentCursor::new(self.comments.in_range(Span::new(keyword_end, body_start)));
+        let comments = self.source_comments_in_range(Span::new(keyword_end, body_start));
         let token = |span: Span, text: &'static str| {
-            self.find_token(span, comments.in_range(span), text)
+            self.find_token(span, comments_in_range(comments, span), text)
                 .map(|start| HeaderToken {
                     span: Span::new(start, start + 1),
                     text,
@@ -334,12 +333,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let keyword_end = span.start + 3;
         let body_start = body.span(ast).start;
-        let comments =
-            CommentCursor::new(self.comments.in_range(Span::new(keyword_end, body_start)));
+        let comments = self.comments.in_range(Span::new(keyword_end, body_start));
         let left_span = left.span(ast);
         let right_span = right.span(ast);
         let opening_gap = Span::new(keyword_end, left_span.start);
-        let opening_comments = comments.in_range(opening_gap);
+        let opening_comments = comments_in_range(comments, opening_gap);
         let opening_start = self
             .find_token(opening_gap, opening_comments, "(")
             .ok_or_else(|| self.unsupported("iteration opening boundary", left))?;
@@ -353,7 +351,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let operator_gap = Span::new(left_span.end, right_span.start);
         let operator_text = if of { "of" } else { "in" };
         let operator_start = self
-            .find_token(operator_gap, comments.in_range(operator_gap), operator_text)
+            .find_token(
+                operator_gap,
+                comments_in_range(comments, operator_gap),
+                operator_text,
+            )
             .ok_or_else(|| self.unsupported("iteration operator boundary", left))?;
         let operator = HeaderToken {
             span: Span::new(operator_start, operator_start + 2),
@@ -364,7 +366,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let closing_gap = Span::new(right_span.end, body_start);
         let closing_start = self
-            .find_token(closing_gap, comments.in_range(closing_gap), ")")
+            .find_token(closing_gap, comments_in_range(comments, closing_gap), ")")
             .ok_or_else(|| self.unsupported("iteration closing boundary", right))?;
         let closing = Span::new(closing_start, closing_start + 1);
         let await_token = if awaited {
@@ -699,7 +701,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .peekable();
         let token_start = syntax_tokens.peek().map_or(0, |(index, _)| *index);
         let mut token_end = token_start;
-        let comments = syntax.comments.in_range(Span::new(owner_start, span.end));
+        let comments = comments_in_range(syntax.comments, Span::new(owner_start, span.end));
         let mut remaining = comments;
         while let Some((index, token)) = syntax_tokens.next() {
             let next = syntax_tokens.peek();
@@ -997,7 +999,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     ..
                 } => {
                     let boundary = self.prepare_comment_boundary(leading, start, closing.start);
-                    self.format_comment_boundary_after(&boundary, adjacency, writer)?;
+                    self.format_comment_boundary_after(
+                        &boundary.pending(&self.comments),
+                        adjacency,
+                        writer,
+                    )?;
                     Ok(boundary.gap())
                 }
             }
@@ -1059,8 +1065,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         });
         if let Some(comments) = final_tail {
             self.format_expression_tail(pending, writer)?;
-            self.comments.claim(comments)?;
-            self.format_inline_trailing_comments(comments, writer)?;
+            let pending = self.comments.claim_pending(comments)?;
+            self.format_inline_trailing_comments(pending, writer)?;
             for prepared in header.tokens[gap.tokens.start..gap.tokens.end]
                 .iter()
                 .flatten()
@@ -1185,19 +1191,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 before
             };
-            let canonical = if token.ends_node && !before.is_empty() {
-                self.prepare_delimited_trailing_run(before, start, token.span.start, true, None)
-                    .filter(|run| run.len() == before.len())
-            } else {
-                None
-            };
-            let riding = canonical.is_some();
-            if let Some(run) = canonical {
-                self.claim_prepared_trailing_run(run, writer)?;
+            let riding = token.ends_node
+                && !before.is_empty()
+                && self
+                    .prepare_delimited_trailing_run(before, start, token.span.start, true, None)
+                    .is_some_and(|run| run.len() == before.len());
+            if riding {
+                let pending = self.comments.claim_pending(before)?;
+                self.format_inline_trailing_comments(pending, writer)?;
             } else if let Some(flat) = token.empty_slot {
-                self.comments.claim(before)?;
+                let pending = self.comments.claim_pending(before)?;
                 self.format_comment_run_after(
-                    before,
+                    pending,
                     CommentRunLayout::SourceAfter(start),
                     adjacency,
                     writer,
@@ -1215,7 +1220,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else if matches!(token.text, "(" | "await") && !before.is_empty() {
                 self.format_control_header_gap(before, start, token.span.start, writer)?;
             } else if token.space || token.text == "(" {
-                self.comments.claim(before)?;
+                let pending = self.comments.claim_pending(before)?;
                 let constraint = match following.filter(|_| before.is_empty()) {
                     Some(gap) => gap,
                     None => {
@@ -1227,13 +1232,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 constraint.write(writer, FlatSeparator::Space, Writer::space);
                 self.format_comment_run(
-                    before,
+                    pending,
                     CommentRunLayout::FlatLeading(token.span.start),
                     writer,
                 )?;
             } else {
-                self.comments.claim(before)?;
-                self.format_comment_run(before, CommentRunLayout::SourceAfter(start), writer)?;
+                let pending = self.comments.claim_pending(before)?;
+                self.format_comment_run(pending, CommentRunLayout::SourceAfter(start), writer)?;
                 let constraint = match following.filter(|_| before.is_empty()) {
                     Some(gap) => gap,
                     None => self
@@ -1257,8 +1262,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 token.span.end
             };
-            let boundary = self.prepare_comment_boundary(trailing, source_end, gap.span.end);
-            self.format_comment_boundary_after(&boundary, operator_adjacency, writer)?;
+            if !trailing.is_empty() {
+                let boundary = self.prepare_comment_boundary(trailing, source_end, gap.span.end);
+                self.format_comment_boundary_after(
+                    &boundary.pending(&self.comments),
+                    operator_adjacency,
+                    writer,
+                )?;
+            }
             start = trailing
                 .last()
                 .map_or(token.span.end, |comment| comment.span.end);
@@ -1343,7 +1354,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         operator_tail_destination: OperatorTailDestination,
         writer: &mut Writer<'ast>,
     ) -> Result<HeaderItemTail<'ast>, FormatError> {
-        self.comments.claim(head.comments)?;
+        let head = NodeHead {
+            comments: self.comments.claim_pending(head.comments)?,
+            ..head
+        };
         if mode == ContentMode::Verbatim {
             self.format_comment_run(head.comments, head.layout, writer)?;
             self.format_verbatim(node.span, writer)?;
@@ -1454,6 +1468,25 @@ mod tests {
             "for (start(  key  ) /* prettier-ignore */; ready; step()) work();",
             "start(  key  )",
         );
+    }
+
+    #[test]
+    fn classic_separator_owners() {
+        let first = "for (seed(  key  ) /* ; */ /* prettier-ignore */; ready; step()) work();";
+        assert_output_after_claims(first, "seed(  key  )");
+
+        let second = "for (; check(  key  ) /* ; */ /* prettier-ignore */; step()) work();";
+        assert_output_after_claims(second, "check(  key  )");
+
+        let last = "for (; ready; next(  key  ) /* ) */ /* prettier-ignore */) work();";
+        assert_output_after_claims(last, "next(  key  )");
+
+        let empty =
+            "for /* ( */ (/* init */ start /* tail */; /* vacant */ ; /* update */ step) work();";
+        assert_output_after_claims(empty, "work()");
+
+        let closing = "for (start; ready /* before */; /* last */) work();";
+        assert_output_after_claims(closing, "work()");
     }
 
     #[test]
