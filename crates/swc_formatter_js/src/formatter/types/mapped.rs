@@ -471,7 +471,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         key: Option<Span>,
         right: &mut PreparedType,
     ) -> Result<MappedBoundary<'ast>, FormatError> {
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let text = separator.text();
         let Some(start) = self.find_token(gap, comments, text) else {
             return Err(FormatError::unsupported("mapped type boundary", None, gap));
@@ -512,8 +512,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         } else {
             MappedBoundaryLayout::Formatted {
-                before: self.prepare_comment_boundary(before, gap.start, operator.start),
-                after: self.prepare_comment_boundary(after, operator.end, gap.end),
+                before: self.prepare_comment_boundary(
+                    self.comments.pending_suffix(before),
+                    gap.start,
+                    operator.start,
+                ),
+                after: self.prepare_comment_boundary(
+                    self.comments.pending_suffix(after),
+                    operator.end,
+                    gap.end,
+                ),
             }
         };
         Ok(MappedBoundary { left_mode, layout })
@@ -977,7 +985,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::Span;
-    use crate::formatter::with_first_statement;
+    use crate::formatter::{assert_type_output_after_claims, with_first_statement};
+
+    #[test]
+    fn mapped_key_ownership() {
+        assert_type_output_after_claims(
+            "value as { [K in /* prettier-ignore */ N . Keys]: V };",
+            "N . Keys",
+        );
+        assert_type_output_after_claims(
+            "value as { [K in Keys as /* prettier-ignore */ N . Alias]: V };",
+            "N . Alias",
+        );
+        assert_type_output_after_claims(
+            "value as { [K /* in */ in N . Keys as N . Alias]: V };",
+            "N.Keys as N.Alias",
+        );
+    }
 
     #[test]
     fn mapped_delimiters() {
