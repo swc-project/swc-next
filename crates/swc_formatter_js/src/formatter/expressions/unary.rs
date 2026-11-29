@@ -15,7 +15,7 @@ use super::{
 };
 use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
 use crate::formatter::diagnostics::FlatSeparator;
-use crate::formatter::suppression::ContentMode;
+use crate::formatter::suppression::{CommentDirective, ContentMode, LintLineDirective};
 use crate::{FormatError, document::Writer};
 
 struct UnaryOperandTail<'ast> {
@@ -35,6 +35,7 @@ struct UnaryOperandSource<'ast> {
     leading: &'ast [Comment],
     trailing: &'ast [Comment],
     comment_edges: Span,
+    preserve_numeric_operand_lines: bool,
 }
 
 impl UnaryOperandSource<'_> {
@@ -105,6 +106,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(None);
         }
         let source = self.prepare_unary_operand_source(unary);
+        if source.preserve_numeric_operand_lines {
+            return Ok(None);
+        }
         let head = self.prepare_unary_operand_head(&source)?;
         let prepared = self.prepare_unary_operand_frame(unary, context, source, head);
         Ok(Some(self.allocator.alloc(prepared)))
@@ -177,13 +181,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             span.start + operator.as_str().len() as u32,
             argument_span.start,
         ));
+        let trailing = self.source_comments_in_range(Span::new(argument_span.end, span.end));
+        let preserve_numeric_operand_lines = self.has_lint_line_directives()
+            && matches!(operator, UnaryOperator::Positive | UnaryOperator::Negate)
+            && matches!(content.data, ExprData::NumericLiteral(_))
+            && self.numeric_operand_has_lint_boundary(
+                source_argument.span(self.ast),
+                argument_span.start,
+                leading,
+                trailing,
+            );
         let mode = self.content_mode(leading);
         let context = self.with_head_scope(
             ExpressionContext::at(ExpressionPosition::UnaryArgument(operator))
                 .with_content_mode(mode),
             &content,
         );
-        let trailing = self.source_comments_in_range(Span::new(argument_span.end, span.end));
         let leading_end = match content.parentheses.map(|removed| removed.source) {
             Some(boundary)
                 if mode == ContentMode::Verbatim
@@ -223,7 +236,39 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             leading,
             trailing,
             comment_edges,
+            preserve_numeric_operand_lines,
         }
+    }
+
+    fn numeric_operand_has_lint_boundary(
+        &self,
+        operand: Span,
+        body_start: u32,
+        leading: &[Comment],
+        trailing: &[Comment],
+    ) -> bool {
+        leading.iter().any(|&comment| {
+            let start = comment.span.end;
+            let target = if start <= operand.start {
+                operand.start
+            } else {
+                body_start
+            };
+            match self.comment_directive(comment) {
+                Some(CommentDirective::LintLine(LintLineDirective::NextLine)) => {
+                    self.source_line_breaks(start, target) == 1
+                }
+                Some(CommentDirective::LintLine(LintLineDirective::SameLine)) => {
+                    self.has_line_directive_in(comment.span)
+                        && self.source_line_breaks(start, target) == 0
+                }
+                _ => false,
+            }
+        }) || trailing.iter().any(|comment| {
+            comment.span.end < operand.end
+                && self.is_next_line_directive(comment.span)
+                && self.source_line_breaks(comment.span.end, operand.end - 1) == 1
+        })
     }
 
     fn prepare_unary_operand_frame(
@@ -338,21 +383,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let operator = unary.operator(self.ast);
-        writer.text(operator.as_str());
         let word_operator = matches!(
             operator,
             UnaryOperator::Typeof | UnaryOperator::Void | UnaryOperator::Delete
         );
-        if word_operator {
-            writer.space();
-        }
+        let write_operator = |writer: &mut Writer<'ast>| {
+            writer.text(operator.as_str());
+            if word_operator {
+                writer.space();
+            }
+        };
         if let Some(prepared) =
             prepared_cache.filter(|prepared| prepared.matches_owner(unary, context))
         {
+            write_operator(writer);
             return self.format_prepared_unary_operand(prepared, writer);
         }
         let mut source = self.prepare_unary_operand_source(unary);
         let span = unary.span(self.ast);
+        if source.preserve_numeric_operand_lines {
+            // A directive can also target the number's real delimiters.
+            self.format_remaining_verbatim(span, writer)?;
+            return Ok(ExpressionOutput::closed(None));
+        }
+        write_operator(writer);
         let diagnostic_sensitive = self.diagnostic_range_is_sensitive(span);
         if diagnostic_sensitive
             && let Some(enclosure) =
