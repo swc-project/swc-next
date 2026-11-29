@@ -263,7 +263,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             argument
         });
         let protect_runtime_items =
-            first.is_some() && self.runtime_list_has_line_directive(source.array.span(self.ast));
+            first.is_some() && self.has_line_directive_in(source.array.span(self.ast));
         let opening = first
             .filter(|_| protect_runtime_items)
             .and_then(|argument| {
