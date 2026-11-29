@@ -2017,11 +2017,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let argument: Argument = ast.get_node_in_sub_range(id);
                 argument.span(ast).end
             });
-            let last = match ast.argument_data(last) {
-                ArgumentData::Expr(expression) => self.terminal_argument_content_span(expression),
-                ArgumentData::SpreadElement(_) => last.span(ast),
-            };
-            Some((last, head_start))
+            Some((self.terminal_argument_content_span(last), head_start))
         });
         let mut list = SourceArguments {
             arguments,
@@ -3074,6 +3070,17 @@ mod tests {
                 f.terminal_close_constraint(list.closing, end),
                 LineConstraint::Unconstrained
             ));
+        });
+    }
+
+    #[test]
+    fn terminal_argument_diagnostic_head() {
+        let source = "run<T>((// @ts-ignore\nvalue));";
+        with_call_claims(source, |f, call| {
+            let item = f
+                .ast
+                .get_node_in_sub_range(call.arguments(f.ast).first().unwrap());
+            assert_eq!(f.source(f.terminal_argument_content_span(item)), "value");
         });
     }
 

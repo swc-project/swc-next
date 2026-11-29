@@ -1,8 +1,8 @@
 //! Source delimiter ownership and semantic boundaries.
 
 use swc_next_ecma_ast::{
-    Comment, CommentKind, Expr, ExprData, GetSpan, NodeId, NodeKindData, ParenthesizedExpression,
-    Span, UnaryExpression,
+    Argument, ArgumentData, Comment, CommentKind, Expr, ExprData, GetSpan, NodeId, NodeKindData,
+    ParenthesizedExpression, Span, UnaryExpression,
 };
 
 use super::{
@@ -5987,8 +5987,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     /// A released diagnostic packet no longer belongs to the final list value.
-    pub(super) fn terminal_argument_content_span(&self, expression: Expr) -> Span {
-        let source = expression.span(self.ast);
+    pub(super) fn terminal_argument_content_span(&self, argument: Argument) -> Span {
+        let source = argument.span(self.ast);
+        let ArgumentData::Expr(expression) = self.ast.argument_data(argument) else {
+            return source;
+        };
         let content = self.expression_content(expression);
         let Some(removed) = content.parentheses else {
             return source;
@@ -5998,7 +6001,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         if removed.tail.is_none()
             && frontier
-                .split(self.comments.in_range(source))
+                .split(self.source_comments_in_range(source))
                 .is_some_and(|(prefix, _)| prefix.is_empty())
         {
             content.expression.span(self.ast)
