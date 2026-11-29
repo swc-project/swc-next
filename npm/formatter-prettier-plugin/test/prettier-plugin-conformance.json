@@ -10551,6 +10551,17 @@
         "prettierNative": "target = // before\r\n// after\r\n  other;\r\n"
       }
     ],
+    "js/expressions/binary/bitwise-statement.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "first | second | third\n",
+        "prettierNative": ";first | second | third\n"
+      }
+    ],
     "js/expressions/binary/diagnostic-boundary.js": [
       {
         "options": {

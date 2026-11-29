@@ -2039,7 +2039,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if parentheses.movable
                     && !context.preserves_union_head(parentheses.child.node, self.ast) =>
             {
-                let comments = parentheses.leading_comments;
+                let comments = self.comments.pending_suffix(parentheses.leading_comments);
                 self.extend_type_head_packet(pending, comments, parentheses.child_span.start);
                 pending.leading = self.type_movable_head(parentheses.child, context);
                 self.format_movable_type_head(parentheses.child, pending, context, writer)
@@ -2268,7 +2268,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     (
                         parentheses.child,
-                        parentheses.leading_comments,
+                        self.comments.pending_suffix(parentheses.leading_comments),
                         parentheses.child_span.start,
                     )
                 }

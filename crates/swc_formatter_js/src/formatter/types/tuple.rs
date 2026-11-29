@@ -221,10 +221,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let gap = Span::new(node.span(ast).start + 3, child.span(ast).start);
         let prefix = self.prepare_type_prefix(gap);
         let mut child = self.prepare_tuple_element(child);
-        if prefix.mode == ContentMode::Verbatim
-            && let PreparedTupleElement::Type(node) = &mut child
-        {
-            self.select_type_head_comments(node, self.comments.in_range(gap), gap.end);
+        if let PreparedTupleElement::Type(node) = &mut child {
+            prefix.select_operand(self, node);
         }
         writer.text("...");
         match child {
@@ -236,7 +234,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             ),
             PreparedTupleElement::Named(node) => {
-                let mode = prefix.mode;
+                let mode = prefix.mode();
                 self.format_type_prefix(prefix, FlatSeparator::Empty, writer)?;
                 self.format_named_tuple_member_body(node, mode, writer)
             }

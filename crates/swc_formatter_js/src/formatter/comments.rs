@@ -909,6 +909,15 @@ impl<'ast> CommentCursor<'ast> {
         self.remaining.first().copied()
     }
 
+    /// The still-unclaimed suffix of a packet selected from the full source.
+    pub(super) fn pending_suffix(&self, source: &'ast [Comment]) -> &'ast [Comment] {
+        let Some(first) = self.remaining.first() else {
+            return &[];
+        };
+        let claimed = source.partition_point(|comment| comment.span.start < first.span.start);
+        &source[claimed..]
+    }
+
     pub(super) fn between(&self, span: Span) -> Result<&'ast [Comment], FormatError> {
         if let Some(comment) = self.first()
             && comment.span.start < span.start

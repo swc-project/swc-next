@@ -11,7 +11,7 @@ first | second | third;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-;first | second | third
+first | second | third
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}

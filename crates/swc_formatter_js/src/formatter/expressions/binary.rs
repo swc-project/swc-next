@@ -200,6 +200,21 @@ impl BinaryHead {
             opening: context.body_opening,
         }
     }
+
+    fn operand_context<'ast>(self, entry: ChainParent) -> ExpressionContext<'ast> {
+        let mut context = ExpressionContext::at(ExpressionPosition::BinaryOperand {
+            operator: entry.binary.operator,
+            side: OperandSide::Left,
+        })
+        .with_expression_start(self.expression_start)
+        .with_content_mode(entry.left_mode());
+        context.expression_head = self.expression_head;
+        context.head_comments = HeadComments::Claimed;
+        context.protected_head_start = self.protected_head_start;
+        context.head_scope = self.head_scope;
+        context.body_opening = self.opening;
+        context
+    }
 }
 
 struct PreparedRightStep {
@@ -521,34 +536,77 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         .then_some(child)
     }
 
-    fn binary_chain(&self, first: BinaryLike) -> Result<BinaryChain, FormatError> {
-        let head = first.left;
+    /// Both statement lookahead and printing stop at the same emitted left operand.
+    fn binary_chain_head(
+        &self,
+        first: BinaryLike,
+        mut visit_parent: impl FnMut(ChainParent),
+    ) -> Result<ChainParent, FormatError> {
         let mut first = self.prepare_binary_entry(first, first.left.span(self.ast).end)?;
-        let mut ancestors = Vec::new();
         while first.left_mode() != ContentMode::Verbatim {
-            let content = self.expression_content(first.binary.left);
-            if has_bound_source_head(&content) {
-                break;
-            }
-            let Some(left) = self.flattenable_binary_left(
-                first.binary.operator,
-                first.binary.left,
-                content.data,
-            ) else {
+            let operand = first.binary.left;
+            let (data, inner_end) = match self.ast.expr_data(operand) {
+                ExprData::ParenthesizedExpression(pair) => {
+                    let content =
+                        self.parenthesized_content_for_position(pair, ExpressionPosition::Nested);
+                    if has_bound_source_head(&content) {
+                        break;
+                    }
+                    (
+                        content.data,
+                        content.parentheses.map(|pair| pair.source.inner.end),
+                    )
+                }
+                data => (data, None),
+            };
+            let Some(left) = self.flattenable_binary_left(first.binary.operator, operand, data)
+            else {
                 break;
             };
-            first.left_content_end = content.parentheses.map_or_else(
-                || first.binary.left.span(self.ast).end,
-                |removed| removed.source.inner.end,
-            );
-            ancestors.push(first);
+            if let Some(end) = inner_end {
+                first.left_content_end = end;
+            }
+            visit_parent(first);
             first = self.prepare_binary_entry(left, left.left.span(self.ast).end)?;
         }
+        Ok(first)
+    }
+
+    fn binary_chain(&self, binary: BinaryLike) -> Result<BinaryChain, FormatError> {
+        let mut ancestors = Vec::new();
+        let first = self.binary_chain_head(binary, |entry| ancestors.push(entry))?;
         Ok(BinaryChain {
-            head,
+            head: binary.left,
             first,
             ancestors,
         })
+    }
+
+    pub(super) fn binary_statement_head_operand(
+        &self,
+        binary: BinaryLike,
+        context: ExpressionContext<'ast>,
+    ) -> Result<(Expr, ExpressionContext<'ast>), FormatError> {
+        let first = self.binary_chain_head(binary, |_| {})?;
+        Ok(self.binary_head_operand(first, &context))
+    }
+
+    fn binary_head_operand(
+        &self,
+        first: ChainParent,
+        context: &ExpressionContext<'ast>,
+    ) -> (Expr, ExpressionContext<'ast>) {
+        let context = BinaryHead::from_context(context).operand_context(first);
+        let left = first.binary.left;
+        // A copied operand can release a source pair before emitting its raw child.
+        let expression = if context.is_verbatim() {
+            self.source_parentheses_head_content(self.ast.expr_data(left), context)
+                .ignored
+                .map_or(left, |owner| owner.expression)
+        } else {
+            left
+        };
+        (expression, context)
     }
 
     fn prepare_binary_right_step(
@@ -662,30 +720,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn format_binary_head_comments(
         &mut self,
-        expression: Expr,
+        source_head: Expr,
         entry: ChainParent,
         owner: &mut OperandOwner,
         mut context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<BinaryHead, FormatError> {
-        let start = expression.span(self.ast).start;
-        let operand = expression;
+        let start = source_head.span(self.ast).start;
+        let operand = owner.expression;
         let end = if entry.left_mode() == ContentMode::Verbatim {
-            entry.binary.left.span(self.ast).start
-        } else if owner.expression == expression {
-            let prepared = owner.prepare(self);
-            self.binary_head_start(expression, &prepared.content)?
+            operand.span(self.ast).start
         } else {
-            self.binary_head_start(expression, &self.expression_content(expression))?
+            self.binary_head_start(operand, &owner.prepare(self).content)?
         };
         let gap = Span::new(start, end);
         let source_comments = self.source_comments_in_range(gap);
         let binding = if source_comments.is_empty() {
             CommentBinding::Unbound
         } else {
-            let expression = owner.expression;
             let prepared = owner.prepare(self);
-            let binding = self.expression_head_binding(source_comments, expression);
+            let binding = self.expression_head_binding(source_comments, operand);
             prepared
                 .content
                 .parentheses
@@ -696,10 +750,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && entry.left_mode() == ContentMode::Formatted
             && context.parentheses_owner == super::ParenthesesOwner::Expression
         {
-            let expression = owner.expression;
             let prepared = owner.prepare(self);
             prepared.enclosure = self.generated_enclosure_owner(
-                expression,
+                operand,
                 prepared.content.data,
                 source_comments,
                 end,
@@ -724,6 +777,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && context.expression_start.needs_asi_guard()
             && !comments.is_empty()
         {
+            let (operand, operand_context) = self.binary_head_operand(entry, &context);
             self.format_expression_head(
                 operand,
                 NodeHead {
@@ -733,7 +787,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     gap_end: None,
                 },
                 binding,
-                context,
+                operand_context,
                 None,
                 writer,
             )?
@@ -1028,17 +1082,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ))
                 .is_empty();
         writer.group(false, |writer| {
-            let mut context = ExpressionContext::at(ExpressionPosition::BinaryOperand {
-                operator: first.operator,
-                side: OperandSide::Left,
-            })
-            .with_expression_start(head.expression_start)
-            .with_content_mode(entry.left_mode());
-            context.expression_head = head.expression_head;
-            context.head_comments = HeadComments::Claimed;
-            context.protected_head_start = head.protected_head_start;
-            context.head_scope = head.head_scope;
-            context.body_opening = head.opening;
+            let mut context = head.operand_context(entry);
             if jsx {
                 if context.expression_start.needs_statement_guard() {
                     context.expression_start.write_statement_guard(writer);
@@ -1791,5 +1835,96 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         Ok(mode)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ExpressionContext, ExpressionPosition, Formatter, Writer};
+    use crate::Semicolons;
+    use crate::formatter::expressions::StringStatement;
+    use crate::formatter::with_first_expression;
+
+    fn assert_statement_head(source: &str, guard: bool, expected: &str) {
+        with_first_expression(source, |formatter, expression| {
+            let context = ExpressionContext::at(ExpressionPosition::Statement(
+                StringStatement::Parenthesized,
+            ));
+            assert_eq!(
+                formatter
+                    .expression_needs_asi_guard(expression, context)
+                    .unwrap(),
+                guard
+            );
+            formatter.comments.claim(formatter.ast.comments()).unwrap();
+            assert_eq!(
+                formatter
+                    .expression_needs_asi_guard(expression, context)
+                    .unwrap(),
+                guard
+            );
+
+            let mut options = formatter.options;
+            options.semicolons = Semicolons::AsNeeded;
+            let mut writer = Writer::new(formatter.allocator);
+            Formatter::new(formatter.ast, options, formatter.allocator)
+                .format_program(&mut writer)
+                .unwrap();
+            assert_eq!(writer.finish().print(options.into()), expected);
+        });
+    }
+
+    #[test]
+    fn binary_statement_heads() {
+        assert_statement_head("first & second & third;", false, "first & second & third\n");
+
+        assert_statement_head(
+            "/*#__PURE__*/ read() | mask | limit;",
+            false,
+            "/*#__PURE__*/ read() | mask | limit\n",
+        );
+
+        assert_statement_head(
+            "/*#__PURE__*/ [slot].at(0) | mask | limit;",
+            true,
+            ";\n/*#__PURE__*/ [slot].at(0) | mask | limit\n",
+        );
+
+        assert_statement_head("x << y << z;", true, ";(x << y) << z\n");
+
+        assert_statement_head("(fn<T>) < limit;", true, ";(fn<T>) < limit\n");
+    }
+
+    #[test]
+    fn ignored_binary_statement_heads() {
+        assert_statement_head(
+            "(value) /* prettier-ignore */ + end;",
+            true,
+            ";(value) /* prettier-ignore */ + end\n",
+        );
+
+        assert_statement_head(
+            "(left + right) /* prettier-ignore */ + end;",
+            false,
+            "left + right /* prettier-ignore */ + end\n",
+        );
+
+        assert_statement_head(
+            "(<T>v + i) /* prettier-ignore */ + end;",
+            true,
+            ";<T>v + i /* prettier-ignore */ + end\n",
+        );
+
+        assert_statement_head(
+            "(++v + i) /* prettier-ignore */ + end;",
+            false,
+            "++v + i /* prettier-ignore */ + end\n",
+        );
+
+        assert_statement_head(
+            "(function(){}.x + i) /* prettier-ignore */ + end;",
+            true,
+            ";(function(){}.x + i) /* prettier-ignore */ + end\n",
+        );
     }
 }
