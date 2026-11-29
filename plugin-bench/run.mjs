@@ -203,7 +203,7 @@ if (mode === "validate") {
 } else if (mode === "bench") {
   const destination = resolve(process.argv[3]);
   const warmProcesses = positiveInteger("SWC_PLUGIN_WARM_PROCESSES", 5);
-  const coldProcesses = positiveInteger("SWC_PLUGIN_COLD_PROCESSES", 7);
+  const coldProcesses = positiveInteger("SWC_PLUGIN_COLD_PROCESSES", 30);
   const rounds = positiveInteger("SWC_PLUGIN_ROUNDS", 24);
   const batch = positiveInteger("SWC_PLUGIN_BATCH", 3);
   mkdirSync(destination, { recursive: true });

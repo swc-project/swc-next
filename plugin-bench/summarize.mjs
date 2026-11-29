@@ -21,7 +21,8 @@ function stats(samples) {
     const index = Math.floor(position);
     return sorted[index] + (position - index) * (sorted[Math.min(index + 1, sorted.length - 1)] - sorted[index]);
   };
-  return { n: sorted.length, p10: quantile(0.1), p50: quantile(0.5), p90: quantile(0.9) };
+  const mean = samples.reduce((sum, value) => sum + value, 0) / samples.length;
+  return { n: sorted.length, mean, p10: quantile(0.1), p50: quantile(0.5), p90: quantile(0.9) };
 }
 
 const summaries = validation.reports.map(({ name, files, bytes, edits }) => {
@@ -45,29 +46,29 @@ const summaries = validation.reports.map(({ name, files, bytes, edits }) => {
   }));
   for (const [engine, result] of Object.entries(measurements)) {
     result.comparison = Object.fromEntries(["total", "stage", "business", "first", "coldCorpus"].filter(key => result[key]).map(key => {
-      const native = measurements.native[key].p50;
-      return [key, { nativeRatio: result[key].p50 / native, nativeDeltaMs: result[key].p50 - native }];
+      const native = measurements.native[key].mean;
+      return [key, { nativeRatio: result[key].mean / native, nativeDeltaMs: result[key].mean - native }];
     }));
   }
   return { name, files, bytes, edits, measurements };
 });
 
 const fixed = value => value.toFixed(3);
-const cell = (stat, factor = 1) => stat ? `${fixed(stat.p50 * factor)} [${fixed(stat.p10 * factor)}–${fixed(stat.p90 * factor)}]` : "—";
+const cell = stat => stat ? `${fixed(stat.mean)}; ${fixed(stat.p50)} [${fixed(stat.p10)}–${fixed(stat.p90)}]` : "—";
 const diff = summary => `${summary.nativeDeltaMs >= 0 ? "+" : ""}${fixed(summary.nativeDeltaMs)} / ${summary.nativeRatio.toFixed(2)}×`;
 const label = { baseline: "No plugin", js: "JS", native: "Native", wasm: "Wasm" };
 const lines = [
   "# SWC Next Transform Plugin Timings", "",
   "## Warm: Plugin Logic, Full Plugin Routine, and End-to-End", "",
-  "Timing cells show `p50 [p10–p90]` in **milliseconds per corpus**. The per-file column divides the corpus p50 by the number of files; it does not report per-file percentiles. Warm plugin and Warm plugin routine use the instrumented build. End-to-end uses the uninstrumented build.", "",
+  "Timing cells show `mean; p50 [p10–p90]` in **milliseconds per corpus**. The per-file column divides the corpus mean by the number of files. Warm plugin and Warm plugin routine use the instrumented build. End-to-end uses the uninstrumented build.", "",
   "Warm plugin measures walking and editing ESTree in JS, or scanning the AST projection and building an edit buffer in Native/Wasm. Warm plugin routine also includes input preparation, transfers across the plugin boundary, and updates to the host AST. Native/Wasm include cache lookups, and Wasm still creates a fresh instance on each pass. Warm timings exclude the first Native library load and Wasm compilation.", "",
   "| Workload | Path | Files / edits | Warm plugin | Warm plugin routine | End-to-end | End-to-end μs/file | End-to-end vs. Native (Δms / ratio) |",
   "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
 ];
 for (const row of summaries) for (const [engine, result] of Object.entries(row.measurements)) {
-  lines.push(`| ${workloads[row.name]} | ${label[engine]} | ${row.files} / ${row.edits[engine] ?? 0} | ${cell(result.business)} | ${cell(result.stage)} | ${cell(result.total)} | ${fixed(result.total.p50 * 1000 / row.files)} | ${diff(result.comparison.total)} |`);
+  lines.push(`| ${workloads[row.name]} | ${label[engine]} | ${row.files} / ${row.edits[engine] ?? 0} | ${cell(result.business)} | ${cell(result.stage)} | ${cell(result.total)} | ${fixed(result.total.mean * 1000 / row.files)} | ${diff(result.comparison.total)} |`);
 }
-lines.push("", "## Warm: Plugin Timings vs. Native", "", "Each cell compares p50 with Native as `Δms per corpus / ratio`.", "", "| Workload | JS Warm plugin | Wasm Warm plugin | JS Warm plugin routine | Wasm Warm plugin routine |", "| --- | ---: | ---: | ---: | ---: |");
+lines.push("", "## Warm: Plugin Timings vs. Native", "", "Each cell compares arithmetic means with Native as `Δms per corpus / ratio`.", "", "| Workload | JS Warm plugin | Wasm Warm plugin | JS Warm plugin routine | Wasm Warm plugin routine |", "| --- | ---: | ---: | ---: | ---: |");
 for (const { name, measurements: { js, wasm } } of summaries) {
   lines.push(`| ${workloads[name]} | ${name === "empty" ? "—" : diff(js.comparison.business)} | ${name === "empty" ? "—" : diff(wasm.comparison.business)} | ${diff(js.comparison.stage)} | ${diff(wasm.comparison.stage)} |`);
 }
@@ -77,10 +78,10 @@ const jsFloor = stats(instrumented.map(clock => clock.p50Ns)).p50;
 const nativeFloor = stats(instrumented.map(clock => clock.emptyBusinessNsPerFile.native.p50Ns)).p50;
 const wasmFloor = stats(instrumented.map(clock => clock.emptyBusinessNsPerFile.wasm.p50Ns)).p50;
 lines.push(`Median measurement floor in instrumented processes: about ${jsFloor.toFixed(0)} ns between consecutive JS clock reads; about ${nativeFloor.toFixed(0)} / ${wasmFloor.toFixed(0)} ns per file for the Native/Wasm empty Warm plugin timings, including minimal ABI and view operations. These values are not subtracted from other results.`);
-lines.push("", "## Cold: First `transformSync` Call and First Corpus Run", "", "Each run starts a new Node process. The first call includes plugin lookup, loading or compilation, instantiation, and execution where applicable. The first-call and corpus columns exclude process startup, binding import, and corpus loading. Binding import and total child-process time are reported separately. The system page cache is not cleared. All timings are in milliseconds.", "",
-  "| Workload | Path | First call | First corpus run | Binding import | Total child-process time |", "| --- | --- | ---: | ---: | ---: | ---: |");
+lines.push("", "## Cold Timings", "", "Cold end-to-end measures the first full corpus pass in a fresh Node process, including plugin lookup, loading or compilation, instantiation, and execution where applicable. The first `transformSync` call is also reported separately. Both exclude process startup, binding import, and corpus loading. The system page cache is not cleared. Timing cells show `mean; p50 [p10–p90]` in milliseconds.", "",
+  "| Workload | Path | Cold end-to-end (corpus) | First call | Binding import | Total child-process time |", "| --- | --- | ---: | ---: | ---: | ---: |");
 for (const row of summaries) for (const [engine, result] of Object.entries(row.measurements)) {
-  lines.push(`| ${workloads[row.name]} | ${label[engine]} | ${cell(result.first)} | ${cell(result.coldCorpus)} | ${cell(result.coldImport)} | ${cell(result.coldProcess)} |`);
+  lines.push(`| ${workloads[row.name]} | ${label[engine]} | ${cell(result.coldCorpus)} | ${cell(result.first)} | ${cell(result.coldImport)} | ${cell(result.coldProcess)} |`);
 }
 lines.push("", "See `plugin-bench/README.md` for timing scope and reproduction steps. `environment.json` records the machine, versions, and sampling settings. `validation-*.json` records edit checks and output hashes. `samples.jsonl` contains all raw samples.", "");
 writeFileSync(join(directory, "summary.json"), JSON.stringify(summaries, null, 2));

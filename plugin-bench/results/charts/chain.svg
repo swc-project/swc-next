@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="640" height="262" viewBox="0 0 640 262" role="img" aria-labelledby="title description">
   <title id="title">Three-plugin chain</title>
-  <desc id="description">Median latency; shorter is better. Each panel has its own linear scale.</desc>
+  <desc id="description">Mean latency; shorter is better. Each panel has its own linear scale.</desc>
   <style>
     text { font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #727b85; dominant-baseline: central; font-variant-numeric: tabular-nums }
     .heading { font-weight: 600 }
@@ -13,51 +13,51 @@
     <text x="104" y="34">0.207</text>
     <text x="66" y="56" text-anchor="end">JS</text>
     <rect x="74" y="48" width="124" height="16" rx="4" fill="#3A86FF"/>
-    <text x="204" y="56">1.047</text>
+    <text x="204" y="56">1.056</text>
     <text x="66" y="78" text-anchor="end">Native</text>
     <rect x="74" y="70" width="72" height="16" rx="4" fill="#2DBD85"/>
-    <text x="152" y="78">0.612</text>
+    <text x="152" y="78">0.611</text>
     <text x="66" y="100" text-anchor="end">Wasm</text>
     <rect x="74" y="92" width="174" height="16" rx="4" fill="#AC72E3"/>
-    <text x="254" y="100">1.475</text>
+    <text x="254" y="100">1.486</text>
   </g>
   <g transform="translate(320 0)">
     <text class="heading" x="8" y="14">Warm plugin routine · ms / corpus</text>
     <text x="66" y="34" text-anchor="end">JS</text>
-    <rect x="74" y="26" width="106" height="16" rx="4" fill="#3A86FF"/>
-    <text x="186" y="34">0.772</text>
+    <rect x="74" y="26" width="109" height="16" rx="4" fill="#3A86FF"/>
+    <text x="189" y="34">0.772</text>
     <text x="66" y="56" text-anchor="end">Native</text>
-    <rect x="74" y="48" width="54" height="16" rx="4" fill="#2DBD85"/>
-    <text x="134" y="56">0.389</text>
+    <rect x="74" y="48" width="55" height="16" rx="4" fill="#2DBD85"/>
+    <text x="135" y="56">0.388</text>
     <text x="66" y="78" text-anchor="end">Wasm</text>
     <rect x="74" y="70" width="174" height="16" rx="4" fill="#AC72E3"/>
-    <text x="254" y="78">1.264</text>
+    <text x="254" y="78">1.238</text>
   </g>
   <g transform="translate(0 138)">
     <text class="heading" x="8" y="14">Warm plugin · ms / corpus</text>
     <text x="66" y="34" text-anchor="end">JS</text>
     <rect x="74" y="26" width="174" height="16" rx="4" fill="#3A86FF"/>
-    <text x="254" y="34">0.282</text>
+    <text x="254" y="34">0.279</text>
     <text x="66" y="56" text-anchor="end">Native</text>
     <rect x="74" y="48" width="21" height="16" rx="4" fill="#2DBD85"/>
-    <text x="101" y="56">0.034</text>
+    <text x="101" y="56">0.033</text>
     <text x="66" y="78" text-anchor="end">Wasm</text>
-    <rect x="74" y="70" width="149" height="16" rx="4" fill="#AC72E3"/>
-    <text x="229" y="78">0.241</text>
+    <rect x="74" y="70" width="148" height="16" rx="4" fill="#AC72E3"/>
+    <text x="228" y="78">0.238</text>
   </g>
   <g transform="translate(320 138)">
-    <text class="heading" x="8" y="14">Cold first transform · ms / call</text>
+    <text class="heading" x="8" y="14">Cold end-to-end · ms / corpus</text>
     <text x="66" y="34" text-anchor="end">No plugin</text>
-    <rect x="74" y="26" width="2" height="16" rx="4" fill="#848D97"/>
-    <text x="82" y="34">0.399</text>
+    <rect x="74" y="26" width="4" height="16" rx="4" fill="#848D97"/>
+    <text x="84" y="34">0.813</text>
     <text x="66" y="56" text-anchor="end">JS</text>
-    <rect x="74" y="48" width="10" height="16" rx="4" fill="#3A86FF"/>
-    <text x="90" y="56">2.184</text>
+    <rect x="74" y="48" width="38" height="16" rx="4" fill="#3A86FF"/>
+    <text x="118" y="56">8.494</text>
     <text x="66" y="78" text-anchor="end">Native</text>
-    <rect x="74" y="70" width="7" height="16" rx="4" fill="#2DBD85"/>
-    <text x="87" y="78">1.388</text>
+    <rect x="74" y="70" width="10" height="16" rx="4" fill="#2DBD85"/>
+    <text x="90" y="78">2.321</text>
     <text x="66" y="100" text-anchor="end">Wasm</text>
     <rect x="74" y="92" width="174" height="16" rx="4" fill="#AC72E3"/>
-    <text x="254" y="100">36.991</text>
+    <text x="254" y="100">38.816</text>
   </g>
 </svg>

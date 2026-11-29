@@ -8,7 +8,7 @@
   "logicalCpuCount": 18,
   "ram": 68719476736,
   "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: aarch64-apple-darwin\nrelease: 1.100.0\nLLVM version: 23.1.5",
-  "git": "0b9474b80c04c8cccef209602d37f8e1e73b876a",
+  "git": "27f1854cce2b21f4e21b371af8f81acf05227f61",
   "gitDirty": true,
   "binaries": [
     {
@@ -89,9 +89,9 @@
     "head": "d19099afeff64ecfb09133c06c1cb18c0d40887e",
     "upstream": "https://github.com/react-boilerplate/react-boilerplate"
   },
-  "date": "2026-11-29T20:00:45.121Z",
+  "date": "2026-11-29T20:11:22.022Z",
   "warmProcesses": 5,
-  "coldProcesses": 7,
+  "coldProcesses": 30,
   "rounds": 24,
   "batch": 3,
   "clocks": [
@@ -110,12 +110,12 @@
       "p90Ns": 42.000000000541604,
       "emptyBusinessNsPerFile": {
         "native": {
-          "p50Ns": 19.166666666666668,
-          "p90Ns": 26.125
+          "p50Ns": 19.125,
+          "p90Ns": 24.375
         },
         "wasm": {
-          "p50Ns": 557.375,
-          "p90Ns": 725.7916666666666
+          "p50Ns": 552.0416666666666,
+          "p90Ns": 623.2916666666666
         }
       }
     },
@@ -127,12 +127,12 @@
       "p90Ns": 42.000000000541604,
       "emptyBusinessNsPerFile": {
         "native": {
-          "p50Ns": 19.041666666666668,
-          "p90Ns": 26.041666666666668
+          "p50Ns": 17.458333333333332,
+          "p90Ns": 22.666666666666668
         },
         "wasm": {
-          "p50Ns": 567.75,
-          "p90Ns": 763.875
+          "p50Ns": 578.0416666666666,
+          "p90Ns": 708.375
         }
       }
     },
@@ -147,12 +147,60 @@
       "kind": "plain",
       "seed": 2,
       "minNs": 0,
-      "p50Ns": 40.999999995960934,
-      "p90Ns": 42.00000000764703
+      "p50Ns": 41.00000000306636,
+      "p90Ns": 42.000000000541604
     },
     {
       "kind": "instrumented",
       "seed": 2,
+      "minNs": 0,
+      "p50Ns": 41.00000000306636,
+      "p90Ns": 42.000000000541604,
+      "emptyBusinessNsPerFile": {
+        "native": {
+          "p50Ns": 19.041666666666668,
+          "p90Ns": 22.583333333333332
+        },
+        "wasm": {
+          "p50Ns": 583.4166666666666,
+          "p90Ns": 645.7916666666666
+        }
+      }
+    },
+    {
+      "kind": "instrumented",
+      "seed": 3,
+      "minNs": 0,
+      "p50Ns": 41.00000000306636,
+      "p90Ns": 42.000000000541604,
+      "emptyBusinessNsPerFile": {
+        "native": {
+          "p50Ns": 19.166666666666668,
+          "p90Ns": 25.916666666666668
+        },
+        "wasm": {
+          "p50Ns": 593.7916666666666,
+          "p90Ns": 708.2916666666666
+        }
+      }
+    },
+    {
+      "kind": "plain",
+      "seed": 3,
+      "minNs": 0,
+      "p50Ns": 41.00000000306636,
+      "p90Ns": 42.000000000541604
+    },
+    {
+      "kind": "plain",
+      "seed": 4,
+      "minNs": 0,
+      "p50Ns": 41.00000000306636,
+      "p90Ns": 42.000000000541604
+    },
+    {
+      "kind": "instrumented",
+      "seed": 4,
       "minNs": 0,
       "p50Ns": 41.00000000306636,
       "p90Ns": 42.000000000541604,
@@ -162,56 +210,8 @@
           "p90Ns": 26
         },
         "wasm": {
-          "p50Ns": 564.2916666666666,
-          "p90Ns": 633.75
-        }
-      }
-    },
-    {
-      "kind": "instrumented",
-      "seed": 3,
-      "minNs": 0,
-      "p50Ns": 41.00000000306636,
-      "p90Ns": 42.000000000541604,
-      "emptyBusinessNsPerFile": {
-        "native": {
-          "p50Ns": 19.166666666666668,
-          "p90Ns": 24.375
-        },
-        "wasm": {
-          "p50Ns": 621.375,
-          "p90Ns": 718.625
-        }
-      }
-    },
-    {
-      "kind": "plain",
-      "seed": 3,
-      "minNs": 0,
-      "p50Ns": 41.00000000306636,
-      "p90Ns": 42.000000000541604
-    },
-    {
-      "kind": "plain",
-      "seed": 4,
-      "minNs": 0,
-      "p50Ns": 41.00000000306636,
-      "p90Ns": 42.000000000541604
-    },
-    {
-      "kind": "instrumented",
-      "seed": 4,
-      "minNs": 0,
-      "p50Ns": 41.00000000306636,
-      "p90Ns": 42.000000000541604,
-      "emptyBusinessNsPerFile": {
-        "native": {
-          "p50Ns": 19.083333333333332,
-          "p90Ns": 22.583333333333332
-        },
-        "wasm": {
-          "p50Ns": 600.75,
-          "p90Ns": 796.8333333333334
+          "p50Ns": 588.4166666666666,
+          "p90Ns": 829.7916666666666
         }
       }
     }

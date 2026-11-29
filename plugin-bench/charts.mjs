@@ -18,7 +18,7 @@ const metrics = {
   total: "Warm end-to-end · ms / corpus",
   stage: "Warm plugin routine · ms / corpus",
   business: "Warm plugin · ms / corpus",
-  first: "Cold first transform · ms / call",
+  coldCorpus: "Cold end-to-end · ms / corpus",
 };
 
 const escape = text => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -31,12 +31,12 @@ export function renderChart({ name, measurements }) {
     const x = index % 2 * 320;
     const y = Math.floor(index / 2) * 138;
     const rows = Object.entries(engines).filter(([engine]) => measurements[engine][key]);
-    const max = Math.max(...rows.map(([engine]) => measurements[engine][key].p50));
+    const max = Math.max(...rows.map(([engine]) => measurements[engine][key].mean));
     return [
       `  <g transform="translate(${x} ${y})">`,
       `    <text class="heading" x="8" y="14">${escape(caption)}</text>`,
       ...rows.flatMap(([engine, { label, color }], row) => {
-        const value = measurements[engine][key].p50;
+        const value = measurements[engine][key].mean;
         const center = 34 + row * 22;
         const width = Math.max(1, Math.round(value / max * 174));
         return [
@@ -51,7 +51,7 @@ export function renderChart({ name, measurements }) {
   return [
     '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="262" viewBox="0 0 640 262" role="img" aria-labelledby="title description">',
     `  <title id="title">${escape(title)}</title>`,
-    '  <desc id="description">Median latency; shorter is better. Each panel has its own linear scale.</desc>',
+    '  <desc id="description">Mean latency; shorter is better. Each panel has its own linear scale.</desc>',
     "  <style>",
     '    text { font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #727b85; dominant-baseline: central; font-variant-numeric: tabular-nums }',
     "    .heading { font-weight: 600 }",
@@ -67,19 +67,19 @@ export function renderResults(summaries, environment, sampleCount) {
   const lines = [
     `Measured ${environment.date.slice(0, 10)} (UTC) on macOS ${environment.macOS ?? environment.os} (${environment.arch}), ${environment.cpus}, ${environment.logicalCpuCount} logical CPUs, ${environment.ram / 1024 ** 3} GiB RAM; Node ${environment.node}, ${environment.rustc.split("\n")[0]}.`,
     "",
-    `${sampleCount.toLocaleString("en-US")} samples. Values are p50; warm columns are milliseconds per corpus, and cold is milliseconds per first call in a new Node process. Lower is better. Each chart panel has its own scale.`,
+    `${sampleCount.toLocaleString("en-US")} samples. Values are arithmetic means in milliseconds per corpus. Cold end-to-end is the first full corpus pass in a fresh Node process; Warm end-to-end measures the same files after warmup. Both exclude process startup, binding import, and input loading. Lower is better. Each chart panel has its own scale.`,
   ];
   for (const { name, files, bytes, measurements } of summaries) {
     lines.push(
       "", `### ${workloads[name]}`, "",
       `**Corpus:** ${files} files, ${bytes.toLocaleString("en-US")} bytes.`, "",
       `![${workloads[name].replaceAll("`", "")} latency chart](results/charts/${name}.svg)`, "",
-      "| Path | Warm plugin | Warm plugin routine | Warm end-to-end | End-to-end vs. Native | Cold first call |",
+      "| Path | Warm plugin | Warm plugin routine | Warm end-to-end | End-to-end vs. Native | Cold end-to-end |",
       "| --- | ---: | ---: | ---: | ---: | ---: |",
     );
     for (const [engine, { label }] of Object.entries(engines)) {
-      const { business, stage, total, first, comparison } = measurements[engine];
-      lines.push(`| ${label} | ${business ? fixed(business.p50) : "—"} | ${stage ? fixed(stage.p50) : "—"} | ${fixed(total.p50)} | ${ratio(comparison.total.nativeRatio)} | ${fixed(first.p50)} |`);
+      const { business, stage, total, coldCorpus, comparison } = measurements[engine];
+      lines.push(`| ${label} | ${business ? fixed(business.mean) : "—"} | ${stage ? fixed(stage.mean) : "—"} | ${fixed(total.mean)} | ${ratio(comparison.total.nativeRatio)} | ${fixed(coldCorpus.mean)} |`);
     }
   }
   return lines.join("\n");
