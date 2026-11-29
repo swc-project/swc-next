@@ -1010,17 +1010,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if expression_span.start < opening || expression_span.end > closing {
             return Err(self.unsupported("JSX expression containment", expression));
         }
-        let leading = self
-            .comments
-            .in_range(Span::new(opening, expression_span.start));
-        let mode = if self.content_mode(leading) == ContentMode::Verbatim
-            || self.trailing_content_mode(Span::new(expression_span.end, closing), true)
-                == ContentMode::Verbatim
-        {
-            ContentMode::Verbatim
-        } else {
-            ContentMode::Formatted
-        };
+        let leading = self.source_comments_in_range(Span::new(opening, expression_span.start));
+        let mode = self.jsx_braced_operand_mode(leading, Span::new(expression_span.end, closing));
         let closing_constraint = self.line_constraint(expression_span.end, closing);
         let mut content = content;
         let (hug, arrow_layout, jsx_callback) = if mode == ContentMode::Formatted {
@@ -1041,12 +1032,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .as_ref()
                 .map_or(expression_span, |content| content.expression.span(ast));
             let hug = self
-                .comments
-                .in_range(Span::new(opening, core_span.start))
+                .source_comments_in_range(Span::new(opening, core_span.start))
                 .is_empty()
                 && self
-                    .comments
-                    .in_range(Span::new(core_span.end, closing))
+                    .source_comments_in_range(Span::new(core_span.end, closing))
                     .is_empty()
                 && self.jsx_expression_hugs(data, role);
             // A source-constrained closing gap belongs to the container alone.
@@ -1078,12 +1067,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
         writer.group(false, |writer| {
             writer.text("{");
-            self.comments.claim(leading)?;
             let first = leading
                 .first()
                 .map_or(expression_span.start, |comment| comment.span.start);
             let opening_constraint = self.line_constraint(opening, first);
-            let inspect_tail = hug && !self.comments.in_range(expression_span).is_empty();
+            let inspect_tail = hug && !self.source_comments_in_range(expression_span).is_empty();
+            let leading = self.comments.pending_suffix(leading);
+            self.comments.claim(leading)?;
             let format_content = |writer: &mut Writer<'ast>| {
                 let head = NodeHead {
                     comments: leading,
@@ -1142,6 +1132,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("}");
             Ok(())
         })
+    }
+
+    fn jsx_braced_operand_mode(&self, leading: &[Comment], trailing: Span) -> ContentMode {
+        if self.content_mode(leading) == ContentMode::Verbatim
+            || self.trailing_content_mode(trailing, true) == ContentMode::Verbatim
+        {
+            ContentMode::Verbatim
+        } else {
+            ContentMode::Formatted
+        }
     }
 
     fn format_jsx_spread_expression(
@@ -1584,6 +1584,8 @@ fn jsx_attribute_lines_match(raw: &str, ending: LineEnding) -> bool {
 mod tests {
     use super::*;
     use crate::formatter::comments::CommentCursor;
+    use crate::formatter::with_first_statement_in;
+    use swc_next_ecma_ast::Lang;
 
     #[test]
     fn jsx_source_comments() {
@@ -1602,5 +1604,42 @@ mod tests {
         assert!(!jsx_has_source_comments(&comments, Span::new(8, 10)));
         assert!(jsx_has_source_comments(&comments, Span::new(10, 14)));
         assert!(!jsx_has_source_comments(&comments, Span::new(4, 7)));
+    }
+    fn check_braced_operand(source: &str, operand: &str) {
+        with_first_statement_in(source, Lang::Tsx, |formatter, _| {
+            let comments = formatter.ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(formatter.ast, formatter.options, formatter.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let mut writer = Writer::new(formatter.allocator);
+                f.format_program(&mut writer).unwrap();
+                let out = writer.finish().print(formatter.options.into());
+                assert!(out.contains(operand));
+                for (i, comment) in comments.iter().enumerate() {
+                    assert_eq!(
+                        out.matches(formatter.source(comment.span)).count(),
+                        usize::from(i >= claimed)
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn expression_comments() {
+        check_braced_operand(
+            "<Item>{/* first */ /* prettier-ignore */ make(  a , b  ) /* last */}</Item>;",
+            "make(  a , b  )",
+        );
+
+        check_braced_operand(
+            "<Item x={/* first */ make(  a , b  ) /* prettier-ignore */}/>;",
+            "make(  a , b  )",
+        );
+
+        check_braced_operand(
+            "<Item>{/* first */ make(  a , b  ) /* last */}</Item>;",
+            "make(a, b)",
+        );
     }
 }
