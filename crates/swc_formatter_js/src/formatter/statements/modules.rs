@@ -914,8 +914,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.ast.get_node_in_sub_range(id).span(self.ast).end
         });
         let gap = Span::new(start, end);
-        let comments = self.comments.in_range(gap);
-        self.find_token(gap, comments, "}")
+        self.find_source_token(gap, "}")
             .map_or(literal.span(self.ast).end, |position| position + 1)
     }
 
@@ -942,8 +941,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     pub(super) fn module_operator(&self, span: Span, token: &str) -> Result<Span, FormatError> {
-        let comments = self.comments.in_range(span);
-        let Some(start) = self.find_token(span, comments, token) else {
+        let Some(start) = self.find_source_token(span, token) else {
             return Err(FormatError::unsupported(
                 "module token boundary",
                 None,
@@ -1187,12 +1185,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source_span.end,
             first.map_or(end, |node| node.span(ast).start),
         );
-        let comments = self.comments.in_range(header);
         let attribute_keyword = self
-            .find_token(header, comments, "with")
+            .find_source_token(header, "with")
             .map(|start| Span::new(start, start + 4))
             .or_else(|| {
-                self.find_token(header, comments, "assert")
+                self.find_source_token(header, "assert")
                     .map(|start| Span::new(start, start + 6))
             });
         let mut attribute_list = attribute_keyword
@@ -2449,5 +2446,65 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             has_terminator: false,
         }
         .into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::with_statement_claims;
+    use swc_next_ecma_ast::StmtData;
+
+    fn with_import_claims(source: &str, check: impl Fn(&Formatter<'_, '_>, ImportDeclaration)) {
+        with_statement_claims(source, |formatter, statement| {
+            let StmtData::ImportDeclaration(node) = formatter.ast.stmt_data(statement) else {
+                panic!("expected an import declaration");
+            };
+            check(formatter, node);
+        });
+    }
+
+    #[test]
+    fn module_token_boundaries() {
+        let source = "import name /* from */ from 'pkg';";
+        with_import_claims(source, |formatter, node| {
+            let ast = formatter.ast;
+            let specifier = ast.get_node_in_sub_range(node.specifiers(ast).first().unwrap());
+            let gap = Span::new(specifier.span(ast).end, node.source(ast).span(ast).start);
+            let token = formatter.module_operator(gap, "from").unwrap();
+            assert_eq!(token.start, source.rfind("from").unwrap() as u32);
+        });
+    }
+
+    #[test]
+    fn module_source_ends() {
+        let source = "import 'pkg' with { type: 'json' /* } */ };";
+        with_import_claims(source, |formatter, node| {
+            let ast = formatter.ast;
+            let end = formatter.module_source_content_end(
+                node.source(ast),
+                node.attributes(ast),
+                node.span(ast).end,
+            );
+            assert_eq!(end, source.rfind('}').unwrap() as u32 + 1);
+        });
+    }
+
+    #[test]
+    fn module_attribute_keywords() {
+        let source = "import 'pkg' /* with */ with { type: 'json' };";
+        with_import_claims(source, |formatter, node| {
+            let ast = formatter.ast;
+            let prepared = formatter
+                .prepare_module_source(
+                    node.source(ast),
+                    node.attributes(ast),
+                    node.span(ast).end,
+                    ModuleSourcePrefix::SideEffect(6),
+                )
+                .unwrap();
+            let keyword = prepared.attributes.unwrap().keyword;
+            assert_eq!(keyword.start, source.rfind("with").unwrap() as u32);
+        });
     }
 }
