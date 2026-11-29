@@ -282,14 +282,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<TypeOutput<'ast>, FormatError> {
         let ast = self.ast;
         if mode == ContentMode::Verbatim {
-            self.format_verbatim(node.span(ast), writer)?;
+            let span = node.span(ast);
+            self.format_verbatim_with_comments(span, self.source_comments_in_range(span), writer)?;
             return Ok(TypeOutput::closed());
         }
         let label = node.label(ast);
         let annotation = node.element_type(ast);
         let mut type_node = self.prepare_type(annotation, ContentMode::Formatted);
         let gap = Span::new(label.span(ast).end, annotation.span(ast).start);
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let Some(colon) = self.find_token(gap, comments, ":") else {
             return Err(self.unsupported("named tuple colon", node));
         };
@@ -333,7 +334,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         match layout {
             TypeBoundaryLayout::Source(gap) => {
-                self.format_verbatim(gap, writer)?;
+                self.format_verbatim_with_comments(gap, comments, writer)?;
                 self.format_prepared_type_body(
                     type_node,
                     TypeContext::Root,
@@ -345,16 +346,67 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if node.optional(ast) {
                     writer.text("?");
                 }
-                self.format_type_comment_gap(&before, FlatSeparator::Empty, writer)?;
+                self.format_type_comment_gap(
+                    &before.pending(&self.comments),
+                    FlatSeparator::Empty,
+                    writer,
+                )?;
                 writer.text(":");
                 self.format_prepared_type_after_comments_body(
                     type_node,
                     TypeContext::Root,
-                    &after,
+                    &after.pending(&self.comments),
                     TypeLayout::Root,
                     writer,
                 )
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::with_first_expression;
+    use swc_next_ecma_ast::{ExprData, TsTypeData};
+
+    fn check_tuple(source: &str, protected: &str) {
+        with_first_expression(source, |formatter, expression| {
+            let ast = formatter.ast;
+            let ExprData::TsAsExpression(cast) = ast.expr_data(expression) else {
+                panic!("expected an as expression");
+            };
+            let TsTypeData::TsTupleType(tuple) = ast.ts_type_data(cast.type_annotation(ast)) else {
+                panic!("expected a tuple");
+            };
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let mut writer = Writer::new(f.allocator);
+                f.format_tuple_type_body(tuple, &mut writer).unwrap();
+                let printed = writer.finish().print(f.options.into());
+                assert!(printed.contains(protected), "{printed}");
+                assert!(f.comments.first().is_none());
+                for (index, comment) in comments.iter().enumerate() {
+                    assert_eq!(
+                        printed.matches(f.source(comment.span)).count(),
+                        usize::from(index >= claimed)
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn named_tuple_comments() {
+        check_tuple("value as [arg?: /* prettier-ignore */ N . T];", "N . T");
+
+        check_tuple(
+            "value as [\\u0061rg /* prettier-ignore */ : Value];",
+            "\\u0061rg",
+        );
+
+        check_tuple("value as [arg /* fake : */ : /* next */ Value];", "Value");
     }
 }
