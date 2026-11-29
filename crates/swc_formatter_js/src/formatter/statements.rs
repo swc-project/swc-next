@@ -2248,7 +2248,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return BracedBodyLayout::Verbatim;
         }
         if !statement_body_has_items(self.ast, directives, body) {
-            let dangling = self.comments.in_range(content);
+            let dangling = self.source_comments_in_range(content);
             if self.content_mode(dangling) == ContentMode::Verbatim {
                 return BracedBodyLayout::Verbatim;
             }

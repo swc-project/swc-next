@@ -1199,11 +1199,19 @@ mod tests {
 
     #[test]
     fn protected_loop_bodies() {
-        let source = "for (const key in object) /* prettier-ignore */ { /* inside */ work(  key  ); }";
+        let source =
+            "for (const key in object) /* prettier-ignore */ { /* inside */ work(  key  ); }";
         assert_output_after_claims(source, "work(  key  )");
 
-        let source = "for (const entry of list) /* prettier-ignore */ { save(  entry  ); /* tail */ }";
+        let source =
+            "for (const entry of list) /* prettier-ignore */ { save(  entry  ); /* tail */ }";
         assert_output_after_claims(source, "save(  entry  )");
+    }
+
+    #[test]
+    fn dangling_loop_body_comments() {
+        let source = "for (;;) {   /* prettier-ignore */   /* end */ }";
+        assert_output_after_claims(source, "{   ");
     }
 
     #[test]
