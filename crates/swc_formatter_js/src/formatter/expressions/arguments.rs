@@ -122,7 +122,6 @@ pub(in crate::formatter) struct PreparedItem {
     following: FollowingItem,
     span: Span,
     pub(in crate::formatter) mode: ContentMode,
-    has_leading_comments: bool,
     trailing_comma: TrailingCommaPolicy,
     omit_source_terminal_comma: bool,
     suppression: Option<DelimitedSuppression>,
@@ -450,7 +449,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             following,
             span,
             mode: DelimitedSuppression::item_mode(item_span, leading_mode, suppression),
-            has_leading_comments,
             omit_source_terminal_comma: false,
             trailing_comma: if trailing_comma {
                 TrailingCommaPolicy::IfBreak(ConditionTarget::Current)
@@ -2958,7 +2956,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     /// Inline comments belong to the argument's final line; an own-line packet ends it.
     fn call_argument_has_empty_line_after(&self, gap: Span) -> bool {
         let mut end = gap.start;
-        for comment in self.comments.in_range(gap) {
+        for comment in self.source_comments_in_range(gap) {
             if self.line_breaks(end, comment.span.start) != 0 {
                 break;
             }
@@ -2967,15 +2965,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.next_line_is_empty(end, gap.end)
     }
 
-    /// Reads the unconsumed outside boundary of this actual argument slot.
+    /// Only the source gaps outside this argument belong to its slot.
     /// Object-internal comments remain owned by the value formatter.
     pub(super) fn argument_has_boundary_comments(&self, item: &PreparedItem) -> bool {
-        if item.has_leading_comments {
+        if !self
+            .source_comments_in_range(Span::new(item.span.start, item.item_span.start))
+            .is_empty()
+        {
             return true;
         }
         !self
-            .comments
-            .in_range(Span::new(item.item_span.end, item.suffix_end()))
+            .source_comments_in_range(Span::new(item.item_span.end, item.suffix_end()))
             .is_empty()
     }
 
@@ -2983,11 +2983,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     /// Effective trailing ignore targets are already excluded by the item's mode;
     /// mandatory line breaks are checked on the recorded fragments.
     pub(super) fn first_callback_has_boundary_comments(&self, item: &PreparedItem) -> bool {
-        if item.has_leading_comments {
+        if !self
+            .source_comments_in_range(Span::new(item.span.start, item.item_span.start))
+            .is_empty()
+        {
             return true;
         }
         let gap = Span::new(item.item_span.end, item.suffix_end());
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let Some(comment) = comments.first() else {
             return false;
         };
@@ -3151,6 +3154,39 @@ mod tests {
                 }
             )
         });
+    }
+
+    fn assert_argument_edges(source: &str, callback_owns: bool) {
+        with_call_claims(source, |f, call| {
+            let mut args = call
+                .arguments(f.ast)
+                .iter()
+                .map(|id| f.ast.get_node_in_sub_range(id));
+            let first: swc_next_ecma_ast::Argument = args.next().unwrap();
+            let second: swc_next_ecma_ast::Argument = args.next().unwrap();
+            let end = second.span(f.ast).start;
+            let opening = call.callee(f.ast).span(f.ast).end + 1;
+            let mut writer = Writer::new(f.allocator);
+            let item = f
+                .prepare_call_argument_item(
+                    first.span(f.ast),
+                    FollowingItem::Node(second.span(f.ast)),
+                    Span::new(opening, end),
+                    false,
+                    None,
+                    &mut writer,
+                )
+                .unwrap();
+            assert!(f.argument_has_boundary_comments(&item));
+            assert_eq!(f.first_callback_has_boundary_comments(&item), callback_owns);
+        });
+    }
+
+    #[test]
+    fn argument_slot_comment_edges() {
+        assert_argument_edges("run(/* head */ first, second);", true);
+        assert_argument_edges("run(first /* before */, second);", true);
+        assert_argument_edges("run(first, /* after */ second);", false);
     }
 
     fn empty_call_is_protected(source: &str) -> (bool, bool) {
