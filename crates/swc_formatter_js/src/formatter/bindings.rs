@@ -137,6 +137,12 @@ pub(super) struct InitializerGap<'ast> {
     pub(super) comments: &'ast [Comment],
 }
 
+pub(super) struct DeclaratorInitializer {
+    pub(super) operator: Span,
+    pub(super) left_mode: ContentMode,
+    pub(super) source: InitializerSource,
+}
+
 impl InitializerGap<'_> {
     fn after_target(mut self, target_end: u32) -> Self {
         if self.span.start != target_end {
@@ -219,14 +225,13 @@ fn binding_separator(separator: Separator, constraint: LineConstraint, writer: &
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
     /// Untyped declarators and enum members share the same two ignore targets before '='.
-    pub(super) fn declarator_initializer_source(
-        &self,
-        comments: &[Comment],
-        operator: u32,
-    ) -> (ContentMode, InitializerSource) {
+    pub(super) fn declarator_initializer(&self, span: Span) -> Option<DeclaratorInitializer> {
+        let gap = self.initializer_gap(span)?;
         let mut left = ContentMode::Formatted;
         let mut source = InitializerSource::VALUE;
         if self.has_suppression {
+            let comments = gap.comments;
+            let operator = gap.operator.start;
             let before =
                 &comments[..comments.partition_point(|comment| comment.span.end <= operator)];
             for position in self.suppression_positions(before, operator) {
@@ -238,7 +243,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         }
-        (left, source)
+        Some(DeclaratorInitializer {
+            operator: gap.operator,
+            left_mode: left,
+            source,
+        })
     }
 
     pub(super) fn prepare_annotated_binding(
@@ -1604,6 +1613,26 @@ mod tests {
             let equals = formatter.initializer_gap(gap).unwrap();
             assert_eq!(equals.operator.start, operator);
             assert_eq!(equals.comments.len(), 1);
+        });
+
+        let source = "enum E { Name /* = */ /* prettier-ignore */ = 1 }";
+        with_first_statement(source, |formatter, _| {
+            let gap = Span::new(
+                source.find(" /*").unwrap() as u32,
+                source.find('1').unwrap() as u32,
+            );
+            let operator = source.rfind('=').unwrap() as u32;
+            for claimed in 0..=formatter.ast.comments().len() {
+                if claimed > 0 {
+                    formatter
+                        .comments
+                        .claim(&formatter.ast.comments()[claimed - 1..claimed])
+                        .unwrap();
+                }
+                let initializer = formatter.declarator_initializer(gap).unwrap();
+                assert_eq!(initializer.operator.start, operator);
+                assert!(initializer.left_mode == super::ContentMode::Verbatim);
+            }
         });
     }
 }
