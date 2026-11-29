@@ -393,7 +393,7 @@ fn with_first_statement_in<T>(
 }
 
 #[cfg(test)]
-fn assert_type_output_after_claims(source: &str, expected: &str) {
+fn assert_output_after_claims(source: &str, expected: &str) {
     with_first_statement(source, |base, _| {
         let comments = base.ast.comments();
         for claimed in 0..=comments.len() {

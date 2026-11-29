@@ -867,7 +867,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } = default;
         let (layout, left_mode, head) = match owner {
             DefaultOwner::Whole => {
-                self.format_verbatim(span, writer)?;
+                self.format_remaining_verbatim(span, writer)?;
                 return Ok(None);
             }
             DefaultOwner::Bound {
@@ -1056,7 +1056,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let (boundary, rhs_layout) = match layout {
             InitializerLayout::Bound { gap, right_mode } => {
-                self.format_verbatim(gap, writer)?;
+                self.format_remaining_verbatim(gap, writer)?;
                 let span = right.span(self.ast);
                 return self.format_expression_with_leading_comments_and_raw_end(
                     right,
@@ -1594,7 +1594,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::Span;
-    use crate::formatter::with_first_statement;
+    use crate::formatter::{assert_output_after_claims, with_first_statement};
+
+    #[test]
+    fn binding_defaults() {
+        assert_output_after_claims(
+            "const [item = /* prettier-ignore */ N  .  value] = list;",
+            "N  .  value",
+        );
+        assert_output_after_claims(
+            "const [item\n/* prettier-ignore */\n= N  .  value] = list;",
+            "N  .  value",
+        );
+    }
 
     #[test]
     fn initializer_operators() {

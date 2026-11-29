@@ -5852,23 +5852,20 @@ mod tests {
 
     #[test]
     fn type_operator_ownership() {
-        use crate::formatter::assert_type_output_after_claims;
-        assert_type_output_after_claims(
+        use crate::formatter::assert_output_after_claims;
+        assert_output_after_claims(
             r"value as N /* fake . */ . /* prettier-ignore */ \u0054ype;",
             r"\u0054ype",
         );
-        assert_type_output_after_claims(
+        assert_output_after_claims(
             "value as N . Outer /* prettier-ignore */ . Member;",
             "N . Outer",
         );
-        assert_type_output_after_claims(
+        assert_output_after_claims(
             "import alias = /* prettier-ignore */ N /* inner */ . Thing;",
             ". Thing",
         );
-        assert_type_output_after_claims(
-            "type Label = /* prettier-ignore */ N . Label;",
-            "N . Label",
-        );
+        assert_output_after_claims("type Label = /* prettier-ignore */ N . Label;", "N . Label");
     }
 
     pub(super) fn with_asserted_type<T>(
