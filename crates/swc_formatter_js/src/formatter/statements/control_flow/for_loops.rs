@@ -2,8 +2,7 @@
 
 use swc_next_ecma_ast::{
     AssignmentTargetData, BindingPattern, Comment, CommentKind, Expr, ForInStatement,
-    ForOfStatement, ForStatement, ForStatementInitData, ForStatementLeftData, GetSpan,
-    ParenthesizedExpression, Span, Stmt,
+    ForOfStatement, ForStatement, ForStatementInitData, ForStatementLeftData, GetSpan, Span, Stmt,
 };
 
 use super::{
@@ -57,10 +56,13 @@ enum HeaderData<'ast> {
     },
     SourceExpression {
         node: Expr,
-        enclosure: Option<ParenthesizedExpression>,
         context: ExpressionContext<'ast>,
         leading: &'ast [Comment],
         following: LineConstraint,
+    },
+    SourceEnclosure {
+        span: Span,
+        leading: &'ast [Comment],
     },
     Variable {
         node: swc_next_ecma_ast::VariableDeclaration,
@@ -517,17 +519,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let Some(ignored) = ignored else {
             return HeaderData::Expression { node, context };
         };
-        let span = ignored.leading;
-        let leading = self.comments.in_range(span);
+        if context.for_initializer_requires_enclosure() {
+            let span = ignored.parenthesized.span(self.ast);
+            let prefix = Span::new(ignored.leading.start, span.start);
+            return HeaderData::SourceEnclosure {
+                span,
+                leading: self.source_comments_in_range(prefix),
+            };
+        }
+        let leading = self.source_comments_in_range(ignored.leading);
         let end = leading
             .last()
-            .map_or(span.start, |comment| comment.span.end);
-        let enclosure = context
-            .for_initializer_requires_enclosure()
-            .then_some(ignored.parenthesized);
+            .map_or(ignored.leading.start, |comment| comment.span.end);
         HeaderData::SourceExpression {
             node: ignored.expression,
-            enclosure,
             context,
             leading,
             following: self.source_line_constraint(end, ignored.expression.span(self.ast).start),
@@ -1360,7 +1365,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         if mode == ContentMode::Verbatim {
             self.format_comment_run(head.comments, head.layout, writer)?;
-            self.format_verbatim(node.span, writer)?;
+            self.format_remaining_verbatim(node.span, writer)?;
             return Ok(HeaderItemTail::default());
         }
         match &node.data {
@@ -1379,26 +1384,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     pending: output.pending,
                     operator_tail: output.operator_tail,
                 }),
+            HeaderData::SourceEnclosure { span, leading } => {
+                self.format_comment_run(head.comments, head.layout, writer)?;
+                let before = self.comments.claim_pending(leading)?;
+                self.format_comment_run(before, CommentRunLayout::Leading(span.start), writer)?;
+                self.format_remaining_verbatim(*span, writer)?;
+                self.capture_expression_tail(Span::new(span.end, node.span.end), None)
+                    .map(HeaderItemTail::comments)
+            }
             HeaderData::SourceExpression {
                 node: expression,
-                enclosure,
                 context,
                 leading,
                 following,
             } => {
                 self.format_comment_run(head.comments, head.layout, writer)?;
-                if let Some(enclosure) = enclosure {
-                    let span = enclosure.span(self.ast);
-                    let before = &leading
-                        [..leading.partition_point(|comment| comment.span.end <= span.start)];
-                    self.comments.claim(before)?;
-                    self.format_comment_run(before, CommentRunLayout::Leading(span.start), writer)?;
-                    self.format_verbatim(span, writer)?;
-                    return self
-                        .capture_expression_tail(Span::new(span.end, node.span.end), None)
-                        .map(HeaderItemTail::comments);
-                }
-                self.comments.claim(leading)?;
+                let leading = self.comments.claim_pending(leading)?;
                 self.format_comment_run(leading, CommentRunLayout::Source, writer)?;
                 following.write(writer, FlatSeparator::Space, |_| {});
                 let span = expression.span(self.ast);
@@ -1456,6 +1457,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use crate::formatter::assert_output_after_claims;
+
+    #[test]
+    fn protected_header_item_comments() {
+        let source = "for (read(  /* first */ x, /* last */ y  ) /* prettier-ignore */; ready; next) work();";
+        assert_output_after_claims(source, "read(  ");
+
+        let source = "for (const item of /* prettier-ignore */ load(  /* first */ x, /* last */ y  )) work();";
+        assert_output_after_claims(source, "load(  ");
+    }
 
     #[test]
     fn classic_operand_owners() {
