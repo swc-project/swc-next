@@ -501,11 +501,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 FunctionGenericPrefix::Anonymous(self.prepare_type_gap(prefix_gap, source))
             };
             let gap = Span::new(input.node.span(self.ast).end, span.start);
-            let comments = self.comments.in_range(gap);
-            let source =
-                self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim;
-            if source {
-                for (_, position) in self.suppressed_comment_runs(comments, gap.end) {
+            let mut source = false;
+            if self.has_suppression {
+                let comments = self.source_comments_in_range(gap);
+                for position in self.suppression_positions(comments, gap.end) {
+                    source = true;
                     if matches!(position, SuppressionPosition::EndOfLine)
                         || (!parameters.source.has_parameters()
                             && matches!(position, SuppressionPosition::Inline))

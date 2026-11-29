@@ -1233,6 +1233,27 @@ mod tests {
     }
 
     #[test]
+    fn generic_parameter_boundaries() {
+        let argument =
+            "class C { #read<T> /* prettier-ignore */ (x = read( /* inner */ key  )) {} }";
+        assert_output_after_claims_in(argument, Lang::Ts, " key  )");
+
+        let generic =
+            "class C { read<T  extends /* inner */ number> // prettier-ignore\n(x: T) {} }";
+        assert_output_after_claims_in(generic, Lang::Ts, "T  extends");
+
+        let empty = "class C { read<T  extends number> /* prettier-ignore */ () {} }";
+        assert_output_after_claims_in(empty, Lang::Ts, "T  extends");
+
+        let result =
+            "class C { read<T>\n/* prettier-ignore */\n(): number  |  string { return 1; } }";
+        assert_output_after_claims_in(result, Lang::Ts, "number  |  string");
+
+        let body = "function read<T>\n/* prettier-ignore */\n() { return  call(  key  ); }";
+        assert_output_after_claims_in(body, Lang::Ts, "return  call(  key  );");
+    }
+
+    #[test]
     fn verbatim_method_signatures() {
         let method = "class C { #read\n/* prettier-ignore */\n(x: number) { return  read( /* inner */ key  ); } }";
         assert_output_after_claims_in(method, Lang::Ts, "return  read(");
