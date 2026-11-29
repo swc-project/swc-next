@@ -42290,6 +42290,82 @@
         "prettierNative": "declare function read(size: number): number\nfor (const item of // @ts-expect-error\nread(\"one\")) {\n}\n"
       }
     ],
+    "ts/iteration-source-boundaries/protected-call.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "for (const item of (// prettier-ignore\n  read(  key  )\n))\n  visit(item);\n",
+        "prettierNative": "for (const item of // prettier-ignore\nread(  key  ))\n  visit(item);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "for (const item of (// prettier-ignore\n  read(  key  )\n))\n  visit(item)\n",
+        "prettierNative": "for (const item of // prettier-ignore\nread(  key  ))\n  visit(item)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "for (const item of (// prettier-ignore\n  read(  key  )\n))\n  visit(item);\n",
+        "prettierNative": "for (const item of // prettier-ignore\nread(  key  ))\n  visit(item);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "for (const item of (// prettier-ignore\n  read(  key  )\n))\n  visit(item)\n",
+        "prettierNative": "for (const item of // prettier-ignore\nread(  key  ))\n  visit(item)\n"
+      }
+    ],
+    "ts/iteration-source-boundaries/protected-lines.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "for (const key in (\n  /* prettier-ignore */\n  fields(  object  )\n))\n  visit(key);\n",
+        "prettierNative": "for (const key in /* prettier-ignore */\nfields(  object  ))\n  visit(key);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "for (const key in (\n  /* prettier-ignore */\n  fields(  object  )\n))\n  visit(key)\n",
+        "prettierNative": "for (const key in /* prettier-ignore */\nfields(  object  ))\n  visit(key)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "for (const key in (\n  /* prettier-ignore */\n  fields(  object  )\n))\n  visit(key);\n",
+        "prettierNative": "for (const key in /* prettier-ignore */\nfields(  object  ))\n  visit(key);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "for (const key in (\n  /* prettier-ignore */\n  fields(  object  )\n))\n  visit(key)\n",
+        "prettierNative": "for (const key in /* prettier-ignore */\nfields(  object  ))\n  visit(key)\n"
+      }
+    ],
     "ts/jsdoc-type-roles/default-export-tail/function.mts": [
       {
         "options": {

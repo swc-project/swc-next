@@ -3,7 +3,8 @@
 use std::ops::ControlFlow;
 
 use swc_next_ecma_ast::{
-    BindingPatternData, Expr, GetSpan, Span, VariableDeclaration, VariableDeclarator, VariableKind,
+    BindingPatternData, Expr, ExprData, GetSpan, Span, VariableDeclaration, VariableDeclarator,
+    VariableKind,
 };
 
 use super::Formatter;
@@ -370,13 +371,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_decorated_function_call(decorated_function);
         let rhs = self.assignment_rhs(right, &content).in_list_item(item);
         let left_mode = equals.left_mode;
-        let boundary = self.prepare_initializer_boundary(
+        let mut boundary = self.prepare_initializer_boundary(
             left.span(ast),
             &rhs,
             equals.operator,
             equals.source,
             initializer_context,
         )?;
+        // A released own-line directive belongs to the initializer's RHS after the equals sign.
+        if context == VariableContext::ForInitializer
+            && self.has_suppression
+            && let ExprData::ParenthesizedExpression(pair) = content.data
+            && let Some((operand, ContentMode::Verbatim)) =
+                self.source_parentheses_head_operand(pair, initializer_context)
+        {
+            let head = Span::new(pair.span(ast).start, operand.span(ast).start);
+            boundary.own_line |= self
+                .source_comments_in_range(head)
+                .first()
+                .is_some_and(|comment| self.layout_line_starts_line(comment.span.start));
+        }
         let mut rhs_layout = self.ordinary_rhs_layout(&rhs, initializer_context, &boundary);
         if left_mode == ContentMode::Formatted
             && let Some(fixed_layout) =

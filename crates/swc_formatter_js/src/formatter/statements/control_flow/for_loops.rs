@@ -1532,4 +1532,11 @@ mod tests {
             "stream(  key  )",
         );
     }
+
+    #[test]
+    fn iteration_source_parentheses() {
+        let source =
+            "for (const entry of (// prettier-ignore\nread(  key, /* value */ item  ))) step();";
+        assert_output_after_claims(source, "read(  key,");
+    }
 }

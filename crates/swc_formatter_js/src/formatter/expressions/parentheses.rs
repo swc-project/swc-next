@@ -2774,10 +2774,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 mode: context.content_mode,
             };
         }
-        if matches!(
-            context.position,
-            ExpressionPosition::ControlCondition(super::ControlCondition::ProtectedOperand)
-        ) {
+        let protects_operand = match context.position {
+            ExpressionPosition::ControlCondition(super::ControlCondition::ProtectedOperand) => true,
+            ExpressionPosition::ForInRight | ExpressionPosition::ForOfRight
+                if context.is_verbatim() =>
+            {
+                // Releasing the pair can put its directive on the operator line,
+                // where it would protect the left operand on the next pass.
+                self.suppressed_comment_runs(comments.head, child_span.start)
+                    .any(|(run, position)| {
+                        matches!(position, SuppressionPosition::OwnLine)
+                            || run
+                                .last()
+                                .is_some_and(|last| last.kind == CommentKind::Line)
+                    })
+            }
+            _ => false,
+        };
+        if protects_operand {
             return SourceParenthesesChoice::Retained {
                 kind: RetainedParentheses::Operand,
                 mode: context.content_mode,
