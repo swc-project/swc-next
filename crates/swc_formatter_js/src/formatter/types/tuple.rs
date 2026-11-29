@@ -49,13 +49,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TypeLayout::CallerIndented
         };
         let empty_dangling = if elements.is_empty() {
-            let comments = self.comments.in_range(content);
+            let comments = self.source_comments_in_range(content);
             if comments.is_empty() {
                 writer.text("[]");
                 return Ok(TypeOutput::closed());
             }
             if self.content_mode(comments) == ContentMode::Verbatim {
-                self.format_verbatim(span, writer)?;
+                self.format_verbatim_with_comments(span, comments, writer)?;
                 return Ok(TypeOutput::closed());
             }
             let layout = if self
@@ -92,9 +92,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let mut terminal_close = None;
                 while let Some(element) = elements.next() {
                     let element_span = element.span(ast);
-                    let leading = self
-                        .comments
-                        .in_range(Span::new(source_end, element_span.start));
+                    let leading = if self.has_suppression {
+                        self.source_comments_in_range(Span::new(source_end, element_span.start))
+                    } else {
+                        &[]
+                    };
                     let mode = following_mode.unwrap_or_else(|| self.content_mode(leading));
                     let mut element_content = self.prepare_tuple_element(element);
                     if mode == ContentMode::Verbatim
@@ -105,27 +107,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let selected_child = matches!(&element_content,
                         PreparedTupleElement::Type(node) if node.source_owner.is_some_and(|owner| owner != node.node));
                     let leading_mode = if selected_child { ContentMode::Formatted } else { mode };
+                    // A whole Source target retains its leading placement so a break
+                    // cannot change an Inline ignore into an OwnLine type-head ignore.
+                    let keep_placement = leading_mode == ContentMode::Verbatim || selected_child
+                        && matches!(&element_content, PreparedTupleElement::Type(node)
+                            if node.source_owner.is_some_and(|owner| {
+                                matches!(ast.ts_type_data(owner), swc_next_ecma_ast::TsTypeData::TsUnionType(_))
+                            }));
                     if following_mode.is_some() {
                         let next_start = self
                             .comments
                             .between(Span::new(end, element_span.start))?
                             .first()
                             .map_or(element_span.start, |comment| comment.span.start);
-                        let constraint = if leading_mode == ContentMode::Verbatim {
+                        let constraint = if keep_placement {
                             self.source_line_constraint(end, next_start)
                         } else {
                             self.source_separator_constraint(end, next_start, transition.as_ref())
                         };
                         ArgumentLayout::Lines.separator(separator, constraint, writer);
                     } else {
-                        // A whole Source target retains its leading placement so a break
-                        // cannot change an Inline ignore into an OwnLine type-head ignore.
-                        let keeps_union_owner = selected_child
-                            && matches!(&element_content, PreparedTupleElement::Type(node)
-                                if node.source_owner.is_some_and(|owner| {
-                                    matches!(ast.ts_type_data(owner), swc_next_ecma_ast::TsTypeData::TsUnionType(_))
-                                }));
-                        let opening = if leading_mode == ContentMode::Verbatim || keeps_union_owner {
+                        let opening = if keep_placement {
                             let start = leading.first().map_or(element_span.start, |comment| comment.span.start);
                             self.source_line_constraint(content.start, start)
                         } else {
@@ -155,6 +157,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     terminal_close = boundary.terminal_close;
                 }
                 let (dangling, layout) = if let Some((comments, layout)) = empty_dangling {
+                    let comments = self.comments.pending_suffix(comments);
                     self.comments.claim(comments)?;
                     (comments, layout)
                 } else {
@@ -396,6 +399,15 @@ mod tests {
                 }
             }
         });
+    }
+
+    #[test]
+    fn tuple_slot_comments() {
+        check_tuple("value as [/* prettier-ignore */ N . T, U];", "N . T");
+
+        check_tuple("value as [A, /* prettier-ignore */ N . T];", "N . T");
+
+        check_tuple("value as [  /* prettier-ignore */    ];", "    ]");
     }
 
     #[test]
