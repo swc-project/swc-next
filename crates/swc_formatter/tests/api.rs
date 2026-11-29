@@ -518,6 +518,38 @@ fn format_ts_as_needed(source: &str) -> String {
 }
 
 #[test]
+fn delimited_ignore_comments() {
+    let parser = ParserOptions {
+        comments: CommentMode::Flat,
+        preserve_parens: true,
+        ..ParserOptions::default()
+    };
+    for semicolons in [Semicolons::Always, Semicolons::AsNeeded] {
+        let options = FormatOptions {
+            semicolons,
+            ..FormatOptions::prettier()
+        };
+        let check = |input| {
+            let output = format_checked(input, parser, options);
+            assert_eq!(output.matches("// prettier-ignore").count(), 1);
+            output
+        };
+
+        let output = check("const value = import(resolve(  id ), // prettier-ignore  \n options);");
+        assert!(output.contains("resolve(  id ), // prettier-ignore\n"));
+
+        let output = check("send([ left, right ], // prettier-ignore\t\n [ next, value ]);");
+        assert!(output.contains("[ left, right ], // prettier-ignore\n  [next, value]"));
+
+        let output = check("send([ left, right ], // prettier-ignore\n [ next, value ]);");
+        assert!(output.contains("[ left, right ], // prettier-ignore\n  [next, value]"));
+
+        let output = check("send([ left, right ],\n // prettier-ignore  \n [ next, value ]);");
+        assert!(output.contains("[left, right],\n  // prettier-ignore\n  [ next, value ]"));
+    }
+}
+
+#[test]
 fn ignored_tuple_elements() {
     let ts = ParserOptions {
         lang: Lang::Ts,
