@@ -577,7 +577,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         trailing_mode: ControlledBodyContent,
     ) -> ControlledBody<'ast> {
         let span = statement.span(self.ast);
-        let leading = self.comments.in_range(Span::new(head_end, span.start));
+        let leading = self.source_comments_in_range(Span::new(head_end, span.start));
         let data = self.ast.stmt_data(statement);
         let shape = match data {
             StmtData::EmptyStatement(_) => ControlledBodyShape::Empty,
@@ -901,7 +901,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 write_gap(constraint, leading_line, false, writer);
             }
-            self.comments.claim(leading)?;
+            let leading = self.comments.claim_pending(leading)?;
             let layout = StatementLayout {
                 operator_tail_destination: super::OperatorTailDestination::Local,
                 start: ExpressionStart::StatementBody,
@@ -1206,5 +1206,25 @@ mod tests {
             assert!(condition.mode == ContentMode::Verbatim);
         });
         assert_output_after_claims(source, "check(  value  )");
+    }
+
+    #[test]
+    fn controlled_body_head() {
+        let source = "if (ready) /* first */ /* prettier-ignore */ work(  value  );";
+        with_statement_claims(source, |f, stmt| {
+            let StmtData::IfStatement(node) = f.ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let body = f.prepare_controlled_body(
+                node.consequent(f.ast),
+                source.find(')').unwrap() as u32 + 1,
+                ControlledBodyEnd::Enclosing(node.span(f.ast).end),
+                ControlledBodyRole::Body,
+                ControlledBodyContent::Formatted,
+            );
+            assert!(body.mode == ControlledBodyContent::Verbatim);
+            assert_eq!(body.leading.len(), 2);
+        });
+        assert_output_after_claims(source, "work(  value  )");
     }
 }
