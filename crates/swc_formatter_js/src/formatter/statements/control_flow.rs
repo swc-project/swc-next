@@ -1012,8 +1012,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             consequent.span(self.ast).end,
             alternate.span(self.ast).start,
         );
-        let comments = self.comments.in_range(gap);
-        let Some(start) = self.find_token(gap, comments, "else") else {
+        let Some(start) = self.find_source_token(gap, "else") else {
             return Err(FormatError::unsupported("else boundary", None, gap));
         };
         let mut boundary = ElseBoundary {
@@ -1031,7 +1030,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         boundary.enclosing_mode = tail.modes.enclosing;
         if tail.modes.current == ContentMode::Verbatim {
             boundary.preceding_mode = ControlledBodyContent::SourceNode;
-            let comments = self.comments.in_range(Span::new(gap.start, start));
+            let comments = self.source_comments_in_range(Span::new(gap.start, start));
             let block = matches!(self.ast.stmt_data(consequent), StmtData::BlockStatement(_));
             if self
                 .suppressed_comment_runs(comments, start)
@@ -1226,5 +1225,21 @@ mod tests {
             assert_eq!(body.leading.len(), 2);
         });
         assert_output_after_claims(source, "work(  value  )");
+    }
+
+    #[test]
+    fn else_keyword_ownership() {
+        let source =
+            "if (ready) { work(  x  ); } /* else */ /* prettier-ignore */ else fallback();";
+        with_statement_claims(source, |f, stmt| {
+            let StmtData::IfStatement(node) = f.ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let boundary = f
+                .prepare_else_boundary(node.consequent(f.ast), node.alternate(f.ast).unwrap())
+                .unwrap();
+            assert_eq!(boundary.keyword.start, source.rfind("else").unwrap() as u32);
+            assert!(boundary.enclosing_mode == ContentMode::Verbatim);
+        });
     }
 }
