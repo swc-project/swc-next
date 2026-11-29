@@ -11,7 +11,7 @@ value: Missing): I; }
 interface I {
   new /* header */ (
     // @ts-expect-error
-    value: Missing,): I; }
+    value: Missing): I }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -19,7 +19,7 @@ interface I {
 interface I {
   new /* header */ (
     // @ts-expect-error
-    value: Missing,): I; }
+    value: Missing): I }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
@@ -27,7 +27,7 @@ interface I {
 interface I {
   new /* header */ (
     // @ts-expect-error
-    value: Missing,): I }
+    value: Missing): I }
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
@@ -35,4 +35,4 @@ interface I {
 interface I {
 	new /* header */ (
 		// @ts-expect-error
-		value: Missing,): I; }
+		value: Missing): I }

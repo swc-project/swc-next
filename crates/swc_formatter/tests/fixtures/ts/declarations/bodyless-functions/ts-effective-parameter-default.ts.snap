@@ -10,25 +10,25 @@ x: Missing = 1): void;
 ---------- Output ----------
 function f(
   // @ts-expect-error
-  x: Missing = 1,): void;
+  x: Missing = 1): void;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 function f(
   // @ts-expect-error
-  x: Missing = 1,): void
+  x: Missing = 1): void
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 function f(
   // @ts-expect-error
-  x: Missing = 1,): void;
+  x: Missing = 1): void;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 function f(
   // @ts-expect-error
-  x: Missing = 1,): void
+  x: Missing = 1): void

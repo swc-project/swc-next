@@ -14,5 +14,5 @@ const value: Missing = 0;
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 type T = keyof {
-  /* @ts-ignore */ a: string; };
+  /* @ts-ignore */ a: string };
 const value: Missing = 0;

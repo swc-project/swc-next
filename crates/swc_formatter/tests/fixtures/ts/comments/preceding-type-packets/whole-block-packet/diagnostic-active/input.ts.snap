@@ -8,4 +8,4 @@ type T<A extends /* prettier-ignore */ /* c */ | A> = A;
 {"indentStyle":"space","lineWidth":10,"semicolons":"always"}
 ---------- Output ----------
 // @ts-expect-error
-type T<A extends /* prettier-ignore */ /* c */ | A,> = A;
+type T<A extends /* prettier-ignore */ /* c */ | A> = A;

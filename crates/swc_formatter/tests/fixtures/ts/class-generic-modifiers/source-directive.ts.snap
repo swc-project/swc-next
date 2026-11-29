@@ -9,14 +9,14 @@ number> {}
 ---------- Output ----------
 class Collection<
   in /* @ts-expect-error */ const T extends string =
-    number,> {}
+    number> {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 class Collection<
   in /* @ts-expect-error */ const T extends string =
-    number,> {}
+    number> {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed","trailingCommas":"none"}
@@ -30,4 +30,4 @@ class Collection<
 ---------- Output ----------
 class Collection<
   in /* @ts-expect-error */ const T extends string =
-    number,> {}
+    number> {}

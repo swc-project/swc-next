@@ -11,7 +11,7 @@ use crate::formatter::bindings::{InitializerLayout, InitializerLeft, PreparedIni
 use crate::formatter::comments::{CommentBoundary, CommentRunLayout, ExpressionTail};
 use crate::formatter::diagnostics::FlatSeparator;
 use crate::formatter::expressions::arguments::{
-    ArgumentLayout, FollowingItem, ItemBoundary, PreparedItem,
+    ArgumentLayout, DelimitedClose, FollowingItem, ItemBoundary, PreparedItem,
 };
 use crate::formatter::expressions::assignment::RhsLayout;
 use crate::formatter::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
@@ -300,7 +300,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         item.set_leading_mode(boundary.following_mode);
                     }
                     let tail = self.format_enum_member(member, &item, quoting, writer)?;
-                    previous = Some(self.finish_delimited_item(item, tail, writer)?);
+                    previous = Some(self.finish_delimited_item_with_closing(
+                        item,
+                        tail,
+                        DelimitedClose::Source,
+                        writer,
+                    )?);
                     let Some(next) = next else {
                         break;
                     };

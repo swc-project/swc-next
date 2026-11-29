@@ -9,14 +9,14 @@ Default> = T;
 ---------- Output ----------
 type Alias<
   T extends Left | Right = // @ts-expect-error
-    Default,> = T;
+    Default> = T;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 type Alias<
   T extends Left | Right = // @ts-expect-error
-    Default,> = T;
+    Default> = T;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -24,7 +24,7 @@ type Alias<
 type Alias<
   T extends
     Left | Right = // @ts-expect-error
-    Default,> = T;
+    Default> = T;
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20,"trailingCommas":"none"}

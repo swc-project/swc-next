@@ -10,14 +10,14 @@ interface A
 ---------- Output ----------
 interface A
 // @ts-expect-error
-{ property: Missing; }
+{ property: Missing }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 interface A
 // @ts-expect-error
-{ property: Missing; }
+{ property: Missing }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
@@ -31,4 +31,4 @@ interface A
 ---------- Output ----------
 interface A
 // @ts-expect-error
-{ property: Missing; }
+{ property: Missing }

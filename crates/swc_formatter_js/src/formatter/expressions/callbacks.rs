@@ -1266,7 +1266,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     && !normal.has_intrinsic_lines();
             }
             let (suffix, boundary) = writer.record_with_value(|writer| {
-                self.finish_delimited_item_with_closing(item, tail, head.closing, writer)
+                self.finish_runtime_argument(
+                    item,
+                    tail,
+                    head.closing,
+                    protect_runtime_items,
+                    writer,
+                )
             })?;
             previous = Some(boundary);
             recorded.push(RecordedArgument {

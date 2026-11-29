@@ -9,14 +9,14 @@ type M = { [K in "a"] // @ts-expect-error
 ---------- Output ----------
 type M = {
   [K in "a"] // @ts-expect-error
-  : Missing; };
+  : Missing };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":36}
 ---------- Output ----------
 type M = {
   [K in "a"] // @ts-expect-error
-  : Missing; };
+  : Missing };
 
 ---------- Options ----------
 {"bracketSpacing":false,"indentStyle":"space","lineWidth":18,"semicolons":"as-needed"}

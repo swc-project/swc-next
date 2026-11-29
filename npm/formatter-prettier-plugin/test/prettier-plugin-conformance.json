@@ -1432,6 +1432,46 @@
         "prettierNative": "it(\"test\", function (done, result) { // note\n  return done(\n    result,\n  )\n})\n"
       }
     ],
+    "js/calls/lint-covered-closer/array-property.js": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const config = {\n  // eslint-disable-next-line no-undef\n  keys: [firstArgument, secondArgument, thirdArgument, fourthArgument],\n  fallback: null,\n};\n",
+        "prettierNative": "const config = {\n  // eslint-disable-next-line no-undef\n  keys: [\n    firstArgument,\n    secondArgument,\n    thirdArgument,\n    fourthArgument,\n  ],\n  fallback: null,\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const config = {\n  // eslint-disable-next-line no-undef\n  keys: [firstArgument, secondArgument, thirdArgument, fourthArgument],\n  fallback: null\n}\n",
+        "prettierNative": "const config = {\n  // eslint-disable-next-line no-undef\n  keys: [\n    firstArgument,\n    secondArgument,\n    thirdArgument,\n    fourthArgument\n  ],\n  fallback: null\n}\n"
+      }
+    ],
+    "js/calls/lint-covered-closer/call-property.js": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "config = {\n  // eslint-disable-next-line no-prototype-builtins\n  k: someObject.hasOwnProperty(someKeyName, anotherKeyName, thirdArgument, fourthArgument, fifth),\n  z: 1,\n};\n",
+        "prettierNative": "config = {\n  // eslint-disable-next-line no-prototype-builtins\n  k: someObject.hasOwnProperty(\n    someKeyName,\n    anotherKeyName,\n    thirdArgument,\n    fourthArgument,\n    fifth,\n  ),\n  z: 1,\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "config = {\n  // eslint-disable-next-line no-prototype-builtins\n  k: someObject.hasOwnProperty(someKeyName, anotherKeyName, thirdArgument, fourthArgument, fifth),\n  z: 1\n}\n",
+        "prettierNative": "config = {\n  // eslint-disable-next-line no-prototype-builtins\n  k: someObject.hasOwnProperty(\n    someKeyName,\n    anotherKeyName,\n    thirdArgument,\n    fourthArgument,\n    fifth\n  ),\n  z: 1\n}\n"
+      }
+    ],
     "js/calls/structural-frames/templates.js": [
       {
         "options": {
@@ -25567,7 +25607,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "do {\n  work();\n} while (\n  // eslint-disable-next-line no-undef\n  sentinelReceiver(sentinelArg,\n  )\n);\n",
+        "swcPlugin": "do {\n  work();\n} while (\n  // eslint-disable-next-line no-undef\n  sentinelReceiver(sentinelArg)\n);\n",
         "prettierNative": "do {\n  work();\n} while ( // eslint-disable-next-line no-undef\n  sentinelReceiver(\n    sentinelArg,\n  )\n);\n"
       },
       {
@@ -25576,7 +25616,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "do {\n  work()\n} while (\n  // eslint-disable-next-line no-undef\n  sentinelReceiver(sentinelArg,\n  )\n)\n",
+        "swcPlugin": "do {\n  work()\n} while (\n  // eslint-disable-next-line no-undef\n  sentinelReceiver(sentinelArg)\n)\n",
         "prettierNative": "do {\n  work()\n} while ( // eslint-disable-next-line no-undef\n  sentinelReceiver(\n    sentinelArg,\n  )\n)\n"
       },
       {
@@ -36311,7 +36351,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "class Collection<\n  in /* @ts-expect-error */ const T extends string =\n    number,> {}\n",
+        "swcPlugin": "class Collection<\n  in /* @ts-expect-error */ const T extends string =\n    number> {}\n",
         "prettierNative": "class Collection<const in /* @ts-expect-error */ T extends string = number> {}\n"
       },
       {
@@ -36319,7 +36359,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "class Collection<\n  in /* @ts-expect-error */ const T extends string =\n    number,> {}\n",
+        "swcPlugin": "class Collection<\n  in /* @ts-expect-error */ const T extends string =\n    number> {}\n",
         "prettierNative": "class Collection<\n  const in /* @ts-expect-error */ T extends\n    string = number,\n> {}\n"
       },
       {
@@ -36338,7 +36378,7 @@
           "indentStyle": "space",
           "lineEnding": "crlf"
         },
-        "swcPlugin": "class Collection<\r\n  in /* @ts-expect-error */ const T extends string =\r\n    number,> {}\r\n",
+        "swcPlugin": "class Collection<\r\n  in /* @ts-expect-error */ const T extends string =\r\n    number> {}\r\n",
         "prettierNative": "class Collection<\r\n  const in /* @ts-expect-error */ T extends\r\n    string = number,\r\n> {}\r\n"
       }
     ],
@@ -37149,7 +37189,7 @@
           "lineWidth": 10,
           "indentStyle": "space"
         },
-        "swcPlugin": "type T<\n  A,\n\n  // @ts-expect-error\n  B extends number = \"wrong\",> = A;\n",
+        "swcPlugin": "type T<\n  A,\n\n  // @ts-expect-error\n  B extends number = \"wrong\"> = A;\n",
         "prettierNative": "type T<\n  A,\n  // @ts-expect-error\n  B extends\n    number =\n    \"wrong\",\n> = A;\n"
       }
     ],
@@ -37896,7 +37936,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "// @ts-expect-error\ntype T<A extends /* prettier-ignore */ /* c */ | A,> = A;\n",
+        "swcPlugin": "// @ts-expect-error\ntype T<A extends /* prettier-ignore */ /* c */ | A> = A;\n",
         "prettierNative": "// @ts-expect-error\ntype T<\n  A /* prettier-ignore */ /* c */ extends\n    A,\n> = A;\n"
       }
     ],
@@ -38427,7 +38467,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "type T<\n  A extends\n    // @ts-expect-error\n    // prettier-ignore\n    | A | Missing,> = A;\n",
+        "swcPlugin": "type T<\n  A extends\n    // @ts-expect-error\n    // prettier-ignore\n    | A | Missing> = A;\n",
         "prettierNative": "type T<\n  A extends\n    // @ts-expect-error\n    // prettier-ignore\n    A | Missing,\n> = A;\n"
       }
     ],
@@ -41279,7 +41319,7 @@
           "lineWidth": 40,
           "indentStyle": "space"
         },
-        "swcPlugin": "// @ts-expect-error\nconst { alpha, beta: renamed, gamma, } = readConfig(\"left\")(\"right\");\n",
+        "swcPlugin": "// @ts-expect-error\nconst { alpha, beta: renamed, gamma } = readConfig(\"left\")(\"right\");\n",
         "prettierNative": "// @ts-expect-error\nconst {\n  alpha,\n  beta: renamed,\n  gamma,\n} = readConfig(\"left\")(\"right\");\n"
       },
       {
@@ -41339,7 +41379,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "// @ts-expect-error\nfunction f(x: Missing,): void;\n",
+        "swcPlugin": "// @ts-expect-error\nfunction f(x: Missing): void;\n",
         "prettierNative": "// @ts-expect-error\nfunction f(\n  x: Missing,\n): void;\n"
       },
       {
@@ -41348,7 +41388,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "// @ts-expect-error\nfunction f(x: Missing,): void\n",
+        "swcPlugin": "// @ts-expect-error\nfunction f(x: Missing): void\n",
         "prettierNative": "// @ts-expect-error\nfunction f(\n  x: Missing,\n): void\n"
       }
     ],
@@ -41359,7 +41399,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "function f(\n  // @ts-expect-error\n  x: Missing = 1,): void;\n",
+        "swcPlugin": "function f(\n  // @ts-expect-error\n  x: Missing = 1): void;\n",
         "prettierNative": "function f(\n  // @ts-expect-error\n  x: Missing = 1,\n): void;\n"
       },
       {
@@ -41368,7 +41408,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "function f(\n  // @ts-expect-error\n  x: Missing = 1,): void\n",
+        "swcPlugin": "function f(\n  // @ts-expect-error\n  x: Missing = 1): void\n",
         "prettierNative": "function f(\n  // @ts-expect-error\n  x: Missing = 1,\n): void\n"
       },
       {
@@ -41377,7 +41417,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "function f(\n  // @ts-expect-error\n  x: Missing = 1,): void;\n",
+        "swcPlugin": "function f(\n  // @ts-expect-error\n  x: Missing = 1): void;\n",
         "prettierNative": "function f(\n  // @ts-expect-error\n  x: Missing = 1,\n): void;\n"
       },
       {
@@ -41386,7 +41426,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "function f(\n  // @ts-expect-error\n  x: Missing = 1,): void\n",
+        "swcPlugin": "function f(\n  // @ts-expect-error\n  x: Missing = 1): void\n",
         "prettierNative": "function f(\n  // @ts-expect-error\n  x: Missing = 1,\n): void\n"
       }
     ],
@@ -44505,7 +44545,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "type M = {\n  [K in \"a\"] // @ts-expect-error\n  : Missing; };\n",
+        "swcPlugin": "type M = {\n  [K in \"a\"] // @ts-expect-error\n  : Missing };\n",
         "prettierNative": "type M = {\n  [\n    K in \"a\" // @ts-expect-error\n  ]: Missing;\n};\n"
       },
       {
@@ -44513,7 +44553,7 @@
           "lineWidth": 36,
           "indentStyle": "space"
         },
-        "swcPlugin": "type M = {\n  [K in \"a\"] // @ts-expect-error\n  : Missing; };\n",
+        "swcPlugin": "type M = {\n  [K in \"a\"] // @ts-expect-error\n  : Missing };\n",
         "prettierNative": "type M = {\n  [\n    K in \"a\" // @ts-expect-error\n  ]: Missing;\n};\n"
       },
       {
@@ -44599,7 +44639,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "type Ignored = {\n  // prettier-ignore\n  value  :  { inner :number }\n  next: string;\n};\ninterface Coverage {\n  // @ts-expect-error\n  value: Missing; sameLine: Other;\n  uncovered: Unknown;\n}\n// @ts-expect-error\ninterface Covered { /* leading */ value: Missing; sameLine: Other; }\ntype EmptyCoverage = {/* @ts-expect-error */};\n",
+        "swcPlugin": "type Ignored = {\n  // prettier-ignore\n  value  :  { inner :number }\n  next: string;\n};\ninterface Coverage {\n  // @ts-expect-error\n  value: Missing; sameLine: Other;\n  uncovered: Unknown;\n}\n// @ts-expect-error\ninterface Covered { /* leading */ value: Missing; sameLine: Other }\ntype EmptyCoverage = {/* @ts-expect-error */};\n",
         "prettierNative": "type Ignored = {\n  // prettier-ignore\n  value  :  { inner :number }\n  next: string;\n};\ninterface Coverage {\n  // @ts-expect-error\n  value: Missing;\n  sameLine: Other;\n  uncovered: Unknown;\n}\n// @ts-expect-error\ninterface Covered {\n  /* leading */ value: Missing;\n  sameLine: Other;\n}\ntype EmptyCoverage = {/* @ts-expect-error */};\n"
       },
       {
@@ -44655,7 +44695,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "interface I {\n  new /* header */ (\n    // @ts-expect-error\n    value: Missing,): I; }\n",
+        "swcPlugin": "interface I {\n  new /* header */ (\n    // @ts-expect-error\n    value: Missing): I }\n",
         "prettierNative": "interface I {\n  new (\n    /* header */ // @ts-expect-error\n    value: Missing,\n  ): I;\n}\n"
       },
       {
@@ -44663,7 +44703,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "interface I {\n  new /* header */ (\n    // @ts-expect-error\n    value: Missing,): I; }\n",
+        "swcPlugin": "interface I {\n  new /* header */ (\n    // @ts-expect-error\n    value: Missing): I }\n",
         "prettierNative": "interface I {\n  new (\n    /* header */ // @ts-expect-error\n    value: Missing,\n  ): I;\n}\n"
       },
       {
@@ -44672,7 +44712,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "interface I {\n  new /* header */ (\n    // @ts-expect-error\n    value: Missing,): I }\n",
+        "swcPlugin": "interface I {\n  new /* header */ (\n    // @ts-expect-error\n    value: Missing): I }\n",
         "prettierNative": "interface I {\n  new (\n    /* header */ // @ts-expect-error\n    value: Missing,\n  ): I\n}\n"
       },
       {
@@ -44681,7 +44721,7 @@
           "indentStyle": "tab",
           "lineEnding": "crlf"
         },
-        "swcPlugin": "interface I {\r\n\tnew /* header */ (\r\n\t\t// @ts-expect-error\r\n\t\tvalue: Missing,): I; }\r\n",
+        "swcPlugin": "interface I {\r\n\tnew /* header */ (\r\n\t\t// @ts-expect-error\r\n\t\tvalue: Missing): I }\r\n",
         "prettierNative": "interface I {\r\n\tnew (\r\n\t\t/* header */ // @ts-expect-error\r\n\t\tvalue: Missing,\r\n\t): I;\r\n}\r\n"
       }
     ],
@@ -48278,7 +48318,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "interface I {\n  a: 1 /* @ts-ignore */; b: 2; }\n",
+        "swcPlugin": "interface I {\n  a: 1 /* @ts-ignore */; b: 2 }\n",
         "prettierNative": "interface I {\n  a: 1 /* @ts-ignore */;\n  b: 2;\n}\n"
       },
       {
@@ -50024,6 +50064,66 @@
         "prettierNative": "function f():\r\n\t| /*#__PURE__*/ A\r\n\t| B {}\r\n\t// note\r\n"
       }
     ],
+    "ts/type-compound/diagnostic-list-closing/input.ts": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 32,
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\nfunction g<T>(value: MissingType, otherValue: T): void {}\n\n// @ts-expect-error\ntype Callable = (value: MissingType, otherValue: number) => void;\n\n// @ts-expect-error\ntype Tuple = [MissingType, AnotherVeryLongType];\n\n// @ts-expect-error\nenum Covered {firstValue = missingValue, secondValue = 2}\n\n// @ts-expect-error\nconst { firstMember, secondMember } = missingObject;\n\n// @ts-expect-error\nconst [firstValue, , lastValue] = missingIterable;\n\ntype BrokenTuple = [\n  // @ts-expect-error\n  MissingType,\n];\n",
+        "prettierNative": "// @ts-expect-error\nfunction g<T>(\n  value: MissingType,\n  otherValue: T,\n): void {}\n\n// @ts-expect-error\ntype Callable = (\n  value: MissingType,\n  otherValue: number,\n) => void;\n\n// @ts-expect-error\ntype Tuple = [\n  MissingType,\n  AnotherVeryLongType,\n];\n\n// @ts-expect-error\nenum Covered {\n  firstValue = missingValue,\n  secondValue = 2,\n}\n\n// @ts-expect-error\nconst {\n  firstMember,\n  secondMember,\n} = missingObject;\n\n// @ts-expect-error\nconst [\n  firstValue,\n  ,\n  lastValue,\n] = missingIterable;\n\ntype BrokenTuple = [\n  // @ts-expect-error\n  MissingType,\n];\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 32,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\nfunction g<T>(value: MissingType, otherValue: T): void {}\n\n// @ts-expect-error\ntype Callable = (value: MissingType, otherValue: number) => void\n\n// @ts-expect-error\ntype Tuple = [MissingType, AnotherVeryLongType]\n\n// @ts-expect-error\nenum Covered {firstValue = missingValue, secondValue = 2}\n\n// @ts-expect-error\nconst { firstMember, secondMember } = missingObject\n\n// @ts-expect-error\nconst [firstValue, , lastValue] = missingIterable\n\ntype BrokenTuple = [\n  // @ts-expect-error\n  MissingType,\n]\n",
+        "prettierNative": "// @ts-expect-error\nfunction g<T>(\n  value: MissingType,\n  otherValue: T,\n): void {}\n\n// @ts-expect-error\ntype Callable = (\n  value: MissingType,\n  otherValue: number,\n) => void\n\n// @ts-expect-error\ntype Tuple = [\n  MissingType,\n  AnotherVeryLongType,\n]\n\n// @ts-expect-error\nenum Covered {\n  firstValue = missingValue,\n  secondValue = 2,\n}\n\n// @ts-expect-error\nconst {\n  firstMember,\n  secondMember,\n} = missingObject\n\n// @ts-expect-error\nconst [\n  firstValue,\n  ,\n  lastValue,\n] = missingIterable\n\ntype BrokenTuple = [\n  // @ts-expect-error\n  MissingType,\n]\n"
+      }
+    ],
+    "ts/type-compound/diagnostic-list-closing/required.tsx": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 32,
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\nconst identity = <T,>(value: MissingType): T => value;\n",
+        "prettierNative": "// @ts-expect-error\nconst identity = <T,>(\n  value: MissingType,\n): T => value;\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 32,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\nconst identity = <T,>(value: MissingType): T => value\n",
+        "prettierNative": "// @ts-expect-error\nconst identity = <T,>(\n  value: MissingType,\n): T => value\n"
+      }
+    ],
+    "ts/type-compound/diagnostic-member-closing/input.ts": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 32,
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\ntype Inline = { value: MissingType; otherValue: number };\n\n// @ts-expect-error\ninterface InlineInterface { value: MissingType; otherValue: number }\n\n// @ts-expect-error\ntype InlineMapped = { [K in \"event\"]: MissingType };\n\ntype Broken = {\n  // @ts-expect-error\n  value: MissingType;\n};\n",
+        "prettierNative": "// @ts-expect-error\ntype Inline = {\n  value: MissingType;\n  otherValue: number;\n};\n\n// @ts-expect-error\ninterface InlineInterface {\n  value: MissingType;\n  otherValue: number;\n}\n\n// @ts-expect-error\ntype InlineMapped = {\n  [K in \"event\"]: MissingType;\n};\n\ntype Broken = {\n  // @ts-expect-error\n  value: MissingType;\n};\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 32,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\ntype Inline = { value: MissingType; otherValue: number }\n\n// @ts-expect-error\ninterface InlineInterface { value: MissingType; otherValue: number }\n\n// @ts-expect-error\ntype InlineMapped = { [K in \"event\"]: MissingType }\n\ntype Broken = {\n  // @ts-expect-error\n  value: MissingType\n}\n",
+        "prettierNative": "// @ts-expect-error\ntype Inline = {\n  value: MissingType\n  otherValue: number\n}\n\n// @ts-expect-error\ninterface InlineInterface {\n  value: MissingType\n  otherValue: number\n}\n\n// @ts-expect-error\ntype InlineMapped = {\n  [K in \"event\"]: MissingType\n}\n\ntype Broken = {\n  // @ts-expect-error\n  value: MissingType\n}\n"
+      }
+    ],
     "ts/type-compound/head-ownership/array-line-head.ts": [
       {
         "options": {
@@ -51023,7 +51123,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "type T = keyof {\n  /* @ts-ignore */ a: string; };\nconst value: Missing = 0;\n",
+        "swcPlugin": "type T = keyof {\n  /* @ts-ignore */ a: string };\nconst value: Missing = 0;\n",
         "prettierNative": "type T = keyof {\n  /* @ts-ignore */ a: string;\n};\nconst value: Missing = 0;\n"
       }
     ],
@@ -51304,7 +51404,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "type Alias<\n  T extends Left | Right = // @ts-expect-error\n    Default,> = T;\n",
+        "swcPlugin": "type Alias<\n  T extends Left | Right = // @ts-expect-error\n    Default> = T;\n",
         "prettierNative": "type Alias<\n  T extends\n    Left | Right = // @ts-expect-error\n    Default,\n> = T;\n"
       },
       {
@@ -51312,7 +51412,7 @@
           "lineWidth": 40,
           "indentStyle": "space"
         },
-        "swcPlugin": "type Alias<\n  T extends Left | Right = // @ts-expect-error\n    Default,> = T;\n",
+        "swcPlugin": "type Alias<\n  T extends Left | Right = // @ts-expect-error\n    Default> = T;\n",
         "prettierNative": "type Alias<\n  T extends\n    Left | Right = // @ts-expect-error\n    Default,\n> = T;\n"
       },
       {
@@ -51320,7 +51420,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "type Alias<\n  T extends\n    Left | Right = // @ts-expect-error\n    Default,> = T;\n",
+        "swcPlugin": "type Alias<\n  T extends\n    Left | Right = // @ts-expect-error\n    Default> = T;\n",
         "prettierNative": "type Alias<\n  T extends\n    Left | Right = // @ts-expect-error\n    Default,\n> = T;\n"
       },
       {
@@ -51574,7 +51674,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "type T<\n  A extends // prettier-ignore\n    // @ts-expect-error\n    Missing,> = A;\n",
+        "swcPlugin": "type T<\n  A extends // prettier-ignore\n    // @ts-expect-error\n    Missing> = A;\n",
         "prettierNative": "type T<\n  A extends // prettier-ignore\n    // @ts-expect-error\n    Missing,\n> = A;\n"
       }
     ],
@@ -51723,7 +51823,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "type A<\n  T extends\n    // @ts-ignore\n    B | C,> = 1;\n",
+        "swcPlugin": "type A<\n  T extends\n    // @ts-ignore\n    B | C> = 1;\n",
         "prettierNative": "type A<\n  T extends\n    // @ts-ignore\n    B | C,\n> = 1;\n"
       },
       {
@@ -51732,7 +51832,7 @@
           "indentStyle": "tab",
           "indentWidth": 4
         },
-        "swcPlugin": "type A<\n\tT extends\n\t\t// @ts-ignore\n\t\tB | C,> = 1;\n",
+        "swcPlugin": "type A<\n\tT extends\n\t\t// @ts-ignore\n\t\tB | C> = 1;\n",
         "prettierNative": "type A<\n\tT extends\n\t\t// @ts-ignore\n\t\tB | C,\n> = 1;\n"
       },
       {
@@ -51740,7 +51840,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "type A<\n  T extends\n    // @ts-ignore\n    B | C,> = 1;\n",
+        "swcPlugin": "type A<\n  T extends\n    // @ts-ignore\n    B | C> = 1;\n",
         "prettierNative": "type A<\n  T extends\n    // @ts-ignore\n    B | C,\n> = 1;\n"
       },
       {
@@ -51749,7 +51849,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "type A<\n  T extends\n    // @ts-ignore\n    B | C,> = 1\n",
+        "swcPlugin": "type A<\n  T extends\n    // @ts-ignore\n    B | C> = 1\n",
         "prettierNative": "type A<\n  T extends\n    // @ts-ignore\n    B | C,\n> = 1\n"
       }
     ],
@@ -51940,7 +52040,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "interface A\n// @ts-expect-error\n{ property: Missing; }\n",
+        "swcPlugin": "interface A\n// @ts-expect-error\n{ property: Missing }\n",
         "prettierNative": "interface A {\n  // @ts-expect-error\n  property: Missing;\n}\n"
       },
       {
@@ -51948,7 +52048,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "interface A\n// @ts-expect-error\n{ property: Missing; }\n",
+        "swcPlugin": "interface A\n// @ts-expect-error\n{ property: Missing }\n",
         "prettierNative": "interface A {\n  // @ts-expect-error\n  property: Missing;\n}\n"
       },
       {
@@ -51966,7 +52066,7 @@
           "indentStyle": "tab",
           "lineEnding": "crlf"
         },
-        "swcPlugin": "interface A\r\n// @ts-expect-error\r\n{ property: Missing; }\r\n",
+        "swcPlugin": "interface A\r\n// @ts-expect-error\r\n{ property: Missing }\r\n",
         "prettierNative": "interface A {\r\n\t// @ts-expect-error\r\n\tproperty: Missing;\r\n}\r\n"
       }
     ],
@@ -52915,7 +53015,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "declare function f<\n  F,\n>(): void;\ntype C = typeof f<\n  // @ts-expect-error\n  <T,>(v: Missing,) => T\n>;\n",
+        "swcPlugin": "declare function f<\n  F,\n>(): void;\ntype C = typeof f<\n  // @ts-expect-error\n  <T>(v: Missing) => T\n>;\n",
         "prettierNative": "declare function f<\n  F,\n>(): void;\ntype C = typeof f<\n  // @ts-expect-error\n  <T>(\n    v: Missing,\n  ) => T\n>;\n"
       },
       {
@@ -52924,7 +53024,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "declare function f<\n  F,\n>(): void\ntype C = typeof f<\n  // @ts-expect-error\n  <T,>(v: Missing,) => T\n>\n",
+        "swcPlugin": "declare function f<\n  F,\n>(): void\ntype C = typeof f<\n  // @ts-expect-error\n  <T>(v: Missing) => T\n>\n",
         "prettierNative": "declare function f<\n  F,\n>(): void\ntype C = typeof f<\n  // @ts-expect-error\n  <T>(\n    v: Missing,\n  ) => T\n>\n"
       },
       {
@@ -52933,7 +53033,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "declare function f<\n  F,\n>(): void\ntype C =\n  typeof f<\n    // @ts-expect-error\n    <T,>(v: Missing,) => T\n  >\n",
+        "swcPlugin": "declare function f<\n  F,\n>(): void\ntype C =\n  typeof f<\n    // @ts-expect-error\n    <T>(v: Missing) => T\n  >\n",
         "prettierNative": "declare function f<\n  F,\n>(): void\ntype C =\n  typeof f<\n    // @ts-expect-error\n    <\n      T,\n    >(\n      v: Missing,\n    ) => T\n  >\n"
       },
       {

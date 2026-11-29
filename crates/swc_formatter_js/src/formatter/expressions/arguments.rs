@@ -322,9 +322,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ArgumentLayout::Lines => writer.group(false, write),
             ArgumentLayout::Fill => write(writer),
         }?;
-
-        let runtime_close = closing
-            .and_then(|_| self.covered_runtime_list_close(lint, slot.span, slot.remaining.end));
+        let runtime_close = match closing
+            .and_then(|_| self.covered_runtime_list_close(lint, slot.span, slot.remaining.end))
+        {
+            Some(closing) => Some(closing),
+            None if lint.protect_items => self
+                .runtime_lint_close(&item, tail.as_ref())?
+                .map(DelimitedClose::Fixed),
+            None => None,
+        };
+        let constraint = runtime_close
+            .map(|closing| closing.constraint(self, slot.span.end, slot.remaining.end));
         let mut boundary = self.finish_delimited_item_with_boundary(
             item,
             tail,
@@ -333,8 +341,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             closing.filter(|_| runtime_close.is_none()),
             writer,
         )?;
-        if runtime_close.is_some() {
-            boundary.terminal_close = Some(LineConstraint::SameLine);
+        if let Some(constraint) = constraint {
+            boundary.terminal_close = Some(constraint);
         }
         Ok(boundary)
     }
@@ -654,6 +662,52 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.finish_delimited_item_with_boundary(item, tail, None, Some(closing), terminal, writer)
     }
 
+    #[inline]
+    pub(super) fn finish_runtime_argument(
+        &mut self,
+        item: PreparedItem,
+        tail: Option<ExpressionTail<'ast>>,
+        closing: DelimitedClose,
+        protect_runtime_items: bool,
+        writer: &mut Writer<'ast>,
+    ) -> Result<ItemBoundary, FormatError> {
+        if protect_runtime_items
+            && !matches!(
+                closing,
+                DelimitedClose::Fixed(_) | DelimitedClose::CoveredRuntimeLine { .. }
+            )
+            && let Some(constraint) = self.runtime_lint_close(&item, tail.as_ref())?
+        {
+            let mut boundary = self.finish_delimited_item_with_closing(
+                item,
+                tail,
+                DelimitedClose::Fixed(constraint),
+                writer,
+            )?;
+            boundary.terminal_close = Some(constraint);
+            return Ok(boundary);
+        }
+        self.finish_delimited_item_with_closing(item, tail, closing, writer)
+    }
+
+    /// A protected runtime list resolves its physical closing gap after its last value.
+    #[cold]
+    fn runtime_lint_close(
+        &self,
+        item: &PreparedItem,
+        tail: Option<&ExpressionTail<'ast>>,
+    ) -> Result<Option<LineConstraint>, FormatError> {
+        if !matches!(item.following, FollowingItem::End)
+            || self.diagnostic_range_is_sensitive(item.span)
+        {
+            return Ok(None);
+        }
+        let end = tail.map_or(item.item_span.end, |tail| tail.source_end);
+        let comments = self.comments.between(Span::new(end, item.span.end))?;
+        let end = comments.last().map_or(end, |comment| comment.span.end);
+        Ok(self.lint_closing_constraint(end, item.span.end))
+    }
+
     fn finish_delimited_item_with_array_comments(
         &mut self,
         item: PreparedItem,
@@ -817,9 +871,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let comments = self.comments.between(gap)?;
         let source_constrained = self.diagnostic_range_is_sensitive(span);
-        // Type lists retain their original optional-comma policy for a covered
-        // terminal item without a real source comma. Other close facts remain
-        // available to protect a source comma and its closing boundary.
+        // A covered type-list closer on the item's line still governs its
+        // optional comma. A broken group alone cannot justify the punctuation.
         let preserve_optional_comma = matches!(closing, Some(DelimitedClose::SourceComma(_)))
             && matches!(following, FollowingItem::End)
             && source_constrained
@@ -827,6 +880,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && {
                 let source_gap = Span::new(item_span.end, span.end);
                 self.find_source_token(source_gap, ",").is_none()
+            }
+            && {
+                let end = comments
+                    .last()
+                    .map_or(content_end, |comment| comment.span.end);
+                !matches!(trailing_comma, TrailingCommaPolicy::IfBreak(_))
+                    || !closing.is_some_and(|closing| {
+                        closing.constraint(self, end, span.end) == LineConstraint::SameLine
+                    })
             };
         let closing = if preserve_optional_comma {
             None
@@ -2838,10 +2900,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             writer,
                         )?
                     };
-                    previous = Some(self.finish_delimited_item_with_closing(
+                    previous = Some(self.finish_runtime_argument(
                         item,
                         tail,
                         closing,
+                        protect_runtime_items,
                         writer,
                     )?);
                 }
