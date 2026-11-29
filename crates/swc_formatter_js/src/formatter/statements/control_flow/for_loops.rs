@@ -764,7 +764,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             span.end
         };
-        let comments = syntax.comments.in_range(Span::new(span.start, end));
+        let comments = self.source_comments_in_range(Span::new(span.start, end));
         for (run, position) in self.suppressed_comment_runs(comments, end) {
             let Some(last) = run.last() else {
                 continue;
@@ -1431,5 +1431,41 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .map(HeaderItemTail::comments)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::formatter::assert_output_after_claims;
+
+    #[test]
+    fn classic_operand_owners() {
+        assert_output_after_claims(
+            "for (; ready; /* prettier-ignore */ advance(  key  )) work();",
+            "advance(  key  )",
+        );
+
+        assert_output_after_claims(
+            "for (start(  key  ) /* prettier-ignore */; ready; step()) work();",
+            "start(  key  )",
+        );
+    }
+
+    #[test]
+    fn iteration_operand_owners() {
+        assert_output_after_claims(
+            "for (const entry of /* prettier-ignore */ values(  key  )) consume(entry);",
+            "values(  key  )",
+        );
+
+        assert_output_after_claims(
+            "for (const entry in /* prettier-ignore */ fields(  key  )) consume(entry);",
+            "fields(  key  )",
+        );
+
+        assert_output_after_claims(
+            "for await (const entry of /* prettier-ignore */ stream(  key  )) consume(entry);",
+            "stream(  key  )",
+        );
     }
 }
