@@ -1756,21 +1756,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         head.iter().any(|comment| comment.kind == CommentKind::Line);
                 }
             }
-            if let ExprData::ParenthesizedExpression(parenthesized) = content.data
-                && let Some(child) =
-                    self.ignored_parentheses_child(parenthesized, ContentMode::Formatted)
-                && self
-                    .expression_needs_parentheses(
-                        self.ast.expr_data(child),
-                        ExpressionPosition::Nested,
-                        ContentMode::Verbatim,
-                    )
-                    .is_some()
+            if let ExprData::ParenthesizedExpression(pair) = content.data
+                && let Some(head) = self.initializer_ignored_parentheses_head(pair)
             {
-                let start = parenthesized.span(self.ast).start;
-                let end = child.span(self.ast).start;
-                let head = self.source_comments_in_range(Span::new(start, end));
-                boundary.own_line = head.iter().any(|comment| comment.kind == CommentKind::Line);
+                boundary.own_line = self
+                    .source_comments_in_range(head)
+                    .iter()
+                    .any(|comment| comment.kind == CommentKind::Line);
             }
             let sensitive = !clear_rhs_source && self.diagnostic_range_is_sensitive(span);
             if comments.is_empty() && !sensitive {

@@ -2501,6 +2501,36 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(None)
     }
 
+    /// A retained cast exposes its released child's ignore packet inside the cast pair.
+    pub(super) fn initializer_ignored_parentheses_head(
+        &self,
+        pair: ParenthesizedExpression,
+    ) -> Option<Span> {
+        if !self.has_suppression {
+            return None;
+        }
+        let ast = self.ast;
+        let start = pair.span(ast).start;
+        if let Some(child) = self.ignored_parentheses_child(pair, ContentMode::Formatted) {
+            self.expression_needs_parentheses(
+                ast.expr_data(child),
+                ExpressionPosition::Nested,
+                ContentMode::Verbatim,
+            )?;
+            return Some(Span::new(start, child.span(ast).start));
+        }
+        let child = pair.expression(ast);
+        if !matches!(ast.expr_data(child), ExprData::ParenthesizedExpression(_))
+            || !self.parenthesis_has_type_cast(start)
+        {
+            return None;
+        }
+        let body = self.expression_content(child);
+        let context = ExpressionContext::at(ExpressionPosition::Nested).inside_parentheses();
+        self.source_parentheses_head_content(body.data, context)
+            .leading()
+    }
+
     pub(super) fn ignored_parentheses_child(
         &self,
         parenthesized: ParenthesizedExpression,

@@ -23365,6 +23365,26 @@
         "prettierNative": "typeof [1,2] /* prettier-ignore */ +\n  second\n"
       }
     ],
+    "js/ignored-cast-initializers/variable.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const result =\n  /** @type {number} */ (\n    // prettier-ignore\n    read(  wrong  )\n  );\n",
+        "prettierNative": "const result = /** @type {number} */ (\n  // prettier-ignore\n  read(  wrong  )\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const result =\n  /** @type {number} */ (\n    // prettier-ignore\n    read(  wrong  )\n  )\n",
+        "prettierNative": "const result = /** @type {number} */ (\n  // prettier-ignore\n  read(  wrong  )\n)\n"
+      }
+    ],
     "js/jsx/asi/statements.jsx": [
       {
         "options": {
