@@ -99,3 +99,12 @@ fn computed_member_prefix() {
     let source = "class Service { public /* [ */ async [key]() {} }";
     assert_output_after_claims(source, "async");
 }
+
+#[test]
+fn class_opening_ownership() {
+    let source = "class Service { /* prettier-ignore */ field = build(  value  ); }";
+    assert_output_after_claims(source, "build(  value  )");
+
+    let source = "class Service { /* prettier-ignore */  /* inside */ }";
+    assert_output_after_claims(source, "  ");
+}

@@ -1193,10 +1193,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|id| ast.get_node_in_sub_range(id))
             .peekable();
         let Some(first) = self.class_body_first_member(body) else {
-            let comments = self.comments.in_range(content);
+            let comments = self.source_comments_in_range(content);
             if self.content_mode(comments) == ContentMode::Verbatim {
-                return self.format_verbatim(span, writer);
+                return self.format_verbatim_with_comments(span, comments, writer);
             }
+            let comments = self.comments.pending_suffix(comments);
             writer.text("{");
             if !comments.is_empty() {
                 writer.indent(|writer| {
@@ -1209,10 +1210,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("}");
             return Ok(());
         };
-        let leading = self
-            .comments
-            .in_range(Span::new(content.start, first.span(ast).start));
         let first_span = first.span(ast);
+        let leading = self.source_comments_in_range(Span::new(content.start, first_span.start));
         let leading_start = leading
             .first()
             .map_or(content.start, |comment| comment.span.start);
@@ -1274,8 +1273,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let end = writer.indent(|writer| {
             opening.write(writer, FlatSeparator::Space, Writer::hard_line);
-            self.comments.claim(leading)?;
-            self.format_node_head(head, ExpressionStart::None, None, writer)?;
+            self.format_class_member_head(head, writer)?;
             loop {
                 let next = members
                     .next()
@@ -1382,6 +1380,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             closing.write(writer, FlatSeparator::Space, Writer::hard_line);
         }
         writer.text("}");
+        Ok(())
+    }
+
+    fn format_class_member_head(
+        &mut self,
+        mut head: NodeHead<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        head.comments = self.comments.pending_suffix(head.comments);
+        self.comments.claim(head.comments)?;
+        self.format_node_head(head, ExpressionStart::None, None, writer)?;
         Ok(())
     }
 
