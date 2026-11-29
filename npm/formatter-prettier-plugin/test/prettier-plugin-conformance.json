@@ -45061,6 +45061,44 @@
         "prettierNative": "a()\ny as /* prettier-ignore */ T?\nb\n"
       }
     ],
+    "ts/released-initializer-directives/enum-diagnostic-opening.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(\n  key: number,\n): string;\nconst bad = \"bad\";\nenum Entry {\n  Item = // @ts-expect-error\n    (\n      read(bad)\n    ),\n}\n",
+        "prettierNative": "declare function read(\n  key: number,\n): string;\nconst bad = \"bad\";\nenum Entry {\n  Item = read // @ts-expect-error\n  (bad),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(\n  key: number,\n): string\nconst bad = \"bad\"\nenum Entry {\n  Item = // @ts-expect-error\n    (\n      read(bad)\n    ),\n}\n",
+        "prettierNative": "declare function read(\n  key: number,\n): string\nconst bad = \"bad\"\nenum Entry {\n  Item = read // @ts-expect-error\n  (bad),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(key: number): string;\nconst bad = \"bad\";\nenum Entry {\n  Item = // @ts-expect-error\n    (\n      read(bad)\n    ),\n}\n",
+        "prettierNative": "declare function read(key: number): string;\nconst bad = \"bad\";\nenum Entry {\n  Item = read // @ts-expect-error\n  (bad),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(key: number): string\nconst bad = \"bad\"\nenum Entry {\n  Item = // @ts-expect-error\n    (\n      read(bad)\n    ),\n}\n",
+        "prettierNative": "declare function read(key: number): string\nconst bad = \"bad\"\nenum Entry {\n  Item = read // @ts-expect-error\n  (bad),\n}\n"
+      }
+    ],
     "ts/released-initializer-directives/enum-diagnostic.ts": [
       {
         "options": {

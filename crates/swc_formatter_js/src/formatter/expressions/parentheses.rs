@@ -89,13 +89,15 @@ impl ExpressionPosition {
 }
 
 impl ExpressionContent {
-    fn has_covered_inner_head(&self) -> bool {
-        self.parentheses.is_some_and(|removed| {
-            removed
-                .head
-                .diagnostic_frontier
-                .is_some_and(|frontier| frontier.coverage.is_some())
-        })
+    /// An exterior directive can cover just the opening; an interior one can cover just the value.
+    fn checked_operand_needs_opener(&self, exterior: Option<ExternalOpeningOwner>) -> bool {
+        exterior.is_some()
+            || self.parentheses.is_some_and(|removed| {
+                removed
+                    .head
+                    .diagnostic_frontier
+                    .is_some_and(|frontier| frontier.coverage.is_some())
+            })
     }
 
     /// Comments in a removed pair stay with its operand when a parent chooses its frame.
@@ -838,7 +840,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let content = self.expression_content_with_diagnostic_owner(expression, diagnostic_owner);
         // The operator boundary must stop before the same pair that the operand prints.
-        if position.checks_whole_operand() && content.has_covered_inner_head() {
+        if position.checks_whole_operand()
+            && content.checked_operand_needs_opener(diagnostic_owner.external_opening)
+        {
             return ExpressionContent {
                 expression,
                 data: ExprData::ParenthesizedExpression(pair),
@@ -2723,10 +2727,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         };
         if !self.diagnostic_lines.is_empty() && context.position.checks_whole_operand() {
-            // TypeScript checks the complete operand in these positions. Its opening
-            // must stay outside a directive that covers only the inner value.
-            let content = self.expression_content(Expr::ParenthesizedExpression(parenthesized));
-            if content.has_covered_inner_head() {
+            let expression = Expr::ParenthesizedExpression(parenthesized);
+            let exterior = self.external_expression_opening_owner(expression);
+            let content = self.expression_content_with_diagnostic_owner(
+                expression,
+                DiagnosticParenthesesOwner {
+                    external_opening: exterior,
+                    ..DiagnosticParenthesesOwner::default()
+                },
+            );
+            if content.checked_operand_needs_opener(exterior) {
                 return SourceParenthesesChoice::Retained {
                     kind: RetainedParentheses::Operand,
                     mode: context.content_mode,
