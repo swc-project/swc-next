@@ -5465,6 +5465,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
         source_comments: &'ast [Comment],
     ) -> Result<Option<ReleasedExpressionHead<'ast>>, FormatError> {
+        Ok(self
+            .relocatable_released_expression_head(expression, content, context, source_comments)?
+            .filter(|head| {
+                head.comments.iter().any(|comment| {
+                    comment.kind == CommentKind::Line
+                        || self.line_breaks(comment.span.start, comment.span.end) != 0
+                })
+            }))
+    }
+
+    pub(super) fn relocatable_released_expression_head(
+        &self,
+        expression: Expr,
+        content: &ExpressionContent,
+        context: ExpressionContext<'ast>,
+        source_comments: &'ast [Comment],
+    ) -> Result<Option<ReleasedExpressionHead<'ast>>, FormatError> {
         let span = expression.span(self.ast);
         let Some(first) = source_comments.first() else {
             return Ok(None);
@@ -5497,11 +5514,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return Ok(None);
         }
-        let breaks = comments.iter().any(|comment| {
-            comment.kind == CommentKind::Line
-                || self.line_breaks(comment.span.start, comment.span.end) != 0
-        });
-        Ok(breaks.then_some(ReleasedExpressionHead {
+        Ok(Some(ReleasedExpressionHead {
             comments,
             content_start,
             source: removed.source.outer,

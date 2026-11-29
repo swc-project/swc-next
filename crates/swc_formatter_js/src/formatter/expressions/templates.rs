@@ -83,17 +83,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 ContentMode::Formatted
             };
-        let opening = if leading_mode == ContentMode::Verbatim {
-            let start = leading
-                .first()
-                .map_or(span.start, |comment| comment.span.start);
-            self.source_line_constraint(slot.interior.start, start)
-        } else {
-            let end = leading
-                .first()
-                .map_or(span.start, |comment| comment.span.start);
-            self.line_constraint(slot.interior.start, end)
-        };
         let after = self.prepare_comment_boundary(trailing, span.end, slot.interior.end);
         let content = (mode == ContentMode::Formatted && leading.is_empty() && trailing.is_empty())
             .then(|| self.expression_content(expression));
@@ -112,7 +101,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             let comments = self.ast.comments();
             let first = comments.partition_point(|comment| comment.span.start < span.start);
-            self.ordinary_released_expression_head(
+            self.relocatable_released_expression_head(
                 expression,
                 content,
                 context,
@@ -121,8 +110,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
-        // The removed opener exposes a slot prefix. Its required line belongs
-        // to the interpolation's indentation and closing delimiter.
+        // The interpolation owns the prefix of the surviving head, including
+        // comments exposed by a removed opener. Its layout is decided before
+        // either the comment packet or the expression can be emitted.
         let (leading, head_start, layout) = if let Some(head) = released {
             (
                 head.comments,
@@ -131,6 +121,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )
         } else {
             (leading, span.start, layout)
+        };
+        let opening_start = leading
+            .first()
+            .map_or(head_start, |comment| comment.span.start);
+        let opening = if leading_mode == ContentMode::Verbatim {
+            self.source_line_constraint(slot.interior.start, opening_start)
+        } else {
+            self.line_constraint(slot.interior.start, opening_start)
         };
         let head_layout = self.template_slot_head_layout(leading, head_start);
         self.format_template_slot(
