@@ -1395,10 +1395,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn prepare_class_member_gap(&self, gap: Span, next: Option<Span>) -> ClassMemberGap<'ast> {
-        let comments = self.ast.comments();
-        let first = comments.partition_point(|comment| comment.span.start < gap.start);
-        let comments = &comments[first..];
-        let comments = &comments[..comments.partition_point(|comment| comment.span.end <= gap.end)];
+        let comments = self.source_comments_in_range(gap);
         let (trailing, leading) = if next.is_some() {
             self.split_separator_comments(comments, 0, gap.start, Some(gap.end))
         } else {
@@ -1483,18 +1480,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .comments
                         .last()
                         .map_or(gap.trailing.end(), |comment| comment.span.end);
-                    self.comments.claim(head.comments)?;
-                    self.format_node_head(head, ExpressionStart::None, None, writer)?;
+                    self.format_class_member_head(head, writer)?;
                     return Ok((end, ClassMemberEnd::Token));
                 }
                 debug_assert!(pending.is_none());
-                if terminal == ClassMemberEnd::LineComment
-                    && (following || !gap.trailing.is_empty())
-                {
+                let trailing = gap.trailing.pending(&self.comments);
+                if terminal == ClassMemberEnd::LineComment && (following || !trailing.is_empty()) {
                     writer.hard_line();
-                    self.format_comment_boundary_after_separator(&gap.trailing, writer)?;
+                    self.format_comment_boundary_after_separator(&trailing, writer)?;
                 } else {
-                    self.format_comment_boundary(&gap.trailing, writer)?;
+                    self.format_comment_boundary(&trailing, writer)?;
                 }
                 let Some(head) = gap.leading else {
                     let end = match gap.trailing.comments().last() {
@@ -1518,8 +1513,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .comments
                     .last()
                     .map_or(gap.trailing.end(), |comment| comment.span.end);
-                self.comments.claim(head.comments)?;
-                self.format_node_head(head, ExpressionStart::None, None, writer)?;
+                self.format_class_member_head(head, writer)?;
                 Ok((end, ClassMemberEnd::Token))
             }
             ClassMemberBoundaryLayout::Source(mut gap) => {

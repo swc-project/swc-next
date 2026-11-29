@@ -108,3 +108,12 @@ fn class_opening_ownership() {
     let source = "class Service { /* prettier-ignore */  /* inside */ }";
     assert_output_after_claims(source, "  ");
 }
+
+#[test]
+fn class_member_gap() {
+    let source = "class Service { a = 1; /* tail */\n/* next */ [key]() {} }";
+    assert_output_after_claims(source, "[key]()");
+
+    let source = "class Service { a = build() // last\n}";
+    assert_output_after_claims(source, "build()");
+}
