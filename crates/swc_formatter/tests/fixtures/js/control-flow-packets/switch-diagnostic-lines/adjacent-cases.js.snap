@@ -1,0 +1,48 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+switch (value) {
+  case 0:
+    prepare( 1 ); /* eslint-disable-line no-undef */ case missing: run( 2 );
+  default: clean(  3  );
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24}
+---------- Output ----------
+switch (value) {
+  case 0:
+    prepare(1); /* eslint-disable-line no-undef */ case missing: run(2);
+  default:
+    clean(3);
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+switch (value) {
+  case 0:
+    prepare(1); /* eslint-disable-line no-undef */ case missing: run(2)
+  default:
+    clean(3)
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+switch (value) {
+  case 0:
+    prepare(1); /* eslint-disable-line no-undef */ case missing: run(2);
+  default:
+    clean(3);
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+switch (value) {
+  case 0:
+    prepare(1); /* eslint-disable-line no-undef */ case missing: run(2)
+  default:
+    clean(3)
+}

@@ -1,0 +1,72 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function report(value) {
+    switch(value) {
+        case 'ready': clean( 'ready' ); break;
+        default:
+            // eslint-disable-next-line no-undef
+            fallback(  2 );
+            finish(  3  );
+    }
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24}
+---------- Output ----------
+function report(value) {
+  switch (value) {
+    case "ready":
+      clean("ready");
+      break;
+    default:
+      // eslint-disable-next-line no-undef
+      fallback(2);
+      finish(3);
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+function report(value) {
+  switch (value) {
+    case "ready":
+      clean("ready")
+      break
+    default:
+      // eslint-disable-next-line no-undef
+      fallback(2)
+      finish(3)
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+function report(value) {
+  switch (value) {
+    case "ready":
+      clean("ready");
+      break;
+    default:
+      // eslint-disable-next-line no-undef
+      fallback(2);
+      finish(3);
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+function report(value) {
+  switch (value) {
+    case "ready":
+      clean("ready")
+      break
+    default:
+      // eslint-disable-next-line no-undef
+      fallback(2)
+      finish(3)
+  }
+}

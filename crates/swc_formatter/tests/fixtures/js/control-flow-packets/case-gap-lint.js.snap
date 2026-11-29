@@ -9,5 +9,5 @@ case 1: b(); /* eslint-disable-line no-undef */ case 2: c();
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 switch (a) {
-case 1: b(); /* eslint-disable-line no-undef */ case 2: c();
+  case 1: b(); /* eslint-disable-line no-undef */ case 2: c();
 }

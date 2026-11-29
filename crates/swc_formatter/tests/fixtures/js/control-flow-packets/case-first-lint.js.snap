@@ -1,0 +1,15 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+switch (value) {
+  /* eslint-disable-next-line no-undef */
+  case missing: run();
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+switch (value) {
+  /* eslint-disable-next-line no-undef */
+  case missing: run();
+}
