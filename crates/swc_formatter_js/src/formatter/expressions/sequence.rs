@@ -1,6 +1,8 @@
 //! Typed comma-expression traversal and borrowed separator boundaries.
 
-use swc_next_ecma_ast::{Comment, CommentKind, Expr, ExprData, GetSpan, SequenceExpression, Span};
+use swc_next_ecma_ast::{
+    Argument, Comment, CommentKind, Expr, ExprData, GetSpan, SequenceExpression, Span,
+};
 
 use super::assignment::OperatorTailDestination;
 use super::parentheses::{
@@ -293,7 +295,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let items = sequence
             .expressions(ast)
             .iter()
-            .map(|id| Some(ast.get_node_in_sub_range(id)));
+            .map(|id| Some(Argument::Expr(ast.get_node_in_sub_range(id))));
         self.with_comparison_list(items, sequence.span(ast).end, |formatter| {
             formatter.format_sequence_body(sequence, inherited, context, writer)
         })

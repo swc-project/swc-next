@@ -2439,7 +2439,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let items = list
             .arguments
             .iter()
-            .map(|id| super::comparisons::comparison_argument(ast, ast.get_node_in_sub_range(id)));
+            .map(|id| Some(ast.get_node_in_sub_range(id)));
         self.with_comparison_list(items, list.delimiters.end - 1, |formatter| {
             formatter.format_source_argument_list(list, tail, recording, writer)
         })

@@ -1,8 +1,8 @@
 //! TypeScript relational syntax across runtime comma lists.
 
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, ArrowFunctionBodyData, Ast, BinaryExpression, BinaryOperator,
-    CommentKind, Expr, ExprData, GetSpan, MemberExpression, PropertyKeyData, Span, UnaryOperator,
+    Argument, ArgumentData, ArrowFunctionBodyData, BinaryExpression, BinaryOperator, CommentKind,
+    Expr, ExprData, GetSpan, MemberExpression, PropertyKeyData, Span, UnaryOperator,
 };
 
 use swc_next_ecma_parser::{TokenReader, TokenTag};
@@ -25,17 +25,10 @@ pub(super) enum ComparisonOperatorGap {
     RetainCommentBoundary,
 }
 
-pub(super) fn comparison_argument(ast: &Ast<'_>, argument: Argument) -> Option<Expr> {
-    match ast.argument_data(argument) {
-        ArgumentData::Expr(expression) => Some(expression),
-        ArgumentData::SpreadElement(_) => None,
-    }
-}
-
 impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn with_comparison_list<T>(
         &mut self,
-        items: impl Iterator<Item = Option<Expr>>,
+        items: impl Iterator<Item = Option<Argument>>,
         end: u32,
         format: impl FnOnce(&mut Self) -> T,
     ) -> T {
@@ -56,7 +49,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     // Keep the RHS on the operator's line whenever this is only a layout choice.
     fn prepare_comparison_list(
         &self,
-        items: impl Iterator<Item = Option<Expr>>,
+        items: impl Iterator<Item = Option<Argument>>,
         end: u32,
     ) -> ComparisonList {
         let ast = self.ast;
@@ -66,7 +59,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut previous = None;
         let mut items = items.peekable();
         while let Some(item) = items.next() {
-            let Some(item) = item else {
+            let Some(ArgumentData::Expr(item)) = item.map(|argument| ast.argument_data(argument))
+            else {
                 opening = None;
                 angles = 0;
                 continue;
@@ -118,7 +112,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         item: Expr,
         previous: Span,
-        following: Option<Expr>,
+        following: Option<Argument>,
         list_end: u32,
     ) -> Option<(BinaryExpression, ContentMode)> {
         let mode = if self.has_suppression {

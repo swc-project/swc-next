@@ -636,6 +636,14 @@ fn comparison_arguments() {
     let output = format_ts_as_needed("send((a < b), typeof lookup() > (x => x)(n));");
     assert!(output.starts_with("send(a < b,"));
 
+    let output = format_ts_as_needed("send((a < b), c > fn<T>, /* prettier-ignore */ ...values);");
+    assert!(output.contains("(a < b),"));
+
+    let output = format_ts_as_needed(
+        "async function f() { send(a < b, c > await limit(), ...rest,\n// prettier-ignore\nlookup(1,2)); }",
+    );
+    assert!(output.contains("(a < b),"));
+
     let output = format_ts_as_needed("send((a < b), c > config.limit);");
     assert_eq!(output, "send(a < b, c > config.limit)\n");
 }
