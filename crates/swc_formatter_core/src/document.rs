@@ -160,6 +160,7 @@ impl FragmentSummary {
             0 => FragmentCapabilities::General,
             1 => FragmentCapabilities::FlatEligible,
             2 => FragmentCapabilities::Neutral,
+            3 => FragmentCapabilities::NeutralWithGroups,
             _ => unreachable!("fragment capabilities are set during construction"),
         }
     }
@@ -400,12 +401,13 @@ impl<'a> Fragment<'a> {
     }
 
     pub fn try_neutral(self) -> Option<NeutralFragment<'a>> {
-        matches!(self.capabilities(), FragmentCapabilities::Neutral)
+        self.capabilities()
+            .is_neutral()
             .then_some(NeutralFragment(self))
     }
 }
 
-/// A flat view whose complete scope cannot observe layout mode.
+/// A fragment whose text is mode-independent and whose group effects are retained.
 #[derive(Debug, Clone, Copy)]
 pub struct NeutralFragment<'a>(Fragment<'a>);
 
@@ -415,6 +417,7 @@ enum FragmentCapabilities {
     General,
     FlatEligible,
     Neutral,
+    NeutralWithGroups,
 }
 
 impl FragmentCapabilities {
@@ -430,10 +433,15 @@ impl FragmentCapabilities {
         !matches!(self, Self::General)
     }
 
+    fn is_neutral(self) -> bool {
+        matches!(self, Self::Neutral | Self::NeutralWithGroups)
+    }
+
     /// Fresh Writer records contain complete, balanced scopes. Once neutrality
     /// is ruled out, the same iterator resumes the existing flat-only scan.
     fn classify(elements: &[Instruction<'_>]) -> Self {
         let mut elements = elements.iter().copied();
+        let mut groups = false;
         while let Some(element) = elements.next() {
             let flat = match element {
                 Instruction::Text { source, width } => {
@@ -447,15 +455,22 @@ impl FragmentCapabilities {
                     id: None,
                     ..
                 }
-                | Instruction::StartGroupWithFlatWidth { .. }
-                | Instruction::EndGroup => continue,
+                | Instruction::StartGroupWithFlatWidth { .. } => {
+                    groups = true;
+                    continue;
+                }
+                Instruction::EndGroup => continue,
                 Instruction::Fragment { summary, .. } => match summary.capabilities() {
                     Self::Neutral => continue,
+                    Self::NeutralWithGroups => {
+                        groups = true;
+                        continue;
+                    }
                     Self::General => return Self::General,
                     Self::FlatEligible => true,
                 },
                 Instruction::FlatFragment { summary, .. }
-                    if matches!(summary.capabilities(), Self::Neutral) =>
+                    if summary.capabilities().is_neutral() =>
                 {
                     continue;
                 }
@@ -464,7 +479,11 @@ impl FragmentCapabilities {
             };
             return Self::from_flat(flat && elements.all(Instruction::permits_flat));
         }
-        Self::Neutral
+        if groups {
+            Self::NeutralWithGroups
+        } else {
+            Self::Neutral
+        }
     }
 }
 

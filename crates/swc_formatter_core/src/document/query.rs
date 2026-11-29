@@ -2,10 +2,7 @@
 
 use rustc_hash::FxHashSet;
 
-use super::{
-    FlatLineBounds, Fragment, FragmentCapabilities, Group, GroupRequest, Instruction as I, Text,
-    flat_summary,
-};
+use super::{FlatLineBounds, Fragment, Group, GroupRequest, Instruction as I, Text, flat_summary};
 
 fn is_line(element: I<'_>) -> bool {
     matches!(
@@ -166,7 +163,7 @@ fn scan<'a, const FLAT: bool>(
 }
 
 fn any_in_primary_contents<'a>(root: Fragment<'a>, predicate: impl Fn(I<'a>) -> bool) -> bool {
-    if matches!(root.capabilities(), FragmentCapabilities::Neutral) {
+    if root.capabilities().is_neutral() {
         return false;
     }
     let mut pending = Vec::new();
@@ -185,7 +182,7 @@ fn any_in_primary_contents<'a>(root: Fragment<'a>, predicate: impl Fn(I<'a>) -> 
             Scan::Descend { remaining, element } => {
                 let mut child = None;
                 let mut enter = |fragment: Fragment<'a>, child_flat| {
-                    if matches!(fragment.capabilities(), FragmentCapabilities::Neutral) {
+                    if fragment.capabilities().is_neutral() {
                         return;
                     }
                     let next = fragment.elements();

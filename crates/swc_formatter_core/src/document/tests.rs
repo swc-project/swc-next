@@ -3549,6 +3549,73 @@ fn neutral_replay() {
     assert_eq!(neutral_fill(5, true), neutral_fill(5, false));
 }
 
+fn neutral_after_forced_line<'a>(
+    allocator: &'a Allocator,
+    neutral: bool,
+    gap: impl FnOnce(&mut Writer<'a>),
+) -> Doc<'a> {
+    let mut writer = Writer::new(allocator);
+    let fragment = record(&mut writer, gap);
+    let replay = fragment.try_neutral().unwrap();
+    writer.group(false, |writer| {
+        writer.text("a");
+        writer.hard_line_without_break_parent();
+        if neutral {
+            writer.write_neutral_fragment(replay);
+        } else {
+            writer.write_fragment(fragment);
+        }
+        writer.group(false, |writer| {
+            writer.text("bbbb");
+            writer.line();
+            writer.text("cccc");
+        });
+    });
+    writer.finish()
+}
+
+fn write_neutral_group(writer: &mut Writer<'_>) {
+    writer.group(false, |writer| writer.text("x"));
+}
+
+#[test]
+fn neutral_remeasurement() {
+    let allocator = Allocator::new();
+    let narrow = PrintOptions {
+        line_width: 8,
+        ..PrintOptions::default()
+    };
+    let wide = PrintOptions {
+        line_width: 10,
+        ..narrow
+    };
+    let flat = "a\nxbbbb cccc";
+    let broken = "a\nxbbbb\ncccc";
+
+    let normal = neutral_after_forced_line(&allocator, false, write_neutral_group);
+    let neutral = neutral_after_forced_line(&allocator, true, write_neutral_group);
+    for options in [narrow, wide] {
+        assert_eq!(Doc { ..normal }.print(options), flat);
+        assert_eq!(Doc { ..neutral }.print(options), flat);
+        assert_decoded_prints(Doc { ..neutral }, options);
+    }
+
+    let nested = neutral_after_forced_line(&allocator, true, |writer| {
+        let group = record(writer, write_neutral_group);
+        writer.write_fragment(group);
+    });
+    assert_eq!(nested.print(narrow), flat);
+
+    let projected = neutral_after_forced_line(&allocator, true, |writer| {
+        let group = record(writer, write_neutral_group);
+        writer.write_flat_fragment(group.try_flat().unwrap());
+    });
+    assert_eq!(projected.print(narrow), broken);
+
+    let text = neutral_after_forced_line(&allocator, true, |writer| writer.text("x"));
+    assert_eq!(text.print(narrow), broken);
+}
+
 fn retained_pair(width: u16) -> String {
     let allocator = Allocator::new();
     let mut writer = Writer::new(&allocator);

@@ -869,9 +869,15 @@ impl<'a> Writer<'a> {
     }
 
     pub fn write_neutral_fragment(&mut self, NeutralFragment(fragment): NeutralFragment<'a>) {
-        self.facts.flat_fragment(fragment);
-        self.elements
-            .push(Instruction::flat_fragment(FlatFragment(fragment)));
+        if matches!(
+            fragment.capabilities(),
+            FragmentCapabilities::NeutralWithGroups
+        ) {
+            // A group can reset remeasurement even if it emits no optional lines.
+            self.write_fragment(fragment);
+        } else {
+            self.write_flat_fragment(FlatFragment(fragment));
+        }
     }
 
     /// Writes a standard conditional group. Branch-local break requests do not
