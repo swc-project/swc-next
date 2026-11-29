@@ -387,13 +387,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let rhs = self.assignment_rhs(right, &content).in_list_item(item);
         let initializer_context = ExpressionContext::at(ExpressionPosition::EnumInitializer);
         let left_mode = equals.left_mode;
-        let boundary = self.prepare_initializer_boundary(
-            member.key.span,
-            &rhs,
-            equals.operator,
-            equals.source,
-            initializer_context,
-        )?;
+        let boundary =
+            self.prepare_declarator_boundary(member.key.span, &rhs, equals, initializer_context)?;
         let value_end = content.expression.span(ast).end;
         let rhs_layout = if !boundary.trailing.is_empty()
             && self.enum_value_has_multiline_tail(Span::new(value_end, item.suffix_end()))
@@ -498,6 +493,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use crate::formatter::assert_output_after_claims;
+
+    #[test]
+    fn released_member_initializers() {
+        let source = "enum Entry { Item = (\n/* note */\n/* prettier-ignore */\nread(  key  )\n) }";
+        assert_output_after_claims(source, "read(  key  )");
+
+        let retained = "enum Entry { Item = /* prettier-ignore */ (read(  key  )) }";
+        assert_output_after_claims(retained, "read(  key  )");
+    }
 
     #[test]
     fn enum_source_boundaries() {

@@ -45061,6 +45061,44 @@
         "prettierNative": "a()\ny as /* prettier-ignore */ T?\nb\n"
       }
     ],
+    "ts/released-initializer-directives/enum.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "enum Entry {\n  Item =\n    /* note */\n    /* prettier-ignore */\n    read(  key  ),\n}\n",
+        "prettierNative": "enum Entry {\n  Item = /* note */\n  /* prettier-ignore */\n  read(  key  ),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "enum Entry {\n  Item =\n    /* note */\n    /* prettier-ignore */\n    read(  key  ),\n}\n",
+        "prettierNative": "enum Entry {\n  Item = /* note */\n  /* prettier-ignore */\n  read(  key  ),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "enum Entry {\n  Item =\n    /* note */\n    /* prettier-ignore */\n    read(  key  ),\n}\n",
+        "prettierNative": "enum Entry {\n  Item = /* note */\n  /* prettier-ignore */\n  read(  key  ),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "enum Entry {\n  Item =\n    /* note */\n    /* prettier-ignore */\n    read(  key  ),\n}\n",
+        "prettierNative": "enum Entry {\n  Item = /* note */\n  /* prettier-ignore */\n  read(  key  ),\n}\n"
+      }
+    ],
     "ts/rest-parameter-heads/diagnostic-block.ts": [
       {
         "options": {
