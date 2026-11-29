@@ -2696,10 +2696,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 context.position,
                 ExpressionPosition::ControlCondition(super::ControlCondition::Test)
                     | ExpressionPosition::ForTest
+                    | ExpressionPosition::ForInRight
+                    | ExpressionPosition::ForOfRight
             )
         {
-            // TypeScript reports the truthiness check on the whole condition.
-            // Its opening must stay outside a directive covering only the value.
+            // TypeScript checks the entire condition or iteration source. Its opening
+            // must stay outside a directive that covers only the inner value.
             let content = self.expression_content(Expr::ParenthesizedExpression(parenthesized));
             if content.parentheses.is_some_and(|removed| {
                 removed

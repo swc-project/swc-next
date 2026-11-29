@@ -321,7 +321,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExpressionPosition::ForInitializer {
                 grammar: super::ForInitializerGrammar::Expression,
                 ..
-            } | ExpressionPosition::ForHead
+            } | ExpressionPosition::ForInRight
                 | ExpressionPosition::ForUpdate
         ) {
             ExpressionPosition::ForSequenceMember
@@ -505,7 +505,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if matches!(
                     context.position,
                     ExpressionPosition::Statement(_)
-                        | ExpressionPosition::ForHead
+                        | ExpressionPosition::ForInRight
                         | ExpressionPosition::ForTest
                         | ExpressionPosition::ForUpdate
                         | ExpressionPosition::ForInitializer {

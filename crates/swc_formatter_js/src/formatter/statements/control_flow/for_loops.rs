@@ -427,9 +427,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let right = self.for_expression_node(
             right,
             if of {
-                ExpressionPosition::Nested
+                ExpressionPosition::ForOfRight
             } else {
-                ExpressionPosition::ForHead
+                ExpressionPosition::ForInRight
             },
         );
         let syntax = HeaderSyntax {

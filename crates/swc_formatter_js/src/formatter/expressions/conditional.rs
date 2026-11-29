@@ -154,6 +154,17 @@ impl ConditionalOperator<'_> {
 }
 
 impl<'ast> ExpressionContext<'ast> {
+    fn conditional_operand_indent(self) -> OperandIndent {
+        match self.position {
+            ExpressionPosition::Nested
+            | ExpressionPosition::ForOfRight
+            | ExpressionPosition::RestrictedArgument
+            | ExpressionPosition::CallCallee { .. }
+            | ExpressionPosition::NewCallee => self.operand_indent,
+            _ => OperandIndent::Parent,
+        }
+    }
+
     fn conditional_test(self, mode: ContentMode) -> Self {
         Self::at(ExpressionPosition::ConditionalTest)
             .with_parent_head(self)
@@ -300,13 +311,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             _ => ConditionalLayout::Root,
         };
         let chain = self.resolve_conditional_chain(context.conditional_chain, &prepared);
-        let operand_indent = match context.position {
-            ExpressionPosition::Nested
-            | ExpressionPosition::RestrictedArgument
-            | ExpressionPosition::CallCallee { .. }
-            | ExpressionPosition::NewCallee => context.operand_indent,
-            _ => OperandIndent::Parent,
-        };
+        let operand_indent = context.conditional_operand_indent();
         let mut test = PreparedConditionalTest {
             content: self.expression_content(prepared.test.original),
             context: context
@@ -533,13 +538,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             colon,
             ..
         } = prepared;
-        let operand_indent = match context.position {
-            ExpressionPosition::Nested
-            | ExpressionPosition::RestrictedArgument
-            | ExpressionPosition::CallCallee { .. }
-            | ExpressionPosition::NewCallee => context.operand_indent,
-            _ => OperandIndent::Parent,
-        };
+        let operand_indent = context.conditional_operand_indent();
         let default_before_operator = if chain.is_jsx() {
             LineConstraint::SameLine
         } else {
