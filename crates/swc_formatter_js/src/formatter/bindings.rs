@@ -318,18 +318,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )?;
             self.format_expression_tail(tail, writer)?;
             if let Some(marker) = definite {
-                if marker.movable && annotation.is_none() {
-                    writer.text("!");
-                    let pattern_end = pattern.span(self.ast).end;
-                    let marker_start = marker.source.map_or(pattern_end, |span| span.start);
-                    return Ok(Some(ExpressionTail {
-                        source_end: pattern_end,
-                        comments: self.comments.in_range(Span::new(pattern_end, marker_start)),
-                    }));
-                }
                 if annotation.is_none() {
                     let pattern_end = pattern.span(self.ast).end;
                     let marker_start = marker.source.map_or(pattern_end, |span| span.start);
+                    if marker.movable {
+                        writer.text("!");
+                        return Ok(Some(ExpressionTail {
+                            source_end: pattern_end,
+                            comments: self.comments.in_range(Span::new(pattern_end, marker_start)),
+                        }));
+                    }
                     self.format_source_token_gap(pattern_end, marker_start, false, writer)?;
                 }
                 writer.text("!");

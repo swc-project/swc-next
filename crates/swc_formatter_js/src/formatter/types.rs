@@ -5613,7 +5613,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .find_source_token(gap, "!")
             .map(|marker| Span::new(marker, marker + 1));
         let prefix = Span::new(gap.start, source.map_or(gap.start, |span| span.start));
-        let comments = self.comments.in_range(prefix);
+        let comments = self.source_comments_in_range(prefix);
         let movable = !comments.is_empty()
             && self
                 .comment_binding(comments, prefix, None)
@@ -5871,6 +5871,30 @@ mod tests {
             "N  .  Value",
         );
         assert_output_after_claims("let value /* : */ : /* type */ N . Type;", "N.Type");
+    }
+
+    #[test]
+    fn definite_markers() {
+        use crate::formatter::{assert_output_after_claims, with_first_statement};
+        use swc_next_ecma_ast::{DeclData, StmtData};
+
+        with_first_statement("let name /* ! */ /* note */ !;", |formatter, stmt| {
+            let ast = formatter.ast;
+            let StmtData::Declaration(decl) = ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let DeclData::VariableDeclaration(var) = ast.decl_data(decl) else {
+                panic!()
+            };
+            let binding = ast.get_node_in_sub_range(var.declarators(ast).first().unwrap());
+            let original = formatter.variable_definite_marker(binding, None);
+            assert!(original.movable);
+            formatter.comments.claim(ast.comments()).unwrap();
+            let claimed = formatter.variable_definite_marker(binding, None);
+            assert_eq!(original.source, claimed.source);
+            assert!(claimed.movable);
+        });
+        assert_output_after_claims("let name /* ! */ /* note */ !;", "name!");
     }
 
     #[test]
