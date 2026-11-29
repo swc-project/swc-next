@@ -30,6 +30,11 @@ use crate::{
     document::{ConditionTarget, GroupId, GroupRequest, GroupScope, IndentScope, Writer},
 };
 
+pub(in crate::formatter) enum CallTypeArgumentLayout {
+    OwnBody,
+    Candidates,
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::formatter) enum TypeListKind {
     Arguments,
@@ -1953,45 +1958,57 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         node: TsTypeParameterInstantiation,
     ) -> bool {
-        self.call_type_arguments_have_break(node, TypeArgumentBreakBasis::Source) == Some(false)
+        self.single_call_type_argument(node).is_some_and(|first| {
+            !call_type_is_noncompact(self.ast.ts_type_data(first))
+                && !self.call_type_arguments_have_break(first, TypeArgumentBreakBasis::Source)
+        })
     }
 
-    pub(in crate::formatter) fn call_type_arguments_have_variable_layout(
+    pub(in crate::formatter) fn call_type_argument_layout(
         &self,
         node: TsTypeParameterInstantiation,
-    ) -> bool {
-        self.call_type_arguments_have_break(node, TypeArgumentBreakBasis::WidthSensitiveBody)
-            == Some(true)
+    ) -> Option<CallTypeArgumentLayout> {
+        let first = self.single_call_type_argument(node)?;
+        let data = self.ast.ts_type_data(first);
+        if call_type_is_noncompact(data) {
+            return None;
+        }
+        let projected = super::context::type_without_parentheses(data, self.ast);
+        // A sole mapped type keeps its brace group at the call, like a type
+        // literal. Releasing a type pair preserves its projected layout owner.
+        if call_type_is_noncompact(projected) || matches!(projected, TsTypeData::TsMappedType(_)) {
+            return Some(CallTypeArgumentLayout::OwnBody);
+        }
+        self.call_type_arguments_have_break(first, TypeArgumentBreakBasis::WidthSensitiveBody)
+            .then_some(CallTypeArgumentLayout::Candidates)
     }
 
-    fn call_type_arguments_have_break(
-        &self,
-        node: TsTypeParameterInstantiation,
-        basis: TypeArgumentBreakBasis,
-    ) -> Option<bool> {
-        let ast = self.ast;
-        let parameters = node.params(ast);
+    fn single_call_type_argument(&self, node: TsTypeParameterInstantiation) -> Option<TsType> {
+        let parameters = node.params(self.ast);
         if parameters.len() != 1 {
             return None;
         }
-        let first = parameters.first()?;
-        let first = ast.get_node_in_sub_range(first);
-        if matches!(
-            ast.ts_type_data(first),
-            TsTypeData::TsUnionType(_)
-                | TsTypeData::TsIntersectionType(_)
-                | TsTypeData::TsTypeLiteral(_)
-        ) {
-            return None;
-        }
+        Some(self.ast.get_node_in_sub_range(parameters.first()?))
+    }
+
+    fn call_type_arguments_have_break(&self, first: TsType, basis: TypeArgumentBreakBasis) -> bool {
         let mut breaks = TypeArgumentBreak {
             formatter: self,
             basis,
             found: false,
         };
         first.visit_with(&mut breaks);
-        Some(breaks.found)
+        breaks.found
     }
+}
+
+fn call_type_is_noncompact(data: TsTypeData) -> bool {
+    matches!(
+        data,
+        TsTypeData::TsUnionType(_)
+            | TsTypeData::TsIntersectionType(_)
+            | TsTypeData::TsTypeLiteral(_)
+    )
 }
 
 #[cfg(test)]

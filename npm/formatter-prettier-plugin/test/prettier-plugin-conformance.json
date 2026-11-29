@@ -53687,6 +53687,216 @@
         "swcPlugin": "</* c */ div />;\n",
         "prettierNative": "< /* c */ div />;\n"
       }
+    ],
+    "ts/call-type-arguments/rhs-layout/declaration.ts": [
+      {
+        "options": {
+          "lineWidth": 30,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function f() {\n  const cb = vi.fn<\n    (\n      data: {\n        id: number;\n        text: string;\n      },\n      variables: {\n        text: string;\n      },\n    ) => void\n  >();\n}\n",
+        "prettierNative": "function f() {\n  const cb =\n    vi.fn<\n      (\n        data: {\n          id: number;\n          text: string;\n        },\n        variables: {\n          text: string;\n        },\n      ) => void\n    >();\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 30,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function f() {\n  const cb = vi.fn<\n    (\n      data: {\n        id: number\n        text: string\n      },\n      variables: {\n        text: string\n      },\n    ) => void\n  >()\n}\n",
+        "prettierNative": "function f() {\n  const cb =\n    vi.fn<\n      (\n        data: {\n          id: number\n          text: string\n        },\n        variables: {\n          text: string\n        },\n      ) => void\n    >()\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function f() {\n  const cb = vi.fn<\n    (\n      data: {\n        id: number;\n        text: string;\n      },\n      variables: { text: string },\n    ) => void\n  >();\n}\n",
+        "prettierNative": "function f() {\n  const cb =\n    vi.fn<\n      (\n        data: {\n          id: number;\n          text: string;\n        },\n        variables: { text: string },\n      ) => void\n    >();\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function f() {\n  const cb = vi.fn<\n    (\n      data: {\n        id: number\n        text: string\n      },\n      variables: { text: string },\n    ) => void\n  >()\n}\n",
+        "prettierNative": "function f() {\n  const cb =\n    vi.fn<\n      (\n        data: {\n          id: number\n          text: string\n        },\n        variables: { text: string },\n      ) => void\n    >()\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 60,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function f() {\n  const cb = vi.fn<\n    (\n      data: { id: number; text: string },\n      variables: { text: string },\n    ) => void\n  >();\n}\n",
+        "prettierNative": "function f() {\n  const cb =\n    vi.fn<\n      (\n        data: { id: number; text: string },\n        variables: { text: string },\n      ) => void\n    >();\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 60,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function f() {\n  const cb = vi.fn<\n    (\n      data: { id: number; text: string },\n      variables: { text: string },\n    ) => void\n  >()\n}\n",
+        "prettierNative": "function f() {\n  const cb =\n    vi.fn<\n      (\n        data: { id: number; text: string },\n        variables: { text: string },\n      ) => void\n    >()\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function f() {\n  const cb = vi.fn<\n    (data: { id: number; text: string }, variables: { text: string }) => void\n  >();\n}\n",
+        "prettierNative": "function f() {\n  const cb =\n    vi.fn<\n      (data: { id: number; text: string }, variables: { text: string }) => void\n    >();\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function f() {\n  const cb = vi.fn<\n    (data: { id: number; text: string }, variables: { text: string }) => void\n  >()\n}\n",
+        "prettierNative": "function f() {\n  const cb =\n    vi.fn<\n      (data: { id: number; text: string }, variables: { text: string }) => void\n    >()\n}\n"
+      }
+    ],
+    "ts/call-type-arguments/rhs-layout/mapped-type-argument.ts": [
+      {
+        "options": {
+          "lineWidth": 30,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const cb = vi.fn<{\n  [\n    Key in ObjectKeys\n  ]: ChoiceMap<\n    ReallyLongName,\n    OtherName,\n    LastName\n  >;\n}>();\n",
+        "prettierNative": "const cb =\n  vi.fn<{\n    [\n      Key in ObjectKeys\n    ]: ChoiceMap<\n      ReallyLongName,\n      OtherName,\n      LastName\n    >;\n  }>();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 30,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const cb = vi.fn<{\n  [\n    Key in ObjectKeys\n  ]: ChoiceMap<\n    ReallyLongName,\n    OtherName,\n    LastName\n  >\n}>()\n",
+        "prettierNative": "const cb =\n  vi.fn<{\n    [\n      Key in ObjectKeys\n    ]: ChoiceMap<\n      ReallyLongName,\n      OtherName,\n      LastName\n    >\n  }>()\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const cb = vi.fn<{\n  [Key in ObjectKeys]: ChoiceMap<\n    ReallyLongName,\n    OtherName,\n    LastName\n  >;\n}>();\n",
+        "prettierNative": "const cb =\n  vi.fn<{\n    [Key in ObjectKeys]: ChoiceMap<\n      ReallyLongName,\n      OtherName,\n      LastName\n    >;\n  }>();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const cb = vi.fn<{\n  [Key in ObjectKeys]: ChoiceMap<\n    ReallyLongName,\n    OtherName,\n    LastName\n  >\n}>()\n",
+        "prettierNative": "const cb =\n  vi.fn<{\n    [Key in ObjectKeys]: ChoiceMap<\n      ReallyLongName,\n      OtherName,\n      LastName\n    >\n  }>()\n"
+      },
+      {
+        "options": {
+          "lineWidth": 60,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const cb = vi.fn<{\n  [Key in ObjectKeys]: ChoiceMap<\n    ReallyLongName,\n    OtherName,\n    LastName\n  >;\n}>();\n",
+        "prettierNative": "const cb =\n  vi.fn<{\n    [Key in ObjectKeys]: ChoiceMap<\n      ReallyLongName,\n      OtherName,\n      LastName\n    >;\n  }>();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 60,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const cb = vi.fn<{\n  [Key in ObjectKeys]: ChoiceMap<\n    ReallyLongName,\n    OtherName,\n    LastName\n  >\n}>()\n",
+        "prettierNative": "const cb =\n  vi.fn<{\n    [Key in ObjectKeys]: ChoiceMap<\n      ReallyLongName,\n      OtherName,\n      LastName\n    >\n  }>()\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const cb = vi.fn<{\n  [Key in ObjectKeys]: ChoiceMap<ReallyLongName, OtherName, LastName>;\n}>();\n",
+        "prettierNative": "const cb =\n  vi.fn<{\n    [Key in ObjectKeys]: ChoiceMap<ReallyLongName, OtherName, LastName>;\n  }>();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const cb = vi.fn<{\n  [Key in ObjectKeys]: ChoiceMap<ReallyLongName, OtherName, LastName>\n}>()\n",
+        "prettierNative": "const cb =\n  vi.fn<{\n    [Key in ObjectKeys]: ChoiceMap<ReallyLongName, OtherName, LastName>\n  }>()\n"
+      }
+    ],
+    "ts/call-type-arguments/rhs-layout/parenthesized-assignment.ts": [
+      {
+        "options": {
+          "lineWidth": 30,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "cb = vi.fn<\n  (\n    data: {\n      id: number;\n      text: string;\n    },\n    variables: {\n      text: string;\n    },\n  ) => void\n>();\n",
+        "prettierNative": "cb =\n  vi.fn<\n    (\n      data: {\n        id: number;\n        text: string;\n      },\n      variables: {\n        text: string;\n      },\n    ) => void\n  >();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 30,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "cb = vi.fn<\n  (\n    data: {\n      id: number\n      text: string\n    },\n    variables: {\n      text: string\n    },\n  ) => void\n>()\n",
+        "prettierNative": "cb =\n  vi.fn<\n    (\n      data: {\n        id: number\n        text: string\n      },\n      variables: {\n        text: string\n      },\n    ) => void\n  >()\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "cb = vi.fn<\n  (\n    data: { id: number; text: string },\n    variables: { text: string },\n  ) => void\n>();\n",
+        "prettierNative": "cb =\n  vi.fn<\n    (\n      data: {\n        id: number;\n        text: string;\n      },\n      variables: { text: string },\n    ) => void\n  >();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "cb = vi.fn<\n  (\n    data: { id: number; text: string },\n    variables: { text: string },\n  ) => void\n>()\n",
+        "prettierNative": "cb =\n  vi.fn<\n    (\n      data: {\n        id: number\n        text: string\n      },\n      variables: { text: string },\n    ) => void\n  >()\n"
+      },
+      {
+        "options": {
+          "lineWidth": 60,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "cb = vi.fn<\n  (\n    data: { id: number; text: string },\n    variables: { text: string },\n  ) => void\n>();\n",
+        "prettierNative": "cb =\n  vi.fn<\n    (\n      data: { id: number; text: string },\n      variables: { text: string },\n    ) => void\n  >();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 60,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "cb = vi.fn<\n  (\n    data: { id: number; text: string },\n    variables: { text: string },\n  ) => void\n>()\n",
+        "prettierNative": "cb =\n  vi.fn<\n    (\n      data: { id: number; text: string },\n      variables: { text: string },\n    ) => void\n  >()\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "cb = vi.fn<\n  (data: { id: number; text: string }, variables: { text: string }) => void\n>();\n",
+        "prettierNative": "cb =\n  vi.fn<\n    (data: { id: number; text: string }, variables: { text: string }) => void\n  >();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "cb = vi.fn<\n  (data: { id: number; text: string }, variables: { text: string }) => void\n>()\n",
+        "prettierNative": "cb =\n  vi.fn<\n    (data: { id: number; text: string }, variables: { text: string }) => void\n  >()\n"
+      }
     ]
   }
 }

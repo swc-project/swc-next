@@ -24,6 +24,7 @@ use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::{
     ContentMode, DelimitedFollowing, SuppressionPosition, is_suppression_comment,
 };
+use crate::formatter::types::generics::CallTypeArgumentLayout;
 use crate::{
     FormatError,
     document::{Fragment, GroupId, GroupRequest, Writer},
@@ -2385,10 +2386,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && boundary.released_head.is_empty()
             && boundary.after_operator == LineConstraint::Unconstrained
             && !boundary.rhs_requires_line()
-            && self.call_has_rhs_layout_candidates(call, types)
+            && let Some(layout) = self.call_rhs_layout(call, types)
         {
-            return RhsLayout::GenericCall {
-                line_width: self.options.line_width,
+            return match layout {
+                CallTypeArgumentLayout::OwnBody => RhsLayout::Fluid,
+                CallTypeArgumentLayout::Candidates => RhsLayout::GenericCall {
+                    line_width: self.options.line_width,
+                },
             };
         }
         let prefix_start = boundary

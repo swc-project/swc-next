@@ -11,6 +11,7 @@ use super::{
 use crate::formatter::comments::{CommentBinding, ExpressionTail};
 use crate::formatter::literals::StringContext;
 use crate::formatter::suppression::ContentMode;
+use crate::formatter::types::generics::CallTypeArgumentLayout;
 use crate::{
     FormatError,
     document::{FlatFragment, Fragment, Writer},
@@ -97,16 +98,17 @@ impl CallCallee {
 impl<'ast, 'source> Formatter<'ast, 'source> {
     /// Only source-clear short call frames can exchange an operator break
     /// for the break supplied by their type argument layout.
-    pub(super) fn call_has_rhs_layout_candidates(
+    pub(super) fn call_rhs_layout(
         &self,
         call: CallExpression,
         types: TsTypeParameterInstantiation,
-    ) -> bool {
+    ) -> Option<CallTypeArgumentLayout> {
+        let layout = self.call_type_argument_layout(types)?;
         let span = call.span(self.ast);
-        self.call_type_arguments_have_variable_layout(types)
-            && self.call_span_is_source_clear(span)
+        (self.call_span_is_source_clear(span)
             && self.rhs_call_chain_ownership(call, span, Some(call))
-                == Some(RhsCallChainOwnership::Compact)
+                == Some(RhsCallChainOwnership::Compact))
+        .then_some(layout)
     }
 
     /// Classify values after the chain owner has checked diagnostic coverage.
