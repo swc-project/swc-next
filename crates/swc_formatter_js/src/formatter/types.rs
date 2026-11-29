@@ -24,7 +24,9 @@ pub(super) use self::generics::TypeArgumentOwner;
 pub(super) use self::output::TypeOutput;
 
 use super::Formatter;
-use super::bindings::{BindingGroup, BindingInitializerOwner, DefiniteMarker, InitializerLayout};
+use super::bindings::{
+    BindingGroup, BindingInitializerOwner, DefiniteMarker, InitializerGap, InitializerLayout,
+};
 use super::comments::{
     CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRunLayout, ExpressionTail,
     PreparedTrailingRun, SourceCommentText,
@@ -5060,6 +5062,39 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    fn typed_initializer_modes(&self, equals: &InitializerGap<'_>) -> (ContentMode, ContentMode) {
+        let mut left = ContentMode::Formatted;
+        let mut right = ContentMode::Formatted;
+        if self.has_suppression && !equals.comments.is_empty() {
+            let split = equals
+                .comments
+                .partition_point(|comment| comment.span.end <= equals.operator.start);
+            let (before, after) = equals.comments.split_at(split);
+            for (packet, end) in [(before, equals.operator.start), (after, equals.span.end)] {
+                for (run, position) in self.suppressed_comment_runs(packet, end) {
+                    for &comment in run {
+                        if !is_suppression_comment(self.ast, comment) {
+                            continue;
+                        }
+                        let binds_to_left = match position {
+                            SuppressionPosition::Inline => {
+                                comment.span.end <= equals.operator.start
+                            }
+                            SuppressionPosition::EndOfLine => comment.kind == CommentKind::Line,
+                            SuppressionPosition::OwnLine => false,
+                        };
+                        if binds_to_left {
+                            left = ContentMode::Verbatim;
+                        } else {
+                            right = ContentMode::Verbatim;
+                        }
+                    }
+                }
+            }
+        }
+        (left, right)
+    }
+
     pub(super) fn format_typed_variable_declarator(
         &mut self,
         declarator: VariableDeclarator,
@@ -5105,43 +5140,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let Some(equals) = self.initializer_gap(gap) else {
             return Err(self.unsupported("typed variable initializer boundary", declarator));
         };
-        let comments = equals.comments;
-        let operator = equals.operator.start;
-        let split = comments.partition_point(|comment| comment.span.end <= operator);
-        let (before, after) = comments.split_at(split);
-        let mut left_mode = ContentMode::Formatted;
-        let mut right_mode = ContentMode::Formatted;
-        if self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim {
-            for (run, position) in self.suppressed_comment_runs(before, operator) {
-                for &comment in run {
-                    if !is_suppression_comment(ast, comment) {
-                        continue;
-                    }
-                    if matches!(position, SuppressionPosition::Inline)
-                        || matches!(position, SuppressionPosition::EndOfLine)
-                            && comment.kind == CommentKind::Line
-                    {
-                        left_mode = ContentMode::Verbatim;
-                    } else {
-                        right_mode = ContentMode::Verbatim;
-                    }
-                }
-            }
-            for (run, position) in self.suppressed_comment_runs(after, gap.end) {
-                for &comment in run {
-                    if !is_suppression_comment(ast, comment) {
-                        continue;
-                    }
-                    if matches!(position, SuppressionPosition::EndOfLine)
-                        && comment.kind == CommentKind::Line
-                    {
-                        left_mode = ContentMode::Verbatim;
-                    } else {
-                        right_mode = ContentMode::Verbatim;
-                    }
-                }
-            }
-        }
+        let (left_mode, right_mode) = self.typed_initializer_modes(&equals);
         let mut context = self
             .variable_initializer_context(right, context)
             .with_operator_tail_destination(operator_tail_destination);
@@ -5202,7 +5201,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let boundary = self.prepare_initializer_boundary(
                 owner,
                 &rhs,
-                Span::new(operator, operator + 1),
+                equals.operator,
                 InitializerSource::VALUE,
                 context,
             )?;
@@ -5234,7 +5233,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         group.with_initializer_group(writer, |writer| {
             if left_mode == ContentMode::Verbatim {
-                self.format_verbatim(owner, writer)?;
+                self.format_remaining_verbatim(owner, writer)?;
             } else {
                 if is_definite && definite.is_none() {
                     definite = Some(self.variable_definite_marker(declarator, annotation));
@@ -5895,6 +5894,19 @@ mod tests {
             assert!(claimed.movable);
         });
         assert_output_after_claims("let name /* ! */ /* note */ !;", "name!");
+    }
+
+    #[test]
+    fn typed_initializer_owners() {
+        use crate::formatter::assert_output_after_claims;
+        assert_output_after_claims(
+            "const value: N /* inner */ .  Type /* prettier-ignore */ = make();",
+            ".  Type",
+        );
+        assert_output_after_claims(
+            "const value: T = /* prettier-ignore */ N  .  make();",
+            "N  .  make()",
+        );
     }
 
     #[test]
