@@ -976,15 +976,36 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mut context: ExpressionContext<'ast>,
     ) -> Result<bool, FormatError> {
         loop {
-            if context.content_mode == ContentMode::Verbatim {
-                let data = self.ast.expr_data(expression);
-                return Ok(self.verbatim_head_needs_asi_guard(
-                    expression,
-                    context,
-                    self.verbatim_expression_is_parenthesized(data, context),
-                ));
-            }
-            let data = self.expression_data_for_position(expression, context.position);
+            let data = match self.ast.expr_data(expression) {
+                ExprData::ParenthesizedExpression(pair)
+                    if matches!(
+                        context.position,
+                        ExpressionPosition::ConditionalTest
+                            | ExpressionPosition::NonNullOperand
+                            | ExpressionPosition::TypeBinaryOperand
+                    ) =>
+                {
+                    let Some((inner, mode)) = self.source_parentheses_head_operand(pair, context)
+                    else {
+                        return Ok(true);
+                    };
+                    expression = inner;
+                    context.content_mode = mode;
+                    continue;
+                }
+                data if context.is_verbatim() => {
+                    return Ok(self.verbatim_head_needs_asi_guard(
+                        expression,
+                        context,
+                        self.verbatim_expression_is_parenthesized(data, context),
+                    ));
+                }
+                ExprData::ParenthesizedExpression(pair) => {
+                    self.parenthesized_content_for_position(pair, context.position)
+                        .data
+                }
+                data => data,
+            };
             if self.expression_is_parenthesized(data, context)
                 || matches!(
                     data,
@@ -996,6 +1017,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             let operand = if let Some(binary) = BinaryLike::from_data(data, self.ast) {
                 Some(self.binary_statement_head_operand(binary, context)?)
+            } else if let ExprData::ConditionalExpression(conditional) = data {
+                Some(self.conditional_statement_head_operand(conditional, context)?)
             } else {
                 self.expression_head_operand(data, context)?
             };
@@ -1046,30 +1069,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ExprData::MemberExpression(member) => {
                     self.source_member_receiver(member, context)?
                 }
-                ExprData::TsAsExpression(node) => (
-                    node.expression(self.ast),
-                    context.type_operand(
-                        ExpressionPosition::TypeBinaryOperand,
-                        context.content_mode,
-                        context.tail_owner,
-                    ),
-                ),
-                ExprData::TsSatisfiesExpression(node) => (
-                    node.expression(self.ast),
-                    context.type_operand(
-                        ExpressionPosition::TypeBinaryOperand,
-                        context.content_mode,
-                        context.tail_owner,
-                    ),
-                ),
-                ExprData::TsNonNullExpression(node) => (
-                    node.expression(self.ast),
-                    context.type_operand(
-                        ExpressionPosition::NonNullOperand,
-                        context.content_mode,
-                        context.tail_owner,
-                    ),
-                ),
+                ExprData::TsAsExpression(node) => self.type_binary_head_operand(
+                    typescript::BinaryTypeExpression::As(node),
+                    context,
+                )?,
+                ExprData::TsSatisfiesExpression(node) => self.type_binary_head_operand(
+                    typescript::BinaryTypeExpression::Satisfies(node),
+                    context,
+                )?,
+                ExprData::TsNonNullExpression(node) => {
+                    let source = self.source_non_null(node)?;
+                    (source.expression, source.operand_context(context))
+                }
                 ExprData::TsInstantiationExpression(node) => {
                     let expression = node.expression(self.ast);
                     let mut child_context = context.type_operand(
@@ -1790,7 +1801,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if plan.grammar_barrier {
             writer.text("(");
         }
-        self.format_verbatim(plan.span, writer)?;
+        self.format_verbatim_with_comments(
+            plan.span,
+            self.source_comments_in_range(plan.span),
+            writer,
+        )?;
         if plan.grammar_barrier {
             writer.text(")");
         }
@@ -1852,18 +1867,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             ExprData::TsAsExpression(node) => {
                 return self.format_binary_type_expression_output(
-                    node.expression(self.ast),
-                    node.type_annotation(self.ast),
-                    typescript::TypeBinaryOperator::As,
+                    typescript::BinaryTypeExpression::As(node),
                     context,
                     writer,
                 );
             }
             ExprData::TsSatisfiesExpression(node) => {
                 return self.format_binary_type_expression_output(
-                    node.expression(self.ast),
-                    node.type_annotation(self.ast),
-                    typescript::TypeBinaryOperator::Satisfies,
+                    typescript::BinaryTypeExpression::Satisfies(node),
                     context,
                     writer,
                 );
@@ -2160,4 +2171,40 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_expression(argument, context, writer)
         }
     }
+}
+
+#[cfg(test)]
+fn assert_statement_head(source: &str, expected: &str) {
+    super::with_first_expression(source, |formatter, expression| {
+        let context = ExpressionContext::at(ExpressionPosition::Statement(
+            StringStatement::Parenthesized,
+        ));
+        let guard = expected.starts_with(';');
+        assert_eq!(
+            formatter
+                .expression_needs_asi_guard(expression, context)
+                .unwrap(),
+            guard
+        );
+        for comment in formatter.ast.comments() {
+            formatter
+                .comments
+                .claim(std::slice::from_ref(comment))
+                .unwrap();
+            assert_eq!(
+                formatter
+                    .expression_needs_asi_guard(expression, context)
+                    .unwrap(),
+                guard
+            );
+        }
+
+        let mut options = formatter.options;
+        options.semicolons = crate::Semicolons::AsNeeded;
+        let mut writer = Writer::new(formatter.allocator);
+        Formatter::new(formatter.ast, options, formatter.allocator)
+            .format_program(&mut writer)
+            .unwrap();
+        assert_eq!(writer.finish().print(options.into()), expected);
+    });
 }

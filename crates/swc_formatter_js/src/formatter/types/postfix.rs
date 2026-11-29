@@ -9,7 +9,7 @@ use swc_next_ecma_ast::{
 use super::compound::{PendingTypeHead, PreparedTypeContent};
 use super::context::{TypeContext, TypeEnclosure};
 use super::generics::TypeArgumentOwner;
-use super::{Formatter, PreparedType, TypeBoundaryLayout, TypeLayout, TypeOutput};
+use super::{Formatter, PreparedType, TypeLayout, TypeOutput};
 use crate::formatter::comments::{
     CommentBinding, CommentBoundary, CommentRunLayout, HeadGapPlacement,
 };
@@ -40,29 +40,31 @@ impl TypePrefix<'_> {
     }
 }
 
-struct TypeBrackets {
-    opening: Span,
-    closing: Span,
+/// The opening bracket and its surrounding trivia belong to the postfix type.
+struct TypeBracket<'ast> {
+    span: Span,
+    opening: u32,
+    comments: &'ast [Comment],
+    before_count: usize,
+    mode: ContentMode,
 }
 
-enum ArraySuffix<'ast> {
-    Source(Span),
-    Formatted {
-        before: CommentBoundary<'ast>,
-        inside: CommentBoundary<'ast>,
-    },
+impl<'ast> TypeBracket<'ast> {
+    fn split(&self) -> (&'ast [Comment], &'ast [Comment]) {
+        self.comments.split_at(self.before_count)
+    }
 }
 
 struct PreparedIndex<'ast> {
     object: PreparedType,
     index: PreparedType,
-    prefix: TypeBoundaryLayout<'ast>,
+    prefix: TypeBracket<'ast>,
     suffix: TypePrefix<'ast>,
 }
 
 struct PreparedArray<'ast> {
     element: PreparedType,
-    suffix: ArraySuffix<'ast>,
+    suffix: TypeBracket<'ast>,
 }
 
 pub(super) enum JsDocTypeOwner {
@@ -87,57 +89,42 @@ enum PostfixOperand<'ast> {
 }
 
 enum PostfixSuffix<'ast> {
-    Array(ArraySuffix<'ast>),
+    Array(TypeBracket<'ast>),
     Indexed {
         index: PreparedType,
-        prefix: TypeBoundaryLayout<'ast>,
+        prefix: TypeBracket<'ast>,
         suffix: TypePrefix<'ast>,
     },
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
-    fn type_brackets(&self, span: Span, left_end: u32) -> Result<TypeBrackets, FormatError> {
-        let gap = Span::new(left_end, span.end - 1);
-        let comments = self.comments.in_range(gap);
-        let Some(opening) = self.find_token(gap, comments, "[") else {
-            return Err(FormatError::unsupported("type opening bracket", None, gap));
+    fn type_bracket(&self, span: Span) -> Result<TypeBracket<'ast>, FormatError> {
+        let (comments, opening, before_count) = if self.source(span) == "[" {
+            (&[][..], span.start, 0)
+        } else {
+            let comments = self.source_comments_in_range(span);
+            let Some(opening) = self.find_token(span, comments, "[") else {
+                return Err(FormatError::unsupported("type opening bracket", None, span));
+            };
+            let before_count = comments.partition_point(|comment| comment.span.end <= opening);
+            (comments, opening, before_count)
         };
-        Ok(TypeBrackets {
-            opening: Span::new(opening, opening + 1),
-            closing: Span::new(span.end - 1, span.end),
+        Ok(TypeBracket {
+            span,
+            opening,
+            comments,
+            before_count,
+            mode: ContentMode::Formatted,
         })
     }
 
     fn prepare_array_type(&self, node: TsArrayType) -> Result<PreparedArray<'ast>, FormatError> {
-        let ast = self.ast;
-        let element = node.element_type(ast);
-        let element_span = element.span(ast);
-        let span = node.span(ast);
-        let gap = Span::new(element_span.end, span.end);
-        let comments = self.comments.in_range(gap);
-        let (mode, suffix) = if self.content_mode(comments) == ContentMode::Verbatim {
-            (ContentMode::Verbatim, ArraySuffix::Source(gap))
-        } else {
-            let brackets = self.type_brackets(span, element_span.end)?;
-            let split =
-                comments.partition_point(|comment| comment.span.end <= brackets.opening.start);
-            let (before, inside) = comments.split_at(split);
-            let suffix = ArraySuffix::Formatted {
-                before: self.prepare_comment_boundary(
-                    before,
-                    element_span.end,
-                    brackets.opening.start,
-                ),
-                inside: self.prepare_comment_boundary(
-                    inside,
-                    brackets.opening.end,
-                    brackets.closing.start,
-                ),
-            };
-            (ContentMode::Formatted, suffix)
-        };
+        let element = node.element_type(self.ast);
+        let span = Span::new(element.span(self.ast).end, node.span(self.ast).end - 1);
+        let mut suffix = self.type_bracket(span)?;
+        suffix.mode = self.content_mode(suffix.comments);
         Ok(PreparedArray {
-            element: self.prepare_type(element, mode),
+            element: self.prepare_type(element, suffix.mode),
             suffix,
         })
     }
@@ -161,18 +148,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn format_array_suffix(
         &mut self,
-        suffix: ArraySuffix<'ast>,
+        suffix: TypeBracket<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        match suffix {
-            ArraySuffix::Source(gap) => self.format_verbatim(gap, writer)?,
-            ArraySuffix::Formatted { before, inside } => {
-                self.format_type_comment_gap(&before, FlatSeparator::Empty, writer)?;
-                writer.text("[");
-                self.format_type_comment_gap(&inside, FlatSeparator::Empty, writer)?;
-                writer.text("]");
-            }
-        }
+        self.format_type_bracket(suffix, None, writer)?;
+        writer.text("]");
         Ok(())
     }
 
@@ -186,13 +166,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut index_type = self.prepare_type(index, ContentMode::Formatted);
         let object_span = object.span(ast);
         let index_span = index.span(ast);
-        let brackets = self.type_brackets(node.span(ast), object_span.end)?;
-        let prefix_span = Span::new(object_span.end, index_span.start);
-        let comments = self.comments.in_range(prefix_span);
-        let split = comments.partition_point(|comment| comment.span.end <= brackets.opening.start);
-        let (before, after) = comments.split_at(split);
+        let mut prefix = self.type_bracket(Span::new(object_span.end, index_span.start))?;
+        let (before, after) = prefix.split();
         let mut object_mode = self.content_mode(before);
-        let suffix = self.prepare_type_prefix(Span::new(index_span.end, brackets.closing.start));
+        let suffix = self.prepare_type_prefix(Span::new(index_span.end, node.span(ast).end - 1));
         if suffix.mode() == ContentMode::Verbatim {
             index_type.source_owner = Some(index);
         }
@@ -205,20 +182,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.select_type_head_with_attachment(&mut index_type, &attachment, position);
                 }
             }
-            self.finalize_type_head(&mut index_type, &attachment, comments);
+            self.finalize_type_head(&mut index_type, &attachment, prefix.comments);
         }
-        let prefix = if object_mode == ContentMode::Verbatim || index_type.source_owner.is_some() {
-            TypeBoundaryLayout::Source(prefix_span)
-        } else {
-            TypeBoundaryLayout::Formatted {
-                before: self.prepare_comment_boundary(
-                    before,
-                    object_span.end,
-                    brackets.opening.start,
-                ),
-                after: self.prepare_comment_boundary(after, brackets.opening.end, index_span.start),
-            }
-        };
+        if object_mode == ContentMode::Verbatim || index_type.source_owner.is_some() {
+            prefix.mode = ContentMode::Verbatim;
+        }
         Ok(PreparedIndex {
             object: self.prepare_type(object, object_mode),
             index: index_type,
@@ -247,39 +215,57 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn format_indexed_suffix_body(
         &mut self,
         index: PreparedType,
-        prefix: TypeBoundaryLayout<'ast>,
+        prefix: TypeBracket<'ast>,
         suffix: TypePrefix<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        match prefix {
-            TypeBoundaryLayout::Source(gap) => self.format_verbatim(gap, writer)?,
-            TypeBoundaryLayout::Formatted { before, after } => {
-                self.format_type_comment_gap(&before, FlatSeparator::Empty, writer)?;
-                writer.text("[");
-                if !after.is_empty()
-                    && self
-                        .comment_boundary_binding(&after, index.node.span(self.ast))
-                        .allows_relocation(None)
-                {
-                    self.format_comment_boundary_with_layout(
-                        &after,
-                        CommentRunLayout::SourceLeading {
-                            next: index.node.span(self.ast).start,
-                            placement: HeadGapPlacement::Inline,
-                        },
-                        writer,
-                    )?;
-                } else {
-                    self.format_type_comment_gap(&after, FlatSeparator::Empty, writer)?;
-                }
-            }
-        }
+        self.format_type_bracket(prefix, Some(index.node), writer)?;
         let tail =
             self.format_prepared_type_body(index, TypeContext::Root, TypeLayout::Root, writer)?;
         self.format_type_tail_before_closer(tail.pending, writer)?;
         self.format_type_prefix(suffix, FlatSeparator::Empty, writer)?;
         writer.text("]");
         Ok(())
+    }
+
+    fn format_type_bracket(
+        &mut self,
+        bracket: TypeBracket<'ast>,
+        index: Option<TsType>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        if bracket.span.end - bracket.span.start == 1 {
+            writer.text("[");
+            return Ok(());
+        }
+        if bracket.mode == ContentMode::Verbatim {
+            return self.format_verbatim_with_comments(bracket.span, bracket.comments, writer);
+        }
+        let (before, after) = bracket.split();
+        let before = self.prepare_comment_boundary(before, bracket.span.start, bracket.opening);
+        let before = before.pending(&self.comments);
+        self.format_type_comment_gap(&before, FlatSeparator::Empty, writer)?;
+        writer.text("[");
+        let after = self.prepare_comment_boundary(after, bracket.opening + 1, bracket.span.end);
+        if let Some(index) = index
+            && !after.is_empty()
+            && self
+                .comment_boundary_binding(&after, index.span(self.ast))
+                .allows_relocation(None)
+        {
+            let after = after.pending(&self.comments);
+            self.format_comment_boundary_with_layout(
+                &after,
+                CommentRunLayout::SourceLeading {
+                    next: index.span(self.ast).start,
+                    placement: HeadGapPlacement::Inline,
+                },
+                writer,
+            )
+        } else {
+            let after = after.pending(&self.comments);
+            self.format_type_comment_gap(&after, FlatSeparator::Empty, writer)
+        }
     }
 
     pub(super) fn format_postfix_head(
@@ -535,7 +521,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<TypeOutput<'ast>, FormatError> {
         match prefix {
             TypePrefix::Source { gap, comments } => {
-                self.format_type_source_span(gap, comments, writer)?
+                self.format_verbatim_with_comments(gap, comments, writer)?
             }
             TypePrefix::Formatted(gap) => {
                 let span = node.node.span(self.ast);
@@ -581,7 +567,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         match prefix {
             TypePrefix::Source { gap, comments } => {
-                self.format_type_source_span(gap, comments, writer)
+                self.format_verbatim_with_comments(gap, comments, writer)
             }
             TypePrefix::Formatted(gap) => {
                 let boundary = self.pending_type_prefix(gap)?;
@@ -603,5 +589,133 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::types::tests::{check_each_claim, with_asserted_type};
+
+    fn check_owners(source: &str, left: Option<&str>, key: Option<&str>) {
+        with_asserted_type(source, |formatter, node| {
+            let (operand, index, ..) =
+                check_each_claim(formatter, |f| match f.ast.ts_type_data(node) {
+                    TsTypeData::TsArrayType(n) => {
+                        let a = f.prepare_array_type(n).unwrap();
+                        (a.element.source_owner, None, a.element.source_head, None)
+                    }
+                    TsTypeData::TsIndexedAccessType(n) => {
+                        let a = f.prepare_indexed_type(n).unwrap();
+                        (
+                            a.object.source_owner,
+                            a.index.source_owner,
+                            a.object.source_head,
+                            a.index.source_head,
+                        )
+                    }
+                    _ => panic!("expected a postfix type"),
+                });
+            let text = |node: TsType| formatter.source(node.span(formatter.ast));
+            assert_eq!(operand.map(text), left);
+            assert_eq!(index.map(text), key);
+        });
+    }
+
+    #[test]
+    fn postfix_owners() {
+        check_owners(
+            "value as User /* prettier-ignore */ [];",
+            Some("User"),
+            None,
+        );
+
+        check_owners(
+            "value as User /* bracket [ */ /* prettier-ignore */ [Key];",
+            Some("User"),
+            None,
+        );
+
+        check_owners(
+            "value as User[/* prettier-ignore */ Key];",
+            None,
+            Some("Key"),
+        );
+
+        check_owners(
+            "value as User[/* prettier-ignore */\nKey];",
+            Some("User"),
+            None,
+        );
+
+        check_owners(
+            "value as User[\n/* prettier-ignore */\nA | B];",
+            None,
+            Some("A"),
+        );
+
+        check_owners(
+            "value as User[Key /* prettier-ignore */];",
+            None,
+            Some("Key"),
+        );
+    }
+
+    fn check_emission(source: &str, syntax: &str) {
+        with_asserted_type(source, |formatter, node| {
+            let ast = formatter.ast;
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                let owner = match ast.ts_type_data(node) {
+                    TsTypeData::TsArrayType(n) => PostfixTypeOwner::Array(n),
+                    TsTypeData::TsIndexedAccessType(n) => PostfixTypeOwner::Indexed(n),
+                    _ => panic!("expected a postfix type"),
+                };
+                let mut heading = PendingTypeHead::new(&[], node.span(ast).start, None);
+                let mut writer = Writer::new(formatter.allocator);
+                let prepared = f
+                    .format_postfix_head(owner, &mut heading, &mut writer)
+                    .unwrap();
+                f.comments.claim(&comments[..claimed]).unwrap();
+                f.format_prepared_postfix_type_body(
+                    prepared,
+                    TypeContext::Root,
+                    TypeLayout::Root,
+                    &mut writer,
+                )
+                .unwrap();
+                assert!(f.comments.first().is_none());
+
+                let mut printed = writer.finish().print(formatter.options.into());
+                for (i, comment) in comments.iter().enumerate() {
+                    let marker = f.source(comment.span);
+                    assert_eq!(printed.matches(marker).count(), usize::from(i >= claimed));
+                    printed = printed.replace(marker, "");
+                }
+                printed.retain(|c| !c.is_whitespace());
+                assert_eq!(printed, syntax);
+            }
+        });
+    }
+
+    #[test]
+    fn postfix_comment_emission() {
+        check_emission("value as User /* before [ */ [/* inside */];", "User[]");
+
+        check_emission(
+            "value as Pair</* argument */ A> /* prettier-ignore */ [/* inside */];",
+            "Pair<A>[]",
+        );
+
+        check_emission(
+            "value as User /* before [ */ [/* after ] */ Key /* tail */];",
+            "User[Key]",
+        );
+
+        check_emission(
+            "value as User /* before [ */ [/* prettier-ignore */ Pair</* argument */ A> /* tail */];",
+            "User[Pair<A>]",
+        );
     }
 }

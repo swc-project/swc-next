@@ -383,8 +383,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if gap.break_parent {
             writer.break_parent();
         }
-        let comments = self.comments.claim_between(gap.source)?;
-        let mut start = gap.source.start;
+        let (mut start, comments) = self.claim_source_gap(gap.source, writer)?;
         for &comment in comments {
             let prefix = self.source(Span::new(start, comment.span.start));
             let trimmed = prefix.trim_end_matches(is_source_horizontal_whitespace);
@@ -475,6 +474,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             previous = comment.span.end;
         }
         None
+    }
+
+    /// Copy the selected syntax and trivia while leaving previously emitted comments with their owner.
+    pub(super) fn format_verbatim_with_comments(
+        &mut self,
+        span: Span,
+        comments: &'ast [Comment],
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        let pending = self.comments.claim_between(span)?;
+        let mut start = span.start;
+        for comment in &comments[..comments.len() - pending.len()] {
+            self.write_verbatim_source(Span::new(start, comment.span.start), writer);
+            start = comment.span.end;
+        }
+        self.write_verbatim_source(Span::new(start, span.end), writer);
+        Ok(())
     }
 
     pub(super) fn format_verbatim(

@@ -2228,7 +2228,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && right.source_head.is_none()
             && self.line_breaks(owner.start, comment.span.end) == 0
             && self.line_breaks(comment.span.end, right_span.start) != 0
-            && self.comments.in_range(right_span).is_empty()
+            && self.source_comments_in_range(right_span).is_empty()
             && !self.diagnostic_range_is_sensitive(Span::new(owner.start, right_span.end))
     }
 
@@ -2273,8 +2273,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     Some(PrecedingTypePacketProjection::EndOfLine(_))
                 ))
             && self
-                .comments
-                .in_range(projected.node.span(self.ast))
+                .source_comments_in_range(projected.node.span(self.ast))
                 .is_empty()
         {
             projected.source_head = None;
@@ -2308,7 +2307,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if right.source_owner.is_some() {
             return None;
         }
-        let inner = self.comments.in_range(right_span);
+        let inner = self.source_comments_in_range(right_span);
         if !inner.is_empty() && selection.packet_projection.is_none()
             || self.diagnostic_range_is_sensitive(Span::new(owner.start, right_span.end))
         {
@@ -2535,7 +2534,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || right.source_owner.is_some()
             || right.source_head.is_some()
             || right.suppressed_projection.is_some()
-            || !self.comments.in_range(right_span).is_empty()
+            || !self.source_comments_in_range(right_span).is_empty()
             || self.diagnostic_range_is_sensitive(Span::new(owner.start, right_span.end))
         {
             return None;
@@ -2585,7 +2584,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )) {
             return None;
         }
-        let comments = self.comments.in_range(source.after);
+        let comments = self.source_comments_in_range(source.after);
         if self.has_source_only_comment_gap(source.after.start, comments) {
             return None;
         }
@@ -2654,7 +2653,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<TypeOutput<'ast>, FormatError> {
         let body = self.prepare_operator_rhs_type(node, context)?;
         let mut opening_end = after.start;
-        for comment in self.comments.in_range(after) {
+        for comment in self.source_comments_in_range(after) {
             if self.line_breaks(opening_end, comment.span.start) != 0 {
                 break;
             }
@@ -2678,8 +2677,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         packet: &PreparedPrecedingTypePacket<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.comments.claim(packet.comments)?;
-        self.format_inline_trailing_comments(packet.comments, writer)
+        let comments = self.comments.pending_suffix(packet.comments);
+        self.comments.claim(comments)?;
+        self.format_inline_trailing_comments(comments, writer)
     }
 
     /// Keep the formatted head separate from its already selected raw owner.
@@ -2935,12 +2935,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         head: &SuppressedTypeHead<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.comments.claim(head.comments)?;
-        self.format_comment_run(
-            head.comments,
-            CommentRunLayout::Leading(head.next_start),
-            writer,
-        )
+        let comments = self.comments.pending_suffix(head.comments);
+        self.comments.claim(comments)?;
+        self.format_comment_run(comments, CommentRunLayout::Leading(head.next_start), writer)
     }
 
     pub(super) fn format_suppressed_type_content(
@@ -2981,7 +2978,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let recorded = self.record_type_head(
             PreparedTypeContent::Type(node),
-            PendingTypeHead::new(head.comments, head.next_start, None),
+            PendingTypeHead::new(
+                self.comments.pending_suffix(head.comments),
+                head.next_start,
+                None,
+            ),
             context,
             writer,
         )?;
@@ -3499,14 +3500,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if matches!(context, TypeContext::TypeExpressionRhs { .. })
             && node.source_owner == Some(node.node)
         {
-            if context.needs_verbatim_keyword_parentheses(node.data, self.ast) {
+            let parenthesize = context.needs_verbatim_keyword_parentheses(node.data, self.ast);
+            if parenthesize {
                 writer.text("(");
-                self.format_verbatim(node.node.span(self.ast), writer)?;
-                writer.text(")");
-                return Ok(finish(TypeOutput::closed()));
             }
-            self.format_verbatim(node.node.span(self.ast), writer)?;
-            return Ok(finish(TypeOutput::copied(node.node)));
+            let span = node.node.span(self.ast);
+            self.format_verbatim_with_comments(span, self.source_comments_in_range(span), writer)?;
+            let output = if parenthesize {
+                writer.text(")");
+                TypeOutput::closed()
+            } else {
+                TypeOutput::copied(node.node)
+            };
+            return Ok(finish(output));
         }
         let frame = context.frame(node.data, self.ast);
         if frame == TypeFrame::None
@@ -3837,7 +3843,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
         if node.source_owner == Some(node.node) {
-            self.format_verbatim(node.node.span(self.ast), writer)?;
+            let span = node.node.span(self.ast);
+            self.format_verbatim_with_comments(span, self.source_comments_in_range(span), writer)?;
             return Ok(TypeOutput::copied(node.node));
         }
         let keyword = match node.data {
@@ -4283,23 +4290,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    /// Copy the selected syntax and trivia while leaving previously emitted comments with their owner.
-    fn format_type_source_span(
-        &mut self,
-        span: Span,
-        comments: &'ast [Comment],
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        let pending = self.comments.claim_between(span)?;
-        let mut start = span.start;
-        for comment in &comments[..comments.len() - pending.len()] {
-            self.write_verbatim_source(Span::new(start, comment.span.start), writer);
-            start = comment.span.end;
-        }
-        self.write_verbatim_source(Span::new(start, span.end), writer);
-        Ok(())
-    }
-
     fn format_prepared_type_parentheses(
         &mut self,
         parentheses: PreparedTypeParentheses<'ast>,
@@ -4334,7 +4324,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && !comments.is_empty()
             && arrow_return_pair_needs_source_syntax(child.node, self.ast)
         {
-            self.format_type_source_span(span, comments, writer)?;
+            self.format_verbatim_with_comments(span, comments, writer)?;
             return Ok(TypeOutput::closed());
         }
         if movable && !context.preserves_union_head(child.node, self.ast) {
@@ -4424,13 +4414,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             line_tail && trailing_unbound && leading_comments.is_empty() && !source;
         if source || compact_tail && !formatted_line_tail {
             if source && child.source_owner == Some(child.node) {
-                self.format_type_source_span(span, self.source_comments_in_range(span), writer)?;
+                self.format_verbatim_with_comments(
+                    span,
+                    self.source_comments_in_range(span),
+                    writer,
+                )?;
                 return Ok(TypeOutput::closed());
             }
             return writer.group(false, |writer| {
                 writer.text("(");
                 let opening = Span::new(span.start + 1, child_span.start);
-                self.format_type_source_span(opening, leading_comments, writer)?;
+                self.format_verbatim_with_comments(opening, leading_comments, writer)?;
                 // A retained continuation pair uses the same body indentation
                 // as the generated pair on the first pass.
                 let tail = if source
@@ -4460,7 +4454,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 self.format_expression_tail(tail.pending, writer)?;
                 let closing = Span::new(child_span.end, span.end - 1);
-                self.format_type_source_span(closing, trailing_comments, writer)?;
+                self.format_verbatim_with_comments(closing, trailing_comments, writer)?;
                 writer.text(")");
                 Ok(TypeOutput::closed())
             });
@@ -5850,7 +5844,7 @@ mod tests {
     use super::*;
     use crate::formatter::with_first_expression;
 
-    fn with_asserted_type<T>(
+    pub(super) fn with_asserted_type<T>(
         source: &str,
         check: impl FnOnce(&mut Formatter<'_, '_>, TsType) -> T,
     ) -> T {
@@ -5888,7 +5882,7 @@ mod tests {
         formatter.prepare_type_parentheses(pair, None, None, TypeContext::Root)
     }
 
-    fn check_each_claim<T: PartialEq + std::fmt::Debug>(
+    pub(super) fn check_each_claim<T: PartialEq + std::fmt::Debug>(
         formatter: &mut Formatter<'_, '_>,
         decision: impl Fn(&Formatter<'_, '_>) -> T,
     ) -> T {

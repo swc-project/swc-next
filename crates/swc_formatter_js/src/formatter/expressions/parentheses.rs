@@ -1192,6 +1192,66 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ) == Some(false)
     }
 
+    fn can_format_verbatim_parentheses(
+        &self,
+        pair: ParenthesizedExpression,
+        context: ExpressionContext<'ast>,
+    ) -> bool {
+        self.prepared_source_pair(pair, context)
+            .is_some_and(|pair| pair.verbatim_removable)
+            || self.verbatim_parentheses_are_removable(pair, context.position)
+    }
+
+    /// A retained pair starts with `(`. A released pair exposes the child's actual content mode.
+    pub(super) fn source_parentheses_head_operand(
+        &self,
+        pair: ParenthesizedExpression,
+        mut context: ExpressionContext<'ast>,
+    ) -> Option<(Expr, ContentMode)> {
+        if context.is_verbatim() && !self.can_format_verbatim_parentheses(pair, context) {
+            return None;
+        }
+        let SourceParenthesesChoice::Content {
+            mode,
+            ignored_child,
+        } = self.source_parentheses_choice(pair, context)
+        else {
+            return None;
+        };
+        let content = self.expression_content(Expr::ParenthesizedExpression(pair));
+        context.content_mode = mode;
+        if ignored_child.is_none()
+            && (content.parentheses.is_none()
+                || self.source_operand_frame(&content, context).is_some())
+        {
+            return None;
+        }
+        Some(self.released_parentheses_operand(&content, ignored_child, mode))
+    }
+
+    fn released_parentheses_operand(
+        &self,
+        content: &ExpressionContent,
+        ignored_child: Option<Expr>,
+        mode: ContentMode,
+    ) -> (Expr, ContentMode) {
+        if let Some(child) = ignored_child {
+            return (child, ContentMode::Verbatim);
+        }
+        let mode = if mode == ContentMode::Formatted
+            && let Some(removed) = content.parentheses
+            && removed.head.has_comments
+        {
+            self.source_content_mode(Span::new(
+                removed.source.outer.start,
+                removed.source.inner.start,
+            ))
+        } else {
+            mode
+        };
+        (content.expression, mode)
+    }
+
     /// The selected Multiple-array owner drops a view once its decision is false.
     /// A requested source view keeps the existing expression_content stopping rule.
     pub(super) fn numeric_argument_content(
@@ -2499,13 +2559,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || self.diagnostic_range_is_sensitive(removed.source.outer)
             || self.expression_has_generated_head_frame(content, context)
             || self.source_exterior_cast_owner(pair).is_some()
-            || self
-                .commented_operand_parentheses(content, context)
-                .is_some()
-            || self
-                .protected_grammar_parentheses(content, context)
-                .is_some()
-            || self.sequence_member_parentheses(content, context).is_some()
+            || self.source_operand_frame(content, context).is_some()
         {
             return None;
         }
@@ -2575,7 +2629,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let trailing = Span::new(child_span.end, span.end - 1);
         if matches!(context.position, ExpressionPosition::NonNullOperand) {
-            let comments = self.comments.in_range(trailing);
+            let comments = self.source_comments_in_range(trailing);
             let breaks = comments
                 .iter()
                 .any(|comment| comment.kind == CommentKind::Line)
@@ -3625,10 +3679,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ));
             }
             if let ExprData::ParenthesizedExpression(parenthesized) = self.ast.expr_data(expression)
-                && (self
-                    .prepared_source_pair(parenthesized, context)
-                    .is_some_and(|pair| pair.verbatim_removable)
-                    || self.verbatim_parentheses_are_removable(parenthesized, context.position))
+                && self.can_format_verbatim_parentheses(parenthesized, context)
             {
                 return self.format_source_parentheses_with_raw_end(
                     parenthesized,
@@ -4171,10 +4222,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             debug_assert!(plan.value == content.expression);
         }
         if ignored_child.is_none()
-            && let Some(boundary) = self
-                .commented_operand_parentheses(&content, context)
-                .or_else(|| self.protected_grammar_parentheses(&content, context))
-                .or_else(|| self.sequence_member_parentheses(&content, context))
+            && let Some(boundary) = self.source_operand_frame(&content, context)
         {
             return self
                 .format_protected_grammar_parentheses(
@@ -4202,7 +4250,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .is_none()
                 .then_some(content.expression.span(self.ast).start);
         }
-        let inner = ignored_child.unwrap_or(content.expression);
+        let (inner, mode) =
+            self.released_parentheses_operand(&content, ignored_child, context.content_mode);
         let inner_span = inner.span(self.ast);
         let leading = if ignored_child.is_some()
             || content
@@ -4224,12 +4273,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             CommentRunLayout::GroupedLeading(inner_span.start)
         } else {
             CommentRunLayout::Leading(inner_span.start)
-        };
-        // Removing a source wrapper cannot release its prepared ignored owner.
-        let mode = if context.content_mode == ContentMode::Verbatim || ignored_child.is_some() {
-            ContentMode::Verbatim
-        } else {
-            self.content_mode(leading)
         };
         let terminal_owner = if mode == ContentMode::Formatted
             && ignored_child.is_none()
@@ -4557,14 +4600,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             SourceParenthesesChoice::Content {
                 mode: ContentMode::Formatted,
                 ignored_child: None,
-            } => {
-                self.commented_operand_parentheses(content, context)
-                    .is_none()
-                    && self
-                        .protected_grammar_parentheses(content, context)
-                        .is_none()
-                    && self.sequence_member_parentheses(content, context).is_none()
-            }
+            } => self.source_operand_frame(content, context).is_none(),
             _ => false,
         };
         if !annotation {
@@ -6219,6 +6255,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )
             },
         )
+    }
+
+    fn source_operand_frame(
+        &self,
+        content: &ExpressionContent,
+        context: ExpressionContext<'ast>,
+    ) -> Option<SourceParentheses> {
+        self.commented_operand_parentheses(content, context)
+            .or_else(|| self.protected_grammar_parentheses(content, context))
+            .or_else(|| self.sequence_member_parentheses(content, context))
     }
 
     fn commented_operand_parentheses(

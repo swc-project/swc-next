@@ -2,8 +2,8 @@
 
 use swc_next_ecma_ast::{
     Ast, BinaryOperator, Comment, CommentKind, Expr, ExprData, GetSpan, Span, TsAsExpression,
-    TsInstantiationExpression, TsNonNullExpression, TsType, TsTypeAssertion, TsTypeData,
-    TsTypeNameData, TsTypeParameterInstantiation,
+    TsInstantiationExpression, TsNonNullExpression, TsSatisfiesExpression, TsType, TsTypeAssertion,
+    TsTypeData, TsTypeNameData, TsTypeParameterInstantiation,
 };
 
 mod instantiation;
@@ -26,8 +26,9 @@ use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::types::generics::TypeAnglePacket;
 use crate::formatter::types::{
     BinaryTypeHead, PreparedDelimitedType, PreparedDelimitedTypeHead, PreparedPrecedingTypePacket,
-    PreparedType, RecordedTypeHead, SourceTypeOperator, SuppressedTypeHead, SuppressedTypeHeadRole,
-    TypeArgumentOwner, TypeContext, TypeLayout, TypeOperatorSlot,
+    PreparedType, RecordedTypeHead, ResolvedTypeSuppressionRun, SourceTypeOperator,
+    SuppressedTypeHead, SuppressedTypeHeadRole, TypeArgumentOwner, TypeAttachmentHead, TypeContext,
+    TypeLayout, TypeOperatorSlot, TypeSuppressionContext, TypeSuppressionTarget,
 };
 use crate::{
     FormatError,
@@ -35,16 +36,23 @@ use crate::{
 };
 
 #[derive(Clone, Copy)]
-pub(super) enum TypeBinaryOperator {
-    As,
-    Satisfies,
+pub(super) enum BinaryTypeExpression {
+    As(TsAsExpression),
+    Satisfies(TsSatisfiesExpression),
 }
 
-impl TypeBinaryOperator {
+impl BinaryTypeExpression {
+    fn operands(self, ast: &Ast<'_>) -> (Expr, TsType) {
+        match self {
+            Self::As(node) => (node.expression(ast), node.type_annotation(ast)),
+            Self::Satisfies(node) => (node.expression(ast), node.type_annotation(ast)),
+        }
+    }
+
     fn token(self) -> &'static str {
         match self {
-            Self::As => "as",
-            Self::Satisfies => "satisfies",
+            Self::As(_) => "as",
+            Self::Satisfies(_) => "satisfies",
         }
     }
 }
@@ -175,8 +183,8 @@ struct PreparedTypeAssertion<'ast> {
 pub(super) struct SourceNonNull<'ast> {
     pub(super) expression: Expr,
     mode: ContentMode,
-    prefix: TypeExpressionGap<'ast>,
-    has_comments: bool,
+    prefix: CommentBoundary<'ast>,
+    operator: u32,
 }
 
 impl<'ast> SourceNonNull<'ast> {
@@ -200,17 +208,48 @@ impl<'ast> SourceNonNull<'ast> {
     }
 
     pub(in crate::formatter) fn has_comments(&self) -> bool {
-        self.has_comments
+        !self.prefix.is_empty()
     }
 
     pub(super) fn source_break(&self) -> bool {
-        self.has_comments
-            || matches!(&self.prefix, TypeExpressionGap::Formatted(boundary) if boundary.gap().requires_line())
+        self.has_comments() || self.prefix.gap().requires_line()
+    }
+}
+
+/// The actual keyword splits the source packet even after a child claims its comments.
+struct TypeOperatorComments<'ast> {
+    gap: Span,
+    keyword: Span,
+    all: &'ast [Comment],
+    before_count: usize,
+}
+
+impl<'ast> TypeOperatorComments<'ast> {
+    fn sides(&self) -> (&'ast [Comment], &'ast [Comment]) {
+        self.all.split_at(self.before_count)
+    }
+}
+
+struct TypeOperatorRun<'a> {
+    comments: &'a [Comment],
+    position: SuppressionPosition,
+    target: TypeSuppressionTarget,
+    resolved: ResolvedTypeSuppressionRun,
+}
+
+impl<'ast> ExpressionContext<'ast> {
+    fn type_binary_operand(self, mode: ContentMode) -> Self {
+        self.type_operand(
+            ExpressionPosition::TypeBinaryOperand,
+            mode,
+            TailOwner::ParentOperation,
+        )
+        .with_conditional_envelope(self.conditional_envelope.terminal_head())
     }
 }
 
 struct BinaryTypeBoundary<'ast> {
-    operator: TypeBinaryOperator,
+    operator: BinaryTypeExpression,
     left_mode: ContentMode,
     layout: BinaryTypeLayout<'ast>,
 }
@@ -512,12 +551,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     pub(super) fn format_binary_type_expression_output(
         &mut self,
-        expression: Expr,
-        annotation: TsType,
-        operator: TypeBinaryOperator,
+        operator: BinaryTypeExpression,
         context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
+        let (expression, annotation) = operator.operands(self.ast);
         let source =
             self.prepare_binary_type_expression(expression, annotation, operator, &context)?;
         writer.group(false, |writer| {
@@ -532,13 +570,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let write = |writer: &mut Writer<'ast>| {
                 let tail = self.format_expression(
                     expression,
-                    context
-                        .type_operand(
-                            ExpressionPosition::TypeBinaryOperand,
-                            source.operand_mode(),
-                            TailOwner::ParentOperation,
-                        )
-                        .with_conditional_envelope(context.conditional_envelope.terminal_head()),
+                    context.type_binary_operand(source.operand_mode()),
                     writer,
                 )?;
                 self.format_binary_type_expression_suffix(source, tail, writer)
@@ -560,7 +592,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         expression: Expr,
         annotation: TsType,
-        operator: TypeBinaryOperator,
+        operator: BinaryTypeExpression,
         context: &ExpressionContext<'ast>,
     ) -> Result<PreparedBinaryTypeExpression<'ast>, FormatError> {
         let mut annotation = self.prepare_type(annotation, ContentMode::Formatted);
@@ -592,17 +624,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )
     }
 
-    fn prepare_binary_type_boundary(
+    fn type_operator_comments(
         &self,
-        expression: Expr,
-        right: &mut PreparedType,
-        operator: TypeBinaryOperator,
-    ) -> Result<BinaryTypeBoundary<'ast>, FormatError> {
-        let gap = Span::new(
-            expression.span(self.ast).end,
-            right.node.span(self.ast).start,
-        );
-        let comments = self.comments.in_range(gap);
+        gap: Span,
+        comments: &'ast [Comment],
+        operator: BinaryTypeExpression,
+    ) -> Result<TypeOperatorComments<'ast>, FormatError> {
         let token = operator.token();
         let Some(start) = self.find_token(gap, comments, token) else {
             return Err(FormatError::unsupported(
@@ -611,108 +638,155 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 gap,
             ));
         };
-        let operator_span = Span::new(start, start + token.len() as u32);
-        let split = comments.partition_point(|comment| comment.span.end <= start);
-        let (before, after) = comments.split_at(split);
+        Ok(TypeOperatorComments {
+            gap,
+            keyword: Span::new(start, start + token.len() as u32),
+            all: comments,
+            before_count: comments.partition_point(|comment| comment.span.end <= start),
+        })
+    }
+
+    /// ASI only needs the left operand. The common case has no directive at this operator.
+    pub(super) fn type_binary_head_operand(
+        &self,
+        operator: BinaryTypeExpression,
+        context: ExpressionContext<'ast>,
+    ) -> Result<(Expr, ExpressionContext<'ast>), FormatError> {
+        let (expression, annotation) = operator.operands(self.ast);
+        let mut mode = ContentMode::Formatted;
+        if self.has_suppression {
+            let gap = Span::new(
+                expression.span(self.ast).end,
+                annotation.span(self.ast).start,
+            );
+            let comments = self.source_comments_in_range(gap);
+            if self.content_mode(comments) == ContentMode::Verbatim {
+                let packet = self.type_operator_comments(gap, comments, operator)?;
+                let right = self.prepare_type(annotation, ContentMode::Formatted);
+                let attachment = self.type_attachment_head(annotation);
+                let const_marker = matches!(operator, BinaryTypeExpression::As(_))
+                    && self.is_const_marker_type(right);
+                if self
+                    .type_operator_runs(&packet, &attachment, const_marker)
+                    .any(|run| run.target.preceding())
+                {
+                    mode = ContentMode::Verbatim;
+                }
+            }
+        }
+        Ok((expression, context.type_binary_operand(mode)))
+    }
+
+    /// Both the printed left edge and the RHS attachment use these original directive targets.
+    fn type_operator_runs<'a>(
+        &'a self,
+        packet: &'a TypeOperatorComments<'ast>,
+        attachment: &'a TypeAttachmentHead,
+        const_marker: bool,
+    ) -> impl Iterator<Item = TypeOperatorRun<'a>> + 'a {
+        let (before, after) = packet.sides();
+        [
+            (OperandSide::Left, before, packet.keyword.start),
+            (OperandSide::Right, after, packet.gap.end),
+        ]
+        .into_iter()
+        .flat_map(move |(side, comments, following)| {
+            let head = self.prepare_type_suppression_head(attachment, comments);
+            self.suppressed_comment_runs(comments, following)
+                .map(move |(run, position)| {
+                    let resolved = self.resolve_type_suppression_run(
+                        attachment,
+                        head,
+                        run,
+                        position,
+                        TypeSuppressionContext::ExpressionBoundary,
+                    );
+                    let target = match side {
+                        OperandSide::Left if matches!(position, SuppressionPosition::OwnLine) => {
+                            TypeSuppressionTarget::Following
+                        }
+                        OperandSide::Left => TypeSuppressionTarget::Preceding,
+                        OperandSide::Right => resolved.selection.target(),
+                    };
+                    // The const assertion marker has no attachable type node.
+                    let target = if const_marker && target.following() {
+                        TypeSuppressionTarget::Preceding
+                    } else {
+                        target
+                    };
+                    TypeOperatorRun {
+                        comments: run,
+                        position,
+                        target,
+                        resolved,
+                    }
+                })
+        })
+    }
+
+    fn prepare_binary_type_boundary(
+        &self,
+        expression: Expr,
+        right: &mut PreparedType,
+        operator: BinaryTypeExpression,
+    ) -> Result<BinaryTypeBoundary<'ast>, FormatError> {
+        let gap = Span::new(
+            expression.span(self.ast).end,
+            right.node.span(self.ast).start,
+        );
+        let comments = self.source_comments_in_range(gap);
+        let packet = self.type_operator_comments(gap, comments, operator)?;
+        let (before, after) = packet.sides();
+        let operator_span = packet.keyword;
+        let start = operator_span.start;
         let mut left_mode = ContentMode::Formatted;
         let mut source = self.has_source_only_comment_gap(operator_span.end, after);
-        let mut suppressed_head = None;
         let mut preceding_packet = None;
-        if self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim {
-            let const_marker =
-                matches!(operator, TypeBinaryOperator::As) && self.is_const_marker_type(*right);
+        let mut suppressed_head = None;
+        if self.content_mode(comments) == ContentMode::Verbatim {
+            let const_marker = matches!(operator, BinaryTypeExpression::As(_))
+                && self.is_const_marker_type(*right);
+            let attachment = self.type_attachment_head(right.node);
             let packet_owner = (!const_marker
                 && matches!(
                     self.ast.expr_data(expression),
                     ExprData::IdentifierReference(_)
                 ))
             .then(|| expression.span(self.ast));
-            let attachment = self.type_attachment_head(right.node);
-            let before_head = self.prepare_type_suppression_head(&attachment, before);
-            for (run, position) in self.suppressed_comment_runs(before, start) {
-                let selection = self.prepare_type_suppression_run(
-                    &attachment,
-                    before_head,
-                    run,
-                    position,
-                    super::super::types::TypeSuppressionContext::ExpressionBoundary,
-                );
+            for run in self.type_operator_runs(&packet, &attachment, const_marker) {
+                let selection = &run.resolved.selection;
                 selection.retain_source_head(right, self.ast);
-                if !matches!(position, SuppressionPosition::OwnLine)
-                    && let Some(owner) = packet_owner
-                    && let Some(packet) = self.prepare_preceding_type_operator(
-                        comments,
-                        run,
-                        owner,
-                        right,
-                        &selection,
-                        TypeOperatorSlot::new(operator_span, LineConstraint::Unconstrained),
-                    )
-                {
+                if run.target.preceding() {
                     left_mode = ContentMode::Verbatim;
-                    preceding_packet = Some(packet);
-                    continue;
+                    if let Some(owner) = packet_owner {
+                        let preceding = self
+                            .prepare_preceding_type_operator(
+                                comments,
+                                run.comments,
+                                owner,
+                                right,
+                                selection,
+                                TypeOperatorSlot::new(operator_span, LineConstraint::Unconstrained),
+                            )
+                            .or_else(|| {
+                                self.prepare_preceding_type_prefix(
+                                    comments,
+                                    run.comments,
+                                    owner,
+                                    right,
+                                    run.resolved.preceding_prefix?,
+                                    operator_span,
+                                )
+                            });
+                        if let Some(preceding) = preceding {
+                            preceding_packet = Some(preceding);
+                            continue;
+                        }
+                    }
                 }
                 source = true;
-                if matches!(position, SuppressionPosition::OwnLine) {
-                    self.select_type_head_with_attachment(right, &attachment, position);
-                } else {
-                    left_mode = ContentMode::Verbatim;
-                }
-            }
-            let after_head = self.prepare_type_suppression_head(&attachment, after);
-            for (run, position) in self.suppressed_comment_runs(after, gap.end) {
-                let resolved = self.resolve_type_suppression_run(
-                    &attachment,
-                    after_head,
-                    run,
-                    position,
-                    super::super::types::TypeSuppressionContext::ExpressionBoundary,
-                );
-                let selection = &resolved.selection;
-                let selected = selection.target();
-                selection.retain_source_head(right, self.ast);
-                if let Some(owner) = packet_owner
-                    && let Some(packet) = self.prepare_preceding_type_operator(
-                        comments,
-                        run,
-                        owner,
-                        right,
-                        selection,
-                        TypeOperatorSlot::new(operator_span, LineConstraint::Unconstrained),
-                    )
-                {
-                    left_mode = ContentMode::Verbatim;
-                    preceding_packet = Some(packet);
-                    continue;
-                }
-                if let (Some(owner), Some(prefix)) = (packet_owner, resolved.preceding_prefix)
-                    && let Some(packet) = self.prepare_preceding_type_prefix(
-                        comments,
-                        run,
-                        owner,
-                        right,
-                        prefix,
-                        operator_span,
-                    )
-                {
-                    left_mode = ContentMode::Verbatim;
-                    preceding_packet = Some(packet);
-                    continue;
-                }
-                source = true;
-                if selected.preceding() {
-                    left_mode = ContentMode::Verbatim;
-                }
-                if !selected.following() {
-                    continue;
-                }
-                // The const assertion marker has no attachable type node.
-                // Its comments select the expression on the left instead.
-                if const_marker {
-                    left_mode = ContentMode::Verbatim;
-                } else {
-                    self.select_type_head_with_attachment(right, &attachment, position);
+                if run.target.following() {
+                    self.select_type_head_with_attachment(right, &attachment, run.position);
                 }
             }
             self.finalize_type_head(right, &attachment, comments);
@@ -731,9 +805,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             *right = self.normalize_type_head(*right)?;
         }
         let layout = if let Some((packet, after)) = preceding_packet {
-            let operator_end = start + token.len() as u32;
             let head =
-                self.prepare_binary_type_head(*right, TypeContext::Root, &after, operator_end);
+                self.prepare_binary_type_head(*right, TypeContext::Root, &after, operator_span.end);
             BinaryTypeLayout::Preceding {
                 packet,
                 after,
@@ -776,10 +849,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 tail,
             }
         } else {
-            let operator_end = start + token.len() as u32;
-            let after = self.prepare_comment_boundary(after, operator_end, gap.end);
+            let after = self.prepare_comment_boundary(after, operator_span.end, gap.end);
             let head =
-                self.prepare_binary_type_head(*right, TypeContext::Root, &after, operator_end);
+                self.prepare_binary_type_head(*right, TypeContext::Root, &after, operator_span.end);
             BinaryTypeLayout::Formatted {
                 before: self.prepare_comment_boundary(before, gap.start, start),
                 after,
@@ -809,7 +881,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .prepare_binary_type_boundary(
                 assertion.expression(self.ast),
                 &mut right,
-                TypeBinaryOperator::As,
+                BinaryTypeExpression::As(assertion),
             )
             .ok()?;
         let BinaryTypeLayout::ConstMarker { tail, .. } = boundary.layout else {
@@ -862,12 +934,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn prepare_const_marker_comments(
         &self,
         right: PreparedType,
-        operator: TypeBinaryOperator,
+        operator: BinaryTypeExpression,
         comments: &'ast [Comment],
         gap: Span,
         operator_end: u32,
     ) -> Option<(CommentBoundary<'ast>, Option<ExpressionTail<'ast>>)> {
-        if !matches!(operator, TypeBinaryOperator::As)
+        if !matches!(operator, BinaryTypeExpression::As(_))
             || !self.is_const_marker_type(right)
             || self.diagnostic_range_is_sensitive(gap)
         {
@@ -942,6 +1014,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.space();
                 writer.text(boundary.operator.token());
                 writer.space();
+                let after = after.pending(&self.comments);
                 if continuation {
                     self.format_binary_type_rhs_before_continuation(
                         node, context, &after, head, writer,
@@ -962,6 +1035,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 spacing.write_before(writer);
                 self.format_source_gap(prefix, writer)?;
                 writer.space();
+                let after = after.pending(&self.comments);
                 if continuation {
                     self.format_binary_type_rhs_before_continuation(
                         node, context, &after, head, writer,
@@ -971,6 +1045,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
             BinaryTypeLayout::Suppressed { before, head } => {
+                let before = before.pending(&self.comments);
                 self.format_comment_boundary(&before, writer)?;
                 before.gap().write_separator(writer);
                 writer.text(boundary.operator.token());
@@ -994,10 +1069,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 after,
                 head,
             } => {
+                let before = before.pending(&self.comments);
                 self.format_comment_boundary(&before, writer)?;
                 before.gap().write_separator(writer);
                 writer.text(boundary.operator.token());
                 writer.text(" ");
+                let after = after.pending(&self.comments);
                 if continuation {
                     self.format_binary_type_rhs_before_continuation(
                         node, context, &after, head, writer,
@@ -1015,24 +1092,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<SourceNonNull<'ast>, FormatError> {
         let expression = node.expression(self.ast);
         let suffix = Span::new(expression.span(self.ast).end, node.span(self.ast).end);
-        let comments = self.comments.in_range(suffix);
+        let comments = self.source_comments_in_range(suffix);
         let Some(operator) = self.find_token(suffix, comments, "!") else {
             return Err(self.unsupported("non-null assertion token", node));
         };
-        let gap = Span::new(suffix.start, operator);
-        let mode = self.content_mode(comments);
-        let prefix = if mode == ContentMode::Verbatim {
-            TypeExpressionGap::Source(gap)
-        } else {
-            TypeExpressionGap::Formatted(
-                self.prepare_comment_boundary(comments, gap.start, gap.end),
-            )
-        };
         Ok(SourceNonNull {
             expression,
-            mode,
-            prefix,
-            has_comments: !comments.is_empty(),
+            mode: self.content_mode(comments),
+            prefix: self.prepare_comment_boundary(comments, suffix.start, operator),
+            operator,
         })
     }
 
@@ -1043,7 +1111,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         self.format_expression_tail(tail, writer)?;
-        self.format_type_expression_gap(source.prefix, FlatSeparator::Empty, writer)?;
+        if source.mode == ContentMode::Verbatim {
+            let span = Span::new(source.prefix.source_end(), source.operator);
+            self.format_verbatim_with_comments(span, source.prefix.comments(), writer)?;
+        } else {
+            let boundary = source.prefix.pending(&self.comments);
+            self.format_comment_boundary(&boundary, writer)?;
+            boundary.gap().write(writer, FlatSeparator::Empty, |_| {});
+        }
         writer.text("!");
         Ok(())
     }
@@ -1801,11 +1876,165 @@ pub(super) fn type_expression_needs_parentheses(
 
 #[cfg(test)]
 mod tests {
+    use super::{BinaryTypeExpression, ContentMode, ExprData, Formatter, GetSpan};
     use crate::document::Writer;
     use crate::formatter::expressions::{
-        ExpressionContext, ExpressionPosition, ExpressionRightEdge,
+        ExpressionContext, ExpressionPosition, ExpressionRightEdge, assert_statement_head,
     };
     use crate::formatter::with_first_expression;
+
+    #[test]
+    fn type_operator_statement_heads() {
+        assert_statement_head(
+            "(value) /* prettier-ignore */ as User;",
+            ";(value) /* prettier-ignore */ as User\n",
+        );
+
+        assert_statement_head(
+            "(value // note\n) satisfies User;",
+            ";(\n  value // note\n) satisfies User\n",
+        );
+
+        assert_statement_head("(value) as User;", "value as User\n");
+
+        assert_statement_head(
+            "(value) satisfies /* prettier-ignore */ (User | Guest);",
+            "value satisfies /* prettier-ignore */ User | Guest\n",
+        );
+
+        assert_statement_head(
+            "(42.00) as /* prettier-ignore */ const;",
+            ";(42.00) as /* prettier-ignore */ const\n",
+        );
+    }
+
+    fn check_type_operator(source: &str, copy_left: bool, copy_right: Option<&str>) {
+        with_first_expression(source, |formatter, expression| {
+            let ast = formatter.ast;
+            let operator = match ast.expr_data(expression) {
+                ExprData::TsAsExpression(node) => BinaryTypeExpression::As(node),
+                ExprData::TsSatisfiesExpression(node) => BinaryTypeExpression::Satisfies(node),
+                _ => panic!("expected a type operator"),
+            };
+            let (left, right) = operator.operands(ast);
+            let context = ExpressionContext::at(ExpressionPosition::Nested);
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                let prepared = f
+                    .prepare_binary_type_expression(left, right, operator, &context)
+                    .unwrap();
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let after = f
+                    .prepare_binary_type_expression(left, right, operator, &context)
+                    .unwrap();
+                assert_eq!(after.operand_mode() == ContentMode::Verbatim, copy_left);
+                assert_eq!(
+                    after.annotation.source_owner.map(|n| f.source(n.span(ast))),
+                    copy_right
+                );
+                assert_eq!(
+                    after.annotation.source_head,
+                    prepared.annotation.source_head
+                );
+
+                let mut writer = Writer::new(f.allocator);
+                let left_context = context.type_binary_operand(prepared.operand_mode());
+                let tail = f
+                    .format_expression(left, left_context, &mut writer)
+                    .unwrap();
+                let result = f
+                    .format_binary_type_expression_suffix(prepared, tail, &mut writer)
+                    .unwrap();
+                f.format_expression_tail(result.pending, &mut writer)
+                    .unwrap();
+                assert!(f.comments.first().is_none());
+                let printed = writer.finish().print(f.options.into());
+                for comment in comments {
+                    let text = f.source(comment.span);
+                    let remaining = comments[claimed..]
+                        .iter()
+                        .filter(|c| f.source(c.span) == text)
+                        .count();
+                    assert_eq!(printed.matches(text).count(), remaining);
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn type_operator_comments() {
+        check_type_operator(
+            "(load(/* nested */ key)) /* as */ /* prettier-ignore */ as User;",
+            true,
+            None,
+        );
+
+        check_type_operator(
+            "value satisfies /* prettier-ignore */ (User | /* nested */ Guest);",
+            false,
+            Some("User | /* nested */ Guest"),
+        );
+
+        check_type_operator("value /* prettier-ignore */ as N . Key;", true, None);
+
+        check_type_operator(
+            "value satisfies /* prettier-ignore */ N . Key;",
+            false,
+            Some("N . Key"),
+        );
+
+        check_type_operator("(42.00) as /* prettier-ignore */ const;", true, None);
+
+        check_type_operator("(42.00) /* left */ as /* right */ const;", false, None);
+
+        check_type_operator("(value) /* note */ satisfies /* note */ User;", false, None);
+    }
+
+    #[test]
+    fn non_null_statement_heads() {
+        assert_statement_head("(value // note\n)!;", ";(\n  value // note\n)!\n");
+
+        assert_statement_head("((value // note\n))!;", ";(\n  value // note\n)!\n");
+
+        assert_statement_head("(value /* note */)!;", "value /* note */!\n");
+
+        assert_statement_head(
+            "(value) /* prettier-ignore */ !;",
+            ";(value) /* prettier-ignore */ !\n",
+        );
+    }
+
+    #[test]
+    fn non_null_suffix_comments() {
+        fn remaining_suffix(source: &str) -> String {
+            with_first_expression(source, |formatter, expression| {
+                let super::ExprData::TsNonNullExpression(node) =
+                    formatter.ast.expr_data(expression)
+                else {
+                    panic!("expected a non-null assertion");
+                };
+                let first = &formatter.ast.comments()[..1];
+                formatter.comments.claim(first).unwrap();
+                let suffix = formatter.source_non_null(node).unwrap();
+                let mut writer = Writer::new(formatter.allocator);
+                formatter
+                    .format_source_non_null(suffix, None, &mut writer)
+                    .unwrap();
+                writer.finish().print(formatter.options.into())
+            })
+        }
+
+        assert_eq!(
+            remaining_suffix("value /* ! */ /* note */ !;"),
+            " /* note */!"
+        );
+
+        assert_eq!(
+            remaining_suffix("value /* prettier-ignore */  /* ! */ !;"),
+            "   /* ! */ !",
+        );
+    }
 
     fn copied_tail(source: &str) -> Option<String> {
         with_first_expression(source, |formatter, expression| {
