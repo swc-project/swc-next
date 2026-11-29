@@ -4,7 +4,7 @@
 
 use swc_next_ecma_ast::{
     ArrowFunctionBodyData, AssignmentOperator, Ast, BinaryOperator, BindingPatternData, ClassBody,
-    DeclData, Expr, ExprData, FunctionBody, JsxElement, JsxFragment, StmtData, TsType,
+    DeclData, Expr, ExprData, FunctionBody, GetSpan, JsxElement, JsxFragment, StmtData, TsType,
     TsTypeAssertion, TsTypeParameterDeclaration, TsTypeParameterInstantiation, UnaryOperator,
     Visit, VisitWith,
 };
@@ -58,6 +58,12 @@ fn following_type_parameter(
     let StatementItem::Statement(statement) = statement else {
         return Ends;
     };
+    // A locally ignored initializer can keep a source pair that normal printing releases.
+    // Only discharge a possible closing angle when the operand's mode is known.
+    let mode = (mode == ContentMode::Verbatim
+        || !formatter.has_suppression
+        || formatter.source_content_mode(statement.span(ast)) == ContentMode::Formatted)
+        .then_some(mode);
     match ast.stmt_data(statement) {
         StmtData::ExpressionStatement(node) => {
             expression_lookahead(formatter, node.expression(ast), mode)
@@ -93,7 +99,7 @@ fn following_type_parameter(
 fn expression_lookahead(
     formatter: &Formatter<'_, '_>,
     mut expr: Expr,
-    mode: ContentMode,
+    mode: Option<ContentMode>,
 ) -> TypeParameterLookahead {
     use TypeParameterLookahead::*;
     let ast = formatter.ast;
@@ -112,7 +118,9 @@ fn expression_lookahead(
                     BinaryOperator::GreaterThan
                         if may_have_angle
                             && operand_has_angle(ast, node.right(ast))
-                            && formatter.comparison_requires_fence(node, mode) =>
+                            && mode.is_none_or(|mode| {
+                                formatter.comparison_requires_fence(node, mode)
+                            }) =>
                     {
                         return ClosingAngle;
                     }
@@ -133,6 +141,11 @@ fn expression_lookahead(
                     UnaryOperator::Typeof | UnaryOperator::Void | UnaryOperator::Delete
                 ) =>
             {
+                if node.operator(ast) == UnaryOperator::Typeof
+                    && mode.is_some_and(|mode| formatter.prints_instantiated_type_query(node, mode))
+                {
+                    return tail;
+                }
                 if may_have_angle && operand_has_angle(ast, node.argument(ast)) {
                     return ClosingAngle;
                 }
