@@ -428,8 +428,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             CallableType::Constructor(constructor) => {
                 let start = span.start;
                 let gap = Span::new(start, head_end);
-                let comments = self.comments.in_range(gap);
-                let Some(keyword) = self.find_token(gap, comments, "new") else {
+                let Some(keyword) = self.find_source_token(gap, "new") else {
                     return Err(self.unsupported("constructor type keyword", constructor));
                 };
                 let abstract_gap = if constructor.r#abstract(ast) {
@@ -480,10 +479,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .type_parameters
             .map(|generic| {
                 let gap = Span::new(generic.span(ast).end, parameters_span.start);
-                let comments = self.comments.in_range(gap);
-                let source =
-                    self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim;
+                let source = self.source_content_mode(gap) == ContentMode::Verbatim;
                 if source {
+                    let comments = self.source_comments_in_range(gap);
                     for (_, position) in self.suppressed_comment_runs(comments, gap.end) {
                         if matches!(position, SuppressionPosition::EndOfLine) {
                             generic_mode = ContentMode::Verbatim;
@@ -1055,7 +1053,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 | TsTypeData::TsThisType(_) => true,
                 TsTypeData::TsTypeReference(reference) => {
                     reference.type_arguments(self.ast).is_none()
-                        && self.comments.in_range(reference.span(self.ast)).is_empty()
+                        && !self.source_has_comment_in_range(reference.span(self.ast))
                 }
                 _ => false,
             };
@@ -1938,7 +1936,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .type_annotation(ast)
             .map(|annotation| {
                 let gap = Span::new(name_span.end, annotation.span(ast).start);
-                let comments = self.comments.in_range(gap);
+                let comments = self.source_comments_in_range(gap);
                 let Some(keyword) = self.find_token(gap, comments, "is") else {
                     return Err(self.unsupported("type predicate keyword", node));
                 };
@@ -1998,13 +1996,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if let Some(bound) = bound {
             match bound.prefix {
-                TypeBoundaryLayout::Source(gap) => self.format_verbatim(gap, writer)?,
+                TypeBoundaryLayout::Source(gap) => self.format_remaining_verbatim(gap, writer)?,
                 TypeBoundaryLayout::Formatted { before, after } => {
+                    let before = before.pending(&self.comments);
                     self.format_comment_boundary(&before, writer)?;
                     before
                         .gap()
                         .write(writer, FlatSeparator::Space, Writer::space);
                     writer.text("is");
+                    let after = after.pending(&self.comments);
                     self.format_comment_boundary(&after, writer)?;
                     after
                         .gap()
@@ -2113,7 +2113,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::types::tests::with_asserted_type;
+    use crate::formatter::types::tests::{check_each_claim, with_asserted_type};
+    use crate::formatter::{assert_output_after_claims, with_first_statement};
     use swc_next_ecma_ast::TsTypeElementData;
 
     fn check(source: &str, copy_parameter: bool, owner: Option<&str>) {
@@ -2214,5 +2215,59 @@ mod tests {
             false,
             None,
         );
+    }
+
+    #[test]
+    fn callable_type_head_comments() {
+        let source = "type Load = <T> /* prettier-ignore */ (value :  T) => T;";
+        assert_output_after_claims(source, "value :  T");
+    }
+
+    #[test]
+    fn constructor_type_comments() {
+        let source = "type M = abstract /* new */ new /* prettier-ignore */ < T >(x: T) => T;";
+        with_first_statement(source, |base, _| {
+            let comments = base.ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(base.ast, base.options, base.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let mut writer = Writer::new(f.allocator);
+                f.format_program(&mut writer).unwrap();
+                let output = writer.finish().print(base.options.into());
+                assert!(output.contains("< T >"));
+                assert_eq!(output.matches("new").count(), 1 + usize::from(claimed == 0));
+                for (i, comment) in comments.iter().enumerate() {
+                    assert_eq!(
+                        output.matches(base.source(comment.span)).count(),
+                        usize::from(i >= claimed)
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn predicate_comments() {
+        let source = "value as (x: unknown) => x /* fake is */ is /* prettier-ignore */ N . V;";
+        assert_output_after_claims(source, "N . V");
+    }
+
+    #[test]
+    fn signature_parameter_grouping() {
+        with_asserted_type("value as (x: T) => N /* inner */ . V;", |f, node| {
+            let TsTypeData::TsFunctionType(function) = f.ast.ts_type_data(node) else {
+                panic!("expected a function type");
+            };
+            assert!(check_each_claim(f, |f| {
+                let result = f.prepare_signature_return(
+                    function.params(f.ast).span(f.ast).end,
+                    SignatureReturnEolTarget::Parameter,
+                    function.return_type(f.ast),
+                    None,
+                    SignatureReturnDelimiter::Arrow,
+                );
+                f.signature_parameters_can_group(true, None, Some(&result))
+            }));
+        });
     }
 }

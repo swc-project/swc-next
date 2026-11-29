@@ -496,9 +496,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let question = if optional {
             let key_end = computed.map_or(key_span.end, |span| span.end);
             let gap = Span::new(key_end, header_start);
-            let comments = self.comments.in_range(gap);
-            let position = self
-                .find_token(gap, comments, "?")
+            let (position, comments) = self
+                .source_delimiter(gap, b'?')
                 .ok_or_else(|| self.unsupported("optional method question boundary", key))?;
             if self.has_suppression {
                 let split = comments.partition_point(|comment| comment.span.end <= position);
@@ -702,5 +701,59 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("?");
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::{assert_output_after_claims, with_statement_claims};
+    use swc_next_ecma_ast::{ClassElementData, DeclData, StmtData};
+
+    fn check_optional_prefix(source: &str, key_protected: bool, signature_protected: bool) {
+        with_statement_claims(source, |f, statement| {
+            let ast = f.ast;
+            let StmtData::Declaration(declaration) = ast.stmt_data(statement) else {
+                panic!("expected a declaration");
+            };
+            let DeclData::Class(class) = ast.decl_data(declaration) else {
+                panic!("expected a class");
+            };
+            let member = f.class_body_first_member(class.body(ast)).unwrap();
+            let ClassElementData::TsMethodDefinition(method) = ast.class_element_data(member)
+            else {
+                panic!("expected a bodyless method");
+            };
+            let signature = f.source_bodyless_signature(method.value(ast));
+            let prefix = f
+                .source_bodyless_method_prefix(
+                    method,
+                    signature.header_start(ast),
+                    signature.generic.is_some(),
+                    method.span(ast).start,
+                    PropertyKeyQuoting::AsNeeded,
+                )
+                .unwrap();
+            assert_eq!(
+                prefix.question.unwrap().start as usize,
+                source.rfind('?').unwrap()
+            );
+            assert_eq!(prefix.key_mode == ContentMode::Verbatim, key_protected);
+            assert_eq!(
+                prefix.following_mode == ContentMode::Verbatim,
+                signature_protected
+            );
+        });
+    }
+
+    #[test]
+    fn optional_method_comments() {
+        let source = "abstract class Service { abstract ['load'] /* prettier-ignore */ /* ? note */ ?(): void; }";
+        check_optional_prefix(source, true, false);
+        assert_output_after_claims(source, "['load']");
+
+        let source = "abstract class Service { abstract [key] /* ? note */ ? /* prettier-ignore */ < T >(value: T): void; }";
+        check_optional_prefix(source, false, true);
+        assert_output_after_claims(source, "< T >");
     }
 }
