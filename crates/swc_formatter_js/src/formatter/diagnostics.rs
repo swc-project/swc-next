@@ -9,7 +9,6 @@ use crate::{FormatError, document::Writer};
 pub(super) struct DiagnosticLines {
     lines: Vec<DiagnosticLine>,
     directive_ends: Vec<u32>,
-    document_closing: Option<u32>,
 }
 
 pub(super) struct DiagnosticLine {
@@ -27,13 +26,6 @@ impl DiagnosticLine {
     pub(super) fn is_covered(&self) -> bool {
         self.sensitive_start == self.span.start
     }
-}
-
-/// Final source punctuation either stays put or moves with a released source pair.
-#[derive(Clone, Copy)]
-pub(super) enum TerminalCloseOwner {
-    Source,
-    Released { original: u32, actual: u32 },
 }
 
 /// Original list punctuation and its immutable covered-source frontier.
@@ -100,20 +92,11 @@ impl LineConstraint {
 
 impl DiagnosticLines {
     pub(super) fn new(source: &str, comments: &[Comment], directive_ends: Vec<u32>) -> Self {
-        // Keep the immutable raw identity. A removed pair may transfer its closing
-        // identity to the actual delimiter printed by its value.
-        let document_closing = source
-            .trim_end_matches(|character| is_source_whitespace(character) || character == ';')
-            .char_indices()
-            .next_back()
-            .filter(|&(_, character)| matches!(character, ')' | ']' | '}'))
-            .map(|(position, _)| position as u32);
         let mut lines = Vec::new();
         if directive_ends.is_empty() {
             return Self {
                 lines,
                 directive_ends,
-                document_closing,
             };
         }
         let mut directives = directive_ends.iter().copied().peekable();
@@ -183,7 +166,6 @@ impl DiagnosticLines {
         Self {
             lines,
             directive_ends,
-            document_closing,
         }
     }
 
@@ -200,6 +182,18 @@ impl DiagnosticLines {
 
     pub(super) fn is_empty(&self) -> bool {
         self.lines.is_empty()
+    }
+
+    pub(super) fn document_close(&self, source: &str) -> Option<u32> {
+        if self.is_empty() {
+            return None;
+        }
+        source
+            .trim_end_matches(|c| is_source_whitespace(c) || c == ';')
+            .char_indices()
+            .next_back()
+            .filter(|&(_, c)| matches!(c, ')' | ']' | '}'))
+            .map(|(position, _)| position as u32)
     }
 
     fn terminal_suffix_at(&self, position: u32) -> Option<&DiagnosticLine> {
@@ -314,43 +308,32 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|(_, tokens)| tokens)
     }
 
-    pub(super) fn released_terminal_close_owner(
-        &self,
-        original: Span,
-        actual: Span,
-    ) -> Option<TerminalCloseOwner> {
-        let source_close = original.end.checked_sub(1);
-        let actual_close = actual.end.checked_sub(1);
-        match (source_close, actual_close) {
-            (Some(original), Some(actual))
-                if self.diagnostic_lines.document_closing == Some(original)
-                    && self
-                        .ast
-                        .source()
-                        .as_bytes()
-                        .get(actual as usize)
-                        .is_some_and(|byte| matches!(byte, b')' | b']' | b'}')) =>
-            {
-                Some(TerminalCloseOwner::Released { original, actual })
-            }
-            _ => None,
+    pub(super) fn released_terminal_close(&self, outer: Span, inner: Span) -> Option<u32> {
+        let current = self.terminal_close?;
+        if outer.end.checked_sub(1) != Some(current) {
+            return None;
         }
+        let inner = inner.end.checked_sub(1)?;
+        matches!(
+            self.ast.source().as_bytes().get(inner as usize),
+            Some(b')' | b']' | b'}')
+        )
+        .then_some(inner)
     }
 
-    /// A prepared removed envelope owns this synchronous content walk, including
-    /// nested operand printers. Exact source identities prevent unrelated lists
-    /// from claiming its final token. Restore the outer owner on every Result.
-    pub(super) fn with_terminal_close_owner<T>(
+    /// Only the value of a released pair inherits its final delimiter. Restore
+    /// the enclosing delimiter before printing a sibling, including on error.
+    pub(super) fn with_terminal_close<T>(
         &mut self,
-        owner: Option<TerminalCloseOwner>,
+        close: Option<u32>,
         write: impl FnOnce(&mut Self) -> Result<T, FormatError>,
     ) -> Result<T, FormatError> {
-        let previous = self.terminal_close_owner;
-        if let Some(owner) = owner {
-            self.terminal_close_owner = owner;
-        }
+        let Some(close) = close else {
+            return write(self);
+        };
+        let previous = self.terminal_close.replace(close);
         let result = write(self);
-        self.terminal_close_owner = previous;
+        self.terminal_close = previous;
         result
     }
 
@@ -389,21 +372,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         end: u32,
     ) -> LineConstraint {
         let constraint = self.line_constraint(end, boundary.close);
-        if constraint != LineConstraint::SameLine
-            || boundary.releasable_end.is_none_or(|last| end < last)
+        if constraint == LineConstraint::SameLine
+            && self.terminal_close == Some(boundary.close)
+            && boundary.releasable_end.is_some_and(|last| end >= last)
         {
-            return constraint;
-        }
-        let document_close = match self.terminal_close_owner {
-            TerminalCloseOwner::Source => self.diagnostic_lines.document_closing,
-            TerminalCloseOwner::Released { original, actual }
-                if self.diagnostic_lines.document_closing == Some(original) =>
-            {
-                Some(actual)
-            }
-            TerminalCloseOwner::Released { .. } => None,
-        };
-        if document_close == Some(boundary.close) {
             LineConstraint::Unconstrained
         } else {
             constraint

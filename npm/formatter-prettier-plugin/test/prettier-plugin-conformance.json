@@ -33996,6 +33996,100 @@
         "prettierNative": "declare function f(): A &\n  B /* outer */;\n  // inner\n"
       }
     ],
+    "ts/call-arguments/diagnostic-terminal/exterior-comment.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const last = read<T>(\n  // @ts-ignore\n  missing); /* outside */\n",
+        "prettierNative": "const last =\n  read<T> // @ts-ignore\n  (\n    missing,\n  ) /* outside */;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const last = read<T>(\n  // @ts-ignore\n  missing) /* outside */\n",
+        "prettierNative": "const last =\n  read<T> // @ts-ignore\n  (\n    missing,\n  ) /* outside */\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const last = read<T>(\n  // @ts-ignore\n  missing); /* outside */\n",
+        "prettierNative": "const last =\n  read<T> // @ts-ignore\n  (missing) /* outside */;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const last = read<T>(\n  // @ts-ignore\n  missing) /* outside */\n",
+        "prettierNative": "const last =\n  read<T> // @ts-ignore\n  (missing) /* outside */\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const last = read<T>(\n  // @ts-ignore\n  missing); /* outside */\n",
+        "prettierNative": "const last =\n  read<T> // @ts-ignore\n  (\n    missing\n  ) /* outside */;\n"
+      }
+    ],
+    "ts/call-arguments/diagnostic-terminal/nested-value.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const last = ready\n  ? fallback\n  : take<T>(\n      // @ts-ignore\n      missing,\n    );\n",
+        "prettierNative": "const last = ready\n  ? fallback\n  : take<T> // @ts-ignore\n    (missing);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const last = ready\n  ? fallback\n  : take<T>(\n      // @ts-ignore\n      missing,\n    )\n",
+        "prettierNative": "const last = ready\n  ? fallback\n  : take<T> // @ts-ignore\n    (missing)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const last = ready\n  ? fallback\n  : take<T>(\n      // @ts-ignore\n      missing,\n    );\n",
+        "prettierNative": "const last = ready\n  ? fallback\n  : take<T> // @ts-ignore\n    (missing);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const last = ready\n  ? fallback\n  : take<T>(\n      // @ts-ignore\n      missing,\n    )\n",
+        "prettierNative": "const last = ready\n  ? fallback\n  : take<T> // @ts-ignore\n    (missing)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const last = ready\n  ? fallback\n  : take<T>(\n      // @ts-ignore\n      missing\n    );\n",
+        "prettierNative": "const last = ready\n  ? fallback\n  : take<T> // @ts-ignore\n    (missing);\n"
+      }
+    ],
     "ts/call-arguments/diagnostic-terminal/type-arguments.ts": [
       {
         "options": {

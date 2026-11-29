@@ -4357,11 +4357,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         // A removed outer pair hands the document's last delimiter to the
         // printed value. A generated or verbatim pair still owns its close.
-        let terminal_owner = content.parentheses.and_then(|removed| {
-            let owner =
-                self.released_terminal_close_owner(removed.source.outer, removed.source.inner)?;
+        let terminal_close = content.parentheses.and_then(|removed| {
+            let owner = self.released_terminal_close(removed.source.outer, removed.source.inner)?;
             (mode == ContentMode::Formatted
                 && ignored_child.is_none()
+                // An operand returns its trailing packet to the surrounding
+                // expression. A complete statement owns that packet itself.
+                && (removed.tail.is_none() || matches!(context.position, ExpressionPosition::Statement(_)))
                 && context.parentheses_owner == ParenthesesOwner::Expression
                 && !self.expression_has_generated_head_frame(&content, context))
             .then_some(owner)
@@ -4380,7 +4382,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             context.source_parentheses_tail = content.parentheses.and_then(|removed| removed.tail);
         }
-        let mut output = self.with_terminal_close_owner(terminal_owner, |formatter| {
+        let mut output = self.with_terminal_close(terminal_close, |formatter| {
             formatter.format_source_content_with_entry(
                 inner,
                 entry,
