@@ -9,7 +9,7 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { artifacts, nativeSuffix, root } from "./build.mjs";
 import { fingerprint, realCorpus, scenarios, upstream } from "./fixtures.mjs";
-import { jsPlugins } from "./plugins.mjs";
+import { jsPlugins } from "./plugins/index.mjs";
 
 const require = createRequire(import.meta.url);
 const script = fileURLToPath(import.meta.url);
