@@ -192,6 +192,7 @@ fn rewrite<'a>(
                             | Instruction::SoftLiteralLine
                             | Instruction::SoftLineIfGroupBreaks(_)
                             | Instruction::TextIfBreak { .. }
+                            | Instruction::TabIfBreak { .. }
                     )
                 {
                     // A removed break has no text and needs no printer state.

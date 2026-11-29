@@ -45,7 +45,7 @@ use super::suppression::{
 use super::variables::{PreparedVariableDeclarator, VariableContext, VariableDeclaratorOutput};
 use crate::{
     FormatError,
-    document::{BodyOpening, Fragment, Writer},
+    document::{BodyOpening, Fragment, GroupId, Writer},
 };
 use swc_next_ecma_ast::{
     Ast, BindingIdentifier, BindingPatternData, Comment, CommentKind, ExprData, GetSpan,
@@ -342,8 +342,17 @@ pub(super) enum TypeLayout {
     AliasRhs,
     SignatureParameter,
     MultipleTupleElement,
+    /// The active tuple element can supply the check's opening.
+    TupleCheckOpening,
     ConditionalConsequent,
     ConditionalAlternate,
+}
+
+/// A tuple boundary may have already emitted the check union's opening line.
+#[derive(Clone, Copy)]
+pub(super) enum TupleCheckOpening {
+    Line,
+    Group(GroupId),
 }
 
 /// A complete leading packet whose ignored owner survives either line layout.
@@ -548,10 +557,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         gap: CommentGap,
         comments: &[Comment],
     ) -> bool {
-        if !matches!(gap, CommentGap::Source(LineConstraint::NewLine(_)))
-            || !comments.is_empty()
-            || node.source_owner.is_some()
-        {
+        matches!(gap, CommentGap::Source(LineConstraint::NewLine(_)))
+            && comments.is_empty()
+            && self.union_has_clear_opening(node)
+    }
+
+    fn union_has_clear_opening(&self, node: PreparedType) -> bool {
+        if node.source_owner.is_some() {
             return false;
         }
         let TsTypeData::TsUnionType(union) = node.data else {
@@ -3509,6 +3521,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && let TsTypeData::TsUnionType(union) = node.data
             && union.types(self.ast).len() > 1
         {
+            let layout = match layout {
+                TypeLayout::TupleCheckOpening if !self.union_has_clear_opening(node) => {
+                    TypeLayout::Root
+                }
+                _ => layout,
+            };
             let _scope = self.recursion_scope(union)?;
             let union = self.prepare_union(node, union.types(self.ast))?;
             return self

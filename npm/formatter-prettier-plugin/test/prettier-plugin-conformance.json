@@ -57,6 +57,18 @@
         "swcFormatter": "const x = (\n  <Box>\tfirst\n    middle\tvalue\n    last\t</Box>\n);\n",
         "prettierFormatter": "const x = (\n  <Box>\tfirst\n    middle\tvalue last\t</Box>\n);\n"
       }
+    ],
+    "ts/type-tuple/conditional-check-union-tabs/input.ts": [
+      {
+        "options": {
+          "lineWidth": 14,
+          "indentStyle": "tab",
+          "indentWidth": 2,
+          "lineEnding": "crlf"
+        },
+        "swcFormatter": "type X = [\r\n\tA,\r\n\t\t| Ref<\r\n\t\t\t\tA,\r\n\t\t\t\tB\r\n\t\t  >\r\n\t\t| AB extends null\r\n\t\t? Result<\r\n\t\t\t\tK,\r\n\t\t\t\tV\r\n\t\t\t>\r\n\t\t: undefined,\r\n];\r\n",
+        "prettierFormatter": "type X = [\r\n\tA,\r\n\t\t| Ref<A, B>\r\n\t\t| AB extends null\r\n\t\t? Result<\r\n\t\t\t\tK,\r\n\t\t\t\tV\r\n\t\t\t>\r\n\t\t: undefined,\r\n];\r\n"
+      }
     ]
   },
   "SWC plugin + Prettier formatter vs native Prettier + Prettier formatter": {
@@ -54016,6 +54028,104 @@
         },
         "swcPlugin": "function field(\n  node: Input,\n  // @ts-expect-error\n):\n  StringField | NumberField | BooleanField | undefined {\n  return node;\n}\n",
         "prettierNative": "function field(\n  node: Input,\n  // @ts-expect-error\n): StringField | NumberField | BooleanField | undefined {\n  return node;\n}\n"
+      }
+    ],
+    "ts/diagnostic-operand-boundary/computed-property-union-line.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "interface RecordShape {\n  readonly field: string;\n  /* @ts-expect-error */\n  readonly [\"field\"]:\n    Promise<string> | Promise<number>;\n}\n",
+        "prettierNative": "interface RecordShape {\n  readonly field: string;\n  /* @ts-expect-error */\n  readonly [\"field\"]: Promise<string> | Promise<number>;\n}\n"
+      }
+    ],
+    "ts/diagnostic-operand-boundary/property-union-line.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "type RecordShape = {\n  field: string;\n  // @ts-expect-error\n  field:\n    Promise<string> | Promise<number>;\n};\n",
+        "prettierNative": "type RecordShape = {\n  field: string;\n  // @ts-expect-error\n  field: Promise<string> | Promise<number>;\n};\n"
+      }
+    ],
+    "ts/type-tuple/conditional-check-union-comments.ts": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "type Inline = [\n  A,\n  /* check */\n    | V1\n    | V2 extends null\n    ? Map<K, V>\n    : undefined,\n];\ntype Trailing = [\n  A, // separator\n    | V1\n    | V2 extends null\n    ? Map<K, V>\n    : undefined,\n];\n",
+        "prettierNative": "type Inline = [\n  A,\n  /* check */\n    | V1\n    | V2 extends null\n    ? Map<K, V>\n    : undefined,\n];\ntype Trailing = [\n  A, // separator\n\n    | V1\n    | V2 extends null\n    ? Map<K, V>\n    : undefined,\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 1,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "type Inline =\n  [\n    A,\n    /* check */\n      | V1\n      | V2 extends null\n      ? Map<\n          K,\n          V\n        >\n      : undefined,\n  ]\ntype Trailing =\n  [\n    A, // separator\n      | V1\n      | V2 extends null\n      ? Map<\n          K,\n          V\n        >\n      : undefined,\n  ]\n",
+        "prettierNative": "type Inline =\n  [\n    A,\n    /* check */\n      | V1\n      | V2 extends null\n      ? Map<\n          K,\n          V\n        >\n      : undefined,\n  ]\ntype Trailing =\n  [\n    A, // separator\n\n      | V1\n      | V2 extends null\n      ? Map<\n          K,\n          V\n        >\n      : undefined,\n  ]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "tab",
+          "lineEnding": "crlf",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "type Inline = [\r\n\tA,\r\n\t/* check */\r\n\t\t| V1\r\n\t\t| V2 extends null\r\n\t\t? Map<K, V>\r\n\t\t: undefined\r\n];\r\ntype Trailing = [\r\n\tA, // separator\r\n\t\t| V1\r\n\t\t| V2 extends null\r\n\t\t? Map<K, V>\r\n\t\t: undefined\r\n];\r\n",
+        "prettierNative": "type Inline = [\r\n\tA,\r\n\t/* check */\r\n\t\t| V1\r\n\t\t| V2 extends null\r\n\t\t? Map<K, V>\r\n\t\t: undefined\r\n];\r\ntype Trailing = [\r\n\tA, // separator\r\n\r\n\t\t| V1\r\n\t\t| V2 extends null\r\n\t\t? Map<K, V>\r\n\t\t: undefined\r\n];\r\n"
+      }
+    ],
+    "ts/type-tuple/conditional-check-union-tabs/input.ts": [
+      {
+        "options": {
+          "lineWidth": 14,
+          "indentStyle": "tab",
+          "indentWidth": 2,
+          "lineEnding": "crlf"
+        },
+        "swcPlugin": "type X = [\r\n\tA,\r\n\t\t| Ref<A, B>\r\n\t\t| AB extends null\r\n\t\t? Result<\r\n\t\t\t\tK,\r\n\t\t\t\tV\r\n\t\t\t>\r\n\t\t: undefined,\r\n];\r\n",
+        "prettierNative": "type X = [\r\n\tA,\r\n\r\n\t\t| Ref<\r\n\t\t\t\tA,\r\n\t\t\t\tB\r\n\t\t  >\r\n\t\t| AB extends null\r\n\t\t? Result<\r\n\t\t\t\tK,\r\n\t\t\t\tV\r\n\t\t\t>\r\n\t\t: undefined,\r\n];\r\n"
+      }
+    ],
+    "ts/type-tuple/conditional-check-union.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "type Later = [A, B, V1 | V2 extends null ? Map<K, V> : undefined];\ntype Parenthesized = [A, V1 | V2 extends null ? Map<K, V> : undefined];\ntype Long = [\n  A,\n    | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere\n    | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null\n    ? Map<K, V>\n    : undefined,\n];\n\ntype AuthoredBlank = [A, V1 | V2 extends null ? Map<K, V> : undefined];\n\ntype FlatCheck = [VeryLongFirstThatMustBreakThisTuple, A | B extends C ? D : E];\n",
+        "prettierNative": "type Later = [A, B, V1 | V2 extends null ? Map<K, V> : undefined];\ntype Parenthesized = [A, V1 | V2 extends null ? Map<K, V> : undefined];\ntype Long = [\n  A,\n\n    | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere\n    | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null\n    ? Map<K, V>\n    : undefined,\n];\n\ntype AuthoredBlank = [A, V1 | V2 extends null ? Map<K, V> : undefined];\n\ntype FlatCheck = [VeryLongFirstThatMustBreakThisTuple, A | B extends C ? D : E];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "type Later = [\n  A,\n  B,\n    | V1\n    | V2 extends null\n    ? Map<K, V>\n    : undefined,\n];\ntype Parenthesized =\n  [\n    A,\n      | V1\n      | V2 extends null\n      ? Map<K, V>\n      : undefined,\n  ];\ntype Long = [\n  A,\n    | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere\n    | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null\n    ? Map<K, V>\n    : undefined,\n];\n\ntype AuthoredBlank =\n  [\n    A,\n\n      | V1\n      | V2 extends null\n      ? Map<K, V>\n      : undefined,\n  ];\n\ntype FlatCheck = [\n  VeryLongFirstThatMustBreakThisTuple,\n  A | B extends C\n    ? D\n    : E,\n];\n",
+        "prettierNative": "type Later = [\n  A,\n  B,\n\n    | V1\n    | V2 extends null\n    ? Map<K, V>\n    : undefined,\n];\ntype Parenthesized =\n  [\n    A,\n\n      | V1\n      | V2 extends null\n      ? Map<K, V>\n      : undefined,\n  ];\ntype Long = [\n  A,\n\n    | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere\n    | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null\n    ? Map<K, V>\n    : undefined,\n];\n\ntype AuthoredBlank =\n  [\n    A,\n\n\n      | V1\n      | V2 extends null\n      ? Map<K, V>\n      : undefined,\n  ];\n\ntype FlatCheck = [\n  VeryLongFirstThatMustBreakThisTuple,\n  A | B extends C\n    ? D\n    : E,\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 1,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "type Later =\n  [\n    A,\n    B,\n      | V1\n      | V2 extends null\n      ? Map<\n          K,\n          V\n        >\n      : undefined,\n  ]\ntype Parenthesized =\n  [\n    A,\n      | V1\n      | V2 extends null\n      ? Map<\n          K,\n          V\n        >\n      : undefined,\n  ]\ntype Long =\n  [\n    A,\n      | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere\n      | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null\n      ? Map<\n          K,\n          V\n        >\n      : undefined,\n  ]\n\ntype AuthoredBlank =\n  [\n    A,\n\n      | V1\n      | V2 extends null\n      ? Map<\n          K,\n          V\n        >\n      : undefined,\n  ]\n\ntype FlatCheck =\n  [\n    VeryLongFirstThatMustBreakThisTuple,\n      | A\n      | B extends C\n      ? D\n      : E,\n  ]\n",
+        "prettierNative": "type Later =\n  [\n    A,\n    B,\n\n      | V1\n      | V2 extends null\n      ? Map<\n          K,\n          V\n        >\n      : undefined,\n  ]\ntype Parenthesized =\n  [\n    A,\n\n      | V1\n      | V2 extends null\n      ? Map<\n          K,\n          V\n        >\n      : undefined,\n  ]\ntype Long =\n  [\n    A,\n\n      | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere\n      | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null\n      ? Map<\n          K,\n          V\n        >\n      : undefined,\n  ]\n\ntype AuthoredBlank =\n  [\n    A,\n\n\n      | V1\n      | V2 extends null\n      ? Map<\n          K,\n          V\n        >\n      : undefined,\n  ]\n\ntype FlatCheck =\n  [\n    VeryLongFirstThatMustBreakThisTuple,\n\n      | A\n      | B extends C\n      ? D\n      : E,\n  ]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "tab",
+          "lineEnding": "crlf",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "type Later = [\r\n\tA,\r\n\tB,\r\n\t\t| V1\r\n\t\t| V2 extends null\r\n\t\t? Map<K, V>\r\n\t\t: undefined\r\n];\r\ntype Parenthesized =\r\n\t[\r\n\t\tA,\r\n\t\t\t| V1\r\n\t\t\t| V2 extends null\r\n\t\t\t? Map<K, V>\r\n\t\t\t: undefined\r\n\t];\r\ntype Long = [\r\n\tA,\r\n\t\t| VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere\r\n\t\t| VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null\r\n\t\t? Map<K, V>\r\n\t\t: undefined\r\n];\r\n\r\ntype AuthoredBlank =\r\n\t[\r\n\t\tA,\r\n\r\n\t\t\t| V1\r\n\t\t\t| V2 extends null\r\n\t\t\t? Map<K, V>\r\n\t\t\t: undefined\r\n\t];\r\n\r\ntype FlatCheck = [\r\n\tVeryLongFirstThatMustBreakThisTuple,\r\n\tA | B extends C\r\n\t\t? D\r\n\t\t: E\r\n];\r\n",
+        "prettierNative": "type Later = [\r\n\tA,\r\n\tB,\r\n\r\n\t\t| V1\r\n\t\t| V2 extends null\r\n\t\t? Map<K, V>\r\n\t\t: undefined\r\n];\r\ntype Parenthesized =\r\n\t[\r\n\t\tA,\r\n\r\n\t\t\t| V1\r\n\t\t\t| V2 extends null\r\n\t\t\t? Map<K, V>\r\n\t\t\t: undefined\r\n\t];\r\ntype Long = [\r\n\tA,\r\n\r\n\t\t| VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere\r\n\t\t| VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null\r\n\t\t? Map<K, V>\r\n\t\t: undefined\r\n];\r\n\r\ntype AuthoredBlank =\r\n\t[\r\n\t\tA,\r\n\r\n\r\n\t\t\t| V1\r\n\t\t\t| V2 extends null\r\n\t\t\t? Map<K, V>\r\n\t\t\t: undefined\r\n\t];\r\n\r\ntype FlatCheck = [\r\n\tVeryLongFirstThatMustBreakThisTuple,\r\n\tA | B extends C\r\n\t\t? D\r\n\t\t: E\r\n];\r\n"
       }
     ]
   }

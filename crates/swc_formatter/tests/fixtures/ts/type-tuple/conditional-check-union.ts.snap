@@ -1,0 +1,179 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+type Later = [A, B, V1 | V2 extends null ? Map<K, V> : undefined];
+type Parenthesized = [A, (V1 | V2) extends null ? Map<K, V> : undefined];
+type Long = [A, VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null ? Map<K, V> : undefined];
+
+type AuthoredBlank = [
+  A,
+
+  V1 | V2 extends null ? Map<K, V> : undefined,
+];
+
+type FlatCheck = [VeryLongFirstThatMustBreakThisTuple, A | B extends C ? D : E];
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+type Later = [A, B, V1 | V2 extends null ? Map<K, V> : undefined];
+type Parenthesized = [A, V1 | V2 extends null ? Map<K, V> : undefined];
+type Long = [
+  A,
+    | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere
+    | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null
+    ? Map<K, V>
+    : undefined,
+];
+
+type AuthoredBlank = [A, V1 | V2 extends null ? Map<K, V> : undefined];
+
+type FlatCheck = [VeryLongFirstThatMustBreakThisTuple, A | B extends C ? D : E];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+type Later = [
+  A,
+  B,
+    | V1
+    | V2 extends null
+    ? Map<K, V>
+    : undefined,
+];
+type Parenthesized =
+  [
+    A,
+      | V1
+      | V2 extends null
+      ? Map<K, V>
+      : undefined,
+  ];
+type Long = [
+  A,
+    | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere
+    | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null
+    ? Map<K, V>
+    : undefined,
+];
+
+type AuthoredBlank =
+  [
+    A,
+
+      | V1
+      | V2 extends null
+      ? Map<K, V>
+      : undefined,
+  ];
+
+type FlatCheck = [
+  VeryLongFirstThatMustBreakThisTuple,
+  A | B extends C
+    ? D
+    : E,
+];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
+---------- Output ----------
+type Later =
+  [
+    A,
+    B,
+      | V1
+      | V2 extends null
+      ? Map<
+          K,
+          V
+        >
+      : undefined,
+  ]
+type Parenthesized =
+  [
+    A,
+      | V1
+      | V2 extends null
+      ? Map<
+          K,
+          V
+        >
+      : undefined,
+  ]
+type Long =
+  [
+    A,
+      | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere
+      | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null
+      ? Map<
+          K,
+          V
+        >
+      : undefined,
+  ]
+
+type AuthoredBlank =
+  [
+    A,
+
+      | V1
+      | V2 extends null
+      ? Map<
+          K,
+          V
+        >
+      : undefined,
+  ]
+
+type FlatCheck =
+  [
+    VeryLongFirstThatMustBreakThisTuple,
+      | A
+      | B extends C
+      ? D
+      : E,
+  ]
+
+---------- Options ----------
+{"indentStyle":"tab","lineEnding":"crlf","lineWidth":20,"trailingCommas":"none"}
+---------- Output ----------
+type Later = [
+	A,
+	B,
+		| V1
+		| V2 extends null
+		? Map<K, V>
+		: undefined
+];
+type Parenthesized =
+	[
+		A,
+			| V1
+			| V2 extends null
+			? Map<K, V>
+			: undefined
+	];
+type Long = [
+	A,
+		| VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere
+		| VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null
+		? Map<K, V>
+		: undefined
+];
+
+type AuthoredBlank =
+	[
+		A,
+
+			| V1
+			| V2 extends null
+			? Map<K, V>
+			: undefined
+	];
+
+type FlatCheck = [
+	VeryLongFirstThatMustBreakThisTuple,
+	A | B extends C
+		? D
+		: E
+];

@@ -274,11 +274,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer,
                     |formatter, writer| match check {
                         ConditionalCheck::Type(check) => {
-                            let layout = formatter.continuation_type_layout(span, TypeLayout::Root);
+                            let check_layout =
+                                formatter.continuation_type_layout(span, TypeLayout::Root);
+                            let check_layout = match (check_layout, layout) {
+                                (TypeLayout::Root, TypeLayout::TupleCheckOpening) => layout,
+                                _ => check_layout,
+                            };
                             formatter.format_prepared_type_body(
                                 check,
                                 TypeContext::ConditionalCheck,
-                                layout,
+                                check_layout,
                                 writer,
                             )
                         }

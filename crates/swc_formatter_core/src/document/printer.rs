@@ -998,6 +998,11 @@ fn print_impl<'a, const SOURCE: bool, const EXTENDED: bool, M: IndentModel<'a>>(
                     output.write(Text::from_parts(source, width), options);
                 }
             }
+            Instruction::TabIfBreak { source, width } => {
+                if mode == Mode::Break {
+                    output.write_conditional_tab(Text::from_parts(source, width), options);
+                }
+            }
             Instruction::IfBreak(conditional) | Instruction::FlatIfBreak(conditional) => {
                 let fragment = match conditional.target.mode(mode, group_modes) {
                     Some(Mode::Break) => conditional.broken,
@@ -1260,6 +1265,17 @@ impl<'a, M: IndentModel<'a>, const EXTENDED: bool> Output<'a, M, EXTENDED> {
         self.model.emit(indent, &mut self.text, options);
     }
 
+    #[cold]
+    fn write_conditional_tab(&mut self, text: Text<'_>, options: PrintOptions) {
+        if options.indent_style == IndentStyle::Tab && !self.model.is_empty(self.pending_indent) {
+            self.pending_indent = self.model.indent(self.pending_indent, options);
+            self.view.column = self.model.width(self.pending_indent, options);
+            self.write_indent(options);
+        } else {
+            self.write(text, options);
+        }
+    }
+
     #[inline]
     fn write(&mut self, text: Text<'_>, options: PrintOptions) {
         self.write_parts(text.source(), text.width(), options);
@@ -1486,11 +1502,12 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
             match *element {
                 Instruction::Text { source, width }
                 | Instruction::TextIfBreak { source, width }
+                | Instruction::TabIfBreak { source, width }
                 | Instruction::TextIfFlat { source, width } => {
                     let active = match element {
-                        Instruction::TextIfBreak { .. } => mode == Mode::Break,
+                        Instruction::Text { .. } => true,
                         Instruction::TextIfFlat { .. } => mode == Mode::Flat,
-                        _ => true,
+                        _ => mode == Mode::Break,
                     };
                     if !active {
                         continue;

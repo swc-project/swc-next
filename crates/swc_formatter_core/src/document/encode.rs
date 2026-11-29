@@ -242,10 +242,11 @@ impl<'a> Encoder<'a> {
                     output.extend([2, 1, 17, 8]);
                 }
                 Instruction::TextIfBreak { source, .. }
+                | Instruction::TabIfBreak { source, .. }
                 | Instruction::TextIfFlat { source, .. } => {
                     output.extend([
                         8,
-                        u8::from(matches!(element, Instruction::TextIfBreak { .. })),
+                        u8::from(!matches!(element, Instruction::TextIfFlat { .. })),
                     ]);
                     group(&mut output, None);
                     self.text(&mut output, source.as_str());

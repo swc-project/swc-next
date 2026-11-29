@@ -469,6 +469,22 @@ fn make_conditional<'a>(
     flat: (Fragment<'a>, bool),
 ) -> Result<()> {
     context.require_fill_body(broken.1 || flat.1)?;
+    if matches!(target, ConditionTarget::Current) {
+        let text = match (broken.0.elements(), flat.0.elements()) {
+            ([Instruction::Text { source, width }], []) => Some(Instruction::text_if_break(
+                Text::from_parts(*source, *width),
+            )),
+            ([], [Instruction::Text { source, width }]) => Some(Instruction::TextIfFlat {
+                source: *source,
+                width: *width,
+            }),
+            _ => None,
+        };
+        if let Some(text) = text {
+            context.push(text);
+            return Ok(());
+        }
+    }
     let conditional = allocator.alloc(IfBreak {
         target,
         broken: broken.0,
