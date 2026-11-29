@@ -56684,6 +56684,94 @@
         "prettierNative": "const y = typeof // c\n(a as any)[key];\n"
       }
     ],
+    "ts/unary-operand-head/typed-lint-line/as.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  (9007199254740993 as number)]\n",
+        "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n    9007199254740993 as number\n  )\n]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  (9007199254740993 as number)];\n",
+        "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n    9007199254740993 as number\n  ),\n];\n"
+      }
+    ],
+    "ts/unary-operand-head/typed-lint-line/non-null-head.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  9007199254740993)!]\n",
+        "prettierNative": "const values = [\n  -/* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  9007199254740993!\n]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  9007199254740993)!];\n",
+        "prettierNative": "const values = [\n  -/* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  9007199254740993!,\n];\n"
+      }
+    ],
+    "ts/unary-operand-head/typed-lint-line/non-null-tail.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const values = [\n  -(90 /* eslint-disable-next-line array-bracket-newline */\n  )!]\n",
+        "prettierNative": "const values = [-90 /* eslint-disable-next-line array-bracket-newline */!]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [\n  -(90 /* eslint-disable-next-line array-bracket-newline */\n  )!];\n",
+        "prettierNative": "const values = [-90 /* eslint-disable-next-line array-bracket-newline */!];\n"
+      }
+    ],
+    "ts/unary-operand-head/typed-lint-line/satisfies.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const values = [\n  +(/* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  9007199254740993 satisfies number)]\n",
+        "prettierNative": "const values = [\n  +(\n    /* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n    9007199254740993 satisfies number\n  )\n]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [\n  +(/* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  9007199254740993 satisfies number)];\n",
+        "prettierNative": "const values = [\n  +(\n    /* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n    9007199254740993 satisfies number\n  ),\n];\n"
+      }
+    ],
     "ts/union-suppression-owners/block-head.ts": [
       {
         "options": {
