@@ -725,7 +725,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         gap: Span,
         source: bool,
     ) -> Result<TypeGap<'ast>, FormatError> {
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let relocated = !source
             && !comments.is_empty()
             && comments
@@ -750,7 +750,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         parameters: &mut CallableParameters,
         packet: Span,
     ) -> Result<bool, FormatError> {
-        let comments = self.comments.in_range(packet);
+        let comments = self.source_comments_in_range(packet);
         if comments.is_empty()
             || !self
                 .comment_binding(comments, packet, None)
@@ -764,7 +764,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let target = first.span(self.ast);
         let leading = Span::new(parameters.node.span(self.ast).start + 1, target.start);
         if !self
-            .comment_binding(self.comments.in_range(leading), leading, Some(target))
+            .comment_binding(
+                self.source_comments_in_range(leading),
+                leading,
+                Some(target),
+            )
             .allows_relocation(Some(target))
         {
             return Ok(false);
@@ -1755,7 +1759,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         match parameter.0 {
             ParameterItemState::Source(node) => {
-                self.format_verbatim(node.span(self.ast), writer)?;
+                let span = node.span(self.ast);
+                self.format_verbatim_with_comments(
+                    span,
+                    self.source_comments_in_range(span),
+                    writer,
+                )?;
                 Ok(None)
             }
             ParameterItemState::Formatted(left) => self.format_parameter_left(left, writer),

@@ -1350,15 +1350,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut parameters = self.callable_parameters(parts.parameters, parts.receiver);
         let mut source_return = None;
         let mut incoming = None;
-        let head_source = self.has_suppression
-            && self.source_content_mode(head_gap) == ContentMode::Verbatim
+        let head_comments = self.source_comments_in_range(head_gap);
+        let head_source = self.content_mode(head_comments) == ContentMode::Verbatim
             || !self
-                .comment_binding(self.comments.in_range(head_gap), head_gap, None)
+                .comment_binding(head_comments, head_gap, None)
                 .allows_relocation(None);
         if head_source {
-            for (_, position) in
-                self.suppressed_comment_runs(self.comments.in_range(head_gap), head_end)
-            {
+            for (_, position) in self.suppressed_comment_runs(head_comments, head_end) {
                 if key.is_some() && matches!(position, SuppressionPosition::EndOfLine) {
                     if let Some(key) = &mut key {
                         key.mode = ContentMode::Verbatim;
@@ -1383,9 +1381,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut optional_before = None;
         let mut prefix_gap = head_gap;
         if optional && !head_source {
-            let comments = self.comments.in_range(head_gap);
             let marker = self
-                .find_token(head_gap, comments, "?")
+                .find_token(head_gap, head_comments, "?")
                 .ok_or_else(|| self.unsupported("type method optional marker", node))?;
             let after = Span::new(marker + 1, head_gap.end);
             let relocate = head_end == parameter_span.start
@@ -1418,7 +1415,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .generics
             .map(|generic| {
                 let gap = Span::new(generic.span(ast).end, parameter_span.start);
-                let comments = self.comments.in_range(gap);
+                let comments = self.source_comments_in_range(gap);
                 let source =
                     self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim;
                 if source {
@@ -1653,7 +1650,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn prepare_type_member_leading(&self, span: Span) -> Option<TypeMemberLeading<'ast>> {
-        let comments = self.comments.in_range(span);
+        let comments = self.source_comments_in_range(span);
         if comments.is_empty() {
             return None;
         }
@@ -1673,8 +1670,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         match leading {
             None => Ok(()),
-            Some(TypeMemberLeading::Source(span)) => self.format_verbatim(span, writer),
+            Some(TypeMemberLeading::Source(span)) => self.format_verbatim_with_comments(
+                span,
+                self.source_comments_in_range(span),
+                writer,
+            ),
             Some(TypeMemberLeading::Formatted { comments, gap }) => {
+                let comments = self.comments.pending_suffix(comments);
                 self.comments.claim(comments)?;
                 self.format_comment_run(comments, CommentRunLayout::Source, writer)?;
                 gap.write(writer, FlatSeparator::Space, Writer::line);
@@ -2149,6 +2151,76 @@ mod tests {
             "value as { name /* inside */ ?: N . T };",
             ContentMode::Verbatim,
             |_, content| assert!(matches!(content, MemberContent::Source(_))),
+        );
+    }
+
+    fn check_signature(source: &str, target: Option<&str>) {
+        check_member(source, ContentMode::Formatted, |f, content| {
+            let ast = f.ast;
+            let mut selected = Vec::new();
+            match content {
+                MemberContent::Source(span) => selected.push(f.source(*span)),
+                MemberContent::Signature(signature) => {
+                    if let Some(key) = &signature.key
+                        && key.mode == ContentMode::Verbatim
+                    {
+                        selected.push(f.source(key.computed.unwrap_or_else(|| key.node.span(ast))));
+                    }
+                    if let Some((generic, ContentMode::Verbatim, _)) = &signature.generics {
+                        selected.push(f.source(generic.span(ast)));
+                    }
+                    if let Some(parameter) = signature.parameters.source_head {
+                        selected.push(f.source(parameter.span(ast)));
+                    }
+                    if let Some(result) = &signature.result {
+                        match result.content {
+                            AnnotationContent::Wrapper(node) => {
+                                selected.push(f.source(node.span(ast)))
+                            }
+                            AnnotationContent::Type(node) => {
+                                if let Some(owner) = node.source_owner {
+                                    selected.push(f.source(owner.span(ast)));
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => panic!("expected a signature"),
+            }
+            assert_eq!(selected, target.as_slice());
+        });
+    }
+
+    #[test]
+    fn member_signatures() {
+        check_signature(
+            "value as { run? /* prettier-ignore */ (v /* nested */: T): R };",
+            Some("v /* nested */: T"),
+        );
+
+        check_signature(
+            "value as { [run] /* prettier-ignore */\n?(v: T): R };",
+            Some("[run]"),
+        );
+
+        check_signature(
+            "value as { new /* prettier-ignore */ <X>(v: T): R };",
+            Some("<X>"),
+        );
+
+        check_signature(
+            "value as { <X>\n/* prettier-ignore */\n(): R };",
+            Some(": R"),
+        );
+
+        check_signature(
+            "value as { new /* prettier-ignore */ () };",
+            Some("new /* prettier-ignore */ ()"),
+        );
+
+        check_signature(
+            "value as { run /* fake ? */ ? /* note */ (v: T): R };",
+            None,
         );
     }
 
