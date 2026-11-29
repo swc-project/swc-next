@@ -3028,13 +3028,54 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use swc_next_ecma_ast::{ExprData, Span};
+    use swc_next_ecma_ast::{CallExpression, ExprData, GetSpan, Span};
 
     use super::FollowingItem;
     use crate::document::Writer;
+    use crate::formatter::diagnostics::LineConstraint;
     use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
     use crate::formatter::suppression::ContentMode;
-    use crate::formatter::with_first_expression;
+    use crate::formatter::{Formatter, with_first_expression};
+
+    fn with_call_claims(source: &str, check: impl Fn(&mut Formatter<'_, '_>, CallExpression)) {
+        with_first_expression(source, |base, expression| {
+            let ast = base.ast;
+            let expression = match ast.expr_data(expression) {
+                ExprData::ChainExpression(chain) => chain.expression(ast),
+                _ => expression,
+            };
+            let ExprData::CallExpression(call) = ast.expr_data(expression) else {
+                panic!("expected a call")
+            };
+            for count in 0..=ast.comments().len() {
+                let mut formatter = Formatter::new(ast, base.options, base.allocator);
+                formatter.comments.claim(&ast.comments()[..count]).unwrap();
+                check(&mut formatter, call);
+            }
+        });
+    }
+
+    #[test]
+    fn covered_terminal_comments() {
+        let context = ExpressionContext::at(ExpressionPosition::Nested);
+        with_call_claims("// @ts-ignore\nrun<T>(value /* tail */);", |f, call| {
+            let list = f.source_call(call, &context).unwrap();
+            let end = list.first.unwrap().node.span(f.ast).end;
+            assert!(matches!(
+                f.terminal_close_constraint(list.closing, end),
+                LineConstraint::SameLine
+            ));
+        });
+
+        with_call_claims("// @ts-ignore\nrun<T>(value);", |f, call| {
+            let list = f.source_call(call, &context).unwrap();
+            let end = list.first.unwrap().node.span(f.ast).end;
+            assert!(matches!(
+                f.terminal_close_constraint(list.closing, end),
+                LineConstraint::Unconstrained
+            ));
+        });
+    }
 
     fn empty_call_is_protected(source: &str) -> (bool, bool) {
         with_first_expression(source, |formatter, expression| {

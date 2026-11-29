@@ -40,8 +40,7 @@ pub(super) enum TerminalCloseOwner {
 #[derive(Clone, Copy)]
 pub(super) struct TerminalCloseBoundary {
     close: u32,
-    last_end: Option<u32>,
-    release: bool,
+    releasable_end: Option<u32>,
 }
 
 pub(super) enum TerminalPacketClose {
@@ -368,22 +367,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .is_some()
             .then(prepare_last)
             .flatten();
-        let release = last.is_some_and(|(last, head_start)| {
-            self.comments.in_range(last).is_empty()
-                && self
-                    .comments
-                    .in_range(Span::new(last.end, content.end))
-                    .is_empty()
+        let releasable_end = last.and_then(|(last, head_start)| {
+            let terminal = Span::new(last.start, content.end);
+            let leading = Span::new(head_start, last.start);
+            (self.source_comments_in_range(terminal).is_empty()
                 && !self
-                    .comments
-                    .in_range(Span::new(head_start, last.start))
+                    .source_comments_in_range(leading)
                     .iter()
-                    .any(|&comment| self.comment_semantics(comment).suppression)
+                    .any(|&comment| self.comment_semantics(comment).suppression))
+            .then_some(last.end)
         });
         TerminalCloseBoundary {
             close: content.end,
-            last_end: last.map(|(last, _)| last.end),
-            release,
+            releasable_end,
         }
     }
 
@@ -393,7 +389,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         end: u32,
     ) -> LineConstraint {
         let constraint = self.line_constraint(end, boundary.close);
-        if !boundary.release || constraint != LineConstraint::SameLine {
+        if constraint != LineConstraint::SameLine
+            || boundary.releasable_end.is_none_or(|last| end < last)
+        {
             return constraint;
         }
         let document_close = match self.terminal_close_owner {
@@ -405,9 +403,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             TerminalCloseOwner::Released { .. } => None,
         };
-        if document_close == Some(boundary.close)
-            && boundary.last_end.is_some_and(|last| end >= last)
-        {
+        if document_close == Some(boundary.close) {
             LineConstraint::Unconstrained
         } else {
             constraint
