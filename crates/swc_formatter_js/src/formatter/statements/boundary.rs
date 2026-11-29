@@ -12,7 +12,9 @@ use swc_next_ecma_ast::{
 };
 use swc_next_ecma_parser::{TokenReader, TokenTag};
 
-use super::tails::{StatementSourcePacket, StatementSuppressionTail, StatementTailRelation};
+use super::tails::{
+    StatementContent, StatementSourcePacket, StatementSuppressionTail, StatementTailRelation,
+};
 use super::{
     Formatter, PreparedStatement, StatementItem, StatementPunctuation, StatementRetention,
     StatementSequenceKind, StatementSourceLine, StatementSourceTerminator,
@@ -379,6 +381,13 @@ impl<'ast> StatementGap<'_, 'ast> {
             StatementPunctuation::Source(source)
         } else if source_packet.is_some() && !source_line.has_coverage_gap() {
             StatementPunctuation::SourcePacket
+        } else if formatter.has_suppression
+            && self.controlled_body_terminates_before_ignore(formatter, following)?
+        {
+            source.map_or(
+                StatementPunctuation::Canonical(Semicolons::Always),
+                StatementPunctuation::Source,
+            )
         } else {
             let retained = if let Some(source) = source
                 && (suppression.is_some_and(|tail| tail.terminator.is_some())
@@ -416,6 +425,49 @@ impl<'ast> StatementGap<'_, 'ast> {
             continuation,
             source_packet,
         })
+    }
+
+    fn controlled_body_terminates_before_ignore(
+        &self,
+        formatter: &Formatter<'ast, '_>,
+        following: Option<FollowingSyntax>,
+    ) -> Result<bool, FormatError> {
+        let Some(
+            head @ FollowingSyntax::ExpressionStatement {
+                mode: ContentMode::Verbatim,
+                ..
+            },
+        ) = following
+        else {
+            return Ok(false);
+        };
+        let StatementItem::Statement(mut owner) = self.current.item else {
+            return Ok(false);
+        };
+        let ast = formatter.ast;
+        while let StmtData::LabeledStatement(label) = ast.stmt_data(owner) {
+            owner = label.body(ast);
+        }
+        if !matches!(
+            ast.stmt_data(owner),
+            StmtData::IfStatement(_)
+                | StmtData::ForStatement(_)
+                | StmtData::ForInStatement(_)
+                | StmtData::ForOfStatement(_)
+                | StmtData::WhileStatement(_)
+                | StmtData::WithStatement(_)
+        ) {
+            return Ok(false);
+        }
+        let terminal = self.current.item.terminal_statement(ast);
+        // Emitting the separator after the ignore would bring the comment
+        // into the unbraced body's source span on the next parse.
+        Ok(!terminal.is_do_while(ast)
+            && matches!(
+                formatter.statement_content(terminal),
+                StatementContent::Semicolon(_)
+            )
+            && head.needs_asi_guard(formatter)?)
     }
 
     fn retains_source_terminator(

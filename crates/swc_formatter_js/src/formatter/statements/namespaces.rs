@@ -76,10 +76,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         match end {
             NamespaceEnd::Forward(end) => {
                 let mut printed = self.finish_statement(end, None, punctuation, writer)?;
-                printed.boundary = printed.boundary.type_declaration();
+                printed.boundary = printed.boundary.grammar_end();
                 Ok(printed)
             }
-            NamespaceEnd::Block(end) => Ok(StatementBoundary::TypeDeclarationEnd {
+            NamespaceEnd::Block(end) => Ok(StatementBoundary::GrammarEnd {
                 end,
                 has_terminator: false,
             }
@@ -257,7 +257,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             },
             writer,
         )?;
-        Ok(StatementBoundary::TypeDeclarationEnd {
+        Ok(StatementBoundary::GrammarEnd {
             end: body.span(ast).end,
             has_terminator: false,
         }

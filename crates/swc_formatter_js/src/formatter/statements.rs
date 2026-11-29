@@ -496,6 +496,10 @@ impl StatementItem {
         self
     }
 
+    fn is_do_while(self, ast: &Ast<'_>) -> bool {
+        matches!(self, Self::Statement(node) if matches!(ast.stmt_data(node), StmtData::DoWhileStatement(_)))
+    }
+
     fn tail_syntax(self, ast: &Ast<'_>) -> Option<ExpressionOrType> {
         let terminal = self.terminal_statement(ast);
         if let Self::Statement(statement) = terminal {
@@ -598,8 +602,8 @@ enum StatementBoundary {
         end: u32,
         has_terminator: bool,
     },
-    /// The real type declaration closes before a following expression on a new line.
-    TypeDeclarationEnd {
+    /// Grammar closes the statement before the following token.
+    GrammarEnd {
         end: u32,
         has_terminator: bool,
     },
@@ -645,15 +649,16 @@ impl StatementBoundary {
             | Self::Semicolon { end, .. }
             | Self::SourceTerminator { end, .. }
             | Self::SourceEnd { end, .. }
-            | Self::TypeDeclarationEnd { end, .. } => end,
+            | Self::GrammarEnd { end, .. } => end,
         }
     }
 
     fn has_terminator(self) -> bool {
         match self {
             Self::Hashbang { .. } | Self::Semicolon { .. } | Self::SourceTerminator { .. } => true,
-            Self::SourceEnd { has_terminator, .. }
-            | Self::TypeDeclarationEnd { has_terminator, .. } => has_terminator,
+            Self::SourceEnd { has_terminator, .. } | Self::GrammarEnd { has_terminator, .. } => {
+                has_terminator
+            }
         }
     }
 
@@ -667,10 +672,10 @@ impl StatementBoundary {
 
     fn guards_expression(self) -> bool {
         // An empty body's semicolon does not consume the next printed head's guard.
-        // Source packets and type declarations retain their own grammar closure.
+        // Source packets and grammar-closed statements guard the next head.
         matches!(
             self,
-            Self::TypeDeclarationEnd { .. }
+            Self::GrammarEnd { .. }
                 | Self::SourceTerminator { .. }
                 | Self::SourceEnd {
                     has_terminator: true,
@@ -688,19 +693,19 @@ impl StatementBoundary {
                 end,
                 has_terminator,
             },
-            Self::TypeDeclarationEnd { has_terminator, .. } => Self::TypeDeclarationEnd {
+            Self::GrammarEnd { has_terminator, .. } => Self::GrammarEnd {
                 end,
                 has_terminator,
             },
         }
     }
 
-    fn type_declaration(self) -> Self {
+    fn grammar_end(self) -> Self {
         match self {
             Self::SourceEnd {
                 end,
                 has_terminator,
-            } => Self::TypeDeclarationEnd {
+            } => Self::GrammarEnd {
                 end,
                 has_terminator,
             },
@@ -710,7 +715,7 @@ impl StatementBoundary {
 
     fn with_source_packet(self, end: u32) -> Self {
         match self {
-            Self::TypeDeclarationEnd { .. } => Self::TypeDeclarationEnd {
+            Self::GrammarEnd { .. } => Self::GrammarEnd {
                 end,
                 has_terminator: true,
             },
@@ -1995,9 +2000,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 end: span.end,
                 has_terminator: self.statement_source_terminator(span).is_some(),
             };
-            return Ok(self
-                .statement_declaration_boundary(statement, boundary)
-                .into());
+            return Ok(self.statement_grammar_boundary(statement, boundary).into());
         }
         if mode == ContentMode::Formatted
             && let Some(decorators) = decorators
@@ -2152,7 +2155,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             StmtData::DoWhileStatement(node) if mode == ContentMode::Formatted => {
                 let _scope = self.recursion_scope(node)?;
-                self.format_do_while_statement(node, punctuation, writer)
+                let mut printed = self.format_do_while_statement(node, punctuation, writer)?;
+                printed.boundary = self.statement_grammar_boundary(statement, printed.boundary);
+                Ok(printed)
             }
             StmtData::ForStatement(node) if mode == ContentMode::Formatted => {
                 let _scope = self.recursion_scope(node)?;
@@ -2250,19 +2255,36 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     source_fence,
                     writer,
                 )?;
-                printed.boundary = self.statement_declaration_boundary(statement, printed.boundary);
+                printed.boundary = self.statement_grammar_boundary(statement, printed.boundary);
                 Ok(printed)
             }
         }
     }
 
-    fn statement_declaration_boundary(
+    fn statement_grammar_boundary(
         &self,
         statement: Stmt,
         boundary: StatementBoundary,
     ) -> StatementBoundary {
-        if StatementItem::Statement(statement).closes_type_declaration(self.ast) {
-            boundary.type_declaration()
+        let item = StatementItem::Statement(statement);
+        if item.closes_type_declaration(self.ast) {
+            return boundary.grammar_end();
+        }
+        let terminal = item.terminal_statement(self.ast);
+        // The grammar of do-while allows the separator to be absent even
+        // before a token that could otherwise extend a preceding expression.
+        // Keep a source fence that already starts a different line.
+        if terminal.is_do_while(self.ast)
+            && self
+                .statement_source_terminator(terminal.span(self.ast))
+                .is_none_or(|terminator| {
+                    self.source_line_breaks(
+                        self.statement_content_end(terminal),
+                        terminator.start(),
+                    ) == 0
+                })
+        {
+            boundary.grammar_end()
         } else {
             boundary
         }

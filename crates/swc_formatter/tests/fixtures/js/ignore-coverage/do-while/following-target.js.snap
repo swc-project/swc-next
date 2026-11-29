@@ -1,0 +1,26 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+do {
+  work();
+} while (active)
+// prettier-ignore
+[  1  ].map(render);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+do {
+  work();
+} while (active);
+// prettier-ignore
+[  1  ].map(render);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
+---------- Output ----------
+do {
+  work()
+} while (active)
+// prettier-ignore
+[  1  ].map(render)

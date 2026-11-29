@@ -243,7 +243,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     | DeclData::TsEnumDeclaration(_)
                     | DeclData::TsInterfaceDeclaration(_)
             ) {
-                printed.boundary = printed.boundary.type_declaration();
+                printed.boundary = printed.boundary.grammar_end();
             }
             return Ok(printed);
         }
@@ -268,7 +268,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 end: node.body(self.ast).span(self.ast).end,
                 has_terminator: false,
             }
-            .type_declaration()
+            .grammar_end()
             .into());
         }
         if let DeclData::TsFunction(node) = data {
@@ -324,7 +324,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     end: interface.span(self.ast).end,
                     has_terminator: false,
                 }
-                .type_declaration()
+                .grammar_end()
                 .into())
             }
             DeclData::TsTypeAliasDeclaration(alias) => {
@@ -337,7 +337,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 let (end, tail) = self.format_type_alias(alias, keyword, trailing, writer)?;
                 let mut printed = self.finish_statement(end, tail, punctuation, writer)?;
-                printed.boundary = printed.boundary.type_declaration();
+                printed.boundary = printed.boundary.grammar_end();
                 Ok(printed)
             }
             DeclData::TsModuleDeclaration(node) => {
