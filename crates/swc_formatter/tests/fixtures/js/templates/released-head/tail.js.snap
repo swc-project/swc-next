@@ -1,0 +1,42 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const text = `outer  raw
+  ${(tag`inner  raw
+   ${key}` /* tail */)}end   `;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24}
+---------- Output ----------
+const text = `outer  raw
+  ${
+    tag`inner  raw
+   ${key}` /* tail */
+  }end   `;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+const text = `outer  raw
+  ${
+    tag`inner  raw
+   ${key}` /* tail */
+  }end   `
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const text = `outer  raw
+  ${
+    tag`inner  raw
+   ${key}` /* tail */
+  }end   `;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const text = `outer  raw
+  ${
+    tag`inner  raw
+   ${key}` /* tail */
+  }end   `

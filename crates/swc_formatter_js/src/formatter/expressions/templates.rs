@@ -126,6 +126,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 TemplateSlotLayout::Boundaries(mode),
             )
         } else {
+            let layout = if matches!(layout, TemplateSlotLayout::Child)
+                && let Some(content) = &content
+                && content
+                    .parentheses
+                    .is_some_and(|removed| removed.tail.is_some())
+                && let Some(pair) = expression.as_parenthesized_expression(self.ast)
+                && self.source_parentheses_head_operand(pair, context)
+                    == Some((content.expression, mode))
+            {
+                // The released tail will belong to the interpolation gap on
+                // the next pass. Let the same frame own it on the first pass.
+                TemplateSlotLayout::Boundaries(mode)
+            } else {
+                layout
+            };
             (leading, span.start, layout)
         };
         let opening_start = leading
