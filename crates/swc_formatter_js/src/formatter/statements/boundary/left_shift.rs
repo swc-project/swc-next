@@ -3,10 +3,11 @@
 //! list can consume another binding (and its default) across a line break.
 
 use swc_next_ecma_ast::{
-    ArrowFunctionBodyData, AssignmentOperator, Ast, BinaryOperator, BindingPatternData, ClassBody,
-    DeclData, Expr, ExprData, FunctionBody, GetSpan, JsxElement, JsxFragment, StmtData, TsType,
-    TsTypeAssertion, TsTypeParameterDeclaration, TsTypeParameterInstantiation, UnaryOperator,
-    VariableDeclaration, Visit, VisitWith,
+    ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, AssignmentOperator, Ast,
+    BinaryOperator, BindingPatternData, CallExpression, ClassBody, DeclData, Expr, ExprData,
+    FunctionBody, GetSpan, JsxElement, JsxFragment, StmtData, TsType, TsTypeAssertion, TsTypeData,
+    TsTypeParameterDeclaration, TsTypeParameterInstantiation, UnaryOperator, VariableDeclaration,
+    Visit, VisitWith,
 };
 
 use super::super::{ExpressionOrType, StatementItem};
@@ -234,6 +235,25 @@ fn expression_lookahead(
             ExprData::TsNonNullExpression(node) => node.expression(ast),
             ExprData::TsAsExpression(node) => node.expression(ast),
             ExprData::TsSatisfiesExpression(node) => node.expression(ast),
+            ExprData::CallExpression(node) if may_have_angle && !node.optional(ast) => {
+                let callee = node.callee(ast);
+                let callee = if mode == Some(ContentMode::Formatted)
+                    && matches!(ast.expr_data(callee), ExprData::ParenthesizedExpression(_))
+                {
+                    formatter.expression_content(callee).expression
+                } else {
+                    callee
+                };
+                // A bare callee can be read as another type parameter. The
+                // speculative parser can reach an angle inside its arguments.
+                return if matches!(ast.expr_data(callee), ExprData::IdentifierReference(_))
+                    && call_arguments_have_angle(ast, node)
+                {
+                    ClosingAngle
+                } else {
+                    Ends
+                };
+            }
             ExprData::YieldExpression(node) => match node.argument(ast) {
                 Some(argument) => argument,
                 None => return tail,
@@ -274,34 +294,92 @@ fn expression_lookahead(
     }
 }
 
-/// Inspect actual syntax tokens. Strings, comments, and the contents of a
-/// nested function body cannot close the speculative type argument.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AngleContext {
+    Operand,
+    CallArguments,
+}
+
 fn operand_has_angle(ast: &Ast<'_>, expr: Expr) -> bool {
-    let mut search = ClosingAngleSearch {
-        ast,
-        pending: Vec::new(),
-        found: false,
-    };
-    let mut node = ExpressionOrType::Expression(expr);
-    loop {
-        match node {
-            ExpressionOrType::Expression(expr) => expr.visit_children_with(&mut search),
-            ExpressionOrType::Type(ty) => ty.visit_children_with(&mut search),
-        }
-        if search.found {
-            return true;
-        }
-        let Some(next) = search.pending.pop() else {
-            return false;
+    ClosingAngleSearch::new(ast, AngleContext::Operand).contains(expr)
+}
+
+fn call_arguments_have_angle(ast: &Ast<'_>, call: CallExpression) -> bool {
+    let mut search = ClosingAngleSearch::new(ast, AngleContext::CallArguments);
+    call.arguments(ast).iter().any(|id| {
+        let argument = match ast.argument_data(ast.get_node_in_sub_range(id)) {
+            ArgumentData::Expr(argument) => argument,
+            ArgumentData::SpreadElement(node) => node.argument(ast),
         };
-        node = next;
-    }
+        search.contains(argument)
+    })
 }
 
 struct ClosingAngleSearch<'ast, 'source> {
     ast: &'ast Ast<'source>,
+    context: AngleContext,
     pending: Vec<ExpressionOrType>,
     found: bool,
+}
+
+impl<'ast, 'source> ClosingAngleSearch<'ast, 'source> {
+    fn new(ast: &'ast Ast<'source>, context: AngleContext) -> Self {
+        Self {
+            ast,
+            context,
+            pending: Vec::new(),
+            found: false,
+        }
+    }
+
+    /// Find a possible closer in syntax, skipping strings, comments and bodies.
+    fn contains(&mut self, expr: Expr) -> bool {
+        let mut node = ExpressionOrType::Expression(expr);
+        loop {
+            match node {
+                ExpressionOrType::Expression(expr) => expr.visit_children_with(self),
+                ExpressionOrType::Type(ty) => ty.visit_children_with(self),
+            }
+            if self.found {
+                return true;
+            }
+            let Some(next) = self.pending.pop() else {
+                return false;
+            };
+            node = next;
+        }
+    }
+
+    fn visit_recovery_type_arguments(&mut self, mut node: TsTypeParameterInstantiation) {
+        let mut has_outer_close = false;
+        loop {
+            let mut types = node.params(self.ast).iter();
+            let Some(last) = types.next_back() else {
+                return;
+            };
+            let last = self.ast.get_node_in_sub_range(last);
+            let nested = match self.ast.ts_type_data(last) {
+                TsTypeData::TsTypeReference(reference) => reference.type_arguments(self.ast),
+                _ => None,
+            };
+            if nested.is_none() && !has_outer_close {
+                self.found = true;
+                return;
+            }
+            // In a chain of closing angles, a following `>` prevents TS from
+            // committing the speculative parse. An unrelated earlier angle
+            // (for example `make<Box<T>, Box<U>>()`) can still close it.
+            for ty in types {
+                self.visit_ts_type(self.ast.get_node_in_sub_range(ty));
+            }
+            let Some(nested) = nested else {
+                self.visit_ts_type(last);
+                return;
+            };
+            has_outer_close = true;
+            node = nested;
+        }
+    }
 }
 
 impl<'source> Visit<'source> for ClosingAngleSearch<'_, 'source> {
@@ -317,8 +395,21 @@ impl<'source> Visit<'source> for ClosingAngleSearch<'_, 'source> {
         self.pending.push(ExpressionOrType::Type(ty));
     }
 
-    fn visit_ts_type_parameter_instantiation(&mut self, _: TsTypeParameterInstantiation) {
-        self.found = true;
+    fn visit_ts_type_parameter_instantiation(&mut self, node: TsTypeParameterInstantiation) {
+        if self.context == AngleContext::CallArguments {
+            self.visit_recovery_type_arguments(node);
+        } else {
+            self.found = true;
+        }
+    }
+    fn visit_arrow_function_expression(&mut self, node: ArrowFunctionExpression) {
+        if self.context == AngleContext::CallArguments {
+            if let Some(parameters) = node.type_parameters(self.ast) {
+                self.visit_ts_type_parameter_declaration(parameters);
+            }
+        } else {
+            node.visit_children_with(self);
+        }
     }
     fn visit_ts_type_parameter_declaration(&mut self, _: TsTypeParameterDeclaration) {
         self.found = true;
