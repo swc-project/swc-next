@@ -401,8 +401,11 @@ impl<'ast> StatementGap<'_, 'ast> {
         };
         let continuation = match (punctuation, following) {
             (StatementPunctuation::Canonical(Semicolons::AsNeeded), Some(kind)) => {
-                let can_use_source = mode == ContentMode::Formatted
-                    && (formatter.has_suppression
+                let source = source.filter(|_| {
+                    if mode != ContentMode::Formatted {
+                        return false;
+                    }
+                    formatter.has_suppression
                         || self
                             .current
                             .item
@@ -412,11 +415,9 @@ impl<'ast> StatementGap<'_, 'ast> {
                                     formatter.ast.decl_data(decl),
                                     DeclData::VariableDeclaration(_)
                                 )
-                            }));
-                ContinuationBoundary::Following {
-                    kind,
-                    source: source.filter(|_| can_use_source),
-                }
+                            })
+                });
+                ContinuationBoundary::Following { kind, source }
             }
             _ => ContinuationBoundary::End,
         };
