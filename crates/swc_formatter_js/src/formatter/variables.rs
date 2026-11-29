@@ -464,6 +464,42 @@ mod tests {
     }
 
     #[test]
+    fn initializer_head_placement() {
+        use super::{ContentMode, Span, TailBoundary, VariableContext};
+        use crate::formatter::with_statement_claims;
+        use swc_next_ecma_ast::{DeclData, GetSpan, StmtData};
+
+        let source = "const value = /* prettier-ignore */ (// note\nread(  key  ));";
+        with_statement_claims(source, |formatter, stmt| {
+            let ast = formatter.ast;
+            let StmtData::Declaration(declaration) = ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
+                panic!()
+            };
+            let node = ast.get_node_in_sub_range(declaration.declarators(ast).first().unwrap());
+            let left = node.id(ast).span(ast);
+            let right = node.init(ast).unwrap();
+            let content = formatter.expression_content(right);
+            let rhs = formatter.assignment_rhs(right, &content);
+            let equals = formatter
+                .declarator_initializer(Span::new(left.end, right.span(ast).start))
+                .unwrap();
+            let context = formatter.variable_initializer_context(
+                right,
+                VariableContext::Statement(TailBoundary::Adjacent),
+            );
+            let boundary = formatter
+                .prepare_declarator_boundary(left, &rhs, equals, context)
+                .unwrap();
+            assert!(boundary.mode == ContentMode::Verbatim);
+            assert!(boundary.rhs_requires_line());
+        });
+        assert_output_after_claims(source, "read(  key  )");
+    }
+
+    #[test]
     fn protected_declarators() {
         assert_output_after_claims(
             "declare /* prettier-ignore */ const name: N /* inner */ .  Type;",

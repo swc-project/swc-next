@@ -1741,7 +1741,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if let Some(removed) = content.parentheses
                 && removed.head.has_comments
             {
-                let head = self.comments.in_range(Span::new(
+                let head = self.source_comments_in_range(Span::new(
                     removed.source.outer.start,
                     content.expression.span(self.ast).start,
                 ));
