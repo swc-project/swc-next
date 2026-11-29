@@ -845,13 +845,6 @@ fn build_report(
         .iter()
         .filter(|result| matches!(result.status, CaseStatus::ExpectedParserError(_)))
         .count();
-    let unparsable_outputs = results
-        .iter()
-        .filter_map(|result| match result.status {
-            CaseStatus::UnparsableOutput(reason) => Some((result.path.as_str(), reason)),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
     let total = results
         .iter()
         .filter(|result| is_comparison_result(result))
@@ -944,12 +937,6 @@ fn build_report(
     writeln!(report, "Known mismatches: {known}/{total}").unwrap();
     writeln!(report, "Unclassified mismatches: {unclassified}/{total}").unwrap();
     writeln!(report, "Format errors: {format_errors}/{total}").unwrap();
-    writeln!(
-        report,
-        "Unparsable output: {}/{total}",
-        unparsable_outputs.len()
-    )
-    .unwrap();
     writeln!(report, "Panicked: {panics}/{total}").unwrap();
     writeln!(report, "Not idempotent: {not_idempotent}/{total}").unwrap();
     writeln!(report, "Ignored files: {}", discovery.ignored_files).unwrap();
@@ -989,13 +976,6 @@ fn build_report(
         }
     }
 
-    if !unparsable_outputs.is_empty() {
-        report.push_str("\n# Unparsable output\n\n");
-        for (path, reason) in unparsable_outputs {
-            writeln!(report, "- {path}: {reason}").unwrap();
-        }
-    }
-
     if !known_divergences.is_empty() {
         report.push_str("\n# Known divergences\n");
         for (reason, cases) in known_divergences {
@@ -1012,10 +992,7 @@ fn build_report(
         if !is_comparison_result(result) {
             continue;
         }
-        if matches!(
-            result.status,
-            CaseStatus::ParseError(_) | CaseStatus::UnparsableOutput(_)
-        ) {
+        if matches!(result.status, CaseStatus::ParseError(_)) {
             continue;
         }
         if (matches!(result.status, CaseStatus::Matched) && result.is_valid_output())

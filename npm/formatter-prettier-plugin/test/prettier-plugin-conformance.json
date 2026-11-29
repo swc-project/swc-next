@@ -44325,6 +44325,17 @@
         "prettierNativeError": "Type expected. (2:43)"
       }
     ],
+    "ts/raw-type-suffix/ignored-function-return.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "value as () => /* prettier-ignore */ T | ?;\nnext()\n",
+        "prettierNativeError": "Type expected. (1:43)"
+      }
+    ],
     "ts/raw-type-suffix/member-keyof.ts": [
       {
         "options": {
