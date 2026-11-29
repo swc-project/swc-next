@@ -871,6 +871,7 @@ fn comments_in_range(comments: &[Comment], span: Span) -> &[Comment] {
 #[derive(Clone)]
 pub(super) struct CommentCursor<'ast> {
     remaining: &'ast [Comment],
+    claimed_end: u32,
 }
 
 impl<'ast> CommentCursor<'ast> {
@@ -914,6 +915,7 @@ impl<'ast> CommentCursor<'ast> {
         );
         Self {
             remaining: comments,
+            claimed_end: 0,
         }
     }
 
@@ -955,7 +957,10 @@ impl<'ast> CommentCursor<'ast> {
 
     pub(super) fn take(&mut self, count: usize) -> &'ast [Comment] {
         let (claimed, remaining) = self.remaining.split_at(count);
-        self.remaining = remaining;
+        if let Some(last) = claimed.last() {
+            self.claimed_end = last.span.end;
+            self.remaining = remaining;
+        }
         claimed
     }
 }
@@ -977,16 +982,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// Queries the complete source packet, including comments already claimed by a child.
     pub(super) fn source_comments_in_range(&self, span: Span) -> &'ast [Comment] {
-        let all = self.ast.comments();
-        let (claimed, _) = all.split_at(all.len() - self.comments.remaining.len());
-        // The pending suffix suffices only when the entire claimed prefix precedes the range.
-        if claimed
-            .last()
-            .is_none_or(|comment| comment.span.start < span.start)
-        {
+        if self.comments.claimed_end <= span.start {
             return self.comments.in_range(span);
         }
-        comments_in_range(all, span)
+        comments_in_range(self.ast.comments(), span)
     }
 
     /// Preserve the source between already emitted comments, then hand off the pending suffix.

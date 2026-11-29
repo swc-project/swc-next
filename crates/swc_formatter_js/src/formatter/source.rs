@@ -241,6 +241,28 @@ mod tests {
     use crate::formatter::with_first_statement;
 
     #[test]
+    fn source_comment_ranges() {
+        let source = "/*a*/ run(/*b*/ x /*c*/);";
+        with_first_statement(source, |formatter, _| {
+            let comments = formatter.ast.comments();
+            for claimed in 0..=comments.len() {
+                for start in 0..=source.len() as u32 {
+                    for end in start..=source.len() as u32 {
+                        let span = Span::new(start, end);
+                        let expected = comments
+                            .iter()
+                            .filter(|c| start <= c.span.start && c.span.end <= end);
+                        assert!(formatter.source_comments_in_range(span).iter().eq(expected));
+                    }
+                }
+                if claimed < comments.len() {
+                    formatter.comments.take(1);
+                }
+            }
+        });
+    }
+
+    #[test]
     fn computed_delimiters() {
         let source = "class Example { /* [ */ [key /* ] */]() {} }";
         with_first_statement(source, |formatter, _| {
