@@ -25384,6 +25384,44 @@
         "prettierNative": "function readValue() {\n  return read(key) /* eslint-disable-next-line no-undef */;\n}\n"
       }
     ],
+    "js/next-line-layout/control-target.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// eslint-disable-next-line no-undef\nif (missing) { absent(); }\n",
+        "prettierNative": "// eslint-disable-next-line no-undef\nif (missing) {\n  absent();\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// eslint-disable-next-line no-undef\nif (missing) { absent() }\n",
+        "prettierNative": "// eslint-disable-next-line no-undef\nif (missing) {\n  absent()\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// eslint-disable-next-line no-undef\nif (missing) { absent(); }\n",
+        "prettierNative": "// eslint-disable-next-line no-undef\nif (missing) {\n  absent();\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// eslint-disable-next-line no-undef\nif (missing) { absent() }\n",
+        "prettierNative": "// eslint-disable-next-line no-undef\nif (missing) {\n  absent()\n}\n"
+      }
+    ],
     "js/objects/computed-directive-packets/key.js": [
       {
         "options": {

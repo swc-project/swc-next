@@ -288,7 +288,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_for_with_body(
             &header,
             body,
-            node.span(ast).end,
+            node.span(ast),
             punctuation,
             source_candidate,
             writer,
@@ -452,14 +452,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             header.iteration = Some(iteration);
         }
-        self.format_for_with_body(
-            &header,
-            body,
-            span.end,
-            punctuation,
-            source_candidate,
-            writer,
-        )
+        self.format_for_with_body(&header, body, span, punctuation, source_candidate, writer)
     }
 
     fn prepare_classic_final_tail(
@@ -803,7 +796,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         header: &PreparedHeader<'ast, '_>,
         statement: Stmt,
-        end: u32,
+        span: Span,
         punctuation: StatementPunctuation,
         source_candidate: crate::formatter::statements::ContinuationBoundary,
         writer: &mut Writer<'ast>,
@@ -811,8 +804,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let body = self
             .prepare_controlled_body(
                 statement,
-                header.closing.end,
-                ControlledBodyEnd::Enclosing(end),
+                Span::new(span.start, header.closing.end),
+                ControlledBodyEnd::Enclosing(span.end),
                 ControlledBodyRole::Body,
                 header.body_mode.into(),
             )
@@ -863,7 +856,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || !self
                 .comment_binding(
                     body.leading,
-                    Span::new(body.head_end, body.span.start),
+                    Span::new(body.head.end, body.span.start),
                     Some(body.span),
                 )
                 .allows_relocation(Some(body.span))

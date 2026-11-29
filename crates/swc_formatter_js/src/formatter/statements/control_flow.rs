@@ -95,7 +95,7 @@ impl ControlledBodyEnd {
 struct ControlledBody<'ast> {
     statement: Stmt,
     span: Span,
-    head_end: u32,
+    head: Span,
     leading: &'ast [Comment],
     shape: ControlledBodyShape,
     role: ControlledBodyRole,
@@ -231,7 +231,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )?;
         let body = self.prepare_controlled_body(
             consequent,
-            condition.closing + 1,
+            Span::new(span.start, condition.closing + 1),
             boundary
                 .as_ref()
                 .map_or(ControlledBodyEnd::Enclosing(span.end), |boundary| {
@@ -262,7 +262,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let body = self
             .prepare_controlled_body(
                 alternate,
-                keyword.span.end,
+                keyword.span,
                 ControlledBodyEnd::Enclosing(span.end),
                 ControlledBodyRole::Alternate,
                 ControlledBodyContent::Formatted,
@@ -569,13 +569,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn prepare_controlled_body(
         &self,
         statement: Stmt,
-        head_end: u32,
+        head: Span,
         end: ControlledBodyEnd,
         role: ControlledBodyRole,
         trailing_mode: ControlledBodyContent,
     ) -> ControlledBody<'ast> {
         let span = statement.span(self.ast);
-        let leading = self.source_comments_in_range(Span::new(head_end, span.start));
+        let leading = self.source_comments_in_range(Span::new(head.end, span.start));
         let data = self.ast.stmt_data(statement);
         let shape = match data {
             StmtData::EmptyStatement(_) => ControlledBodyShape::Empty,
@@ -611,7 +611,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut body = ControlledBody {
             statement,
             span,
-            head_end,
+            head,
             leading,
             shape,
             role,
@@ -798,7 +798,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ControlledBody {
             statement,
             span,
-            head_end,
+            head,
             leading,
             shape,
             role,
@@ -811,6 +811,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             operator_tail,
             ..
         } = body;
+        let head_end = head.end;
         let trailing_limit = body
             .keyword
             .and_then(|keyword| keyword.detached)
@@ -912,6 +913,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 start: ExpressionStart::StatementBody,
                 string_statement: StringStatement::Bare,
                 empty_block,
+                control_header: Some(head),
                 source_candidate: if matches!(
                     punctuation,
                     StatementPunctuation::Canonical(Semicolons::AsNeeded)
@@ -1247,7 +1249,7 @@ mod tests {
             };
             let body = f.prepare_controlled_body(
                 node.consequent(f.ast),
-                source.find(')').unwrap() as u32 + 1,
+                Span::new(0, source.find(')').unwrap() as u32 + 1),
                 ControlledBodyEnd::Enclosing(node.span(f.ast).end),
                 ControlledBodyRole::Body,
                 ControlledBodyContent::Formatted,
@@ -1287,7 +1289,7 @@ mod tests {
                 .keyword;
             let body = f.prepare_controlled_body(
                 node.consequent(f.ast),
-                source.find(')').unwrap() as u32 + 1,
+                Span::new(0, source.find(')').unwrap() as u32 + 1),
                 ControlledBodyEnd::Alternate(keyword),
                 ControlledBodyRole::Body,
                 ControlledBodyContent::Formatted,

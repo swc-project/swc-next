@@ -1,0 +1,45 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+if ((// eslint-disable-next-line no-undef
+read(  missing  ))) { run(); }
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"always"}
+---------- Output ----------
+if (
+  // eslint-disable-next-line no-undef
+  read(missing)
+) {
+  run();
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+if (
+  // eslint-disable-next-line no-undef
+  read(missing)
+) {
+  run()
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+if (
+  // eslint-disable-next-line no-undef
+  read(missing)
+) {
+  run();
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+if (
+  // eslint-disable-next-line no-undef
+  read(missing)
+) {
+  run()
+}

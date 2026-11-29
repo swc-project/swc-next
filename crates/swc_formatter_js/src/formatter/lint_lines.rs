@@ -388,6 +388,7 @@ impl Formatter<'_, '_> {
         &self,
         brace: u32,
         body: Span,
+        control_header: Option<Span>,
         adjacent_item: impl FnOnce() -> Option<Span>,
     ) -> bool {
         let Some(line) = self.source_directive_lines().covered_line_at(brace) else {
@@ -396,6 +397,15 @@ impl Formatter<'_, '_> {
         let Some(marker) = line.marker else {
             return true;
         };
+        // The header owns its marker when the covered operand precedes the body.
+        // A standalone marker targeting the entire control statement still owns its braces.
+        if line.from_next_line
+            && control_header.is_some_and(|head| {
+                head.start <= marker.start && marker.end <= head.end && line.span.start < head.end
+            })
+        {
+            return false;
+        }
         if body.end <= marker.start {
             return self
                 .source(Span::new(body.end, marker.start))
