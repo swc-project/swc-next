@@ -1312,6 +1312,46 @@ mod tests {
     }
 
     #[test]
+    fn inline_math() {
+        let source = format!(
+            "Prices: {}see *details* at [rates](/rates).",
+            "$5, $10, $20, ".repeat(20)
+        );
+        let doc = parse_extended(&source);
+        let nodes = paragraph(&doc, &doc.blocks[0]);
+        assert!(
+            !nodes
+                .iter()
+                .any(|node| matches!(node.kind, InlineKind::Recovery(_)))
+        );
+        assert!(
+            nodes
+                .iter()
+                .any(|node| matches!(node.kind, InlineKind::Emphasis(_)))
+        );
+        assert!(
+            nodes
+                .iter()
+                .any(|node| matches!(node.kind, InlineKind::Link(_)))
+        );
+
+        let doc = parse_extended("[$5](/prices) then $x$");
+        let last = paragraph(&doc, &doc.blocks[0]).last().unwrap();
+        assert!(matches!(
+            last.kind,
+            InlineKind::Extension(InlineExtension::Math { display: false })
+        ));
+        assert_eq!(doc.text(last.span), "$x$");
+
+        let doc = parse_extended(r"Costs $5 or \$10 with $$x$$.");
+        let nodes = paragraph(&doc, &doc.blocks[0]);
+        assert!(nodes.iter().any(|node| matches!(
+            node.kind,
+            InlineKind::Extension(InlineExtension::Math { display: true })
+        )));
+    }
+
+    #[test]
     fn recovery() {
         let limited = ParseOptions {
             max_inline_steps: Some(22),
