@@ -76,8 +76,8 @@ pub(in crate::formatter) struct ExpressionContent {
 }
 
 impl ExpressionContent {
-    /// Comments in a removed pair stay with the operand when a call chooses its frame.
-    pub(super) fn has_parentheses_comments(&self) -> bool {
+    /// Comments in a removed pair stay with its operand when a parent chooses its frame.
+    pub(in crate::formatter) fn has_parentheses_comments(&self) -> bool {
         self.parentheses
             .is_some_and(|removed| removed.head.has_comments || removed.tail.is_some())
     }

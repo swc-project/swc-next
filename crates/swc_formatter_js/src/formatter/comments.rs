@@ -965,6 +965,23 @@ impl<'ast> CommentCursor<'ast> {
         Ok(&self.remaining[..count])
     }
 
+    /// Emit only the suffix of a source-owned packet still on this cursor.
+    pub(super) fn claim_pending(
+        &mut self,
+        source: &'ast [Comment],
+    ) -> Result<&'ast [Comment], FormatError> {
+        let pending = if source
+            .first()
+            .is_some_and(|first| self.has_claimed_after(first.span.start))
+        {
+            self.pending_suffix(source)
+        } else {
+            source
+        };
+        self.claim(pending)?;
+        Ok(pending)
+    }
+
     pub(super) fn claim_between(&mut self, span: Span) -> Result<&'ast [Comment], FormatError> {
         let count = self.between(span)?.len();
         Ok(self.take(count))
