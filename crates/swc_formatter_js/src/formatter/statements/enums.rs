@@ -100,7 +100,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         self.format_type_gap(head.body_prefix, FlatSeparator::Space, writer)?;
         if head.body_mode == ContentMode::Verbatim {
-            self.format_verbatim(head.body.span(self.ast), writer)
+            self.format_remaining_verbatim(head.body.span(self.ast), writer)
         } else {
             self.format_enum_body(head.body, writer)
         }
@@ -137,7 +137,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             modifier.map_or(enum_end, |span| span.start)
         };
         let prefix_span = Span::new(prefix_start, name_span.start);
-        let prefix_comments = self.comments.in_range(prefix_span);
+        let prefix_comments = self.source_comments_in_range(prefix_span);
         let name_mode = if keyword.is_some_and(|keyword| keyword.suppresses_name(name)) {
             ContentMode::Verbatim
         } else {
@@ -152,7 +152,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ))
         } else {
             let name_prefix = Span::new(enum_end, name_span.start);
-            let name_comments = self.comments.in_range(name_prefix);
             EnumPrefix::Source {
                 ambient,
                 modifier: modifier.map(|span| {
@@ -161,14 +160,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }),
                 name: self.prepare_type_gap(
                     name_prefix,
-                    self.content_mode(name_comments) == ContentMode::Verbatim,
+                    self.source_content_mode(name_prefix) == ContentMode::Verbatim,
                 ),
             }
         };
         let body = node.body(ast);
         let body_span = Span::new(name_span.end, body.span(ast).start);
-        let body_comments = self.comments.in_range(body_span);
-        let body_mode = self.content_mode(body_comments);
+        let body_mode = self.source_content_mode(body_span);
         Ok(EnumHead {
             declare,
             constant,
@@ -206,10 +204,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         });
         let mut remaining = body.members(ast);
         let Some(first) = remaining.first().map(|id| ast.get_node_in_sub_range(id)) else {
-            let comments = self.comments.between(content)?;
-            if self.content_mode(comments) == ContentMode::Verbatim {
-                return self.format_verbatim(span, writer);
+            if self.source_content_mode(content) == ContentMode::Verbatim {
+                return self.format_remaining_verbatim(span, writer);
             }
+            let comments = self.comments.between(content)?;
             let boundary = self.prepare_comment_boundary(comments, content.start, content.end);
             self.comments.claim(comments)?;
             writer.text("{");
@@ -494,5 +492,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("]");
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::formatter::assert_output_after_claims;
+
+    #[test]
+    fn enum_source_boundaries() {
+        assert_output_after_claims(
+            r"declare const /* enum */ enum /* prettier-ignore */ \u0046lags { A }",
+            r"\u0046lags",
+        );
+        assert_output_after_claims(
+            "enum Flags /* prettier-ignore */ { A  =  1 /* member */ }",
+            "A  =  1",
+        );
+        assert_output_after_claims("enum Empty { /* note */ /* prettier-ignore */   }", "   }");
     }
 }
