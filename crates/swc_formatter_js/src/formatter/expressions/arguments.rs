@@ -3022,7 +3022,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 mod tests {
     use swc_next_ecma_ast::{CallExpression, ExprData, GetSpan, Span};
 
-    use super::{CallArgumentFrame, CallFrameRole, FollowingItem};
+    use super::{CallArgumentFrame, CallFrameRole, FollowingItem, SelectedArgument};
     use crate::document::Writer;
     use crate::formatter::diagnostics::LineConstraint;
     use crate::formatter::expressions::{ExpressionContext, ExpressionPosition, StringStatement};
@@ -3208,6 +3208,37 @@ mod tests {
                 }
             )
         });
+    }
+
+    fn assert_selection(source: &str, check: impl Fn(Option<SelectedArgument>) -> bool) {
+        with_call_claims(source, |f, call| {
+            assert!(check(f.select_argument_layout(call.arguments(f.ast))));
+        });
+    }
+
+    #[test]
+    fn collection_argument_content() {
+        assert_selection("run(first, { /* body */ });", |item| {
+            matches!(item, Some(SelectedArgument::FinalObject(_)))
+        });
+
+        assert_selection("run(first, [ /* body */ ]);", |item| {
+            matches!(item, Some(SelectedArgument::FinalArray(_)))
+        });
+
+        assert_selection("run([ /* body */ ] as const);", |item| {
+            matches!(item, Some(SelectedArgument::TypeWrapped(_)))
+        });
+
+        assert_selection("run(first, { /* body */ } satisfies Shape);", |item| {
+            matches!(item, Some(SelectedArgument::TypeWrapped(_)))
+        });
+
+        assert_selection("run(function work() {}, { /* neighbor */ });", |item| {
+            matches!(item, Some(SelectedArgument::FinalObject(_)))
+        });
+
+        assert_selection("run(first, {});", |item| item.is_none());
     }
 
     fn empty_call_is_protected(source: &str) -> (bool, bool) {

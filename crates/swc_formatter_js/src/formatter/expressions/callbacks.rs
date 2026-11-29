@@ -540,11 +540,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 let span = object.span(ast);
                 if arguments.len() > 1
-                    && object.properties(ast).is_empty()
-                    && self
-                        .comments
-                        .in_range(Span::new(span.start + 1, span.end - 1))
-                        .is_empty()
+                    && self.collection_argument_is_empty(object.properties(ast).is_empty(), span)
                 {
                     return None;
                 }
@@ -568,11 +564,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 let span = array.span(ast);
                 if arguments.len() > 1
-                    && array.elements(ast).is_empty()
-                    && self
-                        .comments
-                        .in_range(Span::new(span.start + 1, span.end - 1))
-                        .is_empty()
+                    && self.collection_argument_is_empty(array.elements(ast).is_empty(), span)
                 {
                     return None;
                 }
@@ -607,6 +599,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }))
     }
 
+    /// A comment between otherwise empty delimiters is still argument content.
+    fn collection_argument_is_empty(&self, no_elements: bool, span: Span) -> bool {
+        no_elements && self.source_comments_in_range(span).is_empty()
+    }
+
     /// Eligibility follows the operand; layout and comments belong to the assertion.
     fn select_type_wrapped_argument(
         &self,
@@ -637,15 +634,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             data = operand.data;
         }
         let previous = previous.and_then(|argument| self.call_argument_data(argument));
-        let sole_with_comments = || !self.comments.in_range(argument.span(ast)).is_empty();
+        let sole_with_comments = || !self.source_comments_in_range(argument.span(ast)).is_empty();
         let eligible = match data {
             ExprData::ObjectExpression(object) => {
                 previous.is_none_or(|data| !matches!(data, ExprData::ObjectExpression(_)))
                     && if arity == 1 {
                         sole_with_comments()
                     } else {
-                        !object.properties(ast).is_empty()
-                            || !self.comments.in_range(object.span(ast)).is_empty()
+                        !self.collection_argument_is_empty(
+                            object.properties(ast).is_empty(),
+                            object.span(ast),
+                        )
                     }
             }
             ExprData::ArrayExpression(array) => {
@@ -655,8 +654,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }) && if arity == 1 {
                     sole_with_comments()
                 } else {
-                    !array.elements(ast).is_empty()
-                        || !self.comments.in_range(array.span(ast)).is_empty()
+                    !self.collection_argument_is_empty(
+                        array.elements(ast).is_empty(),
+                        array.span(ast),
+                    )
                 }
             }
             ExprData::Function(_) => true,
@@ -748,11 +749,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExprData::RegExpLiteral(_) => true,
             ExprData::ObjectExpression(object) => {
                 let span = object.span(ast);
-                object.properties(ast).is_empty() && self.comments.in_range(span).is_empty()
+                self.collection_argument_is_empty(object.properties(ast).is_empty(), span)
             }
             ExprData::ArrayExpression(array) => {
                 let span = array.span(ast);
-                array.elements(ast).is_empty() && self.comments.in_range(span).is_empty()
+                self.collection_argument_is_empty(array.elements(ast).is_empty(), span)
             }
             _ => self.simple_callback_neighbor_data(data, 2),
         }
