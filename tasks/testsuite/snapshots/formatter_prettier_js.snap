@@ -3,14 +3,14 @@ formatter * prettier 3.10.1 * js
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
 Fixture files: 859
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 1023/1094 (93.51%)
-Snapshot matched: 1023/1094
+Passed: 1028/1094 (93.97%)
+Snapshot matched: 1028/1094
 AST parity: 1094/1094
 AST mismatched: 0/1094
 AST format errors: 0/1094
-Mismatched: 71/1094
+Mismatched: 66/1094
 Known mismatches: 34/1094
-Unclassified mismatches: 37/1094
+Unclassified mismatches: 32/1094
 Format errors: 0/1094
 Panicked: 0/1094
 Not idempotent: 0/1094
@@ -225,8 +225,6 @@ Unsupported option sets: 16
 - js/arrow-function/arrow-chain-with-trailing-comments.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
 - js/arrow-function/comments/multiple-comments-before-arrow.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/binary-expression/inline-object-array.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/binary-expression/logic-expression.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/binary-expression/return.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/binary-math/parens.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/class-comment/superclass.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/comments-closure-typecast/nullish-coalescing.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
@@ -247,12 +245,9 @@ Unsupported option sets: 16
 - js/last-argument-expansion/edge_case.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/method-chain/issue-18523.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/nullish-coalescing/array-chain.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/return-statement/binaryish.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/sequence-expression/unary.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/sequence-expression/yield.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/top-level-await/test.cjs: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/try-statement/try.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/yield-exprsssion/comment.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - jsx/comments/in-opening-tag-name.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 
 # Unsupported option sets

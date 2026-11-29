@@ -108,7 +108,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn sequence_grammar_pair_is_enclosed(position: ExpressionPosition) -> bool {
         matches!(
             position,
-            ExpressionPosition::ArrowBody | ExpressionPosition::RestrictedArgument
+            ExpressionPosition::ArrowBody
+                | ExpressionPosition::RestrictedArgument
+                | ExpressionPosition::YieldArgument
         )
     }
     pub(in crate::formatter) fn sequence_member_pair_is_enclosed(

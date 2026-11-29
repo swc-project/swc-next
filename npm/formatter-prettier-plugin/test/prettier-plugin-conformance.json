@@ -15332,7 +15332,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "(function /* prettier-ignore */* (\n  first=1+2,\n  second = 3 + 4,\n) {\n  yield first +\n    second;\n});\n",
+        "swcPlugin": "(function /* prettier-ignore */* (\n  first=1+2,\n  second = 3 + 4,\n) {\n  yield (\n    first + second\n  );\n});\n",
         "prettierNative": "(function* (\n  /* prettier-ignore */ first=1+2,\n  second = 3 + 4,\n) {\n  yield (\n    first + second\n  );\n});\n"
       },
       {
@@ -15342,7 +15342,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": ";(function /* prettier-ignore */* (\n  first=1+2,\n  second = 3 +\n    4\n) {\n  yield first +\n    second\n})\n",
+        "swcPlugin": ";(function /* prettier-ignore */* (\n  first=1+2,\n  second = 3 +\n    4\n) {\n  yield (\n    first +\n    second\n  )\n})\n",
         "prettierNative": ";(function* (\n  /* prettier-ignore */ first=1+2,\n  second = 3 +\n    4\n) {\n  yield (\n    first +\n    second\n  )\n})\n"
       },
       {
@@ -31775,26 +31775,6 @@
         "prettierNative": "function F(value) {\n  return () => [new /* meta */./* property */ target === F, arguments[0]];\n}\n"
       }
     ],
-    "js/statements/suspension-boundaries/yield-binary/arithmetic.js": [
-      {
-        "options": {
-          "lineWidth": 10,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "function* f() {\n  yield a +\n    b;\n}\n",
-        "prettierNative": "function* f() {\n  yield (\n    a + b\n  );\n}\n"
-      }
-    ],
-    "js/statements/suspension-boundaries/yield-binary/logical.js": [
-      {
-        "options": {
-          "lineWidth": 10,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "function* f() {\n  yield (a &&\n    b) ||\n    c;\n}\n",
-        "prettierNative": "function* f() {\n  yield (\n    (a &&\n      b) ||\n    c\n  );\n}\n"
-      }
-    ],
     "js/statements/suspension-boundaries/yield-chain-receiver-comment/input.js": [
       {
         "options": {
@@ -31902,33 +31882,6 @@
         },
         "swcPlugin": "function* f() {\n  // @ts-expect-error\n  yield missingLongName +\n    otherLongName;\n}\n",
         "prettierNative": "function* f() {\n  // @ts-expect-error\n  yield missingLongName + otherLongName;\n}\n"
-      }
-    ],
-    "js/statements/suspension-boundaries/yield-star-after-line/input.js": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "function* f() {\n  return yield* /* line\n   */ items;\n}\n",
-        "prettierNative": "function* f() {\n  return yield* (\n    /* line\n     */ items\n  );\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "function* f() {\n  return yield* /* line\n   */ items\n}\n",
-        "prettierNative": "function* f() {\n  return yield* (\n    /* line\n     */ items\n  )\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "function* f() {\n  return yield* /* line\n   */ items;\n}\n",
-        "prettierNative": "function* f() {\n  return yield* (\n    /* line\n     */ items\n  );\n}\n"
       }
     ],
     "js/statements/switch-ignore-guard/array.js": [

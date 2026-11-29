@@ -7,8 +7,9 @@ function* f(){ yield a + b; }
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
 function* f() {
-  yield a +
-    b;
+  yield (
+    a + b
+  );
 }
 
 ---------- Options ----------

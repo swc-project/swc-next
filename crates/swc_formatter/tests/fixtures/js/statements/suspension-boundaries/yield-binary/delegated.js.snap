@@ -1,0 +1,21 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function* values() { yield* /* operand */ first + second; }
+---------- Options ----------
+{"indentStyle":"space","lineWidth":10}
+---------- Output ----------
+function* values() {
+  yield* (
+    /* operand */ first +
+    second
+  );
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+function* values() {
+  yield* /* operand */ first + second;
+}
