@@ -1148,7 +1148,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         rest: FormalParameterRest,
     ) -> RestParameterHead<'ast> {
         let argument = self.parameter_binding(rest.argument(self.ast));
-        let comments = self.comments.in_range(Span::new(
+        let comments = self.source_comments_in_range(Span::new(
             rest.span(self.ast).start + 3,
             argument.span(self.ast).start,
         ));
@@ -1165,12 +1165,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         writer.text("...");
-        self.comments.claim(head.comments)?;
-        self.format_comment_run(
-            head.comments,
-            CommentRunLayout::FlatLeading(head.argument.span(self.ast).start),
-            writer,
-        )?;
+        if !head.comments.is_empty() {
+            let comments = self.comments.pending_suffix(head.comments);
+            self.comments.claim(comments)?;
+            self.format_comment_run(
+                comments,
+                CommentRunLayout::FlatLeading(head.argument.span(self.ast).start),
+                writer,
+            )?;
+        }
         self.format_parameter_pattern(head.argument, head.mode, writer)
     }
 }
@@ -1214,6 +1217,19 @@ mod tests {
 
         let typed = "class C { #read(): number // prettier-ignore\n{ return  read(  key  ); } }";
         assert_output_after_claims_in(typed, Lang::Ts, "return  read(  key  )");
+    }
+
+    #[test]
+    fn rest_parameter_bindings() {
+        let array = "class C { #read(... /* prettier-ignore */ [ first ,   second ]) {} }";
+        assert_output_after_claims_in(array, Lang::Js, "first ,   second");
+
+        let object =
+            "class C { read(... /* prettier-ignore */ { /* inner */ field  : local }) {} }";
+        assert_output_after_claims_in(object, Lang::Js, "field  : local");
+
+        let typed = "class C { #read(... /* prettier-ignore */ [ first ,   second ]: Pair) {} }";
+        assert_output_after_claims_in(typed, Lang::Ts, "first ,   second");
     }
 
     #[test]
