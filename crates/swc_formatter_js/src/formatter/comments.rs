@@ -995,6 +995,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         all.split_at(all.partition_point(before))
     }
 
+    /// Test source ownership without collecting the rest of the packet.
+    pub(super) fn source_has_comment_in_range(&self, span: Span) -> bool {
+        if span.start == span.end {
+            return false;
+        }
+        let (_, following) =
+            self.partition_source_comments(|comment| comment.span.start < span.start);
+        following
+            .first()
+            .is_some_and(|comment| comment.span.end <= span.end)
+    }
+
     /// Queries the complete source packet, including comments already claimed by a child.
     pub(super) fn source_comments_in_range(&self, span: Span) -> &'ast [Comment] {
         if !self.comments.has_claimed_after(span.start) {

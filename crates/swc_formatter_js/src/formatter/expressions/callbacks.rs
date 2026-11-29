@@ -613,7 +613,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// A comment between otherwise empty delimiters is still argument content.
     fn collection_argument_is_empty(&self, no_elements: bool, span: Span) -> bool {
-        no_elements && self.source_comments_in_range(span).is_empty()
+        no_elements && !self.source_has_comment_in_range(span)
     }
 
     /// Eligibility follows the operand; layout and comments belong to the assertion.
@@ -646,7 +646,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             data = operand.data;
         }
         let previous = previous.and_then(|argument| self.call_argument_data(argument));
-        let sole_with_comments = || !self.source_comments_in_range(argument.span(ast)).is_empty();
+        let sole_with_comments = || self.source_has_comment_in_range(argument.span(ast));
         let eligible = match data {
             ExprData::ObjectExpression(object) => {
                 previous.is_none_or(|data| !matches!(data, ExprData::ObjectExpression(_)))

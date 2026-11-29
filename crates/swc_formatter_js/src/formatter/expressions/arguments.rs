@@ -2299,11 +2299,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return false;
         }
         let span = prepared.expression.span(ast);
-        self.source_comments_in_range(Span::new(content.start, span.start))
-            .is_empty()
-            && self
-                .source_comments_in_range(Span::new(span.end, content.end))
-                .is_empty()
+        !self.source_has_comment_in_range(Span::new(content.start, span.start))
+            && !self.source_has_comment_in_range(Span::new(span.end, content.end))
     }
 
     /// Only the list boundaries belong to the call frame. Comments inside an
@@ -2354,10 +2351,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return CallArgumentFrame::Ordinary;
             }
             let span = first.node.span(ast);
-            if !self
-                .source_comments_in_range(Span::new(list.delimiters.start + 1, span.start))
-                .is_empty()
-            {
+            if self.source_has_comment_in_range(Span::new(list.delimiters.start + 1, span.start)) {
                 return CallArgumentFrame::Ordinary;
             }
             let mut remaining = list.arguments;
@@ -2968,25 +2962,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     /// Only the source gaps outside this argument belong to its slot.
     /// Object-internal comments remain owned by the value formatter.
     pub(super) fn argument_has_boundary_comments(&self, item: &PreparedItem) -> bool {
-        if !self
-            .source_comments_in_range(Span::new(item.span.start, item.item_span.start))
-            .is_empty()
-        {
+        if self.source_has_comment_in_range(Span::new(item.span.start, item.item_span.start)) {
             return true;
         }
-        !self
-            .source_comments_in_range(Span::new(item.item_span.end, item.suffix_end()))
-            .is_empty()
+        self.source_has_comment_in_range(Span::new(item.item_span.end, item.suffix_end()))
     }
 
     /// Inline blocks after the comma may stay with the following argument.
     /// Effective trailing ignore targets are already excluded by the item's mode;
     /// mandatory line breaks are checked on the recorded fragments.
     pub(super) fn first_callback_has_boundary_comments(&self, item: &PreparedItem) -> bool {
-        if !self
-            .source_comments_in_range(Span::new(item.span.start, item.item_span.start))
-            .is_empty()
-        {
+        if self.source_has_comment_in_range(Span::new(item.span.start, item.item_span.start)) {
             return true;
         }
         let gap = Span::new(item.item_span.end, item.suffix_end());
@@ -3148,6 +3134,9 @@ mod tests {
             let second: swc_next_ecma_ast::Argument = args.next().unwrap();
             let end = second.span(f.ast).start;
             let opening = call.callee(f.ast).span(f.ast).end + 1;
+            let head_gap = Span::new(opening, first.span(f.ast).start);
+            let source_head = f.source_comments_in_range(head_gap);
+            let pending = f.comments.in_range(head_gap);
             let mut writer = Writer::new(f.allocator);
             let item = f
                 .prepare_call_argument_item(
@@ -3159,6 +3148,13 @@ mod tests {
                     &mut writer,
                 )
                 .unwrap();
+            let printed = writer.finish().print(f.options.into());
+            for comment in source_head {
+                assert_eq!(
+                    printed.matches(f.source(comment.span)).count(),
+                    usize::from(pending.iter().any(|c| c.span == comment.span))
+                );
+            }
             assert!(f.argument_has_boundary_comments(&item));
             assert_eq!(f.first_callback_has_boundary_comments(&item), callback_owns);
         });
@@ -3166,7 +3162,7 @@ mod tests {
 
     #[test]
     fn argument_slot_comment_edges() {
-        assert_argument_edges("run(/* head */ first, second);", true);
+        assert_argument_edges("run(/* head */ /* label */ first, second);", true);
         assert_argument_edges("run(first /* before */, second);", true);
         assert_argument_edges("run(first, /* after */ second);", false);
     }
