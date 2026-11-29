@@ -1396,6 +1396,55 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    pub(super) fn released_conditional_branch_head_layout(
+        &self,
+        context: ExpressionContext<'ast>,
+        binding: CommentBinding,
+        source: Span,
+    ) -> Option<CommentRunLayout> {
+        if context.conditional_chain != ConditionalChain::Standard
+            || !matches!(
+                context.position,
+                ExpressionPosition::ConditionalConsequent
+                    | ExpressionPosition::ConditionalAlternate
+            )
+            || !binding.allows_relocation(None)
+            || self.has_comment_directive_in(source)
+        {
+            return None;
+        }
+        let comments = self.source_comments_in_range(source);
+        let first = comments.first()?;
+        let following = comments
+            .get(1)
+            .map_or(source.end, |comment| comment.span.start);
+        if !self.layout_position_starts_line(first.span.start)
+            || self.line_breaks(first.span.end, following) != 1
+        {
+            return None;
+        }
+        // An exterior own-line comment retains the break before the released packet.
+        let (before, _) =
+            self.partition_source_comments(|comment| comment.span.end <= source.start);
+        if before.last().is_some_and(|comment| {
+            self.layout_position_starts_line(comment.span.start)
+                && self.line_breaks(comment.span.end, source.start) != 0
+                && self
+                    .source(Span::new(comment.span.end, source.start))
+                    .chars()
+                    .all(is_source_whitespace)
+        }) {
+            return None;
+        }
+        let head = self.conditional_branch_head(comments, source.end, false);
+        (matches!(head.layout, CommentRunLayout::InlineLeading(_))
+            && comments.iter().all(|&comment| {
+                self.comment_semantics(comment).is_ordinary()
+                    && !self.comment_is_jsdoc_binding(comment)
+            }))
+        .then_some(head.layout)
+    }
+
     fn format_conditional_branch<T>(
         &mut self,
         branch: ConditionalBranch<'ast>,

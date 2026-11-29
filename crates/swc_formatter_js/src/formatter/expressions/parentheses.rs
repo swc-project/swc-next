@@ -4430,19 +4430,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .then_some(content.expression.span(self.ast).start);
         }
         let inner_span = inner.span(self.ast);
-        let leading = if ignored_child.is_some()
-            || content
-                .parentheses
-                .is_some_and(|removed| removed.head.has_comments)
-        {
-            self.comments
-                .between(Span::new(span.start, inner_span.start))?
-        } else {
-            &[]
-        };
-        self.comments.claim(leading)?;
+        let head_span = Span::new(span.start, inner_span.start);
+        let has_source_head = content
+            .parentheses
+            .is_some_and(|removed| removed.head.has_comments);
+        let binding = content
+            .parentheses
+            .map_or(CommentBinding::SourceBound, |removed| removed.head.binding);
         let layout = if matches!(context.position, ExpressionPosition::Statement(_)) {
             CommentRunLayout::Source
+        } else if has_source_head
+            && mode == ContentMode::Formatted
+            && ignored_child.is_none()
+            && let Some(layout) =
+                self.released_conditional_branch_head_layout(context, binding, head_span)
+        {
+            layout
         } else if matches!(content.data, ExprData::SequenceExpression(_))
             && context.content_mode == ContentMode::Formatted
             && ignored_child.is_none()
@@ -4450,6 +4453,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             CommentRunLayout::GroupedLeading(inner_span.start)
         } else {
             CommentRunLayout::Leading(inner_span.start)
+        };
+        let leading = if ignored_child.is_some() || has_source_head {
+            self.comments.claim_between(head_span)?
+        } else {
+            &[]
         };
         // A removed outer pair hands the document's last delimiter to the
         // printed value. A generated or verbatim pair still owns its close.
@@ -4464,9 +4472,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && !self.expression_has_generated_head_frame(&content, context))
             .then_some(owner)
         });
-        let binding = content
-            .parentheses
-            .map_or(CommentBinding::SourceBound, |removed| removed.head.binding);
         let owns_source_tail = context.source_tail_owner == SourceTailOwner::Enclosure
             && matches!(
                 content.data,

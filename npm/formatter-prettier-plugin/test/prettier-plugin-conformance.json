@@ -14342,6 +14342,61 @@
         "prettierNative": "first\r\n  ? /* before question */\r\n    second\r\n  : /* before colon */\r\n    third;\r\n"
       }
     ],
+    "js/expressions/conditional/released-head/alternate.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const result = outer\n  ? next\n  : /* note */\n    [\n      /* keep hole */,\n      a,\n      b,\n    ];\n",
+        "prettierNative": "const result = outer\n  ? next\n  : /* note */\n    [\n      ,\n      /* keep hole */ a,\n      b,\n    ];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const result = outer\n  ? next\n  : /* note */\n    [\n      /* keep hole */,\n      a,\n      b,\n    ]\n",
+        "prettierNative": "const result = outer\n  ? next\n  : /* note */\n    [\n      ,\n      /* keep hole */ a,\n      b,\n    ]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const result = outer ? next : /* note */ [/* keep hole */, a, b];\n",
+        "prettierNative": "const result = outer\n  ? next\n  : /* note */\n    [, /* keep hole */ a, b];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const result = outer ? next : /* note */ [/* keep hole */, a, b]\n",
+        "prettierNative": "const result = outer\n  ? next\n  : /* note */\n    [, /* keep hole */ a, b]\n"
+      }
+    ],
+    "js/expressions/conditional/released-head/consequent.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const result = outer ? /* note */ read(a, b) : next;\n",
+        "prettierNative": "const result = outer\n  ? /* note */\n    read(a, b)\n  : next;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const result = outer ? /* note */ read(a, b) : next\n",
+        "prettierNative": "const result = outer\n  ? /* note */\n    read(a, b)\n  : next\n"
+      }
+    ],
     "js/expressions/conditional/released-tail-packets/blank-gap.js": [
       {
         "options": {
