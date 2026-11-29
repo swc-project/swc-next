@@ -677,6 +677,15 @@ fn export_default_expressions() {
 fn restricted_operand_comments() {
     let check = format_ts_as_needed;
 
+    let output = check("function* total() { yield (\n// subtotal\n1 + 2\n) + 3; }");
+    assert!(output.contains("yield (\n    // subtotal\n    1 + 2 + 3\n  )"));
+
+    let output = check("function f() { return (\n// fallback\na || b\n) || c; }");
+    assert!(output.contains("return (\n    // fallback\n    a || b || c\n  )"));
+
+    let output = check("function f() { throw (\n// fallback\na || b\n) || c; }");
+    assert!(output.contains("throw (\n    // fallback\n    a || b || c\n  )"));
+
     let output = check("function f() { return (// @ts-ignore\ntag) // prettier-ignore\n`q`; }");
     assert_eq!(
         output,

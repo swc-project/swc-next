@@ -499,7 +499,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             expression = match data {
                 ExprData::ParenthesizedExpression(pair) => {
-                    let child = if context.is_verbatim() {
+                    if context.is_verbatim() {
                         let Some((child, mode)) =
                             self.source_parentheses_head_operand(pair, context)
                         else {
@@ -523,14 +523,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             break;
                         }
                         child
-                    };
-                    let start = child.span(self.ast).start;
-                    let leading = comments.leading(start);
-                    requires_envelope |= self.restricted_head_requires_envelope(leading, start);
-                    if let Some(comment) = leading.last() {
-                        released_comment_end = Some(comment.span.end);
                     }
-                    child
                 }
                 ExprData::MemberExpression(member) => {
                     let Some((child, child_context)) =
@@ -613,6 +606,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     child
                 }
             };
+            // Flattening a chain can expose comments from several released source pairs at once.
+            let start = expression.span(self.ast).start;
+            let leading = comments.leading(start);
+            requires_envelope |= self.restricted_head_requires_envelope(leading, start);
+            if let Some(comment) = leading.last() {
+                released_comment_end = Some(comment.span.end);
+            }
         }
         requires_envelope |= released_comment_end
             .is_some_and(|end| self.source_line_breaks(end, expression.span(self.ast).start) != 0);
