@@ -862,10 +862,21 @@ impl<'ast> CommentText<'ast> {
 }
 
 fn comments_in_range(comments: &[Comment], span: Span) -> &[Comment] {
-    let first = comments.partition_point(|comment| comment.span.start < span.start);
-    let inside = &comments[first..];
-    let count = inside.partition_point(|comment| comment.span.end <= span.end);
-    &inside[..count]
+    let candidates = if comments.first().is_some_and(|c| c.span.start < span.start) {
+        &comments[comments.partition_point(|c| c.span.start < span.start)..]
+    } else {
+        comments
+    };
+    // Most punctuation gaps enclose zero or one comment. Search the upper
+    // bound only once a second comment also fits inside the range.
+    match candidates {
+        [] => &[],
+        [first, ..] if first.span.end > span.end => &[],
+        [_, second, ..] if second.span.end <= span.end => {
+            &candidates[..candidates.partition_point(|c| c.span.end <= span.end)]
+        }
+        _ => &candidates[..1],
+    }
 }
 
 #[derive(Clone)]

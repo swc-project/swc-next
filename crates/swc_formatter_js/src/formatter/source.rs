@@ -253,10 +253,17 @@ mod tests {
                 for start in 0..=source.len() as u32 {
                     for end in start..=source.len() as u32 {
                         let span = Span::new(start, end);
-                        let expected = comments
-                            .iter()
-                            .filter(|c| start <= c.span.start && c.span.end <= end);
+                        let within =
+                            |c: &&super::Comment| start <= c.span.start && c.span.end <= end;
+                        let expected = comments.iter().filter(within);
                         assert!(formatter.source_comments_in_range(span).iter().eq(expected));
+                        assert!(
+                            formatter
+                                .comments
+                                .in_range(span)
+                                .iter()
+                                .eq(comments[claimed..].iter().filter(within))
+                        );
                     }
                 }
                 if claimed < comments.len() {
