@@ -46676,6 +46676,41 @@
         "prettierNative": "[i < n, /* prettier-ignore */ j.k >\n  value];\n"
       }
     ],
+    "ts/type-argument-expression-boundaries/comparison-lists/ignored-member.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "f(\n  a < b,\n  c\n    > d\n// prettier-ignore\n.e,\n);\n",
+        "prettierNative": "f(a < b, c > d\n// prettier-ignore\n.e);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "f(\n  a < b,\n  c\n    > d\n// prettier-ignore\n.e,\n)\n",
+        "prettierNative": "f(a < b, c > d\n// prettier-ignore\n.e)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "f(\n  a < b,\n  c\n    > d\n// prettier-ignore\n.e,\n);\n",
+        "prettierNative": "f(\n  a < b,\n  c >\n    d\n// prettier-ignore\n.e,\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "tab"
+        },
+        "swcPlugin": "f(\n\ta < b,\n\tc\n\t\t> d\n// prettier-ignore\n.e,\n);\n",
+        "prettierNative": "f(a < b, c > d\n// prettier-ignore\n.e);\n"
+      }
+    ],
     "ts/type-argument-expression-boundaries/comparison-lists/inline-comment.ts": [
       {
         "options": {
