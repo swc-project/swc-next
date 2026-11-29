@@ -383,9 +383,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let equals = self
             .declarator_initializer(gap)
             .ok_or_else(|| self.unsupported("enum initializer boundary", member.node))?;
-        let content = self.expression_content(right);
+        let position = ExpressionPosition::EnumInitializer;
+        let content = self.expression_content_for_position(right, position);
         let rhs = self.assignment_rhs(right, &content).in_list_item(item);
-        let initializer_context = ExpressionContext::at(ExpressionPosition::EnumInitializer);
+        let initializer_context = ExpressionContext::at(position);
         let left_mode = equals.left_mode;
         let boundary =
             self.prepare_declarator_boundary(member.key.span, &rhs, equals, initializer_context)?;

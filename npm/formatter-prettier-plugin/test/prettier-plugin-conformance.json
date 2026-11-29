@@ -45061,6 +45061,44 @@
         "prettierNative": "a()\ny as /* prettier-ignore */ T?\nb\n"
       }
     ],
+    "ts/released-initializer-directives/enum-diagnostic.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(\n  key: number,\n): string;\nconst bad = \"bad\";\nenum Entry {\n  Inner = (// @ts-ignore\n    read(bad)),\n  Outer = // @ts-expect-error\n    read(bad),\n}\n",
+        "prettierNative": "declare function read(\n  key: number,\n): string;\nconst bad = \"bad\";\nenum Entry {\n  Inner = read // @ts-ignore\n  (bad),\n  Outer = read // @ts-expect-error\n  (bad),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(\n  key: number,\n): string\nconst bad = \"bad\"\nenum Entry {\n  Inner = (// @ts-ignore\n    read(bad)),\n  Outer = // @ts-expect-error\n    read(bad),\n}\n",
+        "prettierNative": "declare function read(\n  key: number,\n): string\nconst bad = \"bad\"\nenum Entry {\n  Inner = read // @ts-ignore\n  (bad),\n  Outer = read // @ts-expect-error\n  (bad),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(key: number): string;\nconst bad = \"bad\";\nenum Entry {\n  Inner = (// @ts-ignore\n    read(bad)),\n  Outer = // @ts-expect-error\n    read(bad),\n}\n",
+        "prettierNative": "declare function read(key: number): string;\nconst bad = \"bad\";\nenum Entry {\n  Inner = read // @ts-ignore\n  (bad),\n  Outer = read // @ts-expect-error\n  (bad),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(key: number): string\nconst bad = \"bad\"\nenum Entry {\n  Inner = (// @ts-ignore\n    read(bad)),\n  Outer = // @ts-expect-error\n    read(bad),\n}\n",
+        "prettierNative": "declare function read(key: number): string\nconst bad = \"bad\"\nenum Entry {\n  Inner = read // @ts-ignore\n  (bad),\n  Outer = read // @ts-expect-error\n  (bad),\n}\n"
+      }
+    ],
     "ts/released-initializer-directives/enum.ts": [
       {
         "options": {
