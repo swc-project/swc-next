@@ -808,7 +808,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         if mode == ContentMode::Verbatim {
-            self.format_verbatim(entry.span, writer)?;
+            self.format_remaining_verbatim(entry.span, writer)?;
             return Ok(None);
         }
         if let Some(prepared) = prepared {
@@ -1180,6 +1180,22 @@ mod tests {
     use swc_next_ecma_ast::Lang;
 
     use crate::formatter::assert_output_after_claims_in;
+
+    #[test]
+    fn private_method_key_boundaries() {
+        let inline =
+            "class C { #read /* prettier-ignore */ (value = read( /* inside */ key  )) {} }";
+        assert_output_after_claims_in(inline, Lang::Js, " key  )");
+
+        let own_line = "class C { #read\n/* prettier-ignore */\n() { return  read(  key  ); } }";
+        assert_output_after_claims_in(own_line, Lang::Js, "return  read(  key  );");
+
+        let key = "class C { #\\u0072ead // prettier-ignore\n() {} }";
+        assert_output_after_claims_in(key, Lang::Js, "#\\u0072ead");
+
+        let typed = "class C { #\\u0072ead /* prettier-ignore */ (value: number) {} }";
+        assert_output_after_claims_in(typed, Lang::Ts, "#\\u0072ead");
+    }
 
     #[test]
     fn private_parameter_tails() {

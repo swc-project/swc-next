@@ -248,6 +248,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })?;
         let computed = prefix.computed;
         let key_span = key.span(ast);
+        let mut parameter_gap = None;
         let modes = match kind {
             _ if has_generics || prefix.question.is_some() => FunctionNameModes {
                 name: ContentMode::Formatted,
@@ -278,10 +279,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     following: ContentMode::Formatted,
                 };
                 if self.has_suppression {
-                    let comments = self
-                        .comments
-                        .in_range(Span::new(key_span.end, header_start));
+                    let gap = Span::new(key_span.end, header_start);
+                    let comments = self.source_comments_in_range(gap);
                     for position in self.suppression_positions(comments, header_start) {
+                        parameter_gap = Some(gap);
                         match position {
                             SuppressionPosition::OwnLine => modes.following = ContentMode::Verbatim,
                             SuppressionPosition::Inline if signature.has_parameters() => {
@@ -355,11 +356,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             signature.set_leading_mode(following_mode);
         }
-        let parameter_gap = (self.has_suppression
-            && matches!(kind, MethodSignatureKind::Private)
-            && self.source_content_mode(Span::new(key_span.end, header_start))
-                == ContentMode::Verbatim)
-            .then_some(Span::new(key_span.end, header_start));
         let (signature, signature_key_mode) = match function_prefix {
             Some(prefix) => {
                 let key_mode = signature.key_mode(key);

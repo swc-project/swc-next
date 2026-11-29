@@ -318,7 +318,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !self.has_suppression {
             return modes;
         }
-        let comments = self.comments.in_range(span);
+        let comments = self.source_comments_in_range(span);
         for position in self.suppression_positions(comments, span.end) {
             match position {
                 SuppressionPosition::OwnLine => modes.following = ContentMode::Verbatim,
