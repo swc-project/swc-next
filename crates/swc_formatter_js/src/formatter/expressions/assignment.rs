@@ -14,7 +14,7 @@ use super::{
     ExpressionContext, ExpressionHeadStep, ExpressionOutput, ExpressionPosition, Formatter,
     SourceTailOwner,
 };
-use crate::formatter::bindings::BindingInitializerOwner;
+use crate::formatter::bindings::{BindingInitializerOwner, DeclaratorInitializer};
 use crate::formatter::comments::{
     CommentBinding, CommentCursor, CommentOpening, CommentRunLayout, ExpressionTail,
     HeadGapPlacement, NodeHead, PreparedCommentAdjacency, PreparedHeadGap, PreparedHeadGaps,
@@ -1515,6 +1515,31 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None
         };
         PreparedHeadGaps::new(prefix, head, grouped).map(|gaps| &*self.allocator.alloc(gaps))
+    }
+
+    /// Only a released pair exposes its operand's ignore packet to the equals sign.
+    pub(in crate::formatter) fn prepare_declarator_boundary(
+        &self,
+        left: Span,
+        rhs: &AssignmentRhs<'_>,
+        equals: DeclaratorInitializer,
+        context: ExpressionContext<'ast>,
+    ) -> Result<AssignmentBoundary<'ast>, FormatError> {
+        let mut boundary =
+            self.prepare_initializer_boundary(left, rhs, equals.operator, equals.source, context)?;
+        if self.has_suppression
+            && boundary.mode == ContentMode::Formatted
+            && let ExprData::ParenthesizedExpression(pair) = rhs.content.data
+            && let Some((operand, ContentMode::Verbatim)) =
+                self.source_parentheses_head_operand(pair, context)
+        {
+            let head = Span::new(pair.span(self.ast).start, operand.span(self.ast).start);
+            boundary.own_line |= self
+                .source_comments_in_range(head)
+                .first()
+                .is_some_and(|comment| self.layout_line_starts_line(comment.span.start));
+        }
+        Ok(boundary)
     }
 
     pub(in crate::formatter) fn prepare_initializer_boundary(
