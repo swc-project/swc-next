@@ -141,7 +141,17 @@ fn expression_lookahead(
     let mut may_have_angle = true;
     loop {
         expr = match ast.expr_data(expr) {
-            ExprData::ParenthesizedExpression(node) => node.expression(ast),
+            ExprData::ParenthesizedExpression(node) => {
+                if nested_mode.is_none() && mode == Some(ContentMode::Formatted) {
+                    let content = formatter.expression_content(expr);
+                    if content.expression != expr {
+                        // A released source pair prints its content in the enclosing mode.
+                        expr = content.expression;
+                        continue;
+                    }
+                }
+                node.expression(ast)
+            }
             ExprData::AssignmentExpression(node)
                 if node.operator(ast) == AssignmentOperator::Assign =>
             {

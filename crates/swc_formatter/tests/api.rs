@@ -748,6 +748,10 @@ fn shift_statement_boundaries() {
         check("async function* g() { yield 1 << index;\nconst kind = typeof (await read<T>()); }");
     assert!(output.contains("yield 1 << index;\n"));
 
+    let output =
+        check("const low = value << count;\nconst high = (typeof read</* prettier-ignore */ T>);");
+    assert!(output.contains("value << count\n"));
+
     let output = check("const low = value << count;\nconst high = typeof read<string>;");
     assert!(output.contains("value << count\n"));
 
