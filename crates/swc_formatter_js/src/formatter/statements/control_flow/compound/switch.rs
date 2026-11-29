@@ -110,8 +110,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             disc_span.end,
             first.map_or(span.end - 1, |node| node.span(ast).start),
         );
-        let comments = self.comments.in_range(limit);
-        let Some(opening) = self.find_token(limit, comments, "{") else {
+        let Some(opening) = self.find_source_token(limit, "{") else {
             return Err(FormatError::unsupported(
                 "switch body opening boundary",
                 None,
@@ -480,8 +479,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let head_end = first.map_or(span.end, |node| node.span(ast).start);
         let tail_start = test.map_or(keyword_end, |test| test.span(ast).end);
         let colon_gap = Span::new(tail_start, head_end);
-        let comments = self.comments.in_range(colon_gap);
-        let Some(colon) = self.find_token(colon_gap, comments, ":") else {
+        let body_head = self.compound_gap(colon_gap);
+        let Some(colon) = self.find_token(colon_gap, body_head.comments, ":") else {
             return Err(FormatError::unsupported(
                 "case colon boundary",
                 None,
@@ -492,7 +491,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             keyword_end,
             test.map_or(colon, |test| test.span(ast).start),
         ));
-        let body_head = self.compound_gap(Span::new(tail_start, head_end));
         let trailing = self.compound_gap(Span::new(
             span.end,
             following.map_or(end, |node| node.span(ast).start),
@@ -517,8 +515,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             body_leading: StatementBodyLeading::empty(),
         };
         if body_head.has_suppression() {
-            let before = self.comments.in_range(Span::new(tail_start, colon));
-            let after = self.comments.in_range(Span::new(colon + 1, head_end));
+            let split = body_head
+                .comments
+                .partition_point(|comment| comment.span.end <= colon);
+            let (before, after) = body_head.comments.split_at(split);
             if test.is_some() {
                 for position in self.suppression_positions(before, head_end) {
                     if matches!(position, SuppressionPosition::OwnLine) && first.is_some() {
@@ -545,7 +545,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 }
             } else {
-                let default_comments = self.comments.in_range(Span::new(keyword_end, head_end));
+                let default_comments = body_head.comments;
                 for (run, position) in self.suppressed_comment_runs(default_comments, head_end) {
                     if empty_prefix.is_some() {
                         self.protect_case_first(first, &mut prepared.incoming, false);
@@ -882,5 +882,34 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(PreparedCommentAdjacency::after_comments(
             sequence.dangling_line.as_slice(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::{assert_output_after_claims, with_statement_claims};
+
+    #[test]
+    fn switch_clause_delimiters() {
+        let source = "switch (key) /* { */ { case first /* : */ /* prettier-ignore */ : work(); }";
+        with_statement_claims(source, |f, stmt| {
+            let StmtData::SwitchStatement(node) = f.ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let first = f
+                .ast
+                .get_node_in_sub_range(node.cases(f.ast).iter().next().unwrap());
+            let case = f
+                .prepare_case(first, None, node.span(f.ast).end - 1)
+                .unwrap();
+            assert_eq!(case.colon, source.rfind(':').unwrap() as u32);
+            assert!(case.test_mode == ContentMode::Verbatim);
+        });
+        assert_output_after_claims(source, "work()");
+        assert_output_after_claims(
+            "switch (value) { default /* : */ : /* prettier-ignore */ run(  x  ); }",
+            "run(  x  )",
+        );
     }
 }
