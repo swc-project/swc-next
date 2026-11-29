@@ -60,10 +60,30 @@ fn following_type_parameter(
     };
     match ast.stmt_data(statement) {
         StmtData::ExpressionStatement(node) => {
-            let mode = (mode == ContentMode::Verbatim
-                || formatter.source_content_mode(statement.span(ast)) == ContentMode::Formatted)
-                .then_some(mode);
-            expression_lookahead(formatter, node.expression(ast), mode)
+            let span = statement.span(ast);
+            let expression = node.expression(ast);
+            // Diagnostic frames can relocate an interior directive when they
+            // release a pair. That operand's exact printed mode is unknown.
+            if mode == ContentMode::Formatted
+                && formatter.has_suppression
+                && formatter.diagnostic_range_is_sensitive(span)
+                && formatter.source_content_mode(span) == ContentMode::Verbatim
+            {
+                return expression_lookahead(formatter, expression, None);
+            }
+            let printed = expression_lookahead(formatter, expression, Some(mode));
+            if printed == ClosingAngle
+                || mode == ContentMode::Verbatim
+                || !formatter.lint_line_intersects(span)
+            {
+                return printed;
+            }
+            // A covered statement may fall back to its source if flat printing
+            // breaks the line. Either spelling can continue the parameter list.
+            match expression_lookahead(formatter, expression, Some(ContentMode::Verbatim)) {
+                Ends => printed,
+                copied => copied,
+            }
         }
         StmtData::Declaration(decl) => match ast.decl_data(decl) {
             DeclData::VariableDeclaration(decl) => variable_lookahead(formatter, decl, mode),
