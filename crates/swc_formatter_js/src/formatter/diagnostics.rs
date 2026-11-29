@@ -29,11 +29,11 @@ impl DiagnosticLine {
     }
 }
 
-/// Final source punctuation either stays put or moves with its prepared statement envelope.
+/// Final source punctuation either stays put or moves with a released source pair.
 #[derive(Clone, Copy)]
 pub(super) enum TerminalCloseOwner {
     Source,
-    Statement { original: u32, actual: u32 },
+    Released { original: u32, actual: u32 },
 }
 
 /// Original list punctuation and its immutable covered-source frontier.
@@ -101,8 +101,8 @@ impl LineConstraint {
 
 impl DiagnosticLines {
     pub(super) fn new(source: &str, comments: &[Comment], directive_ends: Vec<u32>) -> Self {
-        // Keep the immutable raw identity. Only an explicitly removed complete
-        // statement envelope may transfer it to its selected actual closer.
+        // Keep the immutable raw identity. A removed pair may transfer its closing
+        // identity to the actual delimiter printed by its value.
         let document_closing = source
             .trim_end_matches(|character| is_source_whitespace(character) || character == ';')
             .char_indices()
@@ -315,7 +315,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|(_, tokens)| tokens)
     }
 
-    pub(super) fn statement_terminal_close_owner(
+    pub(super) fn released_terminal_close_owner(
         &self,
         original: Span,
         actual: Span,
@@ -332,7 +332,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .get(actual as usize)
                         .is_some_and(|byte| matches!(byte, b')' | b']' | b'}')) =>
             {
-                Some(TerminalCloseOwner::Statement { original, actual })
+                Some(TerminalCloseOwner::Released { original, actual })
             }
             _ => None,
         }
@@ -398,12 +398,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let document_close = match self.terminal_close_owner {
             TerminalCloseOwner::Source => self.diagnostic_lines.document_closing,
-            TerminalCloseOwner::Statement { original, actual }
+            TerminalCloseOwner::Released { original, actual }
                 if self.diagnostic_lines.document_closing == Some(original) =>
             {
                 Some(actual)
             }
-            TerminalCloseOwner::Statement { .. } => None,
+            TerminalCloseOwner::Released { .. } => None,
         };
         if document_close == Some(boundary.close)
             && boundary.last_end.is_some_and(|last| end >= last)

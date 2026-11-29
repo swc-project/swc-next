@@ -4355,18 +4355,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             CommentRunLayout::Leading(inner_span.start)
         };
-        let terminal_owner = if mode == ContentMode::Formatted
-            && ignored_child.is_none()
-            && matches!(context.position, ExpressionPosition::Statement(_))
-            && context.parentheses_owner == ParenthesesOwner::Expression
-            && !self.expression_has_generated_head_frame(&content, context)
-        {
-            content.parentheses.and_then(|removed| {
-                self.statement_terminal_close_owner(removed.source.outer, removed.source.inner)
-            })
-        } else {
-            None
-        };
+        // A removed outer pair hands the document's last delimiter to the
+        // printed value. A generated or verbatim pair still owns its close.
+        let terminal_owner = content.parentheses.and_then(|removed| {
+            let owner =
+                self.released_terminal_close_owner(removed.source.outer, removed.source.inner)?;
+            (mode == ContentMode::Formatted
+                && ignored_child.is_none()
+                && context.parentheses_owner == ParenthesesOwner::Expression
+                && !self.expression_has_generated_head_frame(&content, context))
+            .then_some(owner)
+        });
         let binding = content
             .parentheses
             .map_or(CommentBinding::SourceBound, |removed| removed.head.binding);

@@ -33996,6 +33996,100 @@
         "prettierNative": "declare function f(): A &\n  B /* outer */;\n  // inner\n"
       }
     ],
+    "ts/call-arguments/diagnostic-terminal/type-arguments.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const last = a<b, c>(\n  // @ts-ignore\n  b,\n);\n",
+        "prettierNative": "const last = a<\n  b,\n  c\n> // @ts-ignore\n(b);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const last = a<b, c>(\n  // @ts-ignore\n  b,\n)\n",
+        "prettierNative": "const last = a<\n  b,\n  c\n> // @ts-ignore\n(b)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const last = a<b, c>(\n  // @ts-ignore\n  b,\n);\n",
+        "prettierNative": "const last = a<\n  b,\n  c\n> // @ts-ignore\n(b);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const last = a<b, c>(\n  // @ts-ignore\n  b,\n)\n",
+        "prettierNative": "const last = a<\n  b,\n  c\n> // @ts-ignore\n(b)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const last = a<b, c>(\n  // @ts-ignore\n  b\n);\n",
+        "prettierNative": "const last = a<\n  b,\n  c\n> // @ts-ignore\n(b);\n"
+      }
+    ],
+    "ts/call-arguments/diagnostic-terminal/typed-value.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function take<\n  T,\n>(value: number): void;\nconst last =\n  take<string>(\n    // @ts-expect-error\n    \"text\",\n  );\n",
+        "prettierNative": "declare function take<\n  T,\n>(value: number): void;\nconst last =\n  take<string> // @ts-expect-error\n  (\"text\");\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function take<\n  T,\n>(value: number): void\nconst last =\n  take<string>(\n    // @ts-expect-error\n    \"text\",\n  )\n",
+        "prettierNative": "declare function take<\n  T,\n>(value: number): void\nconst last =\n  take<string> // @ts-expect-error\n  (\"text\")\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function take<T>(value: number): void;\nconst last = take<string>(\n  // @ts-expect-error\n  \"text\",\n);\n",
+        "prettierNative": "declare function take<T>(value: number): void;\nconst last =\n  take<string> // @ts-expect-error\n  (\"text\");\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function take<T>(value: number): void\nconst last = take<string>(\n  // @ts-expect-error\n  \"text\",\n)\n",
+        "prettierNative": "declare function take<T>(value: number): void\nconst last =\n  take<string> // @ts-expect-error\n  (\"text\")\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "declare function take<\n  T\n>(value: number): void;\nconst last =\n  take<string>(\n    // @ts-expect-error\n    \"text\"\n  );\n",
+        "prettierNative": "declare function take<\n  T\n>(value: number): void;\nconst last =\n  take<string> // @ts-expect-error\n  (\"text\");\n"
+      }
+    ],
     "ts/call-frame-layout/parameter-directive.ts": [
       {
         "options": {
