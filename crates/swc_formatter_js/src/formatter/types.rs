@@ -3863,7 +3863,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !matches!(layout, TypeLayout::Root | TypeLayout::SignatureParameter) {
             return layout;
         }
-        let Some((last, preceding)) = self.comments.in_range(span).split_last() else {
+        let Some((last, preceding)) = self.source_comments_in_range(span).split_last() else {
             return layout;
         };
         let tail_trivia = |character| character == ')' || is_source_whitespace(character);
@@ -5449,10 +5449,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 let owns_head = first.is_some_and(|first| {
                     let first: TsType = self.ast.get_node_in_sub_range(first);
-                    !self
-                        .comments
-                        .in_range(Span::new(target.start, first.span(self.ast).start))
-                        .is_empty()
+                    self.source_has_comment_in_range(Span::new(
+                        target.start,
+                        first.span(self.ast).start,
+                    ))
                 });
                 return BinaryTypeHead(if owns_head {
                     BinaryTypeHeadLayout::Caller {
@@ -6109,6 +6109,17 @@ mod tests {
             panic!("expected a parenthesized type");
         };
         formatter.prepare_type_parentheses(pair, None, None, TypeContext::Root)
+    }
+
+    #[test]
+    fn type_continuation_layout() {
+        with_asserted_type("value as (T /* tail\ncontinues */);", |formatter, node| {
+            let span = node.span(formatter.ast);
+            assert!(check_each_claim(formatter, |formatter| {
+                formatter.continuation_type_layout(span, TypeLayout::Root)
+                    == TypeLayout::ContinuationRoot
+            }));
+        });
     }
 
     pub(super) fn check_each_claim<T: PartialEq + std::fmt::Debug>(

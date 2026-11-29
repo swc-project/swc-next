@@ -635,13 +635,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         let annotation = node.type_annotation(ast)?;
                         let type_node = annotation.type_annotation(ast);
                         if !self.parameter_has_object_type(type_node)
-                            || !self
-                                .comments
-                                .in_range(Span::new(
-                                    pattern.span(ast).end,
-                                    type_node.span(ast).start,
-                                ))
-                                .is_empty()
+                            || self.source_has_comment_in_range(Span::new(
+                                pattern.span(ast).end,
+                                type_node.span(ast).start,
+                            ))
                         {
                             return None;
                         }
@@ -655,13 +652,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let annotation = node.type_annotation(ast)?;
                 let type_node = annotation.type_annotation(ast);
                 if !self.parameter_has_object_type(type_node)
-                    || !self
-                        .comments
-                        .in_range(Span::new(
-                            node.span(ast).start + 4,
-                            type_node.span(ast).start,
-                        ))
-                        .is_empty()
+                    || self.source_has_comment_in_range(Span::new(
+                        node.span(ast).start + 4,
+                        type_node.span(ast).start,
+                    ))
                 {
                     return None;
                 }
@@ -672,14 +666,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self.diagnostic_range_is_sensitive(envelope) {
             return None;
         }
-        if !self
-            .comments
-            .in_range(Span::new(envelope.start, start))
-            .is_empty()
-            || !self
-                .comments
-                .in_range(Span::new(parameter.span(ast).end, envelope.end))
-                .is_empty()
+        if self.source_has_comment_in_range(Span::new(envelope.start, start))
+            || self.source_has_comment_in_range(Span::new(parameter.span(ast).end, envelope.end))
         {
             return None;
         }
@@ -1807,9 +1795,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 head,
             } => {
                 if let Some(head) = head {
-                    writer.break_parent();
-                    self.comments.claim(head.comments)?;
-                    self.format_comment_run(head.comments, head.layout, writer)?;
+                    self.format_binding_default_head(head, writer)?;
                 }
                 let end = left.end();
                 let tail = match left {
@@ -2269,5 +2255,39 @@ mod tests {
                 f.signature_parameters_can_group(true, None, Some(&result))
             }));
         });
+    }
+
+    fn signature_hugs_after_claims(source: &str) -> bool {
+        with_asserted_type(source, |formatter, node| {
+            let ast = formatter.ast;
+            let TsTypeData::TsFunctionType(function) = ast.ts_type_data(node) else {
+                panic!("expected a function type");
+            };
+            check_each_claim(formatter, |formatter| {
+                formatter
+                    .callable_parameters(function.params(ast), function.this_param(ast))
+                    .hug
+                    .is_some()
+            })
+        })
+    }
+
+    #[test]
+    fn signature_parameter_hugging() {
+        assert!(signature_hugs_after_claims(
+            "value as (arg: { id: T }) => T;"
+        ));
+        assert!(!signature_hugs_after_claims(
+            "value as (arg /* name */ : { id: T }) => T;"
+        ));
+        assert!(!signature_hugs_after_claims(
+            "value as (this: /* type */ { id: T }) => T;"
+        ));
+        assert!(!signature_hugs_after_claims(
+            "value as (/* first */ arg: { id: T }) => T;"
+        ));
+        assert!(!signature_hugs_after_claims(
+            "value as (arg: { id: T } /* last */) => T;"
+        ));
     }
 }
