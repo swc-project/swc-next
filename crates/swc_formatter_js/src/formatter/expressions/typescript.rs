@@ -530,10 +530,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
         mode: ContentMode,
     ) -> ExpressionContext<'ast> {
-        let binary_enclosure = matches!(context.position, ExpressionPosition::BinaryOperand { .. })
-            && self.expression_is_parenthesized(ExprData::TsInstantiationExpression(node), context);
+        let enclosed =
+            self.expression_is_parenthesized(ExprData::TsInstantiationExpression(node), context);
         context.type_operand(
-            ExpressionPosition::InstantiationOperand { binary_enclosure },
+            ExpressionPosition::InstantiationOperand { enclosed },
             mode,
             TailOwner::ParentOperation,
         )

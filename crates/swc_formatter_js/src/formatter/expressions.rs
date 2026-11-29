@@ -83,7 +83,7 @@ pub(super) enum ExpressionPosition {
     TypeAssertionOperand,
     NonNullOperand,
     InstantiationOperand {
-        binary_enclosure: bool,
+        enclosed: bool,
     },
     Superclass,
     SpreadArgument,

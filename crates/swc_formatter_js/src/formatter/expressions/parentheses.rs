@@ -2663,7 +2663,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         };
         let trailing = Span::new(child_span.end, span.end - 1);
-        if matches!(context.position, ExpressionPosition::NonNullOperand) {
+        let child_data = self.ast.expr_data(child);
+        let instantiation_pair = matches!(child_data, ExprData::TsInstantiationExpression(_))
+            && self.expression_is_parenthesized(child_data, context);
+        if instantiation_pair || matches!(context.position, ExpressionPosition::NonNullOperand) {
             let comments = self.source_comments_in_range(trailing);
             let breaks = comments
                 .iter()
@@ -2795,14 +2798,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if matches!(
             context.position,
-            ExpressionPosition::InstantiationOperand {
-                binary_enclosure: true
-            }
+            ExpressionPosition::InstantiationOperand { enclosed: true }
         ) && !self
             .source_comments_in_range(Span::new(span.start, child_span.start))
             .is_empty()
         {
-            // The binary grammar pair surrounds the type arguments as well. Keep
+            // The instantiation grammar pair surrounds the type arguments as well. Keep
             // the operand's own opening distinct so it still owns its leading comments.
             return SourceParenthesesChoice::Retained {
                 kind: RetainedParentheses::Operand,

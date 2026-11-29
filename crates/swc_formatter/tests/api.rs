@@ -722,6 +722,28 @@ fn operand_statement_boundaries() {
 fn instantiation_expression_parents() {
     let check = format_ts_as_needed;
 
+    let output = check("x = ((/* c */ fn)<X>)();");
+    assert_eq!(output, "x = ((/* c */ fn)<X>)()\n");
+
+    let output = check("new ((/* c */ Fn)<X>)();");
+    assert_eq!(output, "new ((/* c */ Fn)<X>)()\n");
+
+    let output = check("class A extends ((/* c */ B)<X>) {}");
+    assert_eq!(output, "class A extends ((/* c */ B)<X>) {}\n");
+
+    let ts = ParserOptions {
+        lang: Lang::Ts,
+        comments: CommentMode::Flat,
+        preserve_parens: true,
+        ..ParserOptions::default()
+    };
+    let narrow = FormatOptions {
+        line_width: 20,
+        ..FormatOptions::prettier()
+    };
+    let output = format_checked("const z = (fn<T> // c\n)();", ts, narrow);
+    assert_eq!(output, "const z = (\n  fn<T> // c\n)();\n");
+
     let output = check("// @ts-expect-error\nconst result = (foo<number>)();");
     assert_eq!(
         output,
