@@ -429,7 +429,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok((left_mode, boundary))
     }
 
-    pub(super) fn variable_initializer_mode(
+    pub(super) fn untyped_initializer_mode(
         &self,
         declarator: VariableDeclarator,
         value: Expr,
@@ -440,9 +440,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || self.source_content_mode(declarator.span(ast)) == ContentMode::Formatted
         {
             return Some(item_mode);
-        }
-        if declarator.type_annotation(ast).is_some() || declarator.definite(ast) {
-            return None;
         }
         let left = declarator.id(ast).span(ast);
         let equals = self.initializer_gap(Span::new(left.end, value.span(ast).start))?;

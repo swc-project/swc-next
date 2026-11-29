@@ -6,7 +6,7 @@ use swc_next_ecma_ast::{
     ArrowFunctionBodyData, AssignmentOperator, Ast, BinaryOperator, BindingPatternData, ClassBody,
     DeclData, Expr, ExprData, FunctionBody, GetSpan, JsxElement, JsxFragment, StmtData, TsType,
     TsTypeAssertion, TsTypeParameterDeclaration, TsTypeParameterInstantiation, UnaryOperator,
-    Visit, VisitWith,
+    VariableDeclaration, Visit, VisitWith,
 };
 
 use super::super::{ExpressionOrType, StatementItem};
@@ -66,47 +66,60 @@ fn following_type_parameter(
             expression_lookahead(formatter, node.expression(ast), mode)
         }
         StmtData::Declaration(decl) => match ast.decl_data(decl) {
-            DeclData::VariableDeclaration(decl) => {
-                let mut items = decl
-                    .declarators(ast)
-                    .iter()
-                    .map(|id| ast.get_node_in_sub_range(id))
-                    .peekable();
-                let mut previous = ListPredecessor::Opening(decl.span(ast).start);
-                while let Some(binding) = items.next() {
-                    if !matches!(
-                        ast.binding_pattern_data(binding.id(ast)),
-                        BindingPatternData::BindingIdentifier(_)
-                    ) {
-                        return Ends;
-                    }
-                    if let Some(init) = binding.init(ast) {
-                        let span = binding.span(ast);
-                        let mode = if mode == ContentMode::Verbatim || !formatter.has_suppression {
-                            Some(mode)
-                        } else {
-                            let item = formatter.list_item_mode(
-                                span,
-                                previous,
-                                items.peek().map(|item| item.span(ast)),
-                                span.end,
-                            );
-                            formatter.variable_initializer_mode(binding, init, item)
-                        };
-                        let result = expression_lookahead(formatter, init, mode);
-                        if result != Continues {
-                            return result;
-                        }
-                    }
-                    previous = ListPredecessor::Item(binding.span(ast));
-                }
-                Continues
-            }
+            DeclData::VariableDeclaration(decl) => variable_lookahead(formatter, decl, mode),
             DeclData::TsTypeAliasDeclaration(_) => Continues,
             _ => Ends,
         },
         _ => Ends,
     }
+}
+
+fn variable_lookahead(
+    formatter: &Formatter<'_, '_>,
+    decl: VariableDeclaration,
+    mode: ContentMode,
+) -> TypeParameterLookahead {
+    use TypeParameterLookahead::*;
+    let ast = formatter.ast;
+    let mut items = decl
+        .declarators(ast)
+        .iter()
+        .map(|id| ast.get_node_in_sub_range(id))
+        .peekable();
+    let mut previous = ListPredecessor::Opening(decl.span(ast).start);
+    while let Some(binding) = items.next() {
+        // A speculative type parameter accepts a constraint or a default after
+        // its name. The annotation colon and definite marker end that grammar.
+        if binding.type_annotation(ast).is_some()
+            || binding.definite(ast)
+            || !matches!(
+                ast.binding_pattern_data(binding.id(ast)),
+                BindingPatternData::BindingIdentifier(_)
+            )
+        {
+            return Ends;
+        }
+        if let Some(init) = binding.init(ast) {
+            let span = binding.span(ast);
+            let mode = if mode == ContentMode::Verbatim || !formatter.has_suppression {
+                Some(mode)
+            } else {
+                let item = formatter.list_item_mode(
+                    span,
+                    previous,
+                    items.peek().map(|item| item.span(ast)),
+                    span.end,
+                );
+                formatter.untyped_initializer_mode(binding, init, item)
+            };
+            let result = expression_lookahead(formatter, init, mode);
+            if result != Continues {
+                return result;
+            }
+        }
+        previous = ListPredecessor::Item(binding.span(ast));
+    }
+    Continues
 }
 
 /// A simple name or default can extend the parameter list. A second

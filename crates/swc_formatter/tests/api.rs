@@ -767,6 +767,17 @@ fn shift_statement_boundaries() {
     assert!(output.contains("typeof (read<string>)"));
 
     let output = check(
+        "const low = value << count;\nconst high: unknown = /* prettier-ignore */ typeof (read<string>);",
+    );
+    assert!(output.contains("value << count\n"));
+    assert!(output.contains("typeof (read<string>)"));
+
+    let output = check(
+        "const low = value << count;\nlet high!: Value;\nconst end = /* prettier-ignore */ typeof (read<string>);",
+    );
+    assert!(output.contains("high!: Value\n"));
+
+    let output = check(
         "const low = value << count;\nconst high = /* prettier-ignore */ typeof (read<string>);",
     );
     assert!(output.contains("value << count;\n"));
