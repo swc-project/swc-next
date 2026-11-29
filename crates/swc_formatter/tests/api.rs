@@ -931,6 +931,32 @@ fn empty_call_diagnostic_coverage() {
 }
 
 #[test]
+fn ignored_operand_optimizer_comments() {
+    let check = format_ts_as_needed;
+
+    let output = check(
+        "import alias = require;\n((class {}) /* @__PURE__ */) // prettier-ignore\n + value;",
+    );
+    assert_eq!(
+        output,
+        "import alias = require;\n((class {}) /* @__PURE__ */) // prettier-ignore\n  + value\n"
+    );
+
+    let output =
+        check("type T = abstract;\n((function () {}) /* #__PURE__ */) // prettier-ignore\n<Kind>;");
+    assert_eq!(
+        output,
+        "type T = abstract\n((function () {}) /* #__PURE__ */) // prettier-ignore\n<Kind>\n"
+    );
+
+    let output = check("const v = (fn /* @__PURE__ */) // prettier-ignore\n<Kind>;");
+    assert_eq!(
+        output,
+        "const v = fn /* @__PURE__ */ // prettier-ignore\n<Kind>\n"
+    );
+}
+
+#[test]
 fn restricted_operand_comments() {
     let check = format_ts_as_needed;
 
