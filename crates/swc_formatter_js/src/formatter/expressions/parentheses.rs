@@ -6264,6 +6264,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // The source tail precedes the grammar closer, including at a type suffix.
             return Some(boundary);
         }
+        if matches!(
+            context.position,
+            ExpressionPosition::CallCallee { .. } | ExpressionPosition::TemplateTag
+        ) && matches!(
+            content.data,
+            ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_)
+        ) && let Some(tail) = removed.tail
+            && self
+                .source_comments_in_range(tail.span)
+                .iter()
+                .any(|comment| comment.kind == CommentKind::Line)
+            && self.expression_is_parenthesized(content.data, context)
+        {
+            // The receiver's grammar closer keeps this line comment on the binary
+            // operand. Moving it into the call or tag gap also changes the next pass.
+            return Some(boundary);
+        }
         let breakable = match content.data {
             ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_) => {
                 Self::binary_grammar_pair_owns_indent(context.position)

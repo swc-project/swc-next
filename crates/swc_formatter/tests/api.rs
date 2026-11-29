@@ -957,6 +957,20 @@ fn ignored_operand_optimizer_comments() {
 }
 
 #[test]
+fn binary_receiver_line_comments() {
+    let check = format_ts_as_needed;
+
+    let output = check("send((a < b), c > (value + n // note\n)());");
+    assert!(output.contains("value + n // note\n    )()"));
+
+    let output = check("send((a < b), c > (value + n // note\n)`q`);");
+    assert!(output.contains("value + n // note\n    )`q`"));
+
+    let output = check("const x = (a + b) // outside\n ();");
+    assert_eq!(output, "const x = (a + b) // outside\n()\n");
+}
+
+#[test]
 fn restricted_operand_comments() {
     let check = format_ts_as_needed;
 
