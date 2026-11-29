@@ -48,16 +48,6 @@
         "prettierFormatter": "call(`a\tb`, foo, bar);\n"
       }
     ],
-    "js/jsx/surviving-tabs/fold-boundaries/input.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcFormatter": "const x = (\n  <Box>\tfirst\n    middle\tvalue\n    last\t</Box>\n);\n",
-        "prettierFormatter": "const x = (\n  <Box>\tfirst\n    middle\tvalue last\t</Box>\n);\n"
-      }
-    ],
     "ts/type-tuple/conditional-check-union-tabs/input.ts": [
       {
         "options": {
@@ -24281,185 +24271,14 @@
         "prettierNative": "const view = (\n  <Box\n    {\n      /* prettier-ignore */ /** @type {{ first: number }} */ ...( { first:1 } )\n    }\n  />\n);\n"
       }
     ],
-    "js/jsx/opaque-edges/crlf.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  <b>a</b> bbb\tccc\n</div>;\n",
-        "prettierNative": "<div>\n  <b>a</b> bbb ccc\n</div>;\n"
-      }
-    ],
-    "js/jsx/opaque-edges/leading-space-and-tab.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div> \ttext</div>;\n",
-        "prettierNative": "<div> text</div>;\n"
-      }
-    ],
-    "js/jsx/opaque-edges/leading-space.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div> bbb\tccc</div>;\n",
-        "prettierNative": "<div> bbb ccc</div>;\n"
-      }
-    ],
-    "js/jsx/opaque-edges/same-line-tab.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  <b>a</b> bbb\tccc next\n</div>;\n",
-        "prettierNative": "<div>\n  <b>a</b> bbb ccc next\n</div>;\n"
-      }
-    ],
-    "js/jsx/opaque-edges/space-after-text.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  bbb\tccc <b>a</b>\n</div>;\n",
-        "prettierNative": "<div>\n  bbb ccc <b>a</b>\n</div>;\n"
-      }
-    ],
-    "js/jsx/opaque-edges/space-before-line.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  <b>a</b> bbb\tccc\n</div>;\n",
-        "prettierNative": "<div>\n  <b>a</b> bbb ccc\n</div>;\n"
-      }
-    ],
-    "js/jsx/opaque-edges/space-literal-before-space-tab.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  {\" \"} \t<b />\n</div>;\n",
-        "prettierNative": "<div>\n  {\" \"}\n  <b />\n</div>;\n"
-      }
-    ],
-    "js/jsx/opaque-edges/space-literal-before-tab.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  {\" \"}\tb<b>a</b>\n</div>;\n",
-        "prettierNative": "<div>\n  {\" \"}\n  b<b>a</b>\n</div>;\n"
-      }
-    ],
-    "js/jsx/opaque-edges/space-literal-blank-line.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  text{\"  \"}<b>{y}</b>\n</div>;\n",
-        "prettierNative": "<div>\n  text{\"  \"}\n  <b>{y}</b>\n</div>;\n"
-      }
-    ],
     "js/jsx/opaque-edges/two-spaces.jsx": [
       {
         "options": {
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "<div>\n  <b>a</b>{\"  \"}\n  bbb\tccc\n</div>;\n",
+        "swcPlugin": "<div>\n  <b>a</b>\n  {\"  \"}bbb ccc\n</div>;\n",
         "prettierNative": "<div>\n  <b>a</b>\n  {\"  \"}\n  bbb ccc\n</div>;\n"
-      }
-    ],
-    "js/jsx/significant-spaces/adjacent-leading/input.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = (\n  <div>\n    {\"  \"}\n    {v}\n  </div>\n);\n",
-        "prettierNative": "const x = <div> {v}</div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 12,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = (\n  <div>\n    {\"  \"}\n    {v}\n  </div>\n);\n",
-        "prettierNative": "const x = (\n  <div>\n    {\" \"}\n    {v}\n  </div>\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 12,
-          "indentStyle": "space",
-          "quoteStyle": "single"
-        },
-        "swcPlugin": "const x = (\n  <div>\n    {'  '}\n    {v}\n  </div>\n);\n",
-        "prettierNative": "const x = (\n  <div>\n    {' '}\n    {v}\n  </div>\n);\n"
-      }
-    ],
-    "js/jsx/significant-spaces/adjacent-lone/input.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = <div>{\"  \"}</div>;\n",
-        "prettierNative": "const x = <div> </div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 12,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = (\n  <div>\n    {\"  \"}\n  </div>\n);\n",
-        "prettierNative": "const x = (\n  <div>\n    {\" \"}\n  </div>\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 12,
-          "indentStyle": "space",
-          "quoteStyle": "single"
-        },
-        "swcPlugin": "const x = (\n  <div>\n    {'  '}\n  </div>\n);\n",
-        "prettierNative": "const x = (\n  <div>\n    {' '}\n  </div>\n);\n"
-      }
-    ],
-    "js/jsx/significant-spaces/adjacent-trailing/input.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = <div>{v}{\"  \"}</div>;\n",
-        "prettierNative": "const x = <div>{v} </div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 12,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = (\n  <div>\n    {v}{\"  \"}\n  </div>\n);\n",
-        "prettierNative": "const x = (\n  <div>\n    {v}{\" \"}\n  </div>\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 12,
-          "indentStyle": "space",
-          "quoteStyle": "single"
-        },
-        "swcPlugin": "const x = (\n  <div>\n    {v}{'  '}\n  </div>\n);\n",
-        "prettierNative": "const x = (\n  <div>\n    {v}{' '}\n  </div>\n);\n"
       }
     ],
     "js/jsx/significant-spaces/diagnostic-leading/input.jsx": [
@@ -24566,64 +24385,11 @@
     "js/jsx/significant-spaces/expression-reflow/space-before-text-line.jsx": [
       {
         "options": {
-          "lineWidth": 12,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = (\n  <A>\n    alpha{\"  \"}\n     beta\n  </A>\n);\n",
-        "prettierNative": "const x = (\n  <A>\n    alpha{\" \"}\n     beta\n  </A>\n);\n"
-      },
-      {
-        "options": {
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "const x = (\n  <A>\n    alpha{\"  \"}\n     beta\n  </A>\n);\n",
+        "swcPlugin": "const x = (\n  <A>\n    alpha{\" \"}\n     beta\n  </A>\n);\n",
         "prettierNative": "const x = <A>alpha  beta</A>;\n"
-      }
-    ],
-    "js/jsx/significant-spaces/internal-text/input.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = <div>alpha{\"  \"}beta</div>;\n",
-        "prettierNative": "const x = <div>alpha beta</div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 12,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = (\n  <div>\n    alpha{\"  \"}\n    beta\n  </div>\n);\n",
-        "prettierNative": "const x = (\n  <div>\n    alpha\n    beta\n  </div>\n);\n"
-      }
-    ],
-    "js/jsx/significant-spaces/raw/input.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = <div>{\"   \"}</div>;\n",
-        "prettierNative": "const x = <div> </div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 12,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = (\n  <div>\n    {\"   \"}\n  </div>\n);\n",
-        "prettierNative": "const x = (\n  <div>\n    {\" \"}\n  </div>\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 12,
-          "indentStyle": "space",
-          "quoteStyle": "single"
-        },
-        "swcPlugin": "const x = (\n  <div>\n    {'   '}\n  </div>\n);\n",
-        "prettierNative": "const x = (\n  <div>\n    {' '}\n  </div>\n);\n"
       }
     ],
     "js/jsx/significant-spaces/retained-text-line.jsx": [
@@ -24634,33 +24400,6 @@
         },
         "swcPlugin": "const x = (\n  <div>\n    alpha  beta \n    gamma fourth words\n  </div>\n);\n",
         "prettierNative": "const x = <div>alpha  beta  gamma fourth words</div>;\n"
-      }
-    ],
-    "js/jsx/significant-spaces/text-expression/input.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = (\n  <div>\n    gamma{\"  \"}\n    <i />\n  </div>\n);\n",
-        "prettierNative": "const x = (\n  <div>\n    gamma <i />\n  </div>\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 12,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = (\n  <div>\n    gamma{\"  \"}\n    <i />\n  </div>\n);\n",
-        "prettierNative": "const x = (\n  <div>\n    gamma{\" \"}\n    <i />\n  </div>\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 12,
-          "indentStyle": "space",
-          "quoteStyle": "single"
-        },
-        "swcPlugin": "const x = (\n  <div>\n    gamma{'  '}\n    <i />\n  </div>\n);\n",
-        "prettierNative": "const x = (\n  <div>\n    gamma{' '}\n    <i />\n  </div>\n);\n"
       }
     ],
     "js/jsx/source-boundaries/closing-child.jsx": [
@@ -25113,59 +24852,13 @@
         "prettierNative": "// @ts-ignore\nconst value0 = <MissingPanel> hello world café &amp; {coveredText} tail words </MissingPanel>;\n\n// @ts-ignore\nconst value1 = <MissingPanel>  café &amp; {coveredLiteral}​</MissingPanel>;\n\n// @ts-ignore\nconst value2 = <MissingPanel>  café &amp; {uncoveredLiteral}​</MissingPanel>;\n"
       }
     ],
-    "js/jsx/surviving-tabs/fold-boundaries/input.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = (\n  <Box>\tfirst\n    middle\tvalue last\t</Box>\n);\n",
-        "prettierNative": "const x = (\n  <Box>\n    {\" \"}\n    first middle\n    value last{\" \"}\n  </Box>\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = <Box>\tfirst middle\tvalue last\t</Box>;\n",
-        "prettierNative": "const x = <Box> first middle value last </Box>;\n"
-      }
-    ],
-    "js/jsx/surviving-tabs/source-tabs/input.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = (\n  <Box>\talpha\t\t beta\n    gamma\t</Box>\n);\n",
-        "prettierNative": "const x = (\n  <Box>\n    {\" \"}\n    alpha beta\n    gamma{\" \"}\n  </Box>\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = <Box>\talpha\t\t beta gamma\t</Box>;\n",
-        "prettierNative": "const x = <Box> alpha beta gamma </Box>;\n"
-      }
-    ],
-    "js/jsx/surviving-tabs/tab-only/input.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = <Box>\t</Box>;\n",
-        "prettierNative": "const x = <Box> </Box>;\n"
-      }
-    ],
     "js/jsx/text.jsx": [
       {
         "options": {
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "const a1 = (\n  <div>\n    alpha <b>beta</b> gamma{\"  \"}<i>delta</i> &amp; &nbsp; &lt; a\\b\n  </div>\n);\nconst a2 = (\n  <div>\n    {\" \"}\n    first second third <b> nested </b> last line{\" \"}\n  </div>\n);\nconst a3 = (\n  <div>\talpha\t beta \n     gamma​\n     delta\t </div>\n);\nconst a4 = (\n  <div>\n     alpha\n  </div>\n);\nconst a5 = <div> alpha beta </div>;\nconst a6 = (\n  <div first=\"one\" second=\"two\">\n    {\"   \"}\n    <b />{\"   \"}tail{\"   \"}\n  </div>\n);\nconst a7 = <Box>{\"  \"}</Box>;\nconst a8 = <Box>foo bar</Box>;\nconst a9 = (\n  <Box>\n    {\"\"}{\"   \"}\n    <b />{\"   \"}\n  </Box>\n);\nconst a10 = <Box> </Box>;\nconst a11 = <Box> </Box>;\nconst a12 = <Box>{/* value */ \" \"}</Box>;\nconst a13 = (\n  <Box>\n    {\"  \"}\n    {\"\"}\n    {\"x\"}\n  </Box>\n);\n\nconst a14 = (\n  <Box>\n    <A />\n\n    <B />\n  </Box>\n);\nconst a15 = (\n  <Box>\n    <A />\n    <B />\n    tail\n  </Box>\n);\nconst a16 = (\n  <Box>\n    <A />\n     \n    <B />\n  </Box>\n);\nconst a17 = (\n  <Box>\n    {/* prettier-ignore */}\n    <A   odd = {value+  other}/>\n\n    <B />\n  </Box>\n);\nconst a18 = (\n  <Box>\n    <A />\n    <B />\n\n    <C />\n  </Box>\n);\n\nconst ascii_spacing = <Box>\talpha\t\t beta gamma\t</Box>;\nconst punctuation = (\n  <Box>\n    <i>first</i>-<i>second</i>\n    {hour}:{minute}\n  </Box>\n);\nconst guarded_text = (\n  <Box>\n    {/* prettier-ignore */}\n    <Line value={value+  other}> before\t\t after </Line>\n    {/* text */ \" \"}\n  </Box>\n);\n",
+        "swcPlugin": "const a1 = (\n  <div>\n    alpha <b>beta</b> gamma <i>delta</i> &amp; &nbsp; &lt; a\\b\n  </div>\n);\nconst a2 = (\n  <div>\n    {\" \"}\n    first second third <b> nested </b> last line{\" \"}\n  </div>\n);\nconst a3 = (\n  <div>\n    {\" \"}\n    alpha beta \n     gamma​\n     delta{\" \"}\n  </div>\n);\nconst a4 = (\n  <div>\n     alpha\n  </div>\n);\nconst a5 = <div> alpha beta </div>;\nconst a6 = (\n  <div first=\"one\" second=\"two\">\n    {\" \"}\n    <b /> tail{\" \"}\n  </div>\n);\nconst a7 = <Box> </Box>;\nconst a8 = <Box>foo bar</Box>;\nconst a9 = (\n  <Box>\n    {\"\"} <b />{\" \"}\n  </Box>\n);\nconst a10 = <Box> </Box>;\nconst a11 = <Box> </Box>;\nconst a12 = <Box>{/* value */ \" \"}</Box>;\nconst a13 = (\n  <Box>\n    {\"  \"}\n    {\"\"}\n    {\"x\"}\n  </Box>\n);\n\nconst a14 = (\n  <Box>\n    <A />\n\n    <B />\n  </Box>\n);\nconst a15 = (\n  <Box>\n    <A />\n    <B />\n    tail\n  </Box>\n);\nconst a16 = (\n  <Box>\n    <A />\n     \n    <B />\n  </Box>\n);\nconst a17 = (\n  <Box>\n    {/* prettier-ignore */}\n    <A   odd = {value+  other}/>\n\n    <B />\n  </Box>\n);\nconst a18 = (\n  <Box>\n    <A />\n    <B />\n\n    <C />\n  </Box>\n);\n\nconst ascii_spacing = <Box> alpha beta gamma </Box>;\nconst punctuation = (\n  <Box>\n    <i>first</i>-<i>second</i>\n    {hour}:{minute}\n  </Box>\n);\nconst guarded_text = (\n  <Box>\n    {/* prettier-ignore */}\n    <Line value={value+  other}> before\t\t after </Line>\n    {/* text */ \" \"}\n  </Box>\n);\n",
         "prettierNative": "const a1 = (\n  <div>\n    alpha <b>beta</b> gamma <i>delta</i> &amp; &nbsp; &lt; a\\b\n  </div>\n);\nconst a2 = (\n  <div>\n    {\" \"}\n    first second third <b> nested </b> last line{\" \"}\n  </div>\n);\nconst a3 = <div> alpha beta   gamma​  delta </div>;\nconst a4 = <div> alpha</div>;\nconst a5 = <div> alpha beta </div>;\nconst a6 = (\n  <div first=\"one\" second=\"two\">\n    {\" \"}\n    <b /> tail{\" \"}\n  </div>\n);\nconst a7 = <Box> </Box>;\nconst a8 = <Box>foo bar</Box>;\nconst a9 = (\n  <Box>\n    {\"\"} <b />{\" \"}\n  </Box>\n);\nconst a10 = <Box> </Box>;\nconst a11 = <Box> </Box>;\nconst a12 = <Box>{/* value */ \" \"}</Box>;\nconst a13 = (\n  <Box>\n    {\"  \"}\n    {\"\"}\n    {\"x\"}\n  </Box>\n);\n\nconst a14 = (\n  <Box>\n    <A />\n\n    <B />\n  </Box>\n);\nconst a15 = (\n  <Box>\n    <A />\n    <B />\n    tail\n  </Box>\n);\nconst a16 = (\n  <Box>\n    <A />\n     \n    <B />\n  </Box>\n);\nconst a17 = (\n  <Box>\n    {/* prettier-ignore */}\n    <A   odd = {value+  other}/>\n\n    <B />\n  </Box>\n);\nconst a18 = (\n  <Box>\n    <A />\n    <B />\n\n    <C />\n  </Box>\n);\n\nconst ascii_spacing = <Box> alpha beta gamma </Box>;\nconst punctuation = (\n  <Box>\n    <i>first</i>-<i>second</i>\n    {hour}:{minute}\n  </Box>\n);\nconst guarded_text = (\n  <Box>\n    {/* prettier-ignore */}\n    <Line value={value+  other}> before\t\t after </Line>\n    {/* text */ \" \"}\n  </Box>\n);\n"
       },
       {
@@ -25173,7 +24866,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "const a1 = (\n  <div>\n    alpha{\" \"}\n    <b>beta</b>{\" \"}\n    gamma{\"  \"}\n    <i>delta</i>{\" \"}\n    &amp; &nbsp;\n    &lt; a\\b\n  </div>\n);\nconst a2 = (\n  <div>\n    {\" \"}\n    first second\n    third{\" \"}\n    <b> nested </b>{\" \"}\n    last line{\" \"}\n  </div>\n);\nconst a3 = (\n  <div>\talpha\t beta \n     gamma​\n     delta\t </div>\n);\nconst a4 = (\n  <div>\n     alpha\n  </div>\n);\nconst a5 = (\n  <div>\n    {\" \"}\n    alpha beta{\" \"}\n  </div>\n);\nconst a6 = (\n  <div\n    first=\"one\"\n    second=\"two\"\n  >\n    {\"   \"}\n    <b />{\"   \"}tail{\"   \"}\n  </div>\n);\nconst a7 = (\n  <Box>{\"  \"}</Box>\n);\nconst a8 = (\n  <Box>foo bar</Box>\n);\nconst a9 = (\n  <Box>\n    {\"\"}{\"   \"}\n    <b />{\"   \"}\n  </Box>\n);\nconst a10 = (\n  <Box> </Box>\n);\nconst a11 = (\n  <Box> </Box>\n);\nconst a12 = (\n  <Box>\n    {\n      /* value */ \" \"\n    }\n  </Box>\n);\nconst a13 = (\n  <Box>\n    {\"  \"}\n    {\"\"}\n    {\"x\"}\n  </Box>\n);\n\nconst a14 = (\n  <Box>\n    <A />\n\n    <B />\n  </Box>\n);\nconst a15 = (\n  <Box>\n    <A />\n    <B />\n    tail\n  </Box>\n);\nconst a16 = (\n  <Box>\n    <A />\n     \n    <B />\n  </Box>\n);\nconst a17 = (\n  <Box>\n    {/* prettier-ignore */}\n    <A   odd = {value+  other}/>\n\n    <B />\n  </Box>\n);\nconst a18 = (\n  <Box>\n    <A />\n    <B />\n\n    <C />\n  </Box>\n);\n\nconst ascii_spacing =\n  (\n    <Box>\talpha\t\t beta\n      gamma\t</Box>\n  );\nconst punctuation =\n  (\n    <Box>\n      <i>first</i>-\n      <i>second</i>\n      {hour}:\n      {minute}\n    </Box>\n  );\nconst guarded_text =\n  (\n    <Box>\n      {/* prettier-ignore */}\n      <Line value={value+  other}> before\t\t after </Line>\n      {\n        /* text */ \" \"\n      }\n    </Box>\n  );\n",
+        "swcPlugin": "const a1 = (\n  <div>\n    alpha{\" \"}\n    <b>beta</b>{\" \"}\n    gamma{\" \"}\n    <i>delta</i>{\" \"}\n    &amp; &nbsp;\n    &lt; a\\b\n  </div>\n);\nconst a2 = (\n  <div>\n    {\" \"}\n    first second\n    third{\" \"}\n    <b> nested </b>{\" \"}\n    last line{\" \"}\n  </div>\n);\nconst a3 = (\n  <div>\n    {\" \"}\n    alpha beta \n     gamma​\n     delta{\" \"}\n  </div>\n);\nconst a4 = (\n  <div>\n     alpha\n  </div>\n);\nconst a5 = (\n  <div>\n    {\" \"}\n    alpha beta{\" \"}\n  </div>\n);\nconst a6 = (\n  <div\n    first=\"one\"\n    second=\"two\"\n  >\n    {\" \"}\n    <b /> tail{\" \"}\n  </div>\n);\nconst a7 = (\n  <Box> </Box>\n);\nconst a8 = (\n  <Box>foo bar</Box>\n);\nconst a9 = (\n  <Box>\n    {\"\"} <b />{\" \"}\n  </Box>\n);\nconst a10 = (\n  <Box> </Box>\n);\nconst a11 = (\n  <Box> </Box>\n);\nconst a12 = (\n  <Box>\n    {\n      /* value */ \" \"\n    }\n  </Box>\n);\nconst a13 = (\n  <Box>\n    {\"  \"}\n    {\"\"}\n    {\"x\"}\n  </Box>\n);\n\nconst a14 = (\n  <Box>\n    <A />\n\n    <B />\n  </Box>\n);\nconst a15 = (\n  <Box>\n    <A />\n    <B />\n    tail\n  </Box>\n);\nconst a16 = (\n  <Box>\n    <A />\n     \n    <B />\n  </Box>\n);\nconst a17 = (\n  <Box>\n    {/* prettier-ignore */}\n    <A   odd = {value+  other}/>\n\n    <B />\n  </Box>\n);\nconst a18 = (\n  <Box>\n    <A />\n    <B />\n\n    <C />\n  </Box>\n);\n\nconst ascii_spacing =\n  (\n    <Box>\n      {\" \"}\n      alpha beta\n      gamma{\" \"}\n    </Box>\n  );\nconst punctuation =\n  (\n    <Box>\n      <i>first</i>-\n      <i>second</i>\n      {hour}:\n      {minute}\n    </Box>\n  );\nconst guarded_text =\n  (\n    <Box>\n      {/* prettier-ignore */}\n      <Line value={value+  other}> before\t\t after </Line>\n      {\n        /* text */ \" \"\n      }\n    </Box>\n  );\n",
         "prettierNative": "const a1 = (\n  <div>\n    alpha{\" \"}\n    <b>beta</b>{\" \"}\n    gamma{\" \"}\n    <i>delta</i>{\" \"}\n    &amp; &nbsp;\n    &lt; a\\b\n  </div>\n);\nconst a2 = (\n  <div>\n    {\" \"}\n    first second\n    third{\" \"}\n    <b>\n      {\" \"}\n      nested{\" \"}\n    </b>{\" \"}\n    last line{\" \"}\n  </div>\n);\nconst a3 = (\n  <div>\n    {\" \"}\n    alpha beta \n     gamma​\n     delta{\" \"}\n  </div>\n);\nconst a4 = (\n  <div> alpha</div>\n);\nconst a5 = (\n  <div>\n    {\" \"}\n    alpha beta{\" \"}\n  </div>\n);\nconst a6 = (\n  <div\n    first=\"one\"\n    second=\"two\"\n  >\n    {\" \"}\n    <b /> tail{\" \"}\n  </div>\n);\nconst a7 = (\n  <Box> </Box>\n);\nconst a8 = (\n  <Box>foo bar</Box>\n);\nconst a9 = (\n  <Box>\n    {\"\"} <b />{\" \"}\n  </Box>\n);\nconst a10 = (\n  <Box> </Box>\n);\nconst a11 = (\n  <Box> </Box>\n);\nconst a12 = (\n  <Box>\n    {\n      /* value */ \" \"\n    }\n  </Box>\n);\nconst a13 = (\n  <Box>\n    {\"  \"}\n    {\"\"}\n    {\"x\"}\n  </Box>\n);\n\nconst a14 = (\n  <Box>\n    <A />\n\n    <B />\n  </Box>\n);\nconst a15 = (\n  <Box>\n    <A />\n    <B />\n    tail\n  </Box>\n);\nconst a16 = (\n  <Box>\n    <A />\n     \n    <B />\n  </Box>\n);\nconst a17 = (\n  <Box>\n    {/* prettier-ignore */}\n    <A   odd = {value+  other}/>\n\n    <B />\n  </Box>\n);\nconst a18 = (\n  <Box>\n    <A />\n    <B />\n\n    <C />\n  </Box>\n);\n\nconst ascii_spacing =\n  (\n    <Box>\n      {\" \"}\n      alpha beta\n      gamma{\" \"}\n    </Box>\n  );\nconst punctuation =\n  (\n    <Box>\n      <i>first</i>-\n      <i>second</i>\n      {hour}:\n      {minute}\n    </Box>\n  );\nconst guarded_text =\n  (\n    <Box>\n      {/* prettier-ignore */}\n      <Line value={value+  other}> before\t\t after </Line>\n      {\n        /* text */ \" \"\n      }\n    </Box>\n  );\n"
       }
     ],
@@ -33546,132 +33239,6 @@
         "prettierNative": "function g() {\n  return (\n    x > 0 && <span>y</span> // c\n  )\n}\n"
       }
     ],
-    "jsx/opaque-run-review/blank-element.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  <b />{\"  \"}\n  {b}\n</div>;\n",
-        "prettierNative": "<div>\n  <b />\n\n  {\"  \"}\n  {b}\n</div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  <b />{\"  \"}\n  {b}\n</div>;\n",
-        "prettierNative": "<div>\n  <b />\n\n  {\"  \"}\n  {b}\n</div>;\n"
-      }
-    ],
-    "jsx/opaque-run-review/blank.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  {a}{\"  \"}\n  {b}\n</div>;\n",
-        "prettierNative": "<div>\n  {a}\n\n  {\"  \"}\n  {b}\n</div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  {a}{\"  \"}\n  {b}\n</div>;\n",
-        "prettierNative": "<div>\n  {a}\n\n  {\"  \"}\n  {b}\n</div>;\n"
-      }
-    ],
-    "jsx/opaque-run-review/fill.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const a2 = (\n  <div>\n    gamma{\"  \"}\n    <i>delta</i>{\" \"}\n    &amp;\n  </div>\n);\n",
-        "prettierNative": "const a2 = (\n  <div>\n    gamma{\"  \"}\n    <i>\n      delta\n    </i>{\" \"}\n    &amp;\n  </div>\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const a2 = (\n  <div>\n    gamma{\"  \"}<i>delta</i> &amp;\n  </div>\n);\n",
-        "prettierNative": "const a2 = (\n  <div>\n    gamma{\"  \"}\n    <i>delta</i> &amp;\n  </div>\n);\n"
-      }
-    ],
-    "jsx/opaque-run-review/leading-single.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  {x} text\tb{y}\n</div>;\n",
-        "prettierNative": "<div>\n  {x} text b{y}\n</div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  {x} text\tb{y}\n</div>;\n",
-        "prettierNative": "<div>\n  {x} text b{y}\n</div>;\n"
-      }
-    ],
-    "jsx/opaque-run-review/leading-wrap.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  {\n    veryLongExpressionName\n  }{\" \"}\n  text\tb{x}\n</div>;\n",
-        "prettierNative": "<div>\n  {\n    veryLongExpressionName\n  }{\" \"}\n  text b{x}\n</div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  {veryLongExpressionName} text\tb{x}\n</div>;\n",
-        "prettierNative": "<div>\n  {veryLongExpressionName} text b{x}\n</div>;\n"
-      }
-    ],
-    "jsx/opaque-run-review/leading.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  {\"  \"}text\tb{x}\n</div>;\n",
-        "prettierNative": "<div>\n  {\" \"}\n  text b{x}\n</div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>{\"  \"}text\tb{x}</div>;\n",
-        "prettierNative": "<div> text b{x}</div>;\n"
-      }
-    ],
-    "jsx/opaque-run-review/meaningful-prefix-tab.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  {x} \ttext\tb{y}\n</div>;\n",
-        "prettierNative": "<div>\n  {x} text b{y}\n</div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  {x} \ttext\tb{y}\n</div>;\n",
-        "prettierNative": "<div>\n  {x} text b{y}\n</div>;\n"
-      }
-    ],
     "jsx/opaque-run-review/tail-active.jsx": [
       {
         "options": {
@@ -33706,115 +33273,6 @@
         },
         "swcPlugin": "v = a ? (\n  <B />\n) // @ts-ignore\n\n: (h(x));\n",
         "prettierNative": "v = a ? (\n  <B /> // @ts-ignore\n) : (\n  h(x)\n);\n"
-      }
-    ],
-    "jsx/opaque-run-review/trailing-expression.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  bbb\tccc {x}\n</div>;\n",
-        "prettierNative": "<div>\n  bbb ccc {x}\n</div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>bbb\tccc {x}</div>;\n",
-        "prettierNative": "<div>bbb ccc {x}</div>;\n"
-      }
-    ],
-    "jsx/opaque-run-review/trailing.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  bbb\tccc <b>a</b>\n</div>;\n",
-        "prettierNative": "<div>\n  bbb ccc <b>a</b>\n</div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  bbb\tccc <b>a</b>\n</div>;\n",
-        "prettierNative": "<div>\n  bbb ccc <b>a</b>\n</div>;\n"
-      }
-    ],
-    "jsx/opaque-run-review/trimmed-prefix-crlf.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>text\tb</div>;\n",
-        "prettierNative": "<div>text b</div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>text\tb</div>;\n",
-        "prettierNative": "<div>text b</div>;\n"
-      }
-    ],
-    "jsx/opaque-run-review/trimmed-prefix-explicit.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div> text\tb</div>;\n",
-        "prettierNative": "<div> text b</div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div> text\tb</div>;\n",
-        "prettierNative": "<div> text b</div>;\n"
-      }
-    ],
-    "jsx/opaque-run-review/trimmed-prefix.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>text\tb</div>;\n",
-        "prettierNative": "<div>text b</div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>text\tb</div>;\n",
-        "prettierNative": "<div>text b</div>;\n"
-      }
-    ],
-    "jsx/whitespace-expression-values/adjacent.jsx": [
-      {
-        "options": {
-          "lineWidth": 12,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  {\"  \"}{\" \"}\n</div>;\n",
-        "prettierNative": "<div>\n  {\n    \"  \"\n  }{\" \"}\n</div>;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 12,
-          "indentStyle": "space",
-          "quoteStyle": "single"
-        },
-        "swcPlugin": "<div>\n  {'  '}{' '}\n</div>;\n",
-        "prettierNative": "<div>\n  {\n    '  '\n  }{' '}\n</div>;\n"
       }
     ],
     "jsx/whitespace-expression-values/numeric-references.jsx": [
@@ -45319,16 +44777,6 @@
         "prettierNative": "const view = (\n  <Box>\n    {items.map(x => <Cell />) /* prettier-ignore */!}\n  </Box>\n);\n"
       }
     ],
-    "ts/jsx/significant-spaces/between-expressions/input.tsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const x = (\n  <div>\n    {a}{\"  \"}\n    {b}\n  </div>\n);\n",
-        "prettierNative": "const x = (\n  <div>\n    {a} {b}\n  </div>\n);\n"
-      }
-    ],
     "ts/jsx/single-attribute-per-line/directives.tsx": [
       {
         "options": {
@@ -55852,6 +55300,46 @@
         },
         "swcPlugin": "</* c */ div />;\n",
         "prettierNative": "< /* c */ div />;\n"
+      }
+    ],
+    "tsx/jsx-opening-spacing/quoted-attribute-diagnostics/generic-pair.tsx": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function C<T>(props: { known?: string }): any;\n// @ts-ignore\n<C<MissingType>\n  extra=\"x\"\n></C>;\n",
+        "prettierNative": "declare function C<T>(props: { known?: string }): any;\n// @ts-ignore\n<C<MissingType> extra=\"x\"></C>;\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function C<T>(props: { known?: string }): any\n// @ts-ignore\n<C<MissingType>\n  extra=\"x\"\n></C>\n",
+        "prettierNative": "declare function C<T>(props: { known?: string }): any\n// @ts-ignore\n;<C<MissingType> extra=\"x\"></C>\n"
+      }
+    ],
+    "tsx/jsx-opening-spacing/quoted-attribute-diagnostics/self-closing.tsx": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function C(props: { known?: string }): any;\n// @ts-expect-error\n<C\n  extra=\"x\"\n/>;\n",
+        "prettierNative": "declare function C(props: { known?: string }): any;\n// @ts-expect-error\n<C extra=\"x\" />;\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function C(props: { known?: string }): any\n// @ts-expect-error\n<C\n  extra=\"x\"\n/>\n",
+        "prettierNative": "declare function C(props: { known?: string }): any\n// @ts-expect-error\n;<C extra=\"x\" />\n"
       }
     ]
   }

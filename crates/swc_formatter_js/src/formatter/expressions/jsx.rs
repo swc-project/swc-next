@@ -459,6 +459,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             );
             (arguments, prefix)
         });
+        let head_end = arguments
+            .as_ref()
+            .map_or(name_span.end, |(arguments, _)| arguments.span(ast).end);
         let attributes = node.attributes(ast);
         let greater_than = node.span(ast).end - 1;
         let closing = if !node.self_closing(ast) {
@@ -466,14 +469,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else if ast.source().as_bytes()[greater_than as usize - 1] == b'/' {
             greater_than - 1
         } else {
-            let start = attributes.last().map_or_else(
-                || {
-                    arguments
-                        .as_ref()
-                        .map_or(name_span.end, |(node, _)| node.span(ast).end)
-                },
-                |id| ast.get_node_in_sub_range(id).span(ast).end,
-            );
+            let start = attributes
+                .last()
+                .map_or(head_end, |id| ast.get_node_in_sub_range(id).span(ast).end);
             let gap = Span::new(start, greater_than);
             self.find_source_token(gap, "/")
                 .ok_or_else(|| self.unsupported("JSX self-closing slash", node))?
@@ -497,6 +495,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && first_attribute.is_some_and(|(attribute, _, string_has_lf)| {
                 let span = attribute.span(ast);
                 string_has_lf == Some(false)
+                    && !matches!(
+                        self.line_constraint(head_end, span.start),
+                        LineConstraint::NewLine(_)
+                    )
                     && self
                         .comments
                         .in_range(Span::new(node.span(ast).start, span.start))
@@ -528,13 +530,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_verbatim(name_span, writer)?;
             }
         }
-        let mut end = name_span.end;
         if let Some((arguments, ref prefix)) = arguments {
             let mode = prefix.right_mode;
             self.format_type_list_prefix(prefix, writer)?;
             self.format_type_arguments(arguments, mode, writer)?;
-            end = arguments.span(ast).end;
         }
+        let mut end = head_end;
         if attributes.is_empty() {
             let comments = self.comments.between(Span::new(end, closing))?;
             let boundary = self.prepare_comment_boundary(comments, end, closing);
