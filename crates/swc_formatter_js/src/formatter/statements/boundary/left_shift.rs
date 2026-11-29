@@ -133,7 +133,7 @@ fn expression_lookahead(
     let ast = formatter.ast;
     // A copied root copies all descendants. A formatted root can contain a
     // separately protected operand whose own source parentheses survive.
-    let nested_mode = mode.filter(|mode| {
+    let mut nested_mode = mode.filter(|mode| {
         *mode == ContentMode::Verbatim
             || formatter.source_content_mode(expr.span(ast)) == ContentMode::Formatted
     });
@@ -211,7 +211,17 @@ fn expression_lookahead(
             // An arrow's return expression can spell a function type's return type.
             ExprData::ArrowFunctionExpression(node) => {
                 match ast.arrow_function_body_data(node.body(ast)) {
-                    ArrowFunctionBodyData::Expr(body) => body,
+                    ArrowFunctionBodyData::Expr(body) => {
+                        if nested_mode.is_none() && mode == Some(ContentMode::Formatted) {
+                            mode = formatter.concise_arrow_body_mode(node);
+                            if mode == Some(ContentMode::Verbatim) {
+                                nested_mode = mode;
+                            }
+                            expr = body;
+                            continue;
+                        }
+                        body
+                    }
                     ArrowFunctionBodyData::FunctionBody(body)
                         if body.body(ast).is_empty() && body.directives(ast).is_empty() =>
                     {

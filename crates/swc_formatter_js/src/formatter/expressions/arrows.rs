@@ -415,6 +415,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }))
     }
 
+    /// The enclosing signature may protect the whole arrow or just its result.
+    pub(in crate::formatter) fn concise_arrow_body_mode(
+        &self,
+        arrow: ArrowFunctionExpression,
+    ) -> Option<ContentMode> {
+        match self.source_arrow(arrow).ok()? {
+            SourceArrow::Verbatim(_) => Some(ContentMode::Verbatim),
+            SourceArrow::Formatted(head) => Some(head.body_mode),
+        }
+    }
+
     pub(super) fn prepare_arrow_body(&self, body: ArrowFunctionBody) -> PreparedArrowBody {
         match self.ast.arrow_function_body_data(body) {
             ArrowFunctionBodyData::FunctionBody(body) => PreparedArrowBody::FunctionBody(body),
