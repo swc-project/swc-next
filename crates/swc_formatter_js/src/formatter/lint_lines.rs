@@ -301,6 +301,14 @@ impl Formatter<'_, '_> {
         self.source_directive_lines().line_at(offset)
     }
 
+    /// Only a marker in a list's opening gap can constrain that separator.
+    pub(super) fn lint_list_opening_constraint(&self, gap: Span) -> Option<LineConstraint> {
+        if !self.has_line_directive_in(gap) {
+            return None;
+        }
+        self.lint_opening_constraint(gap.start, gap.end)
+    }
+
     pub(super) fn lint_opening_constraint(&self, start: u32, first: u32) -> Option<LineConstraint> {
         if start == 0 || start > first || !self.lint_line_intersects(Span::new(start - 1, start)) {
             return None;

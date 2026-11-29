@@ -267,7 +267,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let opening = first
             .filter(|_| protect_runtime_items)
             .and_then(|argument| {
-                self.lint_opening_constraint(source.content.start, argument.span(self.ast).start)
+                self.lint_list_opening_constraint(Span::new(
+                    source.content.start,
+                    argument.span(self.ast).start,
+                ))
             })
             .unwrap_or_else(|| self.opening_line_constraint(source.content));
         let mut numeric_comments = source.numeric_comments.take();
