@@ -520,6 +520,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         None
     }
 
+    /// Copy a source span whose comments can already belong to an enclosing boundary.
+    pub(super) fn format_remaining_verbatim(
+        &mut self,
+        span: Span,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        self.format_verbatim_with_comments(span, self.source_comments_in_range(span), writer)
+    }
+
     /// Copy the selected syntax and trivia while leaving previously emitted comments with their owner.
     pub(super) fn format_verbatim_with_comments(
         &mut self,

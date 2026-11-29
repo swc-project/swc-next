@@ -3506,7 +3506,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.text("(");
             }
             let span = node.node.span(self.ast);
-            self.format_verbatim_with_comments(span, self.source_comments_in_range(span), writer)?;
+            self.format_remaining_verbatim(span, writer)?;
             let output = if parenthesize {
                 writer.text(")");
                 TypeOutput::closed()
@@ -3845,7 +3845,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<TypeOutput<'ast>, FormatError> {
         if node.source_owner == Some(node.node) {
             let span = node.node.span(self.ast);
-            self.format_verbatim_with_comments(span, self.source_comments_in_range(span), writer)?;
+            self.format_remaining_verbatim(span, writer)?;
             return Ok(TypeOutput::copied(node.node));
         }
         let keyword = match node.data {
