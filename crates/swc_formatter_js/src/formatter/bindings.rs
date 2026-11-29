@@ -1208,7 +1208,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             );
         let mut slots = array_slots(elements).peekable();
         if slots.peek().is_none() && self.source_content_mode(content) == ContentMode::Verbatim {
-            return self.format_verbatim(span, writer);
+            return self.format_remaining_verbatim(span, writer);
         }
         let has_content = slots.peek().is_some() || !self.comments.in_range(content).is_empty();
         writer.group(false, |writer| {
@@ -1305,13 +1305,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|id| ast.get_node_in_sub_range(id))
             .peekable();
         let rest = object.rest(ast);
-        let comments = self.comments.in_range(content);
         if properties.peek().is_none()
             && rest.is_none()
-            && self.content_mode(comments) == ContentMode::Verbatim
+            && self.source_content_mode(content) == ContentMode::Verbatim
         {
-            return self.format_verbatim(span, writer);
+            return self.format_remaining_verbatim(span, writer);
         }
+        let comments = self.comments.in_range(content);
         let write = |writer: &mut Writer<'ast>| {
             writer.text("{");
             let has_items = properties.peek().is_some() || rest.is_some();
@@ -1623,6 +1623,18 @@ mod tests {
         assert_output_after_claims(
             "const { [ Id  .  key /* inner */ ] /* prettier-ignore */ : text } = source;",
             "Id  .  key",
+        );
+    }
+
+    #[test]
+    fn empty_binding_patterns() {
+        assert_output_after_claims(
+            "const { /* note */ /* prettier-ignore */   } = source;",
+            "   }",
+        );
+        assert_output_after_claims(
+            "const [ /* note */ /* prettier-ignore */   ] = source;",
+            "   ]",
         );
     }
 
