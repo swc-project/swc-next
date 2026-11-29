@@ -42,7 +42,7 @@ use super::suppression::{
     ContentMode, DelimitedFollowing, DelimitedSourceGap, SuppressionPosition,
     is_suppression_comment,
 };
-use super::variables::{VariableContext, VariableDeclaratorOutput};
+use super::variables::{PreparedVariableDeclarator, VariableContext, VariableDeclaratorOutput};
 use crate::{
     FormatError,
     document::{BodyOpening, Fragment, Writer},
@@ -5097,7 +5097,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     pub(super) fn format_typed_variable_declarator(
         &mut self,
-        declarator: VariableDeclarator,
+        prepared: PreparedVariableDeclarator<'_>,
         annotation: Option<TsTypeAnnotation>,
         context: VariableContext,
         definition_owner: Option<VariableDeclarator>,
@@ -5105,6 +5105,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<VariableDeclaratorOutput<'ast>, FormatError> {
         let ast = self.ast;
+        let declarator = prepared.node;
         let pattern = declarator.id(ast);
         let pattern_span = pattern.span(ast);
         let is_definite = declarator.definite(ast);
@@ -5197,7 +5198,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 context = context
                     .with_decorated_function_call(self.decorated_function_call_content(&content));
             }
-            let rhs = self.assignment_rhs(right, &content);
+            let rhs = self
+                .assignment_rhs(right, &content)
+                .in_list_item(prepared.item);
             let boundary = self.prepare_initializer_boundary(
                 owner,
                 &rhs,

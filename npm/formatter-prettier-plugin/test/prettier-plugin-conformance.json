@@ -361,6 +361,33 @@
         "prettierNative": "x = \"s\"; // c // @ts-ignore\ny;\n"
       }
     ],
+    "js/assignment-operator-comments/declarator-comma.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const a = // before value\n    1, // after value\n  b = 2;\n",
+        "prettierNative": "const a = 1, // before value // after value\n  b = 2;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const a = // before value\n    1, // after value\n  b = 2;\n",
+        "prettierNative": "const a = 1, // before value // after value\n  b = 2;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const a = // before value\n    1, // after value\n  b = 2\n",
+        "prettierNative": "const a = 1, // before value // after value\n  b = 2\n"
+      }
+    ],
     "js/assignment-operator-comments/exterior-cast-head/input.js": [
       {
         "options": {
@@ -32777,6 +32804,33 @@
         "prettierNative": "value as\n  /* explanation\n  continues */\n  Result\n"
       }
     ],
+    "ts/assignment-operator-comments/declarator-comma.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const a: number = // before value\n    1, // after value\n  b = 2;\n",
+        "prettierNative": "const a: number = 1, // before value // after value\n  b = 2;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const a: number = // before value\n    1, // after value\n  b = 2;\n",
+        "prettierNative": "const a: number = 1, // before value // after value\n  b = 2;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const a: number = // before value\n    1, // after value\n  b = 2\n",
+        "prettierNative": "const a: number = 1, // before value // after value\n  b = 2\n"
+      }
+    ],
     "ts/ast-member-prefix/computed-after-field.ts": [
       {
         "options": {
@@ -40048,6 +40102,26 @@
         },
         "swcPlugin": "namespace N {\n  // first\n  /* second */\n}\n",
         "prettierNative": "namespace N {\n  // first\n\n  /* second */\n}\n"
+      }
+    ],
+    "ts/enum-comment-packets/initializer-ignore.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "enum E {\n  A /* prettier-ignore */\n  = // before value\n    Math.max(  1,   2 ), // after value\n  B = 3,\n}\n",
+        "prettierNative": "enum E {\n  A /* prettier-ignore */ = Math.max(1, 2), // before value // after value\n  B = 3,\n}\n"
+      }
+    ],
+    "ts/enum-comment-packets/initializer-tail.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "enum E {\n  A = // before value\n    1, // after value\n  B,\n}\n",
+        "prettierNative": "enum E {\n  A = 1, // before value // after value\n  B,\n}\n"
       }
     ],
     "ts/expression-operators/as-left-owner.ts": [

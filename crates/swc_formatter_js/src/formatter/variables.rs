@@ -12,7 +12,7 @@ use super::bindings::{
 };
 use super::comments::{CommentBinding, ExpressionTail};
 use super::diagnostics::FlatSeparator;
-use super::expressions::arguments::{ArgumentLayout, FollowingItem, Separator};
+use super::expressions::arguments::{ArgumentLayout, FollowingItem, PreparedItem, Separator};
 use super::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
 use super::expressions::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, ForInitializerGrammar, TailBoundary,
@@ -42,10 +42,10 @@ pub(super) struct VariableDeclaratorOutput<'ast> {
     operator_tail: Option<&'ast DeferredOperatorTail<'ast>>,
 }
 
-struct PreparedVariableDeclarator {
-    node: VariableDeclarator,
+pub(super) struct PreparedVariableDeclarator<'item> {
+    pub(super) node: VariableDeclarator,
     kind: VariableKind,
-    mode: ContentMode,
+    pub(super) item: &'item PreparedItem,
 }
 
 impl<'ast> VariableDeclaratorOutput<'ast> {
@@ -253,7 +253,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         PreparedVariableDeclarator {
                             node: declarator,
                             kind,
-                            mode: item.mode,
+                            item: &item,
                         },
                         context,
                         definition_owner,
@@ -304,7 +304,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn format_variable_declarator(
         &mut self,
-        prepared: PreparedVariableDeclarator,
+        prepared: PreparedVariableDeclarator<'_>,
         context: VariableContext,
         definition_owner: Option<VariableDeclarator>,
         operator_tail_destination: OperatorTailDestination,
@@ -313,10 +313,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let PreparedVariableDeclarator {
             node: declarator,
             kind,
-            mode,
+            item,
         } = prepared;
         let ast = self.ast;
-        if mode == ContentMode::Verbatim {
+        if item.mode == ContentMode::Verbatim {
             let span = declarator.span(ast);
             self.format_verbatim(span, writer)?;
             return Ok(VariableDeclaratorOutput {
@@ -328,7 +328,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let annotation = declarator.type_annotation(ast);
         if annotation.is_some() || declarator.definite(ast) {
             return self.format_typed_variable_declarator(
-                declarator,
+                prepared,
                 annotation,
                 context,
                 definition_owner,
@@ -368,7 +368,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .variable_initializer_context(right, context)
             .with_operator_tail_destination(operator_tail_destination)
             .with_decorated_function_call(decorated_function);
-        let rhs = self.assignment_rhs(right, &content);
+        let rhs = self.assignment_rhs(right, &content).in_list_item(item);
         let left_mode = equals.left_mode;
         let boundary = self.prepare_initializer_boundary(
             left.span(ast),

@@ -10,7 +10,9 @@ use super::declarations::AmbientDeclarationHead;
 use crate::formatter::bindings::{InitializerLayout, InitializerLeft, PreparedInitializer};
 use crate::formatter::comments::{CommentBoundary, CommentRunLayout, ExpressionTail};
 use crate::formatter::diagnostics::FlatSeparator;
-use crate::formatter::expressions::arguments::{ArgumentLayout, FollowingItem, ItemBoundary};
+use crate::formatter::expressions::arguments::{
+    ArgumentLayout, FollowingItem, ItemBoundary, PreparedItem,
+};
 use crate::formatter::expressions::assignment::RhsLayout;
 use crate::formatter::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
@@ -299,9 +301,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     if let Some(boundary) = previous {
                         item.set_leading_mode(boundary.following_mode);
                     }
-                    let suffix_end = next.as_ref().map_or(content.end, |next| next.span.start);
-                    let tail =
-                        self.format_enum_member(member, suffix_end, item.mode, quoting, writer)?;
+                    let tail = self.format_enum_member(member, &item, quoting, writer)?;
                     previous = Some(self.finish_delimited_item(item, tail, writer)?);
                     let Some(next) = next else {
                         break;
@@ -360,11 +360,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn format_enum_member(
         &mut self,
         member: EnumMember,
-        suffix_end: u32,
-        mode: ContentMode,
+        item: &PreparedItem,
         quoting: PropertyKeyQuoting,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+        let mode = item.mode;
         if mode == ContentMode::Verbatim {
             self.format_verbatim(member.span, writer)?;
             return Ok(None);
@@ -386,7 +386,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .declarator_initializer(gap)
             .ok_or_else(|| self.unsupported("enum initializer boundary", member.node))?;
         let content = self.expression_content(right);
-        let rhs = self.assignment_rhs(right, &content);
+        let rhs = self.assignment_rhs(right, &content).in_list_item(item);
         let initializer_context = ExpressionContext::at(ExpressionPosition::EnumInitializer);
         let left_mode = equals.left_mode;
         let boundary = self.prepare_initializer_boundary(
@@ -398,12 +398,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )?;
         let value_end = content.expression.span(ast).end;
         let rhs_layout = if !boundary.trailing.is_empty()
-            && self.enum_value_has_multiline_tail(Span::new(value_end, suffix_end))
+            && self.enum_value_has_multiline_tail(Span::new(value_end, item.suffix_end()))
         {
             // Moving the line comment to the value would split the member's
             // trailing block from its comma and change attachment on reparse.
             RhsLayout::Fluid
-        } else if boundary.own_line || !boundary.operator_line.is_empty() {
+        } else if boundary.own_line || boundary.operator_line_has_suffix() {
             RhsLayout::BreakAfterOperator
         } else {
             RhsLayout::NeverBreakAfterOperator
