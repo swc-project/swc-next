@@ -25364,6 +25364,26 @@
         "prettierNative": "async function visit() {\n  for await (holder[\n    key\n  ] // eslint-disable-next-line no-undef\n    of values)\n    consume(value)\n}\n"
       }
     ],
+    "js/next-line-layout/block-target.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function readValue() {\n  return read(\n    key,\n  ); /* eslint-disable-next-line no-undef */\n}\n",
+        "prettierNative": "function readValue() {\n  return read(\n    key,\n  ) /* eslint-disable-next-line no-undef */;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function readValue() {\n  return read(key); /* eslint-disable-next-line no-undef */\n}\n",
+        "prettierNative": "function readValue() {\n  return read(key) /* eslint-disable-next-line no-undef */;\n}\n"
+      }
+    ],
     "js/objects/computed-directive-packets/key.js": [
       {
         "options": {

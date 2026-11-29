@@ -50,16 +50,15 @@ impl SourceLine {
 enum LineOrigin {
     #[default]
     Uncovered,
-    Suffix(Span),
+    Marker(Span),
     General,
 }
 
 impl LineOrigin {
-    fn record(&mut self, marker: Span, is_suffix: bool) {
-        *self = if matches!(self, Self::Uncovered) && is_suffix {
-            Self::Suffix(marker)
-        } else {
-            Self::General
+    fn record(&mut self, marker: Option<Span>) {
+        *self = match (*self, marker) {
+            (Self::Uncovered, Some(span)) => Self::Marker(span),
+            _ => Self::General,
         };
     }
 }
@@ -67,8 +66,8 @@ impl LineOrigin {
 #[derive(Clone, Copy)]
 struct CoveredLine {
     span: Span,
-    /// Present when one trailing directive accounts for all coverage.
-    suffix: Option<Span>,
+    /// The sole trailing same-line marker or preceding next-line marker.
+    marker: Option<Span>,
     from_next_line: bool,
 }
 
@@ -81,19 +80,19 @@ fn push_line(
     if line.start == line.end {
         return;
     }
-    let suffix = match origin {
+    let marker = match origin {
         LineOrigin::Uncovered => return,
-        LineOrigin::Suffix(span) => Some(span),
+        LineOrigin::Marker(span) => Some(span),
         LineOrigin::General => None,
     };
     let span = Span::new(line.start as u32, line.end as u32);
     if let Some(previous) = lines.last_mut().filter(|previous| previous.span == span) {
-        previous.suffix = None;
+        previous.marker = None;
         previous.from_next_line |= from_next_line;
     } else {
         lines.push(CoveredLine {
             span,
-            suffix,
+            marker,
             from_next_line,
         });
     }
@@ -208,10 +207,10 @@ impl LintLineCoverage {
                             .chars()
                             .all(super::source::is_source_horizontal_whitespace)
                     });
-                    same_line.record(span, is_suffix);
+                    same_line.record(is_suffix.then_some(span));
                 }
                 LintLineDirective::NextLine => {
-                    next_line.record(span, source[span.start as usize..].starts_with("//"));
+                    next_line.record(Some(span));
                 }
             }
         }
@@ -394,7 +393,7 @@ impl Formatter<'_, '_> {
         let Some(line) = self.source_directive_lines().covered_line_at(brace) else {
             return false;
         };
-        let Some(marker) = line.suffix else {
+        let Some(marker) = line.marker else {
             return true;
         };
         if body.end <= marker.start {
@@ -483,31 +482,38 @@ mod tests {
         let (source, lines) = coverage("value; // eslint-disable-line");
         let line = lines.covered_line_at(0).unwrap();
         assert_eq!(
-            line.suffix,
+            line.marker,
             Some(text_span(source, "// eslint-disable-line"))
         );
 
         let (source, lines) = coverage("value /* eslint-disable-line */  \nnext;");
         assert_eq!(
-            lines.covered_line_at(0).unwrap().suffix,
+            lines.covered_line_at(0).unwrap().marker,
             Some(text_span(source, "/* eslint-disable-line */")),
         );
 
         let (_, lines) = coverage("value /* eslint-disable-line */ + next;");
-        assert_eq!(lines.covered_line_at(0).unwrap().suffix, None);
+        assert_eq!(lines.covered_line_at(0).unwrap().marker, None);
 
         let (source, lines) = coverage("// eslint-disable-next-line\nvalue;");
         let value = text_span(source, "value");
         assert_eq!(
-            lines.covered_line_at(value.start).unwrap().suffix,
+            lines.covered_line_at(value.start).unwrap().marker,
             Some(text_span(source, "// eslint-disable-next-line")),
+        );
+
+        let (source, lines) = coverage("call(/* eslint-disable-next-line */ key,\nother);");
+        let other = text_span(source, "other");
+        assert_eq!(
+            lines.covered_line_at(other.start).unwrap().marker,
+            Some(text_span(source, "/* eslint-disable-next-line */")),
         );
 
         let (source, lines) = coverage(
             "/* eslint-disable-next-line */ call(); // eslint-disable-line\nvalue; // eslint-disable-line",
         );
         let value = text_span(source, "value");
-        assert_eq!(lines.covered_line_at(value.start).unwrap().suffix, None);
+        assert_eq!(lines.covered_line_at(value.start).unwrap().marker, None);
     }
 
     #[test]
