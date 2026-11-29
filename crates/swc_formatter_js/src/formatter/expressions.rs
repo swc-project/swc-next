@@ -65,6 +65,7 @@ pub(super) enum AccessKind {
 pub(super) enum ControlCondition {
     Test,
     Discriminant,
+    ProtectedOperand,
     BinaryContinuation,
 }
 

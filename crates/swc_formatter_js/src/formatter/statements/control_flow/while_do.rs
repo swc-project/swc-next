@@ -7,8 +7,8 @@ use super::super::{
     StatementPunctuation, StatementTailRelation,
 };
 use super::{
-    Condition, ConditionHeader, ConditionLineSuffix, ConditionPrefix, ControlledBodyContent,
-    ControlledBodyEnd, ControlledBodyRole, ControlledBodyShape,
+    Condition, ConditionHeader, ConditionLineSuffix, ConditionPrefix, ControlCondition,
+    ControlledBodyContent, ControlledBodyEnd, ControlledBodyRole, ControlledBodyShape,
 };
 use crate::formatter::diagnostics::LineConstraint;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
@@ -84,6 +84,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             });
         let mut condition =
             self.prepare_condition_with_prefix(expression, keyword.end, span.end, prefix)?;
+        if self.released_condition_suppression(&condition).is_some() {
+            // Moving the marker into the while header can select the preceding body.
+            condition.position =
+                super::ExpressionPosition::ControlCondition(ControlCondition::ProtectedOperand);
+        }
         let closing = condition.closing;
         if self.trailing_content_mode(Span::new(closing + 1, span.end), true)
             == ContentMode::Verbatim

@@ -2772,6 +2772,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 mode: context.content_mode,
             };
         }
+        if matches!(
+            context.position,
+            ExpressionPosition::ControlCondition(super::ControlCondition::ProtectedOperand)
+        ) {
+            return SourceParenthesesChoice::Retained {
+                kind: RetainedParentheses::Operand,
+                mode: context.content_mode,
+            };
+        }
         if matches!(trailing_suppression, Some(TrailingSuppression::Terminal)) {
             // The terminal marker selects the child through this actual closer.
             // Raw child content alone cannot preserve that target after removal.

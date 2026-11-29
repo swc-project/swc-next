@@ -39604,6 +39604,44 @@
         "prettierNative": "class A {\r\n  constructor(\r\n    public /* note */\r\n    b = 1,\r\n  ) {}\r\n}\r\n"
       }
     ],
+    "ts/control-condition-owners/do-operand.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "do {\n  work(value);\n} while (\n  (\n    /* prettier-ignore */ check(  input  )\n  )\n);\n",
+        "prettierNative": "do {\n  work(value);\n} while (\n  /* prettier-ignore */ check(  input  )\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "do {\n  work(value)\n} while (\n  (\n    /* prettier-ignore */ check(  input  )\n  )\n)\n",
+        "prettierNative": "do {\n  work(value)\n} while (\n  /* prettier-ignore */ check(  input  )\n)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "do {\n  work(value);\n} while ((/* prettier-ignore */ check(  input  )));\n",
+        "prettierNative": "do {\n  work(value);\n} while (/* prettier-ignore */ check(  input  ));\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "do {\n  work(value)\n} while ((/* prettier-ignore */ check(  input  )))\n",
+        "prettierNative": "do {\n  work(value)\n} while (/* prettier-ignore */ check(  input  ))\n"
+      }
+    ],
     "ts/control-condition-owners/for-test.ts": [
       {
         "options": {

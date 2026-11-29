@@ -390,6 +390,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
+    /// The first value a released pair would expose to the grammar header.
+    fn released_condition_suppression(&self, condition: &Condition<'ast>) -> Option<Span> {
+        if !self.has_suppression || !matches!(condition.header, ConditionHeader::Canonical { .. }) {
+            return None;
+        }
+        let outer = condition.expression.span(self.ast);
+        let mut expression = condition.expression;
+        let context = ExpressionContext::at(condition.position).with_content_mode(condition.mode);
+        while let ExprData::ParenthesizedExpression(pair) = self.ast.expr_data(expression) {
+            let (value, _) = self.source_parentheses_head_operand(pair, context)?;
+            let inner = value.span(self.ast);
+            if self.has_suppression_in(Span::new(outer.start, inner.start)) {
+                return Some(inner);
+            }
+            expression = value;
+        }
+        None
+    }
+
     fn condition_is_inline(&self, expression: Expr) -> bool {
         let content = self.expression_content(expression);
         if content.expression != expression {
