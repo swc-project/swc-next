@@ -770,9 +770,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         packet: TypeAnglePacket<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.comments.claim(packet.comments)?;
+        let comments = self.comments.pending_suffix(packet.comments);
+        self.comments.claim(comments)?;
         self.format_comment_run(
-            packet.comments,
+            comments,
             CommentRunLayout::GroupedLeading(packet.next_start),
             writer,
         )

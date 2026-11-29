@@ -393,6 +393,27 @@ fn with_first_statement_in<T>(
 }
 
 #[cfg(test)]
+fn assert_type_output_after_claims(source: &str, expected: &str) {
+    with_first_statement(source, |base, _| {
+        let comments = base.ast.comments();
+        for claimed in 0..=comments.len() {
+            let mut formatter = Formatter::new(base.ast, base.options, base.allocator);
+            formatter.comments.claim(&comments[..claimed]).unwrap();
+            let mut writer = Writer::new(base.allocator);
+            formatter.format_program(&mut writer).unwrap();
+            let output = writer.finish().print(base.options.into());
+            assert!(output.contains(expected), "{output}");
+            for (index, comment) in comments.iter().enumerate() {
+                assert_eq!(
+                    output.matches(base.source(comment.span)).count(),
+                    usize::from(index >= claimed)
+                );
+            }
+        }
+    });
+}
+
+#[cfg(test)]
 fn with_first_expression<T>(
     source: &str,
     check: impl FnOnce(&mut Formatter<'_, '_>, swc_next_ecma_ast::Expr) -> T,
