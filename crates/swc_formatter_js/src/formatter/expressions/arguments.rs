@@ -2322,19 +2322,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return false;
         }
-        let boundary_is_clear = |gap| {
-            !self.diagnostic_range_is_sensitive(gap) && self.comments.in_range(gap).is_empty()
-        };
         let mut previous = list.callee_span.end;
         for id in list.arguments.iter() {
             let argument: Argument = self.ast.get_node_in_sub_range(id);
             let span = argument.span(self.ast);
-            if !boundary_is_clear(Span::new(previous, span.start)) {
+            if !self.call_span_is_source_clear(Span::new(previous, span.start)) {
                 return false;
             }
             previous = span.end;
         }
-        boundary_is_clear(Span::new(previous, list.delimiters.end - 1))
+        self.call_span_is_source_clear(Span::new(previous, list.delimiters.end - 1))
     }
 
     /// The module frame owns delimiters; each argument retains its document
@@ -3026,10 +3023,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 mod tests {
     use swc_next_ecma_ast::{CallExpression, ExprData, GetSpan, Span};
 
-    use super::FollowingItem;
+    use super::{CallArgumentFrame, CallFrameRole, FollowingItem};
     use crate::document::Writer;
     use crate::formatter::diagnostics::LineConstraint;
-    use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
+    use crate::formatter::expressions::{ExpressionContext, ExpressionPosition, StringStatement};
     use crate::formatter::suppression::ContentMode;
     use crate::formatter::{Formatter, with_first_expression};
 
@@ -3081,6 +3078,30 @@ mod tests {
                 .ast
                 .get_node_in_sub_range(call.arguments(f.ast).first().unwrap());
             assert_eq!(f.source(f.terminal_argument_content_span(item)), "value");
+        });
+    }
+
+    fn assert_call_frame(source: &str, check: impl Fn(CallArgumentFrame) -> bool) {
+        let context = ExpressionContext::at(ExpressionPosition::Statement(StringStatement::Bare));
+        with_call_claims(source, |f, call| {
+            assert!(check(f.source_call(call, &context).unwrap().frame));
+        });
+    }
+
+    #[test]
+    fn callback_dependency_frame() {
+        assert_call_frame("useEffect(() => {}, /* deps */ []);", |frame| {
+            matches!(frame, CallArgumentFrame::Ordinary)
+        });
+
+        assert_call_frame("useEffect(() => { /* body */ }, []);", |frame| {
+            matches!(
+                frame,
+                CallArgumentFrame::Fixed {
+                    role: CallFrameRole::CallbackDependencies,
+                    ..
+                }
+            )
         });
     }
 
