@@ -515,7 +515,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 write_heritage(writer)?;
             }
-            self.format_comment_boundary(&body_boundary, writer)?;
+            self.format_comment_boundary(&body_boundary.pending(&self.comments), writer)?;
             body_gap.write(writer, FlatSeparator::Space, |writer| {
                 if layout.grouped() && body_boundary.is_empty() && !body.body(self.ast).is_empty() {
                     writer.soft_line();
@@ -847,7 +847,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut incoming = None;
         let body_span = body.span(ast);
         let body_gap = Span::new(end, body_span.start);
-        let body_comments = self.comments.in_range(body_gap);
+        let body_comments = self.source_comments_in_range(body_gap);
         let opening_source_end = self.class_opening_source_end(body, body_gap);
         // The header owns the comments up to the class body opener.
         let body_boundary = self.prepare_comment_boundary(body_comments, end, body_span.start);
@@ -1110,7 +1110,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let span = body.span(ast);
         if mode == ContentMode::Verbatim {
-            return self.format_verbatim(span, writer);
+            return self.format_remaining_verbatim(span, writer);
         }
         let content = Span::new(span.start + 1, span.end - 1);
         let quoting = self.property_key_quoting(|| {

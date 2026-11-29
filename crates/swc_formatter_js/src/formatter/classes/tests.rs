@@ -46,3 +46,12 @@ fn heritage_keyword_ownership() {
     let source = "class Derived implements /* prettier-ignore */ Contract<  T  > {}";
     assert_output_after_claims(source, "Contract<  T  >");
 }
+
+#[test]
+fn class_body_ownership() {
+    let source = "class Service /* prettier-ignore */ { field   = 1; /* inside */ }";
+    assert_output_after_claims(source, "field   = 1;");
+
+    let source = "class Service\n// prettier-ignore\n{ field   = 1; }";
+    assert_output_after_claims(source, "field   = 1;");
+}
