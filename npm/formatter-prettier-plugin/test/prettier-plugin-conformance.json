@@ -730,6 +730,114 @@
         "prettierNative": "const value = \"text\" /* second // first\n third */\n"
       }
     ],
+    "js/assignment-operator-comments/template-tag-head/released-cast.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const text =\n  // note\n  /** @type {(parts: TemplateStringsArray) => string} */ (\n    tag\n  )`raw  twice`;\n",
+        "prettierNative": "const text = // note\n/** @type {(parts: TemplateStringsArray) => string} */ (\n  tag\n)`raw  twice`;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const text =\n  // note\n  /** @type {(parts: TemplateStringsArray) => string} */ (\n    tag\n  )`raw  twice`\n",
+        "prettierNative": "const text = // note\n/** @type {(parts: TemplateStringsArray) => string} */ (\n  tag\n)`raw  twice`\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const text =\n  // note\n  /** @type {(parts: TemplateStringsArray) => string} */ (tag)`raw  twice`;\n",
+        "prettierNative": "const text = // note\n/** @type {(parts: TemplateStringsArray) => string} */ (tag)`raw  twice`;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const text =\n  // note\n  /** @type {(parts: TemplateStringsArray) => string} */ (tag)`raw  twice`\n",
+        "prettierNative": "const text = // note\n/** @type {(parts: TemplateStringsArray) => string} */ (tag)`raw  twice`\n"
+      }
+    ],
+    "js/assignment-operator-comments/template-tag-head/released-line.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const text =\n  // note\n  tag /* quasi */ `raw  twice\n  ${value}end`;\n",
+        "prettierNative": "const text = // note\ntag /* quasi */ `raw  twice\n  ${value}end`;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const text =\n  // note\n  tag /* quasi */ `raw  twice\n  ${value}end`\n",
+        "prettierNative": "const text = // note\ntag /* quasi */ `raw  twice\n  ${value}end`\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const text =\n  // note\n  tag /* quasi */ `raw  twice\n  ${value}end`;\n",
+        "prettierNative": "const text = // note\ntag /* quasi */ `raw  twice\n  ${value}end`;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const text =\n  // note\n  tag /* quasi */ `raw  twice\n  ${value}end`\n",
+        "prettierNative": "const text = // note\ntag /* quasi */ `raw  twice\n  ${value}end`\n"
+      }
+    ],
+    "js/assignment-operator-comments/template-tag-head/released-lint.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const text =\n  /* eslint-disable-next-line no-undef */\n  hiddenTag`raw`;\n",
+        "prettierNative": "const text = /* eslint-disable-next-line no-undef */\nhiddenTag`raw`;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const text =\n  /* eslint-disable-next-line no-undef */\n  hiddenTag`raw`\n",
+        "prettierNative": "const text = /* eslint-disable-next-line no-undef */\nhiddenTag`raw`\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const text =\n  /* eslint-disable-next-line no-undef */\n  hiddenTag`raw`;\n",
+        "prettierNative": "const text = /* eslint-disable-next-line no-undef */\nhiddenTag`raw`;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const text =\n  /* eslint-disable-next-line no-undef */\n  hiddenTag`raw`\n",
+        "prettierNative": "const text = /* eslint-disable-next-line no-undef */\nhiddenTag`raw`\n"
+      }
+    ],
     "js/assignment-operator-comments/unicode-initializer-directive.js": [
       {
         "options": {
@@ -3258,6 +3366,61 @@
         },
         "swcPlugin": "function f() {\n  return (\n    // test\n    a ? b : c\n  );\n}\n",
         "prettierNative": "function f() {\n  return (\n    // test\n    a\n      ? b\n      : c\n  );\n}\n"
+      }
+    ],
+    "js/comments/conditional-released-test-head/source-gap/assignment.js": [
+      {
+        "options": {
+          "lineWidth": 50,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const result =\n  /* note */\n  build(a, b) ? success() : fallback();\n",
+        "prettierNative": "const result = /* note */\nbuild(a, b)\n  ? success()\n  : fallback();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 50,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const result =\n  /* note */\n  build(a, b) ? success() : fallback()\n",
+        "prettierNative": "const result = /* note */\nbuild(a, b)\n  ? success()\n  : fallback()\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const result = /* note */ build(a, b) ? success() : fallback();\n",
+        "prettierNative": "const result = /* note */\nbuild(a, b)\n  ? success()\n  : fallback();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const result = /* note */ build(a, b) ? success() : fallback()\n",
+        "prettierNative": "const result = /* note */\nbuild(a, b)\n  ? success()\n  : fallback()\n"
+      }
+    ],
+    "js/comments/conditional-released-test-head/source-gap/next-line.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const result =\n  /* eslint-disable-next-line no-undef */\n  hidden\n    ? visible()\n    : null;\n",
+        "prettierNative": "const result = /* eslint-disable-next-line no-undef */\nhidden\n  ? visible()\n  : null;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const result =\n  /* eslint-disable-next-line no-undef */\n  hidden\n    ? visible()\n    : null\n",
+        "prettierNative": "const result = /* eslint-disable-next-line no-undef */\nhidden\n  ? visible()\n  : null\n"
       }
     ],
     "js/comments/conditional-released-test-head/statement.js": [
@@ -24695,6 +24858,42 @@
         },
         "swcPlugin": "flag ?\n// prettier-ignore\n<Box/> : (\n  fallback\n);\n",
         "prettierNative": "flag ? (\n  // prettier-ignore\n  <Box/>\n) : (\n  fallback\n);\n"
+      }
+    ],
+    "js/jsx/conditional-branches/parenthesized-ignore/consequent-line.jsx": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const result =\n  flag ? (// prettier-ignore\n    <View data = { value } />\n  ) : (\n    next\n  );\n",
+        "prettierNative": "const result = flag ? ( // prettier-ignore\n  <View data={value} />\n) : (\n  next\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const result =\n  flag ? (// prettier-ignore\n    <View data = { value } />\n  ) : (\n    next\n  )\n",
+        "prettierNative": "const result = flag ? ( // prettier-ignore\n  <View data={value} />\n) : (\n  next\n)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const result = flag ? (// prettier-ignore\n  <View data = { value } />\n) : (\n  next\n);\n",
+        "prettierNative": "const result = flag ? ( // prettier-ignore\n  <View data={value} />\n) : (\n  next\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const result = flag ? (// prettier-ignore\n  <View data = { value } />\n) : (\n  next\n)\n",
+        "prettierNative": "const result = flag ? ( // prettier-ignore\n  <View data={value} />\n) : (\n  next\n)\n"
       }
     ],
     "js/jsx/container-owners/closing-name-mixed-tail.jsx": [
@@ -50540,6 +50739,35 @@
         "prettierNative": "namespace Example {\r\n  type Result = `\r\n  ${`\r\n       ${\r\n         | \"firstLongName\"\r\n         | \"secondLongName\"}\r\n  `}\r\n   ${\r\n\r\n       | /* head */ \"firstLongName\"\r\n       | \"secondLongName\" /* tail */\r\n   }\r\n`;\r\n}\r\n"
       }
     ],
+    "ts/templates/released-diagnostic-head.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const text = tag`raw  twice\n  ${\n    // @ts-expect-error\n    build(value.missing, last)}tail ${sibling.another}`;\n",
+        "prettierNative": "const text = tag`raw  twice\n  ${\n    // @ts-expect-error\n    build(value.missing, last)\n  }tail ${sibling.another}`;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const text = tag`raw  twice\n  ${\n    // @ts-expect-error\n    build(value.missing, last)}tail ${sibling.another}`\n",
+        "prettierNative": "const text = tag`raw  twice\n  ${\n    // @ts-expect-error\n    build(\n      value.missing,\n      last\n    )\n  }tail ${sibling.another}`\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "lineEnding": "crlf"
+        },
+        "swcPlugin": "const text = tag`raw  twice\r\n  ${\r\n    // @ts-expect-error\r\n    build(value.missing, last)}tail ${sibling.another}`;\r\n",
+        "prettierNative": "const text = tag`raw  twice\r\n  ${\r\n    // @ts-expect-error\r\n    build(value.missing, last)\r\n  }tail ${sibling.another}`;\r\n"
+      }
+    ],
     "ts/templates/tag-boundary/diagnostic.ts": [
       {
         "options": {
@@ -55858,6 +56086,17 @@
         },
         "swcPlugin": "const y = typeof (\n  // c\n  (a as any)[key]\n);\n",
         "prettierNative": "const y = typeof // c\n(a as any)[key];\n"
+      }
+    ],
+    "ts/unary-operand-head/optimizer-frame/retained-annotation.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const value =\n  !(/* @__PURE__ */ read() as number\n  )\n",
+        "prettierNative": "const value = !(\n  /* @__PURE__ */ read() as number\n)\n"
       }
     ],
     "ts/union-suppression-owners/block-head.ts": [
