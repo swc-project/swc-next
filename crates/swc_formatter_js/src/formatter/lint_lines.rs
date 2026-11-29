@@ -86,7 +86,6 @@ pub(super) struct LintLineCoverage {
     // only effective line markers enter this source-ordered index.
     line_markers: Vec<u32>,
     has_line_directives: bool,
-    has_next_line_directives: bool,
 }
 
 /// Lexical markers found by the file's comment pass, before line coverage.
@@ -122,7 +121,6 @@ impl LintLineCoverage {
         let mut line: Option<SourceLine> = None;
         let mut same_line = false;
         let mut next_line = false;
-        let mut has_next_line_directives = false;
         for (
             index,
             &DirectiveMarker {
@@ -159,10 +157,7 @@ impl LintLineCoverage {
             }
             match kind {
                 LintLineDirective::SameLine => same_line = true,
-                LintLineDirective::NextLine => {
-                    next_line = true;
-                    has_next_line_directives = true;
-                }
+                LintLineDirective::NextLine => next_line = true,
             }
         }
         if let Some(line) = line {
@@ -173,7 +168,6 @@ impl LintLineCoverage {
             suppression_markers,
             directives,
             has_line_directives: !line_markers.is_empty(),
-            has_next_line_directives,
             line_markers,
         }
     }
@@ -276,16 +270,6 @@ impl Formatter<'_, '_> {
 
     pub(super) fn has_comment_directive_in(&self, span: Span) -> bool {
         self.source_directive_lines().has_comment_directive_in(span)
-    }
-
-    /// Whether a runtime list can own a covered line or a line-scoped marker.
-    pub(super) fn runtime_list_has_line_directive(&self, span: Span) -> bool {
-        let lines = self.source_directive_lines();
-        // A valid same-line marker is inside its covered line; only a
-        // next-line marker can be contained without intersecting coverage.
-        !lines.line_markers.is_empty()
-            && (lines.intersects(span)
-                || lines.has_next_line_directives && lines.has_line_directive_in(span))
     }
 
     pub(super) fn has_line_directive_in(&self, span: Span) -> bool {
