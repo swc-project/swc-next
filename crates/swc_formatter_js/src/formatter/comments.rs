@@ -868,6 +868,7 @@ fn comments_in_range(comments: &[Comment], span: Span) -> &[Comment] {
     &inside[..count]
 }
 
+#[derive(Clone)]
 pub(super) struct CommentCursor<'ast> {
     remaining: &'ast [Comment],
 }

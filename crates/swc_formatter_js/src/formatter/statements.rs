@@ -23,8 +23,8 @@ use swc_next_ecma_ast::{
 
 use super::Formatter;
 use super::comments::{
-    CommentBinding, CommentCursor, CommentRunLayout, ExpressionTail, NodeHead,
-    StatementCommentBoundary, StatementTerminatorPlacement,
+    CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, StatementCommentBoundary,
+    StatementTerminatorPlacement,
 };
 use super::decorators::StatementDecorators;
 use super::diagnostics::{FlatSeparator, LineConstraint};
@@ -1632,10 +1632,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             layout: head.layout,
             gap_end: head.gap_end,
         };
-        let comments = self.ast.comments();
-        let checkpoint = self.comments.first().map_or(comments.len(), |next| {
-            comments.partition_point(|comment| comment.span.start < next.span.start)
-        });
+        let checkpoint = self.comments.clone();
         let generation = self.source_object_layout.generation;
         let formatted = writer.record_with_value(|writer| {
             self.format_prepared_statement(
@@ -1659,7 +1656,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         // Discarded documents may have claimed internal or trailing comments.
         // Restore the immutable source frontier before emitting the raw owner.
-        self.comments = CommentCursor::new(&comments[checkpoint..]);
+        self.comments = checkpoint;
         self.source_object_layout.generation = generation;
         self.format_prepared_statement(
             statement,
