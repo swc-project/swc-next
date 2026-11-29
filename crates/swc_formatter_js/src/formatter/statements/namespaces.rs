@@ -99,8 +99,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut name_mode = incoming;
         let prefix = keyword_end.map(|end| {
             let gap = Span::new(end, name_span.start);
-            let source = self.has_suppression
-                && self.content_mode(self.comments.in_range(gap)) == ContentMode::Verbatim;
+            let source =
+                self.has_suppression && self.source_content_mode(gap) == ContentMode::Verbatim;
             if source {
                 name_mode = ContentMode::Verbatim;
             }
@@ -117,7 +117,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let before = Span::new(gap.start, keyword);
                 let after = Span::new(keyword + 4, gap.end);
                 let source = self.has_suppression
-                    && self.content_mode(self.comments.in_range(after)) == ContentMode::Verbatim;
+                    && self.source_content_mode(after) == ContentMode::Verbatim;
                 Ok::<_, FormatError>(NamespaceAttributes {
                     node: attributes,
                     before: self.prepare_type_gap(before, false),
@@ -137,8 +137,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None => NamespaceBody::Absent,
             Some(TsModuleBodyData::TsModuleBlock(body)) => {
                 let gap = Span::new(head_end, body.span(ast).start);
-                let source = self.has_suppression
-                    && self.content_mode(self.comments.in_range(gap)) == ContentMode::Verbatim;
+                let source =
+                    self.has_suppression && self.source_content_mode(gap) == ContentMode::Verbatim;
                 NamespaceBody::Block {
                     node: body,
                     mode: if source {
@@ -240,8 +240,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let id = node.id(ast);
         let body = node.body(ast);
         let gap = Span::new(id.span(ast).end, body.span(ast).start);
-        let source = self.has_suppression
-            && self.content_mode(self.comments.in_range(gap)) == ContentMode::Verbatim;
+        let source = self.has_suppression && self.source_content_mode(gap) == ContentMode::Verbatim;
         let prefix = self.prepare_type_gap(gap, source);
         if keyword.is_some_and(|keyword| keyword.suppresses_global(id)) {
             self.format_verbatim(id.span(ast), writer)?;

@@ -144,15 +144,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let prefix = Span::new(keyword_end, span.start);
         let operator = self.module_operator(prefix, "=")?;
         let prefix_mode = if self.has_suppression {
-            self.content_mode(self.comments.in_range(prefix))
+            self.source_content_mode(prefix)
         } else {
             ContentMode::Formatted
         };
         let mode = if self.has_suppression
-            && self.content_mode(
-                self.comments
-                    .in_range(Span::new(span.end, node.span(ast).end)),
-            ) == ContentMode::Verbatim
+            && self.source_content_mode(Span::new(span.end, node.span(ast).end))
+                == ContentMode::Verbatim
         {
             ContentMode::Verbatim
         } else {
@@ -222,15 +220,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let namespace_token =
             self.module_operator(Span::new(as_token.end, name_span.start), "namespace")?;
         let prefix_mode = if self.has_suppression {
-            self.content_mode(self.comments.in_range(prefix))
+            self.source_content_mode(prefix)
         } else {
             ContentMode::Formatted
         };
         let mode = if self.has_suppression
-            && self.content_mode(
-                self.comments
-                    .in_range(Span::new(name_span.end, node.span(ast).end)),
-            ) == ContentMode::Verbatim
+            && self.source_content_mode(Span::new(name_span.end, node.span(ast).end))
+                == ContentMode::Verbatim
         {
             ContentMode::Verbatim
         } else {

@@ -312,11 +312,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         write_keyword(writer);
         self.format_restricted_envelope(
             &prepared,
-            |formatter, _, writer| {
-                formatter
-                    .format_prepared_chain(chain, writer)
-                    .map(ExpressionOutput::unreported)
-            },
+            |formatter, _, writer| formatter.format_prepared_chain(chain, writer),
             writer,
         )
     }

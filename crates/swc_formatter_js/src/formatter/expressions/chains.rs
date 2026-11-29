@@ -20,8 +20,8 @@ use super::parentheses::{
 };
 use super::typescript::SourceNonNull;
 use super::{
-    AccessKind, ExpressionContext, ExpressionLayout, ExpressionPosition, ExpressionStart,
-    Formatter, MemberChainLayout, MemberLayout,
+    AccessKind, ExpressionContext, ExpressionLayout, ExpressionOutput, ExpressionPosition,
+    ExpressionStart, Formatter, MemberChainLayout, MemberLayout,
 };
 use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
@@ -1174,7 +1174,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         expression: Expr,
         context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let chain = self.prepare_fluent_chain(expression, context)?;
         self.format_prepared_chain(chain, writer)
     }
@@ -1319,7 +1319,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         mut chain: PreparedChain<'ast>,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let expression = chain.expression;
         if let Some(head) = chain.prepared_head.as_mut()
             && matches!(head.leading_owner, ChainLeadingOwner::Chain)
@@ -1431,7 +1431,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         chain: PreparedChain<'ast>,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let tail =
             self.format_chain_head(chain.head, chain.prepared_head, chain.head_context, writer)?;
         self.format_chain_operations(
@@ -1480,7 +1480,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         layout: ChainLookupLayout,
         mut argument_frame: MemberCalleeFrame<'ast>,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
         for part in parts {
             match part {
                 ChainPart::Parentheses(removed) => {
@@ -1547,7 +1547,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         }
-        Ok(tail)
+        // Calls, member accesses and postfix non-null assertions close the receiver's type edge.
+        Ok(ExpressionOutput::closed(tail))
     }
 
     fn next_chain_operation(

@@ -570,7 +570,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             )?;
             let boundary = Span::new(target_span.end, target.operator_span.start);
-            let mode = self.content_mode(self.comments.in_range(boundary));
+            let mode = self.source_content_mode(boundary);
             let mode = if self.content_mode(leading) == ContentMode::Verbatim {
                 ContentMode::Verbatim
             } else {

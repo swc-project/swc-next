@@ -265,10 +265,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 // Babel attaches this method-name prefix to the actual Identifier
                 // key. It does not suppress a Function value or its first formal.
                 FunctionNameModes {
-                    name: self.content_mode(
-                        self.comments
-                            .in_range(Span::new(key_span.end, header_start)),
-                    ),
+                    name: self.source_content_mode(Span::new(key_span.end, header_start)),
                     following: ContentMode::Formatted,
                 }
             }
@@ -360,10 +357,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let parameter_gap = (self.has_suppression
             && matches!(kind, MethodSignatureKind::Private)
-            && self.content_mode(
-                self.comments
-                    .in_range(Span::new(key_span.end, header_start)),
-            ) == ContentMode::Verbatim)
+            && self.source_content_mode(Span::new(key_span.end, header_start))
+                == ContentMode::Verbatim)
             .then_some(Span::new(key_span.end, header_start));
         let (signature, signature_key_mode) = match function_prefix {
             Some(prefix) => {
@@ -385,7 +380,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             ContentMode::Verbatim
         } else if self.has_suppression {
-            self.content_mode(self.comments.in_range(Span::new(start, key_span.start)))
+            self.source_content_mode(Span::new(start, key_span.start))
         } else {
             ContentMode::Formatted
         };
@@ -568,10 +563,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             quoting,
         })?;
         if prefix.key_mode == ContentMode::Formatted && self.has_suppression {
-            prefix.key_mode = self.content_mode(
-                self.comments
-                    .in_range(Span::new(prefix.member.start(), prefix.key.span(ast).start)),
-            );
+            prefix.key_mode = self
+                .source_content_mode(Span::new(prefix.member.start(), prefix.key.span(ast).start));
         }
         Ok(prefix)
     }

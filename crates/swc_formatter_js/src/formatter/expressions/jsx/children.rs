@@ -701,7 +701,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             matches!(
                                 ast.jsx_expression_data(container.expression(ast)),
                                 JsxExpressionData::JsxEmptyExpression(_)
-                            ) && self.content_mode(self.comments.in_range(container.span(ast)))
+                            ) && self.source_content_mode(container.span(ast))
                                 == ContentMode::Verbatim
                         }
                         _ => false,

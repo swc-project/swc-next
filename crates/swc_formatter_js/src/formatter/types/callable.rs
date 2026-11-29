@@ -401,7 +401,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         node: CallableType,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+    ) -> Result<TypeOutput<'ast>, FormatError> {
         let ast = self.ast;
         let span = node.span(ast);
         let parts = node.parts(ast);
@@ -409,10 +409,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut parameters = self.callable_parameters(parts.parameters, parts.this_parameter);
         if self.has_suppression
             && !parameters.has_parameters()
-            && self.content_mode(self.comments.in_range(parameters_span)) == ContentMode::Verbatim
+            && self.source_content_mode(parameters_span) == ContentMode::Verbatim
         {
             self.format_verbatim(span, writer)?;
-            return Ok(None);
+            return Ok(TypeOutput::copied(parts.return_type.type_annotation(ast)));
         }
         let head_end = parts
             .type_parameters
@@ -431,7 +431,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let abstract_gap = if constructor.r#abstract(ast) {
                     let gap = Span::new(start + 8, keyword);
                     let source = self.has_suppression
-                        && self.content_mode(self.comments.in_range(gap)) == ContentMode::Verbatim;
+                        && self.source_content_mode(gap) == ContentMode::Verbatim;
                     if source {
                         if parts.type_parameters.is_some() {
                             generic_mode = ContentMode::Verbatim;
@@ -451,8 +451,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         };
         let head_gap = Span::new(prefix_end, head_end);
-        let head_source = self.has_suppression
-            && self.content_mode(self.comments.in_range(head_gap)) == ContentMode::Verbatim;
+        let head_source =
+            self.has_suppression && self.source_content_mode(head_gap) == ContentMode::Verbatim;
         if head_source {
             if parts.type_parameters.is_some() {
                 generic_mode = ContentMode::Verbatim;
@@ -788,7 +788,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let parameters_span = parameters.node.span(ast);
         let content = Span::new(parameters_span.start + 1, parameters_span.end - 1);
-        let candidate = self.content_mode(self.comments.in_range(content)) == ContentMode::Verbatim;
+        let candidate = self.source_content_mode(content) == ContentMode::Verbatim;
         if candidate || preceding_mode == ContentMode::Verbatim {
             let last = self.last_callable_parameter(parameters)?;
             if preceding_mode == ContentMode::Verbatim {
@@ -796,7 +796,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             if let Some(last) = last {
                 let end = last.span(ast).end;
-                let comments = self.comments.in_range(Span::new(end, content.end));
+                let comments = self.source_comments_in_range(Span::new(end, content.end));
                 if self.content_mode(comments) == ContentMode::Verbatim {
                     parameters.suppressed_tail = Some(last);
                     let last_end = comments.last().map_or(end, |comment| comment.span.end);
@@ -961,7 +961,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         result: SignatureReturn<'ast>,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+    ) -> Result<TypeOutput<'ast>, FormatError> {
         self.format_signature_return_at_continuation(result, TypeContext::Root, None, writer)
     }
 
@@ -976,6 +976,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Some(TypeContinuation::Arrow),
             writer,
         )
+        .map(|output| output.pending)
     }
 
     fn format_signature_return_at_continuation(
@@ -984,7 +985,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: TypeContext,
         continuation: Option<TypeContinuation>,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+    ) -> Result<TypeOutput<'ast>, FormatError> {
         self.format_function_return_with_context(
             FunctionReturn {
                 content: FunctionReturnContent::Annotation(result.content),
@@ -995,7 +996,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             continuation,
             writer,
         )
-        .map(|output| output.pending)
     }
 
     pub(in crate::formatter) fn format_signature_return_before_body(
@@ -1009,6 +1009,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Some(TypeContinuation::Body),
             writer,
         )
+        .map(|output| output.pending)
     }
 
     pub(in crate::formatter) fn signature_parameters_can_group(
@@ -1076,7 +1077,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         generics: Option<SignatureGenerics<'ast>>,
         result_layout: SignatureResultLayout,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+    ) -> Result<TypeOutput<'ast>, FormatError> {
         if self.signature_parameters_can_group(
             parameters.count() == 1,
             generics.as_ref().map(SignatureGenerics::node),
@@ -1103,7 +1104,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 },
             )?;
             signature.write(writer);
-            return Ok(output.pending);
+            return Ok(output);
         }
         if result
             .as_ref()
@@ -1120,7 +1121,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.group(false, |writer| self.format_signature_return(result, writer))
             }
             Some(result) => self.format_signature_return(result, writer),
-            None => Ok(None),
+            None => Ok(TypeOutput::closed()),
         }
     }
 
@@ -1322,8 +1323,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         match result.content {
             FunctionReturnContent::Annotation(AnnotationContent::Wrapper(annotation)) => {
-                self.format_verbatim(annotation.span(self.ast), writer)?;
-                Ok(TypeOutput::closed())
+                self.format_copied_annotation(annotation, writer)
             }
             FunctionReturnContent::Annotation(AnnotationContent::Type(node)) => {
                 self.format_prepared_type_body(node, context, layout, writer)
@@ -1342,13 +1342,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<TypeOutput<'ast>, FormatError> {
         match content {
             AnnotationContent::Wrapper(annotation) => {
-                self.format_verbatim(annotation.span(self.ast), writer)?;
-                Ok(TypeOutput::closed())
+                self.format_copied_annotation(annotation, writer)
             }
             AnnotationContent::Type(node) => {
                 self.format_prepared_type_body(node, context, TypeLayout::Root, writer)
             }
         }
+    }
+
+    fn format_copied_annotation(
+        &mut self,
+        annotation: TsTypeAnnotation,
+        writer: &mut Writer<'ast>,
+    ) -> Result<TypeOutput<'ast>, FormatError> {
+        self.format_verbatim(annotation.span(self.ast), writer)?;
+        Ok(TypeOutput::copied(annotation.type_annotation(self.ast)))
     }
 
     fn last_callable_parameter(
@@ -1691,8 +1699,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if initializer.is_none()
             && annotation.is_none()
             && self.has_suppression
-            && self.content_mode(self.comments.in_range(Span::new(end, node.span(ast).end)))
-                == ContentMode::Verbatim
+            && self.source_content_mode(Span::new(end, node.span(ast).end)) == ContentMode::Verbatim
         {
             return Ok(PreparedParameterItem(ParameterItemState::Source(
                 consumer.source(node),
@@ -1876,9 +1883,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut name_mode = ContentMode::Formatted;
         let asserts_prefix = node.asserts(ast).then(|| {
             let gap = Span::new(node.span(ast).start + 7, name_span.start);
-            if self.has_suppression
-                && self.content_mode(self.comments.in_range(gap)) == ContentMode::Verbatim
-            {
+            if self.has_suppression && self.source_content_mode(gap) == ContentMode::Verbatim {
                 name_mode = ContentMode::Verbatim;
             }
             self.prepare_type_gap(gap, name_mode == ContentMode::Verbatim)
@@ -1971,8 +1976,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer,
                     |formatter, writer| match bound.content {
                         AnnotationContent::Wrapper(node) => {
-                            formatter.format_verbatim(node.span(formatter.ast), writer)?;
-                            Ok(TypeOutput::closed())
+                            formatter.format_copied_annotation(node, writer)
                         }
                         AnnotationContent::Type(node) => formatter.format_prepared_type_body(
                             node,

@@ -396,7 +396,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && first.is_none()
             && rest.is_none()
         {
-            self.content_mode(self.comments.in_range(span))
+            self.source_content_mode(span)
         } else {
             ContentMode::Formatted
         };
@@ -421,7 +421,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     && !parameter.optional(ast)
                     && first_head.is_none_or(|head| head.decorators.is_empty())
             })
-            && self.comments.in_range(span).is_empty()
+            && self.source_comments_in_range(span).is_empty()
             && (!self.diagnostic_range_is_sensitive(span)
                 || self.source_line_breaks(span.start, span.end) == 0);
         let hug = if has_single_parameter {

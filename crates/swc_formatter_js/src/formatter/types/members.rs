@@ -1122,8 +1122,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 keyword,
                 self.prepare_type_gap(
                     gap,
-                    self.has_suppression
-                        && self.content_mode(self.comments.in_range(gap)) == ContentMode::Verbatim,
+                    self.has_suppression && self.source_content_mode(gap) == ContentMode::Verbatim,
                 ),
             )
         });
@@ -1256,8 +1255,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .transpose()?;
         let ending = if annotation.is_none() {
             let gap = Span::new(key.end, content_end - u32::from(node.optional(ast)));
-            let source = self.has_suppression
-                && self.content_mode(self.comments.in_range(gap)) == ContentMode::Verbatim;
+            let source =
+                self.has_suppression && self.source_content_mode(gap) == ContentMode::Verbatim;
             if source {
                 key.mode = ContentMode::Verbatim;
             }
@@ -1317,10 +1316,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && parts.receiver.is_none()
             && parts.parameters.items(ast).is_empty()
             && parts.parameters.rest(ast).is_none()
-            && self.content_mode(
-                self.comments
-                    .in_range(Span::new(parameter_span.start + 1, parameter_span.end - 1)),
-            ) == ContentMode::Verbatim
+            && self.source_content_mode(Span::new(parameter_span.start + 1, parameter_span.end - 1))
+                == ContentMode::Verbatim
         {
             return Ok((MemberContent::Source(span), span.end));
         }
@@ -1356,7 +1353,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut source_return = None;
         let mut incoming = None;
         let head_source = self.has_suppression
-            && self.content_mode(self.comments.in_range(head_gap)) == ContentMode::Verbatim
+            && self.source_content_mode(head_gap) == ContentMode::Verbatim
             || !self
                 .comment_binding(self.comments.in_range(head_gap), head_gap, None)
                 .allows_relocation(None);
@@ -1521,8 +1518,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Err(self.unsupported("index signature closing", node));
         };
         let source_head = if self.has_suppression {
-            (self.content_mode(self.comments.in_range(Span::new(head_start, first_start)))
-                == ContentMode::Verbatim)
+            (self.source_content_mode(Span::new(head_start, first_start)) == ContentMode::Verbatim)
                 .then_some(first)
         } else {
             None
@@ -1605,8 +1601,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let gap = |span: Span| {
             self.prepare_type_gap(
                 span,
-                self.has_suppression
-                    && self.content_mode(self.comments.in_range(span)) == ContentMode::Verbatim,
+                self.has_suppression && self.source_content_mode(span) == ContentMode::Verbatim,
             )
         };
         let (prefix, head_start, leading_end) = match (static_token, readonly_token) {
@@ -1799,6 +1794,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         },
                         writer,
                     )
+                    .map(|output| output.pending)
                 })
             }
             MemberContent::Index(index) => self.format_index_signature(index, writer),
@@ -2025,6 +2021,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Ok(())
         })?;
         self.format_signature_return(index.result, writer)
+            .map(|output| output.pending)
     }
 
     pub(super) fn type_literal_requires_break(&self, node: TsTypeLiteral) -> bool {

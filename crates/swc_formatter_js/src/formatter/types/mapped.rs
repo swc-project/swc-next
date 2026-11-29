@@ -129,9 +129,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let key = node.key(ast);
         let key_span = key.span(ast);
         let prefix_span = Span::new(content.start, key_span.start);
-        if self.has_suppression
-            && self.content_mode(self.comments.in_range(prefix_span)) == ContentMode::Verbatim
-        {
+        if self.has_suppression && self.source_content_mode(prefix_span) == ContentMode::Verbatim {
             // These leading runs select this real mapped node, including its body.
             self.format_verbatim(span, writer)?;
             return Ok(TypeOutput::closed());

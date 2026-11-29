@@ -96,7 +96,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && elements
                 .iter()
                 .all(|id| self.ast.get_node_in_sub_range(id).is_none())
-            && self.content_mode(self.comments.in_range(content)) == ContentMode::Verbatim
+            && self.source_content_mode(content) == ContentMode::Verbatim
         {
             return Ok(SourceArray::Verbatim(span));
         }

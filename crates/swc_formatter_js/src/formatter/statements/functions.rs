@@ -41,10 +41,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && node.id(ast).is_none()
             && source.generic.is_none()
             && source.annotation.is_none()
-            && self.content_mode(
-                self.comments
-                    .in_range(Span::new(node.span(ast).start, parameter_span.start)),
-            ) == ContentMode::Verbatim;
+            && self.source_content_mode(Span::new(node.span(ast).start, parameter_span.start))
+                == ContentMode::Verbatim;
         if enclosing_prefix || self.bodyless_empty_parameters_are_verbatim(&source) {
             let span = node.span(ast);
             self.format_verbatim(span, writer)?;
@@ -146,8 +144,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             deferred_name_start.unwrap_or_else(|| star.map_or(keyword_end, |start| start + 1));
         let mut name = name.map(|name| {
             let gap = Span::new(head_start, name.span(ast).start);
-            let suppressed = self.has_suppression
-                && self.content_mode(self.comments.in_range(gap)) == ContentMode::Verbatim;
+            let suppressed =
+                self.has_suppression && self.source_content_mode(gap) == ContentMode::Verbatim;
             let mode =
                 if suppressed || ambient.is_some_and(|head| head.keyword.suppresses_name(name)) {
                     ContentMode::Verbatim

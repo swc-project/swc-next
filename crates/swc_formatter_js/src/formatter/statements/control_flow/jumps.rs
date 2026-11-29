@@ -58,10 +58,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let mode = if self.has_suppression {
             label.map_or(ContentMode::Formatted, |label| {
-                self.content_mode(
-                    self.comments
-                        .in_range(Span::new(keyword_end, label.span(ast).start)),
-                )
+                self.source_content_mode(Span::new(keyword_end, label.span(ast).start))
             })
         } else {
             ContentMode::Formatted

@@ -30,9 +30,9 @@ use super::comments::{
     PreparedTrailingRun, SourceCommentText,
 };
 use super::diagnostics::{FlatSeparator, LineConstraint};
+use super::expressions::ExpressionOutput;
 use super::expressions::assignment::InitializerSource;
 use super::expressions::assignment::RhsLayout;
-use super::expressions::{CopiedRawOwner, ExpressionOutput, ExpressionRightEdge};
 use super::literals::StringContext;
 use super::source::{SourceKeywordSpacing, is_source_whitespace};
 use super::statements::DeclarationKeyword;
@@ -3413,9 +3413,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         layout: TypeLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_prepared_type_completed(node, context, layout, writer, |output, _| {
-            output.pending
-        })
+        self.format_prepared_type_completed(node, context, layout, writer, |output| output.pending)
     }
 
     pub(super) fn format_prepared_type_body(
@@ -3425,16 +3423,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         layout: TypeLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
-        self.format_prepared_type_completed(
-            node,
-            context,
-            layout,
-            writer,
-            |mut output, right_edge| {
-                output.right_edge = right_edge;
-                output
-            },
-        )
+        self.format_prepared_type_completed(node, context, layout, writer, std::convert::identity)
     }
 
     fn format_prepared_type_completed<R>(
@@ -3443,7 +3432,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: TypeContext,
         layout: TypeLayout,
         writer: &mut Writer<'ast>,
-        finish: impl FnOnce(TypeOutput<'ast>, ExpressionRightEdge) -> R,
+        finish: impl FnOnce(TypeOutput<'ast>) -> R,
     ) -> Result<R, FormatError> {
         if let Some(projection) = node.suppressed_projection()
             && let Some(head) = self.projected_suppressed_type(projection)
@@ -3456,13 +3445,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     context,
                     writer,
                 )?;
-                let output =
-                    self.format_recorded_type_head_body(recorded, context, layout, writer)?;
-                let TypeOutput {
-                    pending,
-                    right_edge,
-                } = output;
-                return Ok(finish(TypeOutput::from_pending(pending), right_edge));
+                return self
+                    .format_recorded_type_head_body(recorded, context, layout, writer)
+                    .map(finish);
             }
             node = head.node;
         }
@@ -3478,7 +3463,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             );
             return self
                 .format_prepared_type_parentheses_body(parentheses, context, layout, writer)
-                .map(|pending| finish(pending, ExpressionRightEdge::Unreported));
+                .map(finish);
         }
         if node.source_owner != Some(node.node)
             && let TsTypeData::TsUnionType(union) = node.data
@@ -3488,7 +3473,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let union = self.prepare_union(node, union.types(self.ast))?;
             return self
                 .format_prepared_union_body(union, context, layout, None, writer)
-                .map(|pending| finish(pending, ExpressionRightEdge::Unreported));
+                .map(finish);
         }
         if node.source_owner != Some(node.node)
             && let TsTypeData::TsIntersectionType(intersection) = node.data
@@ -3498,7 +3483,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let intersection = self.prepare_intersection(node, intersection.types(self.ast))?;
             return self
                 .format_prepared_intersection_body(intersection, context, layout, writer)
-                .map(|pending| finish(pending, ExpressionRightEdge::Unreported));
+                .map(finish);
         }
         if node.source_owner.is_none() {
             let single = match node.data {
@@ -3516,7 +3501,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let _scope = self.recursion_scope(node.node)?;
                 return self
                     .format_compound_type_body(node, types, kind, context, layout, writer)
-                    .map(|pending| finish(pending, ExpressionRightEdge::Unreported));
+                    .map(finish);
             }
         }
         if matches!(context, TypeContext::TypeExpressionRhs { .. })
@@ -3526,22 +3511,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.text("(");
                 self.format_verbatim(node.node.span(self.ast), writer)?;
                 writer.text(")");
-                return Ok(finish(
-                    TypeOutput::closed(),
-                    ExpressionRightEdge::Unreported,
-                ));
+                return Ok(finish(TypeOutput::closed()));
             }
-            let pending = self.format_type_data_body(
-                node,
-                layout,
-                TypeEnclosure::None,
-                BodyOpening::Plain,
-                writer,
-            )?;
-            return Ok(finish(
-                pending,
-                ExpressionRightEdge::SourceFenceCandidate(CopiedRawOwner::Type(node.node)),
-            ));
+            self.format_verbatim(node.node.span(self.ast), writer)?;
+            return Ok(finish(TypeOutput::copied(node.node)));
         }
         let frame = context.frame(node.data, self.ast);
         if frame == TypeFrame::None
@@ -3552,7 +3525,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 reference,
                 TypeArgumentOwner::Ordinary,
                 writer,
-                || finish(TypeOutput::closed(), ExpressionRightEdge::Unreported),
+                || finish(TypeOutput::closed()),
             );
         }
         self.format_type_body_in_context_with_enclosure(
@@ -3570,7 +3543,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 formatter.format_type_data_body(node, layout, enclosure, opening, writer)
             },
         )
-        .map(|pending| finish(pending, ExpressionRightEdge::Unreported))
+        .map(finish)
     }
 
     fn format_type_body_in_context(
@@ -3873,7 +3846,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<TypeOutput<'ast>, FormatError> {
         if node.source_owner == Some(node.node) {
             self.format_verbatim(node.node.span(self.ast), writer)?;
-            return Ok(TypeOutput::closed());
+            return Ok(TypeOutput::copied(node.node));
         }
         let keyword = match node.data {
             TsTypeData::TsAnyKeyword(_) => Some("any"),
@@ -3956,12 +3929,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TsTypeData::TsFunctionType(node) => {
                 let _scope = self.recursion_scope(node)?;
                 self.format_callable_type(callable::CallableType::Function(node), writer)
-                    .map(TypeOutput::from_pending)
             }
             TsTypeData::TsConstructorType(node) => {
                 let _scope = self.recursion_scope(node)?;
                 self.format_callable_type(callable::CallableType::Constructor(node), writer)
-                    .map(TypeOutput::from_pending)
             }
             TsTypeData::TsTypePredicate(node) => {
                 let _scope = self.recursion_scope(node)?;
@@ -4062,7 +4033,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         let span =
                             Span::new(node.span(self.ast).start + 1, argument.span(self.ast).start);
                         let mode = if self.has_suppression {
-                            self.content_mode(self.comments.in_range(span))
+                            self.source_content_mode(span)
                         } else {
                             ContentMode::Formatted
                         };

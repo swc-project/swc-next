@@ -264,7 +264,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None => FunctionNameModes {
                 name: ContentMode::Formatted,
                 following: if self.has_suppression {
-                    self.content_mode(self.comments.in_range(Span::new(start, header_start)))
+                    self.source_content_mode(Span::new(start, header_start))
                 } else {
                     ContentMode::Formatted
                 },
@@ -272,10 +272,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         if self.has_suppression
             && let Some(name) = name
-            && self.content_mode(
-                self.comments
-                    .in_range(Span::new(start, name.span(ast).start)),
-            ) == ContentMode::Verbatim
+            && self.source_content_mode(Span::new(start, name.span(ast).start))
+                == ContentMode::Verbatim
         {
             name_modes.name = ContentMode::Verbatim;
         }
@@ -498,8 +496,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 FunctionGenericPrefix::Header(prefix)
             } else {
                 let source = self.has_suppression
-                    && self.content_mode(self.comments.in_range(prefix_gap))
-                        == ContentMode::Verbatim;
+                    && self.source_content_mode(prefix_gap) == ContentMode::Verbatim;
                 if source {
                     mode = ContentMode::Verbatim;
                 }
@@ -731,10 +728,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return mode;
         }
         let span = body.span(self.ast);
-        self.content_mode(
-            self.comments
-                .in_range(Span::new(span.start + 1, span.end - 1)),
-        )
+        self.source_content_mode(Span::new(span.start + 1, span.end - 1))
     }
 
     pub(super) fn prepare_function_body_leading(
