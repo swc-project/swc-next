@@ -12,7 +12,13 @@ Compare JavaScript, Native, and Wasm transform plugins through the same release 
 
 All three options are available on the native Node.js bindings for `@swc-next/core` and `@swc-next/transformer`. Select **one** plugin kind per transform; the benchmark does not mix them in a call. Neither Native nor Wasm plugins directly modify Rust AST memory. Only load trusted plugins.
 
+Plugin sources are grouped by workload under [`plugins/`](plugins/): `styled`, `react`, `env`, and `empty`. Each directory has `js.mjs`, `native.rs`, and `wasm.rs`; the two Rust entry points share the workload's `logic.rs`. The real and controlled styled-components scenarios use the same `styled` plugin, and `chain` runs `styled`, `react`, and `env` together.
+
 ## Benchmarks
+
+- **Warm plugin:** Measures the plugin's work on prepared input. JS walks and edits ESTree; Native/Wasm scan the AST projection, match nodes, and build an edit buffer. This excludes preparing or transferring the input and applying Native/Wasm edits to the host AST.
+- **Warm plugin routine:** Measures the entire plugin hook, including **Warm plugin**. JS includes the Rust ↔ ESTree round trip. Native/Wasm include cache lookup, building the projection, and transferring, validating, and applying edits. Wasm also creates a fresh instance and copies the input on each pass. Warm runs reuse the loaded Native library and compiled Wasm module; first load and compilation are not counted here.
+- **Warm end-to-end:** Measures the full `transformSync` call, including parsing and code generation, with an uninstrumented build.
 
 <!-- benchmark-results:start -->
 
@@ -26,12 +32,12 @@ Measured 2026-11-29 (UTC) on macOS 26.6.2 (arm64), Apple M5 Max, 18 logical CPUs
 
 ![Styled-components (React Boilerplate) latency chart](results/charts/styled-real.svg)
 
-| Path | Warm business | Warm plugin | Warm end-to-end | End-to-end vs. Native | Cold first call |
+| Path | Warm plugin | Warm plugin routine | Warm end-to-end | End-to-end vs. Native | Cold first call |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| No plugin | — | — | 0.308 | 0.62× | 0.389 |
-| JS | 0.159 | 0.910 | 1.449 | 2.90× | 1.727 |
-| Native | 0.015 | 0.124 | 0.500 | 1.00× | 0.830 |
-| Wasm | 0.135 | 1.735 | 2.126 | 4.25× | 16.099 |
+| No plugin | — | — | 0.321 | 0.64× | 0.373 |
+| JS | 0.160 | 0.915 | 1.459 | 2.91× | 1.713 |
+| Native | 0.015 | 0.123 | 0.501 | 1.00× | 0.799 |
+| Wasm | 0.136 | 1.711 | 2.099 | 4.19× | 15.926 |
 
 ### Styled-components (controlled)
 
@@ -39,12 +45,12 @@ Measured 2026-11-29 (UTC) on macOS 26.6.2 (arm64), Apple M5 Max, 18 logical CPUs
 
 ![Styled-components (controlled) latency chart](results/charts/styled.svg)
 
-| Path | Warm business | Warm plugin | Warm end-to-end | End-to-end vs. Native | Cold first call |
+| Path | Warm plugin | Warm plugin routine | Warm end-to-end | End-to-end vs. Native | Cold first call |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| No plugin | — | — | 0.206 | 0.56× | 0.403 |
-| JS | 0.180 | 0.717 | 0.982 | 2.68× | 2.078 |
-| Native | 0.013 | 0.135 | 0.367 | 1.00× | 0.825 |
-| Wasm | 0.162 | 0.536 | 0.752 | 2.05× | 16.190 |
+| No plugin | — | — | 0.209 | 0.57× | 0.394 |
+| JS | 0.178 | 0.701 | 0.979 | 2.68× | 1.997 |
+| Native | 0.013 | 0.136 | 0.365 | 1.00× | 0.792 |
+| Wasm | 0.162 | 0.530 | 0.753 | 2.06× | 15.817 |
 
 ### React JSX attribute removal
 
@@ -52,12 +58,12 @@ Measured 2026-11-29 (UTC) on macOS 26.6.2 (arm64), Apple M5 Max, 18 logical CPUs
 
 ![React JSX attribute removal latency chart](results/charts/react.svg)
 
-| Path | Warm business | Warm plugin | Warm end-to-end | End-to-end vs. Native | Cold first call |
+| Path | Warm plugin | Warm plugin routine | Warm end-to-end | End-to-end vs. Native | Cold first call |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| No plugin | — | — | 0.539 | 0.64× | 0.399 |
-| JS | 0.296 | 1.515 | 2.249 | 2.69× | 1.684 |
-| Native | 0.014 | 0.248 | 0.836 | 1.00× | 0.859 |
-| Wasm | 0.069 | 2.033 | 2.634 | 3.15× | 12.014 |
+| No plugin | — | — | 0.544 | 0.64× | 0.389 |
+| JS | 0.294 | 1.505 | 2.302 | 2.71× | 1.692 |
+| Native | 0.014 | 0.250 | 0.851 | 1.00× | 0.793 |
+| Wasm | 0.071 | 1.981 | 2.615 | 3.07× | 11.971 |
 
 ### `import.meta.env` replacement
 
@@ -65,12 +71,12 @@ Measured 2026-11-29 (UTC) on macOS 26.6.2 (arm64), Apple M5 Max, 18 logical CPUs
 
 ![import.meta.env replacement latency chart](results/charts/env.svg)
 
-| Path | Warm business | Warm plugin | Warm end-to-end | End-to-end vs. Native | Cold first call |
+| Path | Warm plugin | Warm plugin routine | Warm end-to-end | End-to-end vs. Native | Cold first call |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| No plugin | — | — | 0.205 | 0.60× | 0.403 |
-| JS | 0.236 | 0.735 | 0.968 | 2.85× | 1.968 |
-| Native | 0.014 | 0.126 | 0.340 | 1.00× | 0.823 |
-| Wasm | 0.058 | 0.424 | 0.631 | 1.86× | 12.911 |
+| No plugin | — | — | 0.208 | 0.60× | 0.401 |
+| JS | 0.239 | 0.737 | 0.957 | 2.78× | 1.953 |
+| Native | 0.015 | 0.129 | 0.344 | 1.00× | 0.821 |
+| Wasm | 0.058 | 0.412 | 0.631 | 1.83× | 12.842 |
 
 ### Three-plugin chain
 
@@ -78,12 +84,12 @@ Measured 2026-11-29 (UTC) on macOS 26.6.2 (arm64), Apple M5 Max, 18 logical CPUs
 
 ![Three-plugin chain latency chart](results/charts/chain.svg)
 
-| Path | Warm business | Warm plugin | Warm end-to-end | End-to-end vs. Native | Cold first call |
+| Path | Warm plugin | Warm plugin routine | Warm end-to-end | End-to-end vs. Native | Cold first call |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| No plugin | — | — | 0.205 | 0.34× | 0.390 |
-| JS | 0.280 | 0.768 | 1.059 | 1.74× | 2.272 |
-| Native | 0.035 | 0.386 | 0.608 | 1.00× | 1.351 |
-| Wasm | 0.238 | 1.281 | 1.488 | 2.45× | 37.457 |
+| No plugin | — | — | 0.207 | 0.34× | 0.399 |
+| JS | 0.282 | 0.772 | 1.047 | 1.71× | 2.184 |
+| Native | 0.034 | 0.389 | 0.612 | 1.00× | 1.388 |
+| Wasm | 0.241 | 1.264 | 1.475 | 2.41× | 36.991 |
 
 ### Empty plugin
 
@@ -91,12 +97,12 @@ Measured 2026-11-29 (UTC) on macOS 26.6.2 (arm64), Apple M5 Max, 18 logical CPUs
 
 ![Empty plugin latency chart](results/charts/empty.svg)
 
-| Path | Warm business | Warm plugin | Warm end-to-end | End-to-end vs. Native | Cold first call |
+| Path | Warm plugin | Warm plugin routine | Warm end-to-end | End-to-end vs. Native | Cold first call |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| No plugin | — | — | 0.203 | 0.66× | 0.401 |
-| JS | 0.144 | 0.621 | 0.888 | 2.88× | 1.808 |
-| Native | 0.000 | 0.099 | 0.308 | 1.00× | 0.817 |
-| Wasm | 0.005 | 0.353 | 0.565 | 1.83× | 11.393 |
+| No plugin | — | — | 0.206 | 0.66× | 0.400 |
+| JS | 0.145 | 0.637 | 0.872 | 2.79× | 1.723 |
+| Native | 0.000 | 0.099 | 0.312 | 1.00× | 0.825 |
+| Wasm | 0.005 | 0.344 | 0.553 | 1.77× | 11.160 |
 
 <!-- benchmark-results:end -->
 
@@ -141,5 +147,5 @@ node plugin-bench/summarize.mjs plugin-bench/results --readme
 
 - **Inputs:** [React Boilerplate v4.0.0](https://github.com/react-boilerplate/react-boilerplate/tree/d19099afeff64ecfb09133c06c1cb18c0d40887e) (MIT), using 87 `.js` files under `app/` excluding `tests/`; the sources are not vendored. Controlled fixtures exercise match and no-match paths. Styled-components only adds `displayName` to supported tags; it does not implement SSR IDs or CSS processing. JSX removes `data-testid` and `data-test-*` props; env replaces static reads of three fixed keys.
 - **Parity:** An independent Babel AST/source-range oracle builds expected output with plugin-free SWC Next. Every path is checked for exact generated code and equivalent reparsed AST, and a lowered runtime fixture checks the observable edits. The JS chain uses one merged walk; Native/Wasm apply three passes in sequence. They produce the same output but may visit different intermediate nodes.
-- **Warm:** Five independent Node processes per release build, with 8 warmup and 24 measured rounds per process, 3 corpus repeats per sample, and rotating scenario, engine and input order. Plain builds measure end-to-end `transformSync`; instrumented builds measure in-plugin traversal/matching/edit generation and the full plugin stage, which also includes boundary conversion and host edit application. JS walks ESTree; Native/Wasm scan a projection. No values are computed by subtracting the baseline.
+- **Warm:** Five independent Node processes per release build, with 8 warmup and 24 measured rounds per process, 3 corpus repeats per sample, and rotating scenario, engine and input order. Warm plugin and Warm plugin routine use instrumented builds. No values are computed by subtracting the baseline.
 - **Cold:** Seven fresh Node processes per scenario/path. First call includes plugin loading, compilation where applicable, and execution. Node start, binding import and input loading are excluded from that call, with process and binding-import timings reported separately. OS disk caches are not flushed.

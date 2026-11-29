@@ -16,8 +16,8 @@ export const workloads = {
 
 const metrics = {
   total: "Warm end-to-end · ms / corpus",
-  stage: "Warm plugin stage · ms / corpus",
-  business: "Warm business logic · ms / corpus",
+  stage: "Warm plugin routine · ms / corpus",
+  business: "Warm plugin · ms / corpus",
   first: "Cold first transform · ms / call",
 };
 
@@ -74,7 +74,7 @@ export function renderResults(summaries, environment, sampleCount) {
       "", `### ${workloads[name]}`, "",
       `**Corpus:** ${files} files, ${bytes.toLocaleString("en-US")} bytes.`, "",
       `![${workloads[name].replaceAll("`", "")} latency chart](results/charts/${name}.svg)`, "",
-      "| Path | Warm business | Warm plugin | Warm end-to-end | End-to-end vs. Native | Cold first call |",
+      "| Path | Warm plugin | Warm plugin routine | Warm end-to-end | End-to-end vs. Native | Cold first call |",
       "| --- | ---: | ---: | ---: | ---: | ---: |",
     );
     for (const [engine, { label }] of Object.entries(engines)) {

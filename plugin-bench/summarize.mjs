@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { renderChart, renderResults } from "./charts.mjs";
+import { renderChart, renderResults, workloads } from "./charts.mjs";
 
 const [directory, option] = process.argv.slice(2);
 if (!directory || (option && option !== "--readme")) {
@@ -55,34 +55,34 @@ const summaries = validation.reports.map(({ name, files, bytes, edits }) => {
 const fixed = value => value.toFixed(3);
 const cell = (stat, factor = 1) => stat ? `${fixed(stat.p50 * factor)} [${fixed(stat.p10 * factor)}–${fixed(stat.p90 * factor)}]` : "—";
 const diff = summary => `${summary.nativeDeltaMs >= 0 ? "+" : ""}${fixed(summary.nativeDeltaMs)} / ${summary.nativeRatio.toFixed(2)}×`;
-const label = { baseline: "无插件", js: "JS", native: "Native", wasm: "Wasm" };
-const names = { "styled-real": "Styled · 真实", styled: "Styled · 受控", react: "React 去属性", env: "import.meta.env", chain: "三插件链", empty: "空插件" };
+const label = { baseline: "No plugin", js: "JS", native: "Native", wasm: "Wasm" };
 const lines = [
-  "# SWC Next Transform Plugins：实测", "",
-  "## 暖态：业务遍历、插件整段、端到端", "",
-  "每格为 `p50 [p10–p90]`，单位 **毫秒/整份语料**。每文件列为 corpus p50 除以文件数，不是逐文件分位数。业务和插件整段使用插桩版；总耗时使用无探针版。", "",
-  "| 场景 | 路径 | 文件 / 编辑 | 业务 | 插件整段 | 端到端 | 端到端 μs/文件 | 端到端 Δms / Native |",
+  "# SWC Next Transform Plugin Timings", "",
+  "## Warm: Plugin Logic, Full Plugin Routine, and End-to-End", "",
+  "Timing cells show `p50 [p10–p90]` in **milliseconds per corpus**. The per-file column divides the corpus p50 by the number of files; it does not report per-file percentiles. Warm plugin and Warm plugin routine use the instrumented build. End-to-end uses the uninstrumented build.", "",
+  "Warm plugin measures walking and editing ESTree in JS, or scanning the AST projection and building an edit buffer in Native/Wasm. Warm plugin routine also includes input preparation, transfers across the plugin boundary, and updates to the host AST. Native/Wasm include cache lookups, and Wasm still creates a fresh instance on each pass. Warm timings exclude the first Native library load and Wasm compilation.", "",
+  "| Workload | Path | Files / edits | Warm plugin | Warm plugin routine | End-to-end | End-to-end μs/file | End-to-end vs. Native (Δms / ratio) |",
   "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
 ];
 for (const row of summaries) for (const [engine, result] of Object.entries(row.measurements)) {
-  lines.push(`| ${names[row.name]} | ${label[engine]} | ${row.files} / ${row.edits[engine] ?? 0} | ${cell(result.business)} | ${cell(result.stage)} | ${cell(result.total)} | ${fixed(result.total.p50 * 1000 / row.files)} | ${diff(result.comparison.total)} |`);
+  lines.push(`| ${workloads[row.name]} | ${label[engine]} | ${row.files} / ${row.edits[engine] ?? 0} | ${cell(result.business)} | ${cell(result.stage)} | ${cell(result.total)} | ${fixed(result.total.p50 * 1000 / row.files)} | ${diff(result.comparison.total)} |`);
 }
-lines.push("", "## 暖态：插件内部阶段相对 Native", "", "每格为 p50 的 `Δms/语料 / ratio`。", "", "| 场景 | JS 业务 | Wasm 业务 | JS 插件整段 | Wasm 插件整段 |", "| --- | ---: | ---: | ---: | ---: |");
+lines.push("", "## Warm: Plugin Timings vs. Native", "", "Each cell compares p50 with Native as `Δms per corpus / ratio`.", "", "| Workload | JS Warm plugin | Wasm Warm plugin | JS Warm plugin routine | Wasm Warm plugin routine |", "| --- | ---: | ---: | ---: | ---: |");
 for (const { name, measurements: { js, wasm } } of summaries) {
-  lines.push(`| ${names[name]} | ${name === "empty" ? "—" : diff(js.comparison.business)} | ${name === "empty" ? "—" : diff(wasm.comparison.business)} | ${diff(js.comparison.stage)} | ${diff(wasm.comparison.stage)} |`);
+  lines.push(`| ${workloads[name]} | ${name === "empty" ? "—" : diff(js.comparison.business)} | ${name === "empty" ? "—" : diff(wasm.comparison.business)} | ${diff(js.comparison.stage)} | ${diff(wasm.comparison.stage)} |`);
 }
-lines.push("", "空插件的 Native 业务计时接近探针下限，不对它计算有解释力的倍数。空对照也不是等量业务比较：JS 仍遍历 ESTree，Native/Wasm 不扫描投影。原始耗时保留在 JSON。");
+lines.push("", "The Native empty plugin's Warm plugin timing is near the measurement floor, so the table omits comparisons for that metric. Empty plugins do different amounts of work: JS still traverses ESTree, while Native/Wasm do not scan the projection. Raw timings remain in the JSON results.");
 const instrumented = clocks.filter(clock => clock.kind === "instrumented");
 const jsFloor = stats(instrumented.map(clock => clock.p50Ns)).p50;
 const nativeFloor = stats(instrumented.map(clock => clock.emptyBusinessNsPerFile.native.p50Ns)).p50;
 const wasmFloor = stats(instrumented.map(clock => clock.emptyBusinessNsPerFile.wasm.p50Ns)).p50;
-lines.push(`插桩进程的中位探针对照：JS 连续时钟约 ${jsFloor.toFixed(0)} ns；Native/Wasm 空业务约 ${nativeFloor.toFixed(0)} / ${wasmFloor.toFixed(0)} ns/文件（含最小 ABI/视图操作）。均未从其他结果扣除。`);
-lines.push("", "## 冷态：首次 transformSync 和首次语料", "", "新 Node 进程；首次调用包含插件查找、加载/编译、实例化和执行。启动、绑定 import、语料读取等不计入调用或语料列，另列 import 与完整子进程。未清理系统页缓存。单位毫秒。", "",
-  "| 场景 | 路径 | 首次调用 | 首次整份语料 | 绑定 import | 完整子进程 |", "| --- | --- | ---: | ---: | ---: | ---: |");
+lines.push(`Median measurement floor in instrumented processes: about ${jsFloor.toFixed(0)} ns between consecutive JS clock reads; about ${nativeFloor.toFixed(0)} / ${wasmFloor.toFixed(0)} ns per file for the Native/Wasm empty Warm plugin timings, including minimal ABI and view operations. These values are not subtracted from other results.`);
+lines.push("", "## Cold: First `transformSync` Call and First Corpus Run", "", "Each run starts a new Node process. The first call includes plugin lookup, loading or compilation, instantiation, and execution where applicable. The first-call and corpus columns exclude process startup, binding import, and corpus loading. Binding import and total child-process time are reported separately. The system page cache is not cleared. All timings are in milliseconds.", "",
+  "| Workload | Path | First call | First corpus run | Binding import | Total child-process time |", "| --- | --- | ---: | ---: | ---: | ---: |");
 for (const row of summaries) for (const [engine, result] of Object.entries(row.measurements)) {
-  lines.push(`| ${names[row.name]} | ${label[engine]} | ${cell(result.first)} | ${cell(result.coldCorpus)} | ${cell(result.coldImport)} | ${cell(result.coldProcess)} |`);
+  lines.push(`| ${workloads[row.name]} | ${label[engine]} | ${cell(result.first)} | ${cell(result.coldCorpus)} | ${cell(result.coldImport)} | ${cell(result.coldProcess)} |`);
 }
-lines.push("", "计时范围和复现步骤见 `plugin-bench/README.md`。`environment.json` 记录机器、版本和样本参数，`validation-*.json` 记录编辑核对及输出散列，`samples.jsonl` 保留完整原始样本。", "");
+lines.push("", "See `plugin-bench/README.md` for timing scope and reproduction steps. `environment.json` records the machine, versions, and sampling settings. `validation-*.json` records edit checks and output hashes. `samples.jsonl` contains all raw samples.", "");
 writeFileSync(join(directory, "summary.json"), JSON.stringify(summaries, null, 2));
 writeFileSync(join(directory, "timings.md"), lines.join("\n"));
 mkdirSync(join(directory, "charts"), { recursive: true });
