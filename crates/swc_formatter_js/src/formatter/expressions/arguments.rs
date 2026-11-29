@@ -2301,12 +2301,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return false;
         }
         let span = prepared.expression.span(ast);
-        self.comments
-            .in_range(Span::new(content.start, span.start))
+        self.source_comments_in_range(Span::new(content.start, span.start))
             .is_empty()
             && self
-                .comments
-                .in_range(Span::new(span.end, content.end))
+                .source_comments_in_range(Span::new(span.end, content.end))
                 .is_empty()
     }
 
@@ -3099,6 +3097,27 @@ mod tests {
                 frame,
                 CallArgumentFrame::Fixed {
                     role: CallFrameRole::CallbackDependencies,
+                    ..
+                }
+            )
+        });
+    }
+
+    #[test]
+    fn multiline_template_frame() {
+        assert_call_frame("run(tag`a\nb` /* tail */);", |frame| {
+            matches!(frame, CallArgumentFrame::Ordinary)
+        });
+
+        assert_call_frame("run(/* head */ tag`a\nb`);", |frame| {
+            matches!(frame, CallArgumentFrame::Ordinary)
+        });
+
+        assert_call_frame("run(tag`a\nb`);", |frame| {
+            matches!(
+                frame,
+                CallArgumentFrame::Fixed {
+                    role: CallFrameRole::MultilineTemplate,
                     ..
                 }
             )
