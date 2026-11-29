@@ -13,7 +13,10 @@ fn with_class(source: &str, check: impl Fn(&mut Formatter<'_, '_>, Class)) {
         };
         for claimed in 0..=ast.comments().len() {
             let mut formatter = Formatter::new(ast, base.options, base.allocator);
-            formatter.comments.claim(&ast.comments()[..claimed]).unwrap();
+            formatter
+                .comments
+                .claim(&ast.comments()[..claimed])
+                .unwrap();
             check(&mut formatter, class);
         }
     });
@@ -28,6 +31,18 @@ fn class_name_ownership() {
         let PreparedClassHead::Source(head) = f.prepare_class(class, None).unwrap().head else {
             panic!("expected a class header")
         };
-        assert_eq!(&f.ast.source()[..head.keyword_end as usize], "abstract /* class */ class");
+        assert_eq!(
+            &f.ast.source()[..head.keyword_end as usize],
+            "abstract /* class */ class"
+        );
     });
+}
+
+#[test]
+fn heritage_keyword_ownership() {
+    let source = "class Derived extends /* prettier-ignore */ make(  Base  ) {}";
+    assert_output_after_claims(source, "make(  Base  )");
+
+    let source = "class Derived implements /* prettier-ignore */ Contract<  T  > {}";
+    assert_output_after_claims(source, "Contract<  T  >");
 }

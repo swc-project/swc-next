@@ -609,7 +609,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .is_some_and(|parameters| parameters.prefix.has_trailing_name_comment());
         let mut heritage = if let Some(expression) = superclass {
             let gap = Span::new(end, expression.span(ast).start);
-            let comments = self.comments.in_range(gap);
+            let comments = self.source_comments_in_range(gap);
             let extends = self
                 .find_token(gap, comments, "extends")
                 .ok_or_else(|| self.unsupported("class extends boundary", class))?;
@@ -728,7 +728,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let implements = if let Some(first) = first_implements {
             let remaining = implements_nodes.split_off(1);
             let gap = Span::new(end, first.span(ast).start);
-            let comments = self.comments.in_range(gap);
+            let comments = self.source_comments_in_range(gap);
             let keyword = self
                 .find_token(gap, comments, "implements")
                 .ok_or_else(|| self.unsupported("class implements boundary", class))?;
