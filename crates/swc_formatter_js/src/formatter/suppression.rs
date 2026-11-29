@@ -274,8 +274,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// Whether this source gap selects verbatim content, even after its comments were printed.
     pub(super) fn source_content_mode(&self, gap: Span) -> ContentMode {
-        if self.has_suppression {
-            self.content_mode(self.source_comments_in_range(gap))
+        if self.has_suppression_in(gap) {
+            ContentMode::Verbatim
         } else {
             ContentMode::Formatted
         }
@@ -287,10 +287,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         end: u32,
         following: DelimitedFollowing,
     ) -> Option<DelimitedSuppression> {
-        if !self.has_suppression {
+        if !self.has_suppression_in(Span::new(target.end, end)) {
             return None;
         }
-        self.resolve_delimited_suppression(target, end, following)
+        Some(self.resolve_delimited_suppression(target, end, following))
     }
 
     pub(super) fn list_item_mode(
@@ -326,12 +326,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         target: Span,
         end: u32,
         following: DelimitedFollowing,
-    ) -> Option<DelimitedSuppression> {
+    ) -> DelimitedSuppression {
         let span = Span::new(target.end, end);
         let comments = self.source_comments_in_range(span);
-        if self.content_mode(comments) != ContentMode::Verbatim {
-            return None;
-        }
         let mut preceding_target = None;
         let mut following_mode = ContentMode::Formatted;
         for (run, remaining) in self.suppression_runs_with_remainder(comments) {
@@ -351,10 +348,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 following_mode = ContentMode::Verbatim;
             }
         }
-        Some(DelimitedSuppression {
+        DelimitedSuppression {
             preceding: preceding_target,
             following: following_mode,
-        })
+        }
     }
 
     /// Preserve an effective trailing ignore's complete delimiter relationship.

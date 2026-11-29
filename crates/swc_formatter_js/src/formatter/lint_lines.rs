@@ -122,6 +122,11 @@ struct DirectiveMarker {
     kind: CommentDirective,
 }
 
+struct EffectiveLineDirectives {
+    list_extent: Span,
+    has_next_line: bool,
+}
+
 #[derive(Default)]
 pub(super) struct LintLineCoverage {
     lines: Vec<CoveredLine>,
@@ -130,7 +135,8 @@ pub(super) struct LintLineCoverage {
     // Raw directive facts include invalid multiline same-line markers;
     // only effective line markers enter this source-ordered index.
     line_markers: Vec<u32>,
-    has_line_directives: bool,
+    // The first marker through the last possible target bounds both list queries.
+    effective: Option<EffectiveLineDirectives>,
 }
 
 /// Lexical markers found by the file's comment pass, before line coverage.
@@ -164,6 +170,7 @@ impl LintLineCoverage {
         let mut line_markers = Vec::new();
         let mut lines = Vec::new();
         let mut line: Option<SourceLine> = None;
+        let mut has_next_line = false;
         let mut same_line = LineOrigin::Uncovered;
         let mut next_line = LineOrigin::Uncovered;
         for (
@@ -210,6 +217,7 @@ impl LintLineCoverage {
                     same_line.record(is_suffix.then_some(span));
                 }
                 LintLineDirective::NextLine => {
+                    has_next_line = true;
                     next_line.record(Some(span));
                 }
             }
@@ -217,11 +225,24 @@ impl LintLineCoverage {
         if let Some(line) = line {
             push_covered_lines(source, &mut lines, line, same_line, next_line);
         }
+        let effective = line_markers
+            .first()
+            .zip(line_markers.last())
+            .map(|(&first, &last)| {
+                let last_marker = directives[last as usize].span.end;
+                let end = lines
+                    .last()
+                    .map_or(last_marker, |line| last_marker.max(line.span.end));
+                EffectiveLineDirectives {
+                    list_extent: Span::new(directives[first as usize].span.start, end),
+                    has_next_line,
+                }
+            });
         Self {
             lines,
             suppression_markers,
             directives,
-            has_line_directives: !line_markers.is_empty(),
+            effective,
             line_markers,
         }
     }
@@ -326,7 +347,7 @@ impl Formatter<'_, '_> {
     }
 
     pub(super) fn has_lint_line_directives(&self) -> bool {
-        self.source_directive_lines().has_line_directives
+        self.source_directive_lines().effective.is_some()
     }
 
     pub(super) fn comment_directive(&self, comment: Comment) -> Option<CommentDirective> {
@@ -344,7 +365,11 @@ impl Formatter<'_, '_> {
 
     pub(super) fn is_next_line_directive(&self, span: Span) -> bool {
         let lines = self.source_directive_lines();
-        lines.has_line_directives && lines.is_next_line_directive(span)
+        lines
+            .effective
+            .as_ref()
+            .is_some_and(|directives| directives.has_next_line)
+            && lines.is_next_line_directive(span)
     }
 
     pub(super) fn lint_line_at(&self, offset: u32) -> Option<Span> {
@@ -355,11 +380,16 @@ impl Formatter<'_, '_> {
     /// next-line directive. A later suffix outside the list belongs to its parent.
     pub(super) fn lint_list_owns_line(&self, span: Span) -> bool {
         let lines = self.source_directive_lines();
-        lines.has_line_directives
+        let Some(directives) = &lines.effective else {
+            return false;
+        };
+        span.end > directives.list_extent.start
+            && span.start < directives.list_extent.end
             && (lines.has_line_directive_in(span)
-                || lines
-                    .covered_line_at(span.start)
-                    .is_some_and(|line| line.from_next_line))
+                || directives.has_next_line
+                    && lines
+                        .covered_line_at(span.start)
+                        .is_some_and(|line| line.from_next_line))
     }
 
     pub(super) fn lint_list_opening_constraint(&self, gap: Span) -> Option<LineConstraint> {
@@ -554,7 +584,7 @@ mod tests {
         assert!(!lines.intersects(text_span(source, "β")));
 
         let (_, lines) = coverage("α; /* eslint-disable-lineSuffix */\nβ;");
-        assert!(!lines.has_line_directives);
+        assert!(lines.effective.is_none());
 
         let (source, lines) = coverage("// eslint-disable-next-line\r\none;\r\ntwo;");
         assert!(lines.intersects(text_span(source, "one")));
