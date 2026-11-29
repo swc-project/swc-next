@@ -87,7 +87,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let end = self
             .statement_source_terminator(declaration)
             .map_or(declaration.end, |terminator| terminator.start());
-        let comments = self.comments.in_range(Span::new(content.end, end));
+        let comments = self.source_comments_in_range(Span::new(content.end, end));
         let last = comments.last()?;
         if self.line_breaks(content.end, last.span.start) != 0
             || !comments
@@ -101,6 +101,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         }
         Some(self.prepare_comment_boundary(comments, content.end, end))
+    }
+
+    pub(in crate::formatter) fn format_declaration_type_tail(
+        &mut self,
+        trailing: &CommentBoundary<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<u32, FormatError> {
+        self.format_comment_boundary(&trailing.pending(&self.comments), writer)?;
+        Ok(trailing.end())
     }
 
     pub(super) fn prepare_ambient_declaration_keyword(
@@ -256,5 +265,39 @@ mod tests {
             r"\u006eame",
         );
         assert_output_after_claims("declare /* note */ global {}", "global");
+    }
+
+    #[test]
+    fn declaration_result_boundaries() {
+        let source = "declare function read(): T /* first */ /* last */;";
+        with_first_statement(source, |formatter, stmt| {
+            let ast = formatter.ast;
+            let StmtData::Declaration(decl) = ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let DeclData::TsFunction(node) = ast.decl_data(decl) else {
+                panic!()
+            };
+            let result = node
+                .return_type(ast)
+                .unwrap()
+                .type_annotation(ast)
+                .span(ast);
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let tail = f
+                    .prepare_declaration_type_tail(node.span(ast), result)
+                    .unwrap();
+                assert_eq!(tail.end(), comments.last().unwrap().span.end);
+            }
+        });
+        assert_output_after_claims(source, "read(): T");
+        assert_output_after_claims("type Item = T /* first */ /* last */;", "Item = T");
+        assert_output_after_claims(
+            "declare function read( /* note */ /* prettier-ignore */  ): N . Type;",
+            "N . Type",
+        );
     }
 }

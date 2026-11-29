@@ -1226,8 +1226,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let tail = self.format_type_alias_rhs(&boundary, type_node, rhs_layout, writer)?;
         if let Some(trailing) = trailing.filter(|_| tail.is_none()) {
-            self.format_comment_boundary(&trailing, writer)?;
-            Ok((trailing.end(), None))
+            Ok((self.format_declaration_type_tail(&trailing, writer)?, None))
         } else {
             Ok((annotation_span.end, tail))
         }
