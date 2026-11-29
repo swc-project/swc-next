@@ -1189,6 +1189,15 @@ mod tests {
     use crate::formatter::{assert_output_after_claims, with_statement_claims};
 
     #[test]
+    fn source_loop_statements() {
+        let source = "for (; // eslint-disable-next-line\ncheck(  key  );) { /* body */ work(); }";
+        assert_output_after_claims(source, "check(  key  )");
+
+        let source = "for (; /* c8 ignore next */ check(  key  );) step(/* reason */ value);";
+        assert_output_after_claims(source, "check(  key  )");
+    }
+
+    #[test]
     fn condition_comment_owners() {
         let source = "if /* ( */ (/* prettier-ignore */ check(  value  ) /* ) */) work();";
         with_statement_claims(source, |f, stmt| {

@@ -2044,11 +2044,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             VerbatimContent::FormattedTerminator(end) => {
                 let punctuation =
                     self.verbatim_statement_punctuation(punctuation, span, end, source_fence);
-                self.format_verbatim(Span::new(span.start, end), writer)?;
+                self.format_remaining_verbatim(Span::new(span.start, end), writer)?;
                 self.finish_statement(end, None, punctuation, writer)
             }
             VerbatimContent::SourceNode => {
-                self.format_verbatim(span, writer)?;
+                self.format_remaining_verbatim(span, writer)?;
                 Ok(StatementBoundary::SourceEnd {
                     end: span.end,
                     has_terminator: self.statement_source_terminator(span).is_some(),
