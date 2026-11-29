@@ -7,7 +7,7 @@ pub(super) use head::StatementStart;
 pub(super) use left_shift::ShiftContinuation;
 
 use swc_next_ecma_ast::{
-    Ast, CommentKind, DeclData, Expr, ExprData, GetSpan, Span, StmtData, TsModuleReferenceData,
+    Ast, CommentKind, DeclData, Expr, GetSpan, Span, StmtData, TsModuleReferenceData,
     TsTypeNameData, VariableDeclarator,
 };
 
@@ -18,7 +18,7 @@ use super::{
 };
 use crate::formatter::diagnostics::LineConstraint;
 use crate::formatter::expressions::{
-    CopiedRawOwner, ExpressionContext, ExpressionHeadStep, ExpressionOutput, ExpressionPosition,
+    CopiedRawOwner, ExpressionContext, ExpressionOpening, ExpressionOutput, ExpressionPosition,
     ExpressionRightEdge, StringStatement,
 };
 use crate::formatter::suppression::ContentMode;
@@ -52,17 +52,24 @@ impl FollowingSyntax {
     }
 
     fn needs_asi_guard(self, formatter: &Formatter<'_, '_>) -> Result<bool, FormatError> {
+        Ok(self.expression_opening(formatter)?.needs_asi_guard())
+    }
+
+    fn expression_opening(
+        self,
+        formatter: &Formatter<'_, '_>,
+    ) -> Result<ExpressionOpening, FormatError> {
         match self {
             Self::ExpressionStatement {
                 expression,
                 string_statement,
                 mode,
-            } => formatter.expression_needs_asi_guard(
+            } => formatter.expression_statement_opening(
                 expression,
                 ExpressionContext::at(ExpressionPosition::Statement(string_statement))
                     .with_content_mode(mode),
             ),
-            Self::Statement | Self::Keyword => Ok(false),
+            Self::Statement | Self::Keyword => Ok(ExpressionOpening::Other),
         }
     }
 }
@@ -497,14 +504,7 @@ impl<'ast> StatementGap<'_, 'ast> {
             return Ok(previous.needs_terminator_before_block(ast)
                 || previous.bare_identifier(ast) == Some("global"));
         }
-        let Some(
-            head @ FollowingSyntax::ExpressionStatement {
-                mut expression,
-                string_statement,
-                mode,
-            },
-        ) = following
-        else {
+        let Some(head @ FollowingSyntax::ExpressionStatement { .. }) = following else {
             return Ok(false);
         };
         if let Some(declaration) = previous.declaration(ast)
@@ -516,35 +516,10 @@ impl<'ast> StatementGap<'_, 'ast> {
         {
             return head.needs_asi_guard(formatter);
         }
-        let mut context = ExpressionContext::at(ExpressionPosition::Statement(string_statement))
-            .with_content_mode(mode);
-        let starts_with_new = loop {
-            let data = if context.is_verbatim() {
-                ast.expr_data(expression)
-            } else {
-                formatter.expression_data(expression)
-            };
-            if matches!(data, ExprData::NewExpression(_)) {
-                break true;
-            }
-            match formatter.expression_head_step(data, context)? {
-                ExpressionHeadStep::Operand(child, next) => {
-                    expression = child;
-                    context = next;
-                }
-                ExpressionHeadStep::Verbatim(owner) => {
-                    break matches!(
-                        formatter.source_chain_head(ast.expr_data(owner)),
-                        ExprData::NewExpression(_)
-                    );
-                }
-                ExpressionHeadStep::Leaf => break false,
-            }
-        };
-        Ok(starts_with_new
-            && previous
-                .tail_type(ast, true)
-                .is_some_and(|node| type_tail_is_bare_abstract(node, ast)))
+        Ok(previous
+            .tail_type(ast, true)
+            .is_some_and(|node| type_tail_is_bare_abstract(node, ast))
+            && head.expression_opening(formatter)? == ExpressionOpening::New)
     }
 }
 

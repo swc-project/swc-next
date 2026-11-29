@@ -5,8 +5,8 @@ use super::members::{MemberLookupOwner, PreparedMember, SourceMember};
 use super::parentheses::ExpressionContent;
 use super::{AccessKind, EmittedHeadBinding, OperandIndent};
 use super::{
-    CallArgumentOwner, ExpressionContext, ExpressionPosition, Formatter, JsxCallbackContext,
-    MemberLayout, TailOwner,
+    CallArgumentOwner, ExpressionContext, ExpressionHeadStep, ExpressionPosition, Formatter,
+    JsxCallbackContext, MemberLayout, TailOwner,
 };
 use crate::formatter::comments::{CommentBinding, ExpressionTail};
 use crate::formatter::suppression::ContentMode;
@@ -126,15 +126,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .is_some_and(|last| last.span.end == packet.end)
     }
 
-    pub(super) fn source_call_callee(
+    pub(super) fn source_call_head(
         &self,
         call: CallExpression,
         context: ExpressionContext<'ast>,
-    ) -> Result<CallCallee, FormatError> {
-        // Only suppression can change the callee's content mode.
-        if self.has_suppression {
-            return Ok(self.source_call(call, &context)?.callee_head());
+    ) -> Result<ExpressionHeadStep<'ast>, FormatError> {
+        if context.is_verbatim() {
+            return Ok(ExpressionHeadStep::Verbatim(Expr::CallExpression(call)));
         }
+        let callee = if self.has_suppression {
+            let arguments = self.source_call(call, &context)?;
+            if arguments.call_mode == ContentMode::Verbatim {
+                return Ok(ExpressionHeadStep::Verbatim(Expr::CallExpression(call)));
+            }
+            arguments.callee_head()
+        } else {
+            self.formatted_call_callee(call)
+        };
+        Ok(ExpressionHeadStep::Operand(
+            callee.expression,
+            callee.context(context),
+        ))
+    }
+
+    fn formatted_call_callee(&self, call: CallExpression) -> CallCallee {
         let ast = self.ast;
         let expression = call.callee(ast);
         let access = if call.optional(ast) {
@@ -144,13 +159,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let mode = ContentMode::Formatted;
         let curried_call = self.curried_call_callee(expression, call.arguments(ast), mode);
-        Ok(CallCallee {
+        CallCallee {
             expression,
             access,
             has_type_arguments: call.type_arguments(ast).is_some(),
             mode,
             curried_call,
-        })
+        }
     }
     /// The RHS spine owner has verified this call's suffix window.
     /// Suppression still uses the complete source argument owner.
@@ -170,7 +185,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             return Some(source.callee_head());
         }
-        let callee = self.source_call_callee(call, context).ok()?;
+        let callee = self.formatted_call_callee(call);
         self.source_clear_argument_opening(
             call.arguments(ast),
             callee.expression,

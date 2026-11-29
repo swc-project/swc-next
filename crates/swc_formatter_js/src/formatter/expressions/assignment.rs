@@ -8,6 +8,7 @@ use super::parentheses::{
     EmittedHeadAnnotation, ExpressionContent, PreparedExpressionPlan, PreparedReleasedRhsPair,
     ResolvedExpressionHead, SourceOpeningPacket,
 };
+use super::targets::SourceTarget;
 use super::{
     ExpressionContext, ExpressionHeadStep, ExpressionOutput, ExpressionPosition, Formatter,
     SourceTailOwner,
@@ -394,6 +395,17 @@ impl AssignmentSourceEnd<'_> {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    pub(super) fn assignment_head_operand(
+        &self,
+        assignment: AssignmentExpression,
+        context: ExpressionContext<'ast>,
+    ) -> Result<Option<(Expr, ExpressionContext<'ast>)>, FormatError> {
+        let target = self.assignment_source_target(assignment)?;
+        let suppression = self.assignment_suppression(&target, assignment.right(self.ast));
+        let mode = suppression.map_or(ContentMode::Formatted, |source| source.left);
+        Ok(target.statement_head_operand(context.assignment_left(mode)))
+    }
+
     pub(super) fn format_assignment_with_raw_end(
         &mut self,
         assignment: AssignmentExpression,
@@ -406,16 +418,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .assignment_target_is_module_exports(assignment.left(self.ast))
             .then(|| self.decorated_function_call(right))
             .flatten();
-        let suppression = if self.has_suppression {
-            self.prepare_assignment_suppression(
-                Span::new(target.span().end, right.span(self.ast).start),
-                target.operator_span,
-                right,
-            )
-        } else {
-            None
-        };
-        if let Some(source) = suppression {
+        if let Some(source) = self.assignment_suppression(&target, right) {
             if source.left == ContentMode::Formatted
                 && let Some(pattern) = target.binding()
             {
@@ -434,9 +437,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )?;
                 let tail = self.format_source_target(
                     &target,
-                    ExpressionContext::at(ExpressionPosition::MemberAssignmentObject)
-                        .with_parent_head(context)
-                        .with_content_mode(source.left),
+                    context.assignment_left(source.left),
                     writer,
                 )?;
                 self.format_expression_tail(tail, writer)?;
@@ -546,8 +547,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )?;
             let tail = formatter.format_source_target(
                 &target,
-                ExpressionContext::at(ExpressionPosition::MemberAssignmentObject)
-                    .with_parent_head(context),
+                context.assignment_left(ContentMode::Formatted),
                 writer,
             )?;
             formatter.format_expression_tail(tail, writer)?;
@@ -1044,6 +1044,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|tail| PreparedCommentAdjacency::after_comments(tail.comments));
         self.format_expression_tail_after(pending, adjacency, writer)?;
         Ok(following.unwrap_or(adjacency))
+    }
+
+    #[inline(always)]
+    fn assignment_suppression(
+        &self,
+        target: &SourceTarget,
+        right: Expr,
+    ) -> Option<AssignmentSuppression<'ast>> {
+        if !self.has_suppression {
+            return None;
+        }
+        let gap = Span::new(target.span().end, right.span(self.ast).start);
+        self.prepare_assignment_suppression(gap, target.operator_span, right)
     }
 
     fn prepare_assignment_suppression(

@@ -480,8 +480,7 @@ fn format_checked(input: &str, parser: ParserOptions, options: FormatOptions) ->
     output
 }
 
-#[test]
-fn member_statement_boundaries() {
+fn format_ts_as_needed(source: &str) -> String {
     let ts = ParserOptions {
         lang: Lang::Ts,
         comments: CommentMode::Flat,
@@ -492,7 +491,12 @@ fn member_statement_boundaries() {
         semicolons: Semicolons::AsNeeded,
         ..FormatOptions::prettier()
     };
-    let check = |source| format_checked(source, ts, as_needed);
+    format_checked(source, ts, as_needed)
+}
+
+#[test]
+fn member_statement_boundaries() {
+    let check = format_ts_as_needed;
 
     let output = check("setup();\nclient\n  // prettier-ignore\n  .request();");
     assert_eq!(
@@ -515,11 +519,116 @@ fn member_statement_boundaries() {
     let output = check("import alias = require;\n(client).field;");
     assert_eq!(output, "import alias = require\nclient.field\n");
 
+    let output = check("import alias = require;\n(new Box()).x /* prettier-ignore */ = 1;");
+    assert_eq!(
+        output,
+        "import alias = require;\n(new Box()).x /* prettier-ignore */ = 1\n"
+    );
+
+    let output = check("import alias = require;\n(v /* @__PURE__ */) /* prettier-ignore */.x=1;");
+    assert_eq!(
+        output,
+        "import alias = require\nv /* @__PURE__ */ /* prettier-ignore */.x = 1\n"
+    );
+
+    let output = check("type T = abstract;\nnew Service().value;");
+    assert_eq!(output, "type T = abstract;\nnew Service().value\n");
+
+    let output = check("type T = abstract;\nnew Service().value = 1;");
+    assert_eq!(output, "type T = abstract;\nnew Service().value = 1\n");
+
+    let output = check("type T = abstract;\nnew Service().value++;");
+    assert_eq!(output, "type T = abstract;\nnew Service().value++\n");
+
+    let output = check("type T = abstract;\n++new Service().value;");
+    assert_eq!(output, "type T = abstract\n++new Service().value\n");
+
+    let output = check("function f() { type T = abstract;\nnew.target.name; }");
+    assert_eq!(
+        output,
+        "function f() {\n  type T = abstract;\n  new.target.name\n}\n"
+    );
+
+    let output = check("type T = abstract;\n(new Box()) /* prettier-ignore */ .x;");
+    assert_eq!(
+        output,
+        "type T = abstract\n(new Box()) /* prettier-ignore */.x\n"
+    );
+
+    let output = check("type T = abstract;\n(new Box() /* @__PURE__ */) /* prettier-ignore */ .x;");
+    assert_eq!(
+        output,
+        "type T = abstract;\nnew Box() /* @__PURE__ */ /* prettier-ignore */.x\n"
+    );
+
+    let output = check("type T = abstract;\n(new Box() /* @__PURE__ */) /* prettier-ignore */ ();");
+    assert_eq!(
+        output,
+        "type T = abstract;\nnew Box() /* @__PURE__ */ /* prettier-ignore */\n()\n"
+    );
+
     let output = check("type Factory = abstract;\nnew Service()\n  // prettier-ignore\n  .field;");
     assert_eq!(
         output,
         "type Factory = abstract;\nnew Service()\n  // prettier-ignore\n  .field\n"
     );
+}
+
+#[test]
+fn operand_statement_boundaries() {
+    let check = format_ts_as_needed;
+
+    let output = check("type T = abstract;\n(new Db().x /*#__PURE__*/) /* prettier-ignore */ + 1;");
+    assert_eq!(
+        output,
+        "type T = abstract;\nnew Db().x /*#__PURE__*/ /* prettier-ignore */ + 1\n"
+    );
+
+    let output = check("type T = abstract;\n(new Db().tag /*#__PURE__*/) // prettier-ignore\n`q`;");
+    assert_eq!(
+        output,
+        "type T = abstract;\nnew Db().tag /*#__PURE__*/ // prettier-ignore\n`q`\n"
+    );
+
+    let output = check("type T = abstract;\n(new Db().id /*#__PURE__*/) // prettier-ignore\n<T>;");
+    assert_eq!(
+        output,
+        "type T = abstract;\nnew Db().id /*#__PURE__*/ // prettier-ignore\n<T>\n"
+    );
+
+    let output = check("type T = abstract;\n(new Db().tag) // prettier-ignore\n`q`;");
+    assert_eq!(
+        output,
+        "type T = abstract\n(new Db().tag) // prettier-ignore\n`q`\n"
+    );
+
+    let output = check("import alias = require;\n(// @ts-ignore\nvalue) && other;");
+    assert_eq!(
+        output,
+        "import alias = require;\n(// @ts-ignore\n  value) && other\n"
+    );
+
+    let output = check("import alias = require;\n(// @ts-expect-error\ntag)`q`;");
+    assert_eq!(
+        output,
+        "import alias = require;\n(// @ts-expect-error\n  tag)`q`\n"
+    );
+
+    let output = check("import alias = require;\n(// @ts-ignore\nfn)<T>;");
+    assert_eq!(
+        output,
+        "import alias = require;\n(// @ts-ignore\n  fn)<T>\n"
+    );
+
+    // Without the separator, TypeScript parses require("pkg") followed by unary +suffix.
+    let output = check("import alias = require;\n(// @ts-ignore\n\"pkg\") // note\n+ suffix;");
+    assert_eq!(
+        output,
+        "import alias = require;\n(// @ts-ignore\n  \"pkg\") // note\n  +\n  suffix\n"
+    );
+
+    let output = check("import alias = require;\n(fn)<T>;");
+    assert_eq!(output, "import alias = require\nfn<T>\n");
 }
 
 #[test]

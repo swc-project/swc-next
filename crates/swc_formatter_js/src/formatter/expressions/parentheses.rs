@@ -3757,7 +3757,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
         let write_guard = match context.expression_start {
             ExpressionStart::StatementPending => {
-                parenthesize || self.formatted_head_needs_asi_guard(data)
+                parenthesize || self.formatted_expression_opening(data).needs_asi_guard()
             }
             ExpressionStart::StatementGuard => {
                 parenthesize
@@ -6386,12 +6386,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 side: super::binary::OperandSide::Left,
             } => super::binary::BinaryLike::from_data(self.ast.expr_data(expression), self.ast)
                 .is_none_or(|child| !operator.flattens(child.operator)),
-            ExpressionPosition::ConditionalTest
-            | ExpressionPosition::TypeBinaryOperand
-            | ExpressionPosition::NonNullOperand
-            | ExpressionPosition::InstantiationOperand
-            | ExpressionPosition::TemplateTag => true,
-            _ => false,
+            _ => position.is_operation_head_operand(),
         }
     }
 }

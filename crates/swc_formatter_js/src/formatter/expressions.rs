@@ -31,6 +31,7 @@ use swc_next_ecma_ast::{
     ExprData, GetSpan, IdentifierReference, ObjectExpression, SequenceExpression, Span, TsType,
     UnaryOperator, UpdateOperator,
 };
+use swc_next_ecma_parser::{TokenReader, TokenTag};
 
 pub(in crate::formatter) use self::for_initializer::ForInitializerGrammar;
 pub(in crate::formatter) use self::typescript::ExpressionTypeArguments;
@@ -122,6 +123,22 @@ pub(super) enum ExpressionPosition {
     },
 }
 
+impl ExpressionPosition {
+    fn is_operation_head_operand(self) -> bool {
+        matches!(
+            self,
+            Self::BinaryOperand {
+                side: OperandSide::Left,
+                ..
+            } | Self::ConditionalTest
+                | Self::TypeBinaryOperand
+                | Self::NonNullOperand
+                | Self::TemplateTag
+                | Self::InstantiationOperand
+        )
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum StringStatement {
     Parenthesized,
@@ -187,6 +204,20 @@ enum ExpressionHead {
     Statement,
     ForInitializer,
     Iteration(IdentifierReference),
+}
+
+/// The distinctions a statement boundary needs from the first printed token.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::formatter) enum ExpressionOpening {
+    AsiContinuation,
+    New,
+    Other,
+}
+
+impl ExpressionOpening {
+    pub(in crate::formatter) fn needs_asi_guard(self) -> bool {
+        self == Self::AsiContinuation
+    }
 }
 
 /// A formatted head can descend only to a child. A copied subtree owns its first token.
@@ -367,6 +398,12 @@ impl<'ast> ExpressionContext<'ast> {
     fn with_member_chain_layout(mut self, layout: MemberChainLayout) -> Self {
         self.member_chain_layout = layout;
         self
+    }
+
+    fn assignment_left(self, mode: ContentMode) -> Self {
+        Self::at(ExpressionPosition::MemberAssignmentObject)
+            .with_parent_head(self)
+            .with_content_mode(mode)
     }
 
     fn with_conditional_envelope(mut self, envelope: ConditionalEnvelope) -> Self {
@@ -947,62 +984,89 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         matches!(position, ExpressionPosition::ConditionalTest)
     }
 
-    fn formatted_head_needs_asi_guard(&self, data: ExprData) -> bool {
-        matches!(
-            data,
+    fn formatted_expression_opening(&self, data: ExprData) -> ExpressionOpening {
+        match data {
+            ExprData::NewExpression(_) => ExpressionOpening::New,
+            ExprData::MetaProperty(meta)
+                if self.ast.get_utf8(meta.meta(self.ast).name(self.ast)) == "new" =>
+            {
+                ExpressionOpening::New
+            }
             ExprData::ArrayExpression(_)
-                | ExprData::TemplateLiteral(_)
-                | ExprData::RegExpLiteral(_)
-                | ExprData::TsTypeAssertion(_)
-                | ExprData::JsxElement(_)
-                | ExprData::JsxFragment(_)
-        ) || matches!(data, ExprData::UnaryExpression(node)
-            if matches!(node.operator(self.ast), UnaryOperator::Positive | UnaryOperator::Negate))
+            | ExprData::TemplateLiteral(_)
+            | ExprData::RegExpLiteral(_)
+            | ExprData::TsTypeAssertion(_)
+            | ExprData::JsxElement(_)
+            | ExprData::JsxFragment(_) => ExpressionOpening::AsiContinuation,
+            ExprData::UnaryExpression(node)
+                if matches!(
+                    node.operator(self.ast),
+                    UnaryOperator::Positive | UnaryOperator::Negate
+                ) =>
+            {
+                ExpressionOpening::AsiContinuation
+            }
+            _ => ExpressionOpening::Other,
+        }
     }
 
-    fn verbatim_head_needs_asi_guard(
+    fn verbatim_expression_opening(
         &self,
         expression: Expr,
         context: ExpressionContext<'ast>,
         parenthesized: bool,
-    ) -> bool {
+    ) -> ExpressionOpening {
         if parenthesized || context.is_verbatim_statement_string(self.ast.expr_data(expression)) {
-            return true;
+            return ExpressionOpening::AsiContinuation;
         }
-        // A copied operand may be a whole chain. Its first token can belong to a child.
-        match self.source(expression.span(self.ast)).as_bytes() {
-            [b'+', b'+', ..] | [b'-', b'-', ..] => false,
-            [b'(' | b'[' | b'/' | b'+' | b'-' | b'`' | b'<', ..] => true,
-            _ => false,
+        let source = self.source(expression.span(self.ast));
+        match source.as_bytes() {
+            [b'+', b'+', ..] | [b'-', b'-', ..] => ExpressionOpening::Other,
+            [b'(' | b'[' | b'/' | b'+' | b'-' | b'`' | b'<', ..] => {
+                ExpressionOpening::AsiContinuation
+            }
+            [b'n', b'e', b'w', ..]
+                if TokenReader::new(self.ast.allocator(), source, self.ast.source_type())
+                    .read(0)
+                    .is_some_and(|token| token.tag() == TokenTag::New) =>
+            {
+                ExpressionOpening::New
+            }
+            _ => ExpressionOpening::Other,
         }
     }
 
     pub(super) fn expression_needs_asi_guard(
         &self,
+        expression: Expr,
+        context: ExpressionContext<'ast>,
+    ) -> Result<bool, FormatError> {
+        Ok(self
+            .expression_statement_opening(expression, context)?
+            .needs_asi_guard())
+    }
+
+    pub(super) fn expression_statement_opening(
+        &self,
         mut expression: Expr,
         mut context: ExpressionContext<'ast>,
-    ) -> Result<bool, FormatError> {
+    ) -> Result<ExpressionOpening, FormatError> {
         loop {
             let data = match self.ast.expr_data(expression) {
                 ExprData::ParenthesizedExpression(pair)
-                    if matches!(
-                        context.position,
-                        ExpressionPosition::ConditionalTest
-                            | ExpressionPosition::NonNullOperand
-                            | ExpressionPosition::TypeBinaryOperand
-                            | ExpressionPosition::MemberObject(_)
-                    ) =>
+                    if context.is_call_or_member_receiver()
+                        || context.position.is_operation_head_operand() =>
                 {
                     let Some((inner, mode)) = self.source_parentheses_head_operand(pair, context)
                     else {
-                        return Ok(true);
+                        return Ok(ExpressionOpening::AsiContinuation);
                     };
                     expression = inner;
                     context.content_mode = mode;
                     continue;
                 }
                 data if context.is_verbatim() => {
-                    return Ok(self.copied_head_needs_asi_guard(expression, data, context));
+                    return Ok(self.copied_expression_opening(expression, data, context));
                 }
                 ExprData::ParenthesizedExpression(pair) => {
                     self.parenthesized_content_for_position(pair, context.position)
@@ -1015,56 +1079,58 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     data,
                     ExprData::ParenthesizedExpression(_) | ExprData::SequenceExpression(_)
                 )
-                || self.formatted_head_needs_asi_guard(data)
             {
-                return Ok(true);
+                return Ok(ExpressionOpening::AsiContinuation);
             }
             let operand = if let Some(binary) = BinaryLike::from_data(data, self.ast) {
                 Some(self.binary_statement_head_operand(binary, context)?)
-            } else if let ExprData::ConditionalExpression(conditional) = data {
-                Some(self.conditional_statement_head_operand(conditional, context)?)
             } else {
-                match self.expression_head_step(data, context)? {
-                    ExpressionHeadStep::Verbatim(owner) => {
-                        return Ok(self.copied_head_needs_asi_guard(
-                            owner,
-                            self.ast.expr_data(owner),
-                            context.with_content_mode(ContentMode::Verbatim),
-                        ));
+                match data {
+                    ExprData::ConditionalExpression(conditional) => {
+                        Some(self.conditional_statement_head_operand(conditional, context)?)
                     }
-                    ExpressionHeadStep::Operand(child, next) => Some((child, next)),
-                    ExpressionHeadStep::Leaf => None,
+                    ExprData::AssignmentExpression(assignment) => {
+                        self.assignment_head_operand(assignment, context)?
+                    }
+                    ExprData::UpdateExpression(update) if !update.prefix(self.ast) => {
+                        let target = self.update_source_target(update)?;
+                        let mode = self.postfix_target_mode(update, &target);
+                        target.statement_head_operand(context.with_content_mode(mode))
+                    }
+                    ExprData::ArrowFunctionExpression(arrow) => {
+                        return Ok(self.source_arrow(arrow)?.opening().statement_opening());
+                    }
+                    _ => match self.expression_head_step(data, context)? {
+                        ExpressionHeadStep::Operand(child, next) => Some((child, next)),
+                        ExpressionHeadStep::Verbatim(owner) => {
+                            return Ok(self.copied_expression_opening(
+                                owner,
+                                self.ast.expr_data(owner),
+                                context.with_content_mode(ContentMode::Verbatim),
+                            ));
+                        }
+                        ExpressionHeadStep::Leaf => {
+                            return Ok(self.formatted_expression_opening(data));
+                        }
+                    },
                 }
             };
-            if let Some((child, child_context)) = operand {
-                expression = child;
-                context = child_context;
-                continue;
-            }
-            match data {
-                ExprData::ArrowFunctionExpression(arrow) => {
-                    return Ok(self.source_arrow(arrow)?.opening().needs_asi_guard());
-                }
-                ExprData::AssignmentExpression(assignment) => {
-                    let target = self.assignment_source_target(assignment)?;
-                    return self.source_target_needs_asi_guard(&target);
-                }
-                ExprData::UpdateExpression(update) if !update.prefix(self.ast) => {
-                    let target = self.update_source_target(update)?;
-                    return self.source_target_needs_asi_guard(&target);
-                }
-                _ => return Ok(false),
-            }
+            let Some((child, child_context)) = operand else {
+                // The assignment or update target prints its own opening delimiter.
+                return Ok(ExpressionOpening::AsiContinuation);
+            };
+            expression = child;
+            context = child_context;
         }
     }
 
-    fn copied_head_needs_asi_guard(
+    fn copied_expression_opening(
         &self,
         expression: Expr,
         data: ExprData,
         context: ExpressionContext<'ast>,
-    ) -> bool {
-        self.verbatim_head_needs_asi_guard(
+    ) -> ExpressionOpening {
+        self.verbatim_expression_opening(
             expression,
             context,
             self.verbatim_expression_is_parenthesized(data, context),
@@ -1101,8 +1167,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.template_tag_head_operand(template, context)?
                 }
                 ExprData::CallExpression(call) => {
-                    let callee = self.source_call_callee(call, context)?;
-                    (callee.expression, callee.context(context))
+                    return self.source_call_head(call, context);
                 }
                 ExprData::MemberExpression(member) => {
                     return self.source_member_receiver(member, context);
@@ -1121,20 +1186,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 ExprData::TsInstantiationExpression(node) => {
                     let expression = node.expression(self.ast);
-                    let mut child_context = context.type_operand(
-                        ExpressionPosition::InstantiationOperand,
-                        context.content_mode,
-                        context.tail_owner,
-                    );
-                    if self.has_suppression {
-                        let arguments = self.prepare_expression_type_arguments(
+                    let mode = if self.has_suppression {
+                        self.prepare_expression_type_arguments(
                             expression,
                             node.type_arguments(self.ast),
                             AccessKind::Ordinary,
-                        )?;
-                        child_context.content_mode = arguments.callee_mode;
-                    }
-                    (expression, child_context)
+                        )?
+                        .callee_mode
+                    } else {
+                        context.content_mode
+                    };
+                    (expression, context.instantiation_operand(mode))
                 }
                 ExprData::ChainExpression(chain) => (chain.expression(self.ast), context),
                 ExprData::ConditionalExpression(conditional) => {
@@ -1830,7 +1892,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             false
         };
         let statement_guard = context.expression_start.guard_for_head(|| {
-            Ok(self.verbatim_head_needs_asi_guard(expression, context, parenthesize))
+            Ok(self
+                .verbatim_expression_opening(expression, context, parenthesize)
+                .needs_asi_guard())
         })?;
         Ok(PreparedVerbatimExpression {
             expression,

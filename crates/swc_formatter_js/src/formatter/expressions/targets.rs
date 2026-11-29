@@ -11,7 +11,7 @@ use super::parentheses::{
 };
 use super::{
     ExpressionContext, ExpressionPosition, ExpressionStart, Formatter, MemberChainLayout,
-    MemberLayout, StringStatement, TailOwner,
+    MemberLayout, TailOwner,
 };
 use crate::formatter::bindings::BindingGroup;
 use crate::formatter::comments::{CommentRunLayout, ExpressionTail, NodeHead};
@@ -209,10 +209,19 @@ impl SourceTarget {
     }
 
     pub(in crate::formatter) fn has_retained_parentheses(&self) -> bool {
-        self.envelope
-            .layers
-            .iter()
-            .any(|layer| layer.mode != TargetLayerMode::Remove)
+        self.envelope.has_retained_parentheses()
+    }
+
+    pub(super) fn statement_head_operand<'ast>(
+        &self,
+        context: ExpressionContext<'ast>,
+    ) -> Option<(Expr, ExpressionContext<'ast>)> {
+        let node = self.simple()?;
+        if self.envelope.copies_parentheses(context.content_mode) || self.has_retained_parentheses()
+        {
+            return None;
+        }
+        Some((node.expression, self.envelope.use_context.context(context)))
     }
 
     pub(in crate::formatter) fn lexical_start(&self, ast: &Ast<'_>) -> u32 {
@@ -224,6 +233,18 @@ impl SourceTarget {
                 || self.envelope.target.span(ast).start,
                 |layer| layer.parentheses.outer.start,
             )
+    }
+}
+
+impl PreparedTarget {
+    fn copies_parentheses(&self, mode: ContentMode) -> bool {
+        mode == ContentMode::Verbatim && !self.layers.is_empty()
+    }
+
+    fn has_retained_parentheses(&self) -> bool {
+        self.layers
+            .iter()
+            .any(|layer| layer.mode != TargetLayerMode::Remove)
     }
 }
 
@@ -711,7 +732,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         let use_context = target.use_context;
         let mut context = use_context.context(context);
-        let verbatim = context.content_mode == ContentMode::Verbatim && !target.layers.is_empty();
+        let verbatim = target.copies_parentheses(context.content_mode);
         if (matches!(target.target, TargetNode::Pattern { .. }) || verbatim)
             && context.expression_start.needs_asi_guard()
         {
@@ -722,12 +743,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_verbatim(target.span, writer)?;
             return Ok(None);
         }
-        if context.expression_start.needs_asi_guard()
-            && target
-                .layers
-                .iter()
-                .any(|layer| layer.mode != TargetLayerMode::Remove)
-        {
+        if context.expression_start.needs_asi_guard() && target.has_retained_parentheses() {
             // Retained target pairs require a guard, including when removed
             // outer layers release comments before the actual opening token.
             context.expression_start = ExpressionStart::StatementGuard;
@@ -849,24 +865,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         // One deferred tail belongs to the whole run of removed wrappers.
         self.capture_expression_tail(Span::new(content_end, tail_end), tail)
-    }
-
-    pub(super) fn source_target_needs_asi_guard(
-        &self,
-        target: &SourceTarget,
-    ) -> Result<bool, FormatError> {
-        if target.has_retained_parentheses() {
-            return Ok(true);
-        }
-        let Some(node) = target.simple() else {
-            return Ok(true);
-        };
-        self.expression_needs_asi_guard(
-            node.expression,
-            target.envelope.use_context.context(ExpressionContext::at(
-                ExpressionPosition::Statement(StringStatement::Parenthesized),
-            )),
-        )
     }
 
     pub(in crate::formatter) fn format_simple_assignment_target(
