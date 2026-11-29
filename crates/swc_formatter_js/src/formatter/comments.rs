@@ -888,20 +888,20 @@ pub(super) struct CommentCursor<'ast> {
 impl<'ast> CommentCursor<'ast> {
     /// A prepared boundary becomes claimable after its preceding child is printed.
     pub(super) fn claim(&mut self, comments: &'ast [Comment]) -> Result<(), FormatError> {
-        match (self.first(), comments.first()) {
-            (_, None) => Ok(()),
-            (Some(pending), Some(first)) if pending.span == first.span => {
+        let Some(first) = comments.first() else {
+            return Ok(());
+        };
+        match self.first() {
+            Some(pending) if pending.span == first.span => {
                 self.take(comments.len());
                 Ok(())
             }
-            (Some(pending), Some(_)) => Err(FormatError::unsupported(
+            Some(pending) => Err(FormatError::unsupported(
                 "comment placement",
                 None,
                 pending.span,
             )),
-            (None, Some(_)) => {
-                unreachable!("prepared comment boundary must remain unconsumed")
-            }
+            None => unreachable!("prepared comment boundary must remain unconsumed"),
         }
     }
 
@@ -970,10 +970,10 @@ impl<'ast> CommentCursor<'ast> {
         &mut self,
         source: &'ast [Comment],
     ) -> Result<&'ast [Comment], FormatError> {
-        let pending = if source
-            .first()
-            .is_some_and(|first| self.has_claimed_after(first.span.start))
-        {
+        let Some(first) = source.first() else {
+            return Ok(source);
+        };
+        let pending = if self.has_claimed_after(first.span.start) {
             self.pending_suffix(source)
         } else {
             source

@@ -126,6 +126,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.find_token(span, self.source_comments_in_range(span), token)
     }
 
+    pub(super) fn source_delimiter(&self, span: Span, token: u8) -> Option<(u32, &'ast [Comment])> {
+        // A delimiter alone or beside a single space needs no comment lookup.
+        match self.source(span).as_bytes() {
+            [byte] | [byte, b' '] if *byte == token => return Some((span.start, &[])),
+            [b' ', byte] if *byte == token => return Some((span.start + 1, &[])),
+            _ => {}
+        }
+        let comments = self.source_comments_in_range(span);
+        self.find_token_in_gaps(span, comments, |gap| memchr::memchr(token, gap))
+            .map(|position| (position, comments))
+    }
+
     pub(super) fn find_token(&self, span: Span, comments: &[Comment], token: &str) -> Option<u32> {
         if let [byte] = token.as_bytes() {
             return self.find_token_in_gaps(span, comments, |source| memchr::memchr(*byte, source));

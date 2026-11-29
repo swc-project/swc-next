@@ -326,8 +326,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<Condition<'ast>, FormatError> {
         let span = expression.span(self.ast);
         let head = Span::new(keyword_end, span.start);
-        let leading = self.source_comments_in_range(head);
-        let Some(opening) = self.find_token(head, leading, "(") else {
+        let Some((opening, leading)) = self.source_delimiter(head, b'(') else {
             return Err(FormatError::unsupported(
                 "condition opening boundary",
                 None,
@@ -335,8 +334,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ));
         };
         let tail = Span::new(span.end, body_start);
-        let trailing = self.source_comments_in_range(tail);
-        let Some(closing) = self.find_token(tail, trailing, ")") else {
+        let Some((closing, trailing)) = self.source_delimiter(tail, b')') else {
             return Err(FormatError::unsupported(
                 "condition closing boundary",
                 None,
