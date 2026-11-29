@@ -1686,6 +1686,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 (right_start, comments)
             };
             let span = Span::new(left_end, right_start);
+            let tagged_head = matches!(content.data, ExprData::TaggedTemplateExpression(_));
             let exposed = if !clear_rhs_source
                 && projected.is_none()
                 && before_mode == ContentMode::Formatted
@@ -1698,17 +1699,48 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     ExprData::BinaryExpression(_)
                         | ExprData::LogicalExpression(_)
                         | ExprData::ConditionalExpression(_)
+                        | ExprData::TaggedTemplateExpression(_)
                 )
                 && self
                     .comment_binding(comments, span, None)
                     .allows_relocation(None)
             {
-                self.ordinary_released_expression_head(
-                    rhs.expression,
-                    content,
-                    context,
-                    &remaining[comments.len()..],
-                )?
+                let source = &remaining[comments.len()..];
+                if tagged_head {
+                    // The tag selects its actual emitted head. The assignment
+                    // only owns the continuation required by that released run.
+                    self.relocatable_released_expression_head(
+                        rhs.expression,
+                        content,
+                        context,
+                        source,
+                    )?
+                    .filter(|head| {
+                        head.comments.iter().enumerate().any(|(index, comment)| {
+                            let next = head
+                                .comments
+                                .get(index + 1)
+                                .map_or(head.content_start, |next| next.span.start);
+                            self.line_breaks(comment.span.start, comment.span.end) != 0
+                                || self
+                                    .prepare_leading_comment_gap(
+                                        comment.span,
+                                        comment.kind,
+                                        next,
+                                        false,
+                                    )
+                                    .gap
+                                    .requires_line()
+                        })
+                    })
+                } else {
+                    self.ordinary_released_expression_head(
+                        rhs.expression,
+                        content,
+                        context,
+                        source,
+                    )?
+                }
             } else {
                 None
             };
