@@ -1270,10 +1270,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return writer.group(false, |writer| {
                     rhs_layout.write(
                         writer,
-                        |writer| match rhs_layout {
-                            RhsLayout::NeverBreakAfterOperator => writer.space(),
-                            RhsLayout::Fluid | RhsLayout::BreakAfterOperator => writer.line(),
-                        },
+                        |writer| rhs_layout.write_separator(writer),
                         |writer| {
                             self.format_suppressed_type_content(
                                 node,
@@ -1557,17 +1554,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return writer.group(false, |writer| {
                     rhs_layout.write(
                         writer,
-                        |writer| match rhs_layout {
-                            RhsLayout::NeverBreakAfterOperator => {
-                                after
-                                    .gap()
-                                    .write(writer, FlatSeparator::Space, Writer::space)
-                            }
-                            RhsLayout::Fluid | RhsLayout::BreakAfterOperator => {
-                                after
-                                    .gap()
-                                    .write(writer, FlatSeparator::Space, Writer::line)
-                            }
+                        |writer| {
+                            after.gap().write(writer, FlatSeparator::Space, |writer| {
+                                rhs_layout.write_separator(writer);
+                            })
                         },
                         |writer| {
                             self.format_prepared_intersection_with_head(
@@ -1602,17 +1592,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return writer.group(false, |writer| {
                     rhs_layout.write(
                         writer,
-                        |writer| match rhs_layout {
-                            RhsLayout::NeverBreakAfterOperator => {
-                                after
-                                    .gap()
-                                    .write(writer, FlatSeparator::Space, Writer::space)
-                            }
-                            RhsLayout::Fluid | RhsLayout::BreakAfterOperator => {
-                                after
-                                    .gap()
-                                    .write(writer, FlatSeparator::Space, Writer::line)
-                            }
+                        |writer| {
+                            after.gap().write(writer, FlatSeparator::Space, |writer| {
+                                rhs_layout.write_separator(writer);
+                            })
                         },
                         |writer| self.format_prepared_type(node, TypeContext::Root, writer),
                     )
@@ -1626,17 +1609,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return writer.group(false, |writer| {
                 rhs_layout.write(
                     writer,
-                    |writer| match rhs_layout {
-                        RhsLayout::NeverBreakAfterOperator => {
-                            after
-                                .gap()
-                                .write(writer, FlatSeparator::Space, Writer::space)
-                        }
-                        RhsLayout::Fluid | RhsLayout::BreakAfterOperator => {
-                            after
-                                .gap()
-                                .write(writer, FlatSeparator::Space, Writer::line)
-                        }
+                    |writer| {
+                        after.gap().write(writer, FlatSeparator::Space, |writer| {
+                            rhs_layout.write_separator(writer);
+                        })
                     },
                     |writer| {
                         self.format_prepared_union(
@@ -1716,13 +1692,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.group(false, |writer| {
                 rhs_layout.write(
                     writer,
-                    |writer| match rhs_layout {
-                        RhsLayout::NeverBreakAfterOperator => {
-                            opening.write(writer, FlatSeparator::Space, Writer::space)
-                        }
-                        RhsLayout::Fluid | RhsLayout::BreakAfterOperator => {
-                            opening.write(writer, FlatSeparator::Space, Writer::line)
-                        }
+                    |writer| {
+                        opening.write(writer, FlatSeparator::Space, |writer| {
+                            rhs_layout.write_separator(writer);
+                        })
                     },
                     |writer| {
                         writer.group(false, |writer| writer.write_fragment(head));

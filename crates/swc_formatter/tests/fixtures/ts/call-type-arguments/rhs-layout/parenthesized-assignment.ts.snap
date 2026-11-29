@@ -1,0 +1,88 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+cb = (vi.fn<(data: { id: number; text: string }, variables: { text: string }) => void>());
+---------- Options ----------
+{"indentStyle":"space","lineWidth":30}
+---------- Output ----------
+cb = vi.fn<
+  (
+    data: {
+      id: number;
+      text: string;
+    },
+    variables: {
+      text: string;
+    },
+  ) => void
+>();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":30,"semicolons":"as-needed"}
+---------- Output ----------
+cb = vi.fn<
+  (
+    data: {
+      id: number
+      text: string
+    },
+    variables: {
+      text: string
+    },
+  ) => void
+>()
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40}
+---------- Output ----------
+cb = vi.fn<
+  (
+    data: { id: number; text: string },
+    variables: { text: string },
+  ) => void
+>();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+cb = vi.fn<
+  (
+    data: { id: number; text: string },
+    variables: { text: string },
+  ) => void
+>()
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":60}
+---------- Output ----------
+cb = vi.fn<
+  (
+    data: { id: number; text: string },
+    variables: { text: string },
+  ) => void
+>();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":60,"semicolons":"as-needed"}
+---------- Output ----------
+cb = vi.fn<
+  (
+    data: { id: number; text: string },
+    variables: { text: string },
+  ) => void
+>()
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+cb = vi.fn<
+  (data: { id: number; text: string }, variables: { text: string }) => void
+>();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+cb = vi.fn<
+  (data: { id: number; text: string }, variables: { text: string }) => void
+>()

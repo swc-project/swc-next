@@ -1,6 +1,6 @@
 //! Callees and source-owned argument delimiters.
 use super::arguments::{ArgumentGroup, CallArgumentFrame, SourceArguments};
-use super::chains::FluentChainEligibility;
+use super::chains::{FluentChainEligibility, RhsCallChainOwnership};
 use super::members::{MemberLookupOwner, PreparedMember, SourceMember};
 use super::parentheses::ExpressionContent;
 use super::{AccessKind, EmittedHeadBinding, OperandIndent};
@@ -9,12 +9,16 @@ use super::{
     JsxCallbackContext, MemberLayout, TailOwner,
 };
 use crate::formatter::comments::{CommentBinding, ExpressionTail};
+use crate::formatter::literals::StringContext;
 use crate::formatter::suppression::ContentMode;
-use crate::{FormatError, document::Writer};
+use crate::{
+    FormatError,
+    document::{FlatFragment, Fragment, Writer},
+};
 use swc_next_ecma_ast::ArgumentData;
 use swc_next_ecma_ast::{
     Argument, ArrowFunctionBodyData, ArrowFunctionExpression, CallExpression, Expr, ExprData,
-    GetSpan, PropertyKeyData, Span, SubRange,
+    GetSpan, PropertyKeyData, Span, SubRange, TsTypeParameterInstantiation,
 };
 enum TestCallee {
     It,
@@ -39,6 +43,39 @@ pub(super) struct CallCallee {
     pub(super) access: AccessKind,
     pub(super) curried_call: Option<CallExpression>,
 }
+
+/// A call measured from the same document that supplies its expanded layout.
+pub(super) struct GenericCallLayout<'ast> {
+    document: Fragment<'ast>,
+    flat: Option<FlatFragment<'ast>>,
+}
+
+impl<'ast> GenericCallLayout<'ast> {
+    pub(super) fn record<T>(
+        writer: &mut Writer<'ast>,
+        write: impl FnOnce(&mut Writer<'ast>) -> Result<T, FormatError>,
+    ) -> Result<(Self, T), FormatError> {
+        let (document, result) = writer.record_with_value(write)?;
+        let flat = (!document.preferred_breaks())
+            .then(|| document.try_flat())
+            .flatten();
+        Ok((Self { document, flat }, result))
+    }
+
+    pub(super) fn flat_fits(&self, width: u16) -> bool {
+        self.flat
+            .is_some_and(|flat| !flat.exceeds_line_width(width))
+    }
+
+    pub(super) fn expanded(self, writer: &Writer<'ast>) -> Fragment<'ast> {
+        writer.group_fragment(true, self.document)
+    }
+
+    pub(super) fn document(self) -> Fragment<'ast> {
+        self.document
+    }
+}
+
 impl CallCallee {
     pub(super) fn context<'ast>(
         &self,
@@ -58,6 +95,95 @@ impl CallCallee {
     }
 }
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    /// Only source-clear short call frames can exchange an operator break
+    /// for the break supplied by their type argument layout.
+    pub(super) fn call_has_rhs_layout_candidates(
+        &self,
+        call: CallExpression,
+        types: TsTypeParameterInstantiation,
+    ) -> bool {
+        let span = call.span(self.ast);
+        self.call_type_arguments_have_variable_layout(types)
+            && self.call_span_is_source_clear(span)
+            && self.rhs_call_chain_ownership(call, span, Some(call))
+                == Some(RhsCallChainOwnership::Compact)
+    }
+
+    /// Classify values after the chain owner has checked diagnostic coverage.
+    /// It separately validates each frame's immutable comment window.
+    pub(super) fn call_has_short_rhs_frame(
+        &self,
+        call: CallExpression,
+        has_layout_candidates: bool,
+    ) -> bool {
+        self.assignment_call_values_are_short(call)
+            && (has_layout_candidates
+                || call
+                    .type_arguments(self.ast)
+                    .is_none_or(|types| self.call_type_arguments_are_compact(types)))
+    }
+
+    fn assignment_call_values_are_short(&self, call: CallExpression) -> bool {
+        let ast = self.ast;
+        let arguments = call.arguments(ast);
+        match arguments.len() {
+            0 => true,
+            1 => {
+                let Some(first) = arguments.first() else {
+                    return false;
+                };
+                let argument = ast.get_node_in_sub_range(first);
+                let ArgumentData::Expr(expression) = ast.argument_data(argument) else {
+                    return false;
+                };
+                self.assignment_call_argument_is_short(expression)
+            }
+            _ => false,
+        }
+    }
+
+    fn assignment_call_argument_is_short(&self, mut expression: Expr) -> bool {
+        let ast = self.ast;
+        let threshold = usize::from(self.options.line_width) / 4;
+        loop {
+            let data = self.expression_data(expression);
+            return match data {
+                ExprData::IdentifierReference(identifier) => {
+                    rhs_text_is_short(ast.get_utf8(identifier.name(ast)), threshold)
+                }
+                ExprData::UnaryExpression(unary) => {
+                    expression = unary.argument(ast);
+                    continue;
+                }
+                ExprData::RegExpLiteral(literal) => {
+                    rhs_text_is_short(ast.get_utf8(literal.pattern(ast)), threshold)
+                }
+                ExprData::StringLiteral(literal) => {
+                    let text = self.string_literal_text(literal, StringContext::Expression);
+                    rhs_text_is_short(&text, threshold)
+                }
+                ExprData::TemplateLiteral(template) => self
+                    .single_template_raw(template)
+                    .is_some_and(|raw| !raw.contains('\n') && rhs_text_is_short(raw, threshold)),
+                ExprData::CallExpression(call) => {
+                    call.arguments(ast).is_empty()
+                        && threshold >= 2
+                        && matches!(
+                            ast.expr_data(call.callee(ast)),
+                            ExprData::IdentifierReference(identifier)
+                                if rhs_text_is_short(ast.get_utf8(identifier.name(ast)), threshold - 2)
+                        )
+                }
+                ExprData::ThisExpression(_)
+                | ExprData::NullLiteral(_)
+                | ExprData::BigIntLiteral(_)
+                | ExprData::BooleanLiteral(_)
+                | ExprData::NumericLiteral(_) => true,
+                _ => false,
+            };
+        }
+    }
+
     pub(super) fn call_span_is_source_clear(&self, span: Span) -> bool {
         if self.diagnostic_range_is_sensitive(span) {
             return false;
@@ -650,4 +776,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             _ => None,
         }
     }
+}
+
+/// The lone-short policy counts JavaScript string length, not display columns.
+fn rhs_text_is_short(text: &str, threshold: usize) -> bool {
+    text.len() <= threshold || text.encode_utf16().take(threshold + 1).count() <= threshold
 }

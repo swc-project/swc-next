@@ -4,6 +4,7 @@ use std::ops::ControlFlow;
 
 use super::arguments::PreparedItem;
 use super::binary::BinaryLike;
+use super::calls::GenericCallLayout;
 use super::chains::RhsCallChainOwnership;
 use super::parentheses::{
     EmittedHeadAnnotation, ExpressionContent, PreparedExpressionPlan, PreparedReleasedRhsPair,
@@ -20,7 +21,6 @@ use crate::formatter::comments::{
     HeadGapPlacement, NodeHead, PreparedCommentAdjacency, PreparedHeadGap, PreparedHeadGaps,
 };
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
-use crate::formatter::literals::StringContext;
 use crate::formatter::suppression::{
     ContentMode, DelimitedFollowing, SuppressionPosition, is_suppression_comment,
 };
@@ -29,9 +29,8 @@ use crate::{
     document::{Fragment, GroupId, GroupRequest, Writer},
 };
 use swc_next_ecma_ast::{
-    ArgumentData, AssignmentExpression, AssignmentTarget, AssignmentTargetData, CallExpression,
-    Comment, CommentKind, Expr, ExprData, GetSpan, PropertyKeyData, SimpleAssignmentTargetData,
-    Span, UnaryExpression,
+    AssignmentExpression, AssignmentTarget, AssignmentTargetData, Comment, CommentKind, Expr,
+    ExprData, GetSpan, PropertyKeyData, SimpleAssignmentTargetData, Span, UnaryExpression,
 };
 
 /// Layout sees the prepared packet even when its source owner stops projection.
@@ -103,12 +102,23 @@ pub(in crate::formatter) enum RhsLayout {
     Fluid,
     BreakAfterOperator,
     NeverBreakAfterOperator,
+    GenericCall { line_width: u16 },
 }
 
 impl RhsLayout {
+    pub(in crate::formatter) fn write_separator(self, writer: &mut Writer<'_>) {
+        if matches!(self, Self::NeverBreakAfterOperator) {
+            writer.space();
+        } else {
+            writer.line();
+        }
+    }
+
     pub(in crate::formatter) fn operand_indent(self) -> super::OperandIndent {
         match self {
-            Self::Fluid | Self::BreakAfterOperator => super::OperandIndent::Parent,
+            Self::Fluid | Self::BreakAfterOperator | Self::GenericCall { .. } => {
+                super::OperandIndent::Parent
+            }
             Self::NeverBreakAfterOperator => super::OperandIndent::Expression,
         }
     }
@@ -120,7 +130,7 @@ impl RhsLayout {
         right: impl FnOnce(&mut Writer<'ast>) -> T,
     ) -> T {
         match self {
-            Self::Fluid => {
+            Self::Fluid | Self::GenericCall { .. } => {
                 let group = writer.named_group(false, |writer| writer.indent(separator));
                 writer.indent_if_break(group, right)
             }
@@ -143,9 +153,25 @@ impl RhsLayout {
         writer: &mut Writer<'ast>,
         constraint: LineConstraint,
         separator: impl FnOnce(&mut Writer<'ast>),
-        right: impl FnOnce(&mut Writer<'ast>) -> T,
-    ) -> T {
-        if matches!(self, Self::Fluid) && constraint == LineConstraint::SameLine {
+        right: impl FnOnce(&mut Writer<'ast>) -> Result<T, FormatError>,
+    ) -> Result<T, FormatError> {
+        if let Self::GenericCall { line_width } = self {
+            let (call, result) = GenericCallLayout::record(writer, right)?;
+            let layout = if call.flat_fits(line_width) {
+                // Moving the call can make room for its flat layout.
+                Self::BreakAfterOperator
+            } else {
+                // Measure the operator gap against the expanded call's head.
+                Self::Fluid
+            };
+            let right = if matches!(layout, Self::Fluid) {
+                call.expanded(writer)
+            } else {
+                call.document()
+            };
+            layout.write(writer, separator, |writer| writer.write_fragment(right));
+            Ok(result)
+        } else if matches!(self, Self::Fluid) && constraint == LineConstraint::SameLine {
             separator(writer);
             right(writer)
         } else {
@@ -702,11 +728,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .write(writer, FlatSeparator::Space, |writer| {
                         if boundary.rhs_requires_line() {
                             writer.hard_line();
-                        } else if matches!(
-                            layout,
-                            AssignmentLayout::Ordinary(RhsLayout::NeverBreakAfterOperator)
-                        ) {
-                            writer.space();
+                        } else if let AssignmentLayout::Ordinary(layout) = layout {
+                            layout.write_separator(writer);
                         } else {
                             writer.line();
                         }
@@ -2350,6 +2373,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return RhsLayout::NeverBreakAfterOperator;
         }
+        if let ExprData::CallExpression(call) = data
+            && let Some(types) = call.type_arguments(self.ast)
+            && rhs.content.expression == Expr::CallExpression(call)
+            && boundary.mode == ContentMode::Formatted
+            && boundary.before.is_empty()
+            && boundary.operator_line.is_empty()
+            && boundary.leading.is_empty()
+            && boundary.trailing.is_empty()
+            && boundary.moved.is_empty()
+            && boundary.released_head.is_empty()
+            && boundary.after_operator == LineConstraint::Unconstrained
+            && !boundary.rhs_requires_line()
+            && self.call_has_rhs_layout_candidates(call, types)
+        {
+            return RhsLayout::GenericCall {
+                line_width: self.options.line_width,
+            };
+        }
         let prefix_start = boundary
             .leading
             .first()
@@ -2514,7 +2555,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     {
                         return false;
                     }
-                    return self.rhs_call_chain_ownership(call, covered_span)
+                    return self.rhs_call_chain_ownership(call, covered_span, None)
                         == Some(RhsCallChainOwnership::Compact);
                 }
                 ExprData::StringLiteral(_) if !chain => return true,
@@ -2536,73 +2577,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    /// Classify values after the chain owner has checked diagnostic coverage.
-    /// It separately validates each frame's immutable comment window.
-    pub(super) fn assignment_call_is_short(&self, call: CallExpression) -> bool {
-        let ast = self.ast;
-        let arguments = call.arguments(ast);
-        let short = match arguments.len() {
-            0 => true,
-            1 => {
-                let Some(first) = arguments.first() else {
-                    return false;
-                };
-                let argument = ast.get_node_in_sub_range(first);
-                let ArgumentData::Expr(expression) = ast.argument_data(argument) else {
-                    return false;
-                };
-                self.assignment_call_argument_is_short(expression)
-            }
-            _ => false,
-        };
-        short
-            && call
-                .type_arguments(ast)
-                .is_none_or(|types| self.call_type_arguments_are_compact(types))
-    }
-
-    fn assignment_call_argument_is_short(&self, mut expression: Expr) -> bool {
-        let ast = self.ast;
-        let threshold = usize::from(self.options.line_width) / 4;
-        loop {
-            let data = self.expression_data(expression);
-            return match data {
-                ExprData::IdentifierReference(identifier) => {
-                    rhs_text_is_short(ast.get_utf8(identifier.name(ast)), threshold)
-                }
-                ExprData::UnaryExpression(unary) => {
-                    expression = unary.argument(ast);
-                    continue;
-                }
-                ExprData::RegExpLiteral(literal) => {
-                    rhs_text_is_short(ast.get_utf8(literal.pattern(ast)), threshold)
-                }
-                ExprData::StringLiteral(literal) => {
-                    let text = self.string_literal_text(literal, StringContext::Expression);
-                    rhs_text_is_short(&text, threshold)
-                }
-                ExprData::TemplateLiteral(template) => self
-                    .single_template_raw(template)
-                    .is_some_and(|raw| !raw.contains('\n') && rhs_text_is_short(raw, threshold)),
-                ExprData::CallExpression(call) => {
-                    call.arguments(ast).is_empty()
-                        && threshold >= 2
-                        && matches!(
-                            ast.expr_data(call.callee(ast)),
-                            ExprData::IdentifierReference(identifier)
-                                if rhs_text_is_short(ast.get_utf8(identifier.name(ast)), threshold - 2)
-                        )
-                }
-                ExprData::ThisExpression(_)
-                | ExprData::NullLiteral(_)
-                | ExprData::BigIntLiteral(_)
-                | ExprData::BooleanLiteral(_)
-                | ExprData::NumericLiteral(_) => true,
-                _ => false,
-            };
-        }
-    }
-
     fn rhs_head_is_inspectable(&self, start: u32, operand: Expr) -> bool {
         if !self.has_suppression
             && !self.has_target_annotations
@@ -2621,9 +2595,4 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.expression_head_binding(&comments[..count], operand)
             .allows_relocation(Some(span))
     }
-}
-
-/// The lone-short policy counts JavaScript string length, not display columns.
-fn rhs_text_is_short(text: &str, threshold: usize) -> bool {
-    text.len() <= threshold || text.encode_utf16().take(threshold + 1).count() <= threshold
 }
