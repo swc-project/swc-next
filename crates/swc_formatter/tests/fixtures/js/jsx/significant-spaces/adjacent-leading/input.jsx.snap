@@ -7,19 +7,14 @@ const x=<div>{" "}
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const x = (
-  <div>
-    {"  "}
-    {v}
-  </div>
-);
+const x = <div> {v}</div>;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":12}
 ---------- Output ----------
 const x = (
   <div>
-    {"  "}
+    {" "}
     {v}
   </div>
 );
@@ -29,7 +24,7 @@ const x = (
 ---------- Output ----------
 const x = (
   <div>
-    {'  '}
+    {' '}
     {v}
   </div>
 );

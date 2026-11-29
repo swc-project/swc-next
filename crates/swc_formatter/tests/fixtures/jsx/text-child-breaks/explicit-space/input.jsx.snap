@@ -1,0 +1,26 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+x = <Foo>lorem ipsum dolor sit amet{cond ? <div a="s" {...p} /> : <span />}{"   "}</Foo>;
+---------- Options ----------
+{"indentStyle":"space","indentWidth":2,"lineWidth":50,"semicolons":"always"}
+---------- Output ----------
+x = (
+  <Foo>
+    lorem ipsum dolor sit amet
+    {cond ? <div a="s" {...p} /> : <span />}
+    {"   "}
+  </Foo>
+);
+
+---------- Options ----------
+{"indentStyle":"space","indentWidth":2,"lineWidth":50,"semicolons":"as-needed"}
+---------- Output ----------
+x = (
+  <Foo>
+    lorem ipsum dolor sit amet
+    {cond ? <div a="s" {...p} /> : <span />}
+    {"   "}
+  </Foo>
+)

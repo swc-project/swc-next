@@ -9,7 +9,9 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 <div>
-  <b />{"  "}
+  <b />
+
+  {"  "}
   {b}
 </div>;
 
@@ -17,6 +19,8 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 <div>
-  <b />{"  "}
+  <b />
+
+  {"  "}
   {b}
 </div>;

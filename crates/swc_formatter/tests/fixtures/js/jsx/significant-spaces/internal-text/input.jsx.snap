@@ -6,14 +6,14 @@ const x=<div>alpha  beta</div>;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const x = <div>alpha{"  "}beta</div>;
+const x = <div>alpha beta</div>;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":12}
 ---------- Output ----------
 const x = (
   <div>
-    alpha{"  "}
+    alpha
     beta
   </div>
 );

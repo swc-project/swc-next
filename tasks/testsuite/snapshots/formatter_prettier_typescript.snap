@@ -3,13 +3,13 @@ formatter * prettier 3.10.1 * typescript
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
 Fixture files: 688
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 758/782 (96.93%)
-Snapshot matched: 758/782
+Passed: 760/782 (97.19%)
+Snapshot matched: 760/782
 AST parity: 782/782
 AST mismatched: 0/782
 AST format errors: 0/782
-Mismatched: 24/782
-Known mismatches: 15/782
+Mismatched: 22/782
+Known mismatches: 13/782
 Unclassified mismatches: 9/782
 Format errors: 0/782
 Panicked: 0/782
@@ -48,11 +48,6 @@ Unsupported option sets: 4
 
 - typescript/as/comments/18160.ts (default options)
 - typescript/binary-expressions/chain-expression.ts (default options)
-
-## Preserve the original rendered JSX text
-
-- jsx/escape/nbsp.js (default options)
-- jsx/text-wrap/test.js (default options)
 
 ## Prettier changes these outputs on a second pass
 
