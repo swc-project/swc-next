@@ -252,7 +252,6 @@ pub(super) enum CommentRunLayout {
     GroupedLeading(u32),
     InlineLeading(u32),
     FlatLeading(u32),
-    CanonicalDangling,
     Lines,
     OwnLineTrailing,
 }
@@ -2456,9 +2455,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     writer.hard_line();
                                 }
                             }),
-                        CommentRunLayout::CanonicalDangling => self
-                            .line_constraint(previous.span.end, prepared.span.start)
-                            .write(writer, FlatSeparator::Space, Writer::hard_line),
                         CommentRunLayout::Leading(_)
                         | CommentRunLayout::GroupedLeading(_)
                         | CommentRunLayout::InlineLeading(_) => self

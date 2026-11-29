@@ -394,20 +394,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let has_line = comments
             .iter()
             .any(|comment| comment.kind == CommentKind::Line);
-        let layout = if comments
-            .iter()
-            .all(|&comment| self.comment_semantics(comment).is_ordinary())
-        {
-            CommentRunLayout::CanonicalDangling
-        } else {
-            CommentRunLayout::Lines
-        };
         self.comments.claim(comments)?;
         let write = |writer: &mut Writer<'ast>| {
             if has_line {
                 writer.hard_line();
             }
-            self.format_comment_run(comments, layout, writer)
+            self.format_comment_run(comments, CommentRunLayout::Lines, writer)
         };
         if has_line || indent_blocks {
             writer.indent(write)?;

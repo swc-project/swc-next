@@ -355,11 +355,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if matches!(layout, HeritageLayout::Multiple)
                 && matches!(leading, HeritageLeading::Keyword(CommentBinding::Unbound))
             {
-                self.format_comment_boundary_with_layout(
-                    &after,
-                    CommentRunLayout::CanonicalDangling,
-                    writer,
-                )?;
+                self.format_comment_boundary_with_layout(&after, CommentRunLayout::Lines, writer)?;
                 writer.hard_line();
             } else {
                 self.format_comment_boundary_with_layout(&after, CommentRunLayout::Source, writer)?;

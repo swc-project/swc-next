@@ -41,8 +41,11 @@ type Empty = [];
 type Single = [/* ordinary block */];
 type Packet = [
   /* first block */
+
   /* second block */
+
   // first line
+
   // second line
 ];
 type Body = [
@@ -78,8 +81,11 @@ type Single = [
 ];
 type Packet = [
   /* first block */
+
   /* second block */
+
   // first line
+
   // second line
 ];
 type Body = [
@@ -125,8 +131,11 @@ type Single =
 type Packet =
   [
     /* first block */
+
     /* second block */
+
     // first line
+
     // second line
   ]
 type Body =
@@ -173,8 +182,11 @@ type Single = [
 ];
 type Packet = [
 	/* first block */
+
 	/* second block */
+
 	// first line
+
 	// second line
 ];
 type Body = [

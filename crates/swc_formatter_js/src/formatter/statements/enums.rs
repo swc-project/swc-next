@@ -223,7 +223,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.format_comment_run(
                             comments,
                             if multiline {
-                                CommentRunLayout::CanonicalDangling
+                                CommentRunLayout::Lines
                             } else {
                                 CommentRunLayout::Source
                             },

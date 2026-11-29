@@ -58,15 +58,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_verbatim_with_comments(span, comments, writer)?;
                 return Ok(TypeOutput::closed());
             }
-            let layout = if self
-                .comment_binding(comments, content, None)
-                .allows_relocation(None)
-            {
-                CommentRunLayout::CanonicalDangling
-            } else {
-                CommentRunLayout::Lines
-            };
-            Some((comments, layout))
+            Some(comments)
         } else {
             None
         };
@@ -176,13 +168,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     following_mode = Some(boundary.following_mode);
                     terminal_close = boundary.terminal_close;
                 }
-                let (dangling, layout) = if let Some((comments, layout)) = empty_dangling {
+                let dangling = if let Some(comments) = empty_dangling {
                     let comments = self.comments.pending_suffix(comments);
                     self.comments.claim(comments)?;
-                    (comments, layout)
+                    comments
                 } else {
                     let comments = self.comments.between(Span::new(end, content.end))?;
-                    (self.comments.take(comments.len()), CommentRunLayout::Lines)
+                    self.comments.take(comments.len())
                 };
                 if dangling
                     .iter()
@@ -195,7 +187,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 {
                     self.comment_gap(end, first.span.start, writer);
                 }
-                self.format_comment_run(dangling, layout, writer)?;
+                self.format_comment_run(dangling, CommentRunLayout::Lines, writer)?;
                 Ok::<_, FormatError>((dangling.last().map_or(end, |comment| comment.span.end), terminal_close))
             })?;
             terminal_close.unwrap_or_else(|| closing.constraint(self, end, content.end)).write(

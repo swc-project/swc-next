@@ -1192,11 +1192,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 StatementSequenceKind::Block { .. }
                 | StatementSequenceKind::Function { .. }
                 | StatementSequenceKind::Module
-                | StatementSequenceKind::Static { .. },
-            ) => CommentRunLayout::CanonicalDangling,
-            (
-                None,
-                StatementSequenceKind::Case { .. }
+                | StatementSequenceKind::Static { .. }
+                | StatementSequenceKind::Case { .. }
                 | StatementSequenceKind::Program {
                     has_source_items: true,
                     ..

@@ -2555,7 +2555,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "class C {\n  static /* header */ {\n    /* a */\n    /* b */\n  }\n}\n",
+        "swcPlugin": "class C {\n  static /* header */ {\n    /* a */\n\n    /* b */\n  }\n}\n",
         "prettierNative": "class C {\n  static {\n    /* header */\n    /* a */\n\n    /* b */\n  }\n}\n"
       }
     ],
@@ -28877,62 +28877,6 @@
         "prettierNative": "first; // @ts-ignore\n[second, third];\nnext;\n"
       }
     ],
-    "js/statements/empty-body-packets/arrow.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const f = () => {\n  // first\n  /* second */\n};\n",
-        "prettierNative": "const f = () => {\n  // first\n\n  /* second */\n};\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const f = () => {\n  // first\n  /* second */\n}\n",
-        "prettierNative": "const f = () => {\n  // first\n\n  /* second */\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 28,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const f = () => {\n  // first\n  /* second */\n}\n",
-        "prettierNative": "const f = () => {\n  // first\n\n  /* second */\n}\n"
-      }
-    ],
-    "js/statements/empty-body-packets/block.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "{\n  // first\n  /* second */\n}\n",
-        "prettierNative": "{\n  // first\n\n  /* second */\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "{\n  // first\n  /* second */\n}\n",
-        "prettierNative": "{\n  // first\n\n  /* second */\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 28,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "{\n  // first\n  /* second */\n}\n",
-        "prettierNative": "{\n  // first\n\n  /* second */\n}\n"
-      }
-    ],
     "js/statements/empty-body-packets/diagnostic.js": [
       {
         "options": {
@@ -28959,62 +28903,6 @@
         },
         "swcPlugin": "function f() {\n  // @ts-expect-error\n  /* first */ /* second */\n}\n",
         "prettierNative": "function f() {\n  // @ts-expect-error\n  /* first */\n  /* second */\n}\n"
-      }
-    ],
-    "js/statements/empty-body-packets/function.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "function f() {\n  // first\n  /* second */\n}\n",
-        "prettierNative": "function f() {\n  // first\n\n  /* second */\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "function f() {\n  // first\n  /* second */\n}\n",
-        "prettierNative": "function f() {\n  // first\n\n  /* second */\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 28,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "function f() {\n  // first\n  /* second */\n}\n",
-        "prettierNative": "function f() {\n  // first\n\n  /* second */\n}\n"
-      }
-    ],
-    "js/statements/empty-body-packets/static.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "class C {\n  static {\n    // first\n    /* second */\n  }\n}\n",
-        "prettierNative": "class C {\n  static {\n    // first\n\n    /* second */\n  }\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "class C {\n  static {\n    // first\n    /* second */\n  }\n}\n",
-        "prettierNative": "class C {\n  static {\n    // first\n\n    /* second */\n  }\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 28,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "class C {\n  static {\n    // first\n    /* second */\n  }\n}\n",
-        "prettierNative": "class C {\n  static {\n    // first\n\n    /* second */\n  }\n}\n"
       }
     ],
     "js/statements/empty-optimizer-blockers/declaration/input.js": [
@@ -41623,34 +41511,6 @@
         "prettierNative": "// @ts-expect-error\nconst f: number =\n  function () {\n    /* first */\n    /* second */\n  }\n"
       }
     ],
-    "ts/empty-body-packets/namespace.ts": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "namespace N {\n  // first\n  /* second */\n}\n",
-        "prettierNative": "namespace N {\n  // first\n\n  /* second */\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "namespace N {\n  // first\n  /* second */\n}\n",
-        "prettierNative": "namespace N {\n  // first\n\n  /* second */\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 28,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "namespace N {\n  // first\n  /* second */\n}\n",
-        "prettierNative": "namespace N {\n  // first\n\n  /* second */\n}\n"
-      }
-    ],
     "ts/enum-comment-packets/initializer-ignore.ts": [
       {
         "options": {
@@ -44303,18 +44163,8 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "type Empty = {/* block */};\ntype Lines = {\n  // line\n};\ntype Packet = {\n  /* first */\n  /* second */\n};\ninterface EmptyInterface {\n  /* block */\n}\ninterface PacketInterface {\n  /* first */\n  /* second */\n}\ntype Callback = (value: {/* parameter */}) => void;\ndeclare function f(value: {\n  // parameter\n}): void;\n",
+        "swcPlugin": "type Empty = {/* block */};\ntype Lines = {\n  // line\n};\ntype Packet = {\n  /* first */\n\n  /* second */\n};\ninterface EmptyInterface {\n  /* block */\n}\ninterface PacketInterface {\n  /* first */\n  /* second */\n}\ntype Callback = (value: {/* parameter */}) => void;\ndeclare function f(value: {\n  // parameter\n}): void;\n",
         "prettierNative": "type Empty = {/* block */};\ntype Lines = {\n  // line\n};\ntype Packet = {\n  /* first */\n\n  /* second */\n};\ninterface EmptyInterface {\n  /* block */\n}\ninterface PacketInterface {\n  /* first */\n  /* second */\n}\ntype Callback = (value: {/* parameter */}) => void;\ndeclare function f(value: { // parameter }): void;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 40,
-          "indentStyle": "space",
-          "bracketSpacing": false,
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "type Empty = {/* block */}\ntype Lines = {\n  // line\n}\ntype Packet = {\n  /* first */\n  /* second */\n}\ninterface EmptyInterface {\n  /* block */\n}\ninterface PacketInterface {\n  /* first */\n  /* second */\n}\ntype Callback = (value: {\n  /* parameter */\n}) => void\ndeclare function f(value: {\n  // parameter\n}): void\n",
-        "prettierNative": "type Empty = {/* block */}\ntype Lines = {\n  // line\n}\ntype Packet = {\n  /* first */\n\n  /* second */\n}\ninterface EmptyInterface {\n  /* block */\n}\ninterface PacketInterface {\n  /* first */\n  /* second */\n}\ntype Callback = (value: {\n  /* parameter */\n}) => void\ndeclare function f(value: {\n  // parameter\n}): void\n"
       }
     ],
     "ts/member-body/source.ts": [
@@ -52931,7 +52781,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "type Empty = [];\ntype Single = [/* ordinary block */];\ntype Packet = [\n  /* first block */\n  /* second block */\n  // first line\n  // second line\n];\ntype Body = [\n  /* keep\n\nliteral body\n*/\n];\ntype Ignored = [/* prettier-ignore */ /* first pinned */\n\n  /* second pinned */];\ntype Protected = [\n  // @ts-expect-error\n\n  // directive covers the closing line\n] & MissingEmptyTupleType;\ntype InlineFirst = [/* prettier-ignore */ 12.00|13.00, number];\ntype InlineLater = [number, /* prettier-ignore */ 12.00|13.00, string];\ntype Adjacent = [\n  /**\n   * first\n   *//**\n   * second\n   */\n];\n",
+        "swcPlugin": "type Empty = [];\ntype Single = [/* ordinary block */];\ntype Packet = [\n  /* first block */\n\n  /* second block */\n\n  // first line\n\n  // second line\n];\ntype Body = [\n  /* keep\n\nliteral body\n*/\n];\ntype Ignored = [/* prettier-ignore */ /* first pinned */\n\n  /* second pinned */];\ntype Protected = [\n  // @ts-expect-error\n\n  // directive covers the closing line\n] & MissingEmptyTupleType;\ntype InlineFirst = [/* prettier-ignore */ 12.00|13.00, number];\ntype InlineLater = [number, /* prettier-ignore */ 12.00|13.00, string];\ntype Adjacent = [\n  /**\n   * first\n   *//**\n   * second\n   */\n];\n",
         "prettierNative": "type Empty = [];\ntype Single = [/* ordinary block */];\ntype Packet = [\n  /* first block */\n\n  /* second block */\n\n  // first line\n\n  // second line\n];\ntype Body = [\n  /* keep\n\nliteral body\n*/\n];\ntype Ignored = [/* prettier-ignore */ /* first pinned */\n\n  /* second pinned */];\ntype Protected = [\n  // @ts-expect-error\n\n  // directive covers the closing line\n] &\n  MissingEmptyTupleType;\ntype InlineFirst = [/* prettier-ignore */ 12.00|13.00, number];\ntype InlineLater = [number, /* prettier-ignore */ 12.00|13.00, string];\ntype Adjacent = [\n  /**\n   * first\n   *//**\n   * second\n   */\n];\n"
       },
       {
@@ -52939,7 +52789,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "type Empty = [];\ntype Single = [\n  /* ordinary block */\n];\ntype Packet = [\n  /* first block */\n  /* second block */\n  // first line\n  // second line\n];\ntype Body = [\n  /* keep\n\nliteral body\n*/\n];\ntype Ignored =\n  [/* prettier-ignore */ /* first pinned */\n\n  /* second pinned */];\ntype Protected = [\n  // @ts-expect-error\n\n  // directive covers the closing line\n] & MissingEmptyTupleType;\ntype InlineFirst =\n  [/* prettier-ignore */ 12.00|13.00,\n    number,\n  ];\ntype InlineLater = [\n  number, /* prettier-ignore */ 12.00|13.00,\n  string,\n];\ntype Adjacent = [\n  /**\n   * first\n   *//**\n   * second\n   */\n];\n",
+        "swcPlugin": "type Empty = [];\ntype Single = [\n  /* ordinary block */\n];\ntype Packet = [\n  /* first block */\n\n  /* second block */\n\n  // first line\n\n  // second line\n];\ntype Body = [\n  /* keep\n\nliteral body\n*/\n];\ntype Ignored =\n  [/* prettier-ignore */ /* first pinned */\n\n  /* second pinned */];\ntype Protected = [\n  // @ts-expect-error\n\n  // directive covers the closing line\n] & MissingEmptyTupleType;\ntype InlineFirst =\n  [/* prettier-ignore */ 12.00|13.00,\n    number,\n  ];\ntype InlineLater = [\n  number, /* prettier-ignore */ 12.00|13.00,\n  string,\n];\ntype Adjacent = [\n  /**\n   * first\n   *//**\n   * second\n   */\n];\n",
         "prettierNative": "type Empty = [];\ntype Single = [\n  /* ordinary block */\n];\ntype Packet = [\n  /* first block */\n\n  /* second block */\n\n  // first line\n\n  // second line\n];\ntype Body = [\n  /* keep\n\nliteral body\n*/\n];\ntype Ignored =\n  [/* prettier-ignore */ /* first pinned */\n\n  /* second pinned */];\ntype Protected = [\n  // @ts-expect-error\n\n  // directive covers the closing line\n] &\n  MissingEmptyTupleType;\ntype InlineFirst = [\n  /* prettier-ignore */ 12.00|13.00,\n  number,\n];\ntype InlineLater = [\n  number,\n  /* prettier-ignore */ 12.00|13.00,\n  string,\n];\ntype Adjacent = [\n  /**\n   * first\n   *//**\n   * second\n   */\n];\n"
       },
       {
@@ -52948,7 +52798,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "type Empty =\n  []\ntype Single =\n  [\n    /* ordinary block */\n  ]\ntype Packet =\n  [\n    /* first block */\n    /* second block */\n    // first line\n    // second line\n  ]\ntype Body =\n  [\n    /* keep\n\nliteral body\n*/\n  ]\ntype Ignored =\n  [/* prettier-ignore */ /* first pinned */\n\n  /* second pinned */]\ntype Protected =\n  [\n    // @ts-expect-error\n\n    // directive covers the closing line\n  ] & MissingEmptyTupleType\ntype InlineFirst =\n  [/* prettier-ignore */ 12.00|13.00,\n    number,\n  ]\ntype InlineLater =\n  [\n    number, /* prettier-ignore */ 12.00|13.00,\n    string,\n  ]\ntype Adjacent =\n  [\n    /**\n     * first\n     *//**\n     * second\n     */\n  ]\n",
+        "swcPlugin": "type Empty =\n  []\ntype Single =\n  [\n    /* ordinary block */\n  ]\ntype Packet =\n  [\n    /* first block */\n\n    /* second block */\n\n    // first line\n\n    // second line\n  ]\ntype Body =\n  [\n    /* keep\n\nliteral body\n*/\n  ]\ntype Ignored =\n  [/* prettier-ignore */ /* first pinned */\n\n  /* second pinned */]\ntype Protected =\n  [\n    // @ts-expect-error\n\n    // directive covers the closing line\n  ] & MissingEmptyTupleType\ntype InlineFirst =\n  [/* prettier-ignore */ 12.00|13.00,\n    number,\n  ]\ntype InlineLater =\n  [\n    number, /* prettier-ignore */ 12.00|13.00,\n    string,\n  ]\ntype Adjacent =\n  [\n    /**\n     * first\n     *//**\n     * second\n     */\n  ]\n",
         "prettierNative": "type Empty =\n  []\ntype Single =\n  [\n    /* ordinary block */\n  ]\ntype Packet =\n  [\n    /* first block */\n\n    /* second block */\n\n    // first line\n\n    // second line\n  ]\ntype Body =\n  [\n    /* keep\n\nliteral body\n*/\n  ]\ntype Ignored =\n  [/* prettier-ignore */ /* first pinned */\n\n  /* second pinned */]\ntype Protected =\n  [\n    // @ts-expect-error\n\n    // directive covers the closing line\n  ] &\n    MissingEmptyTupleType\ntype InlineFirst =\n  [\n    /* prettier-ignore */ 12.00|13.00,\n    number,\n  ]\ntype InlineLater =\n  [\n    number,\n    /* prettier-ignore */ 12.00|13.00,\n    string,\n  ]\ntype Adjacent =\n  [\n    /**\n     * first\n     *//**\n     * second\n     */\n  ]\n"
       },
       {
@@ -52958,7 +52808,7 @@
           "lineEnding": "crlf",
           "trailingCommas": "none"
         },
-        "swcPlugin": "type Empty = [];\r\ntype Single = [\r\n\t/* ordinary block */\r\n];\r\ntype Packet = [\r\n\t/* first block */\r\n\t/* second block */\r\n\t// first line\r\n\t// second line\r\n];\r\ntype Body = [\r\n\t/* keep\r\n\r\nliteral body\r\n*/\r\n];\r\ntype Ignored =\r\n\t[/* prettier-ignore */ /* first pinned */\r\n\r\n  /* second pinned */];\r\ntype Protected = [\r\n\t// @ts-expect-error\r\n\r\n\t// directive covers the closing line\r\n] & MissingEmptyTupleType;\r\ntype InlineFirst =\r\n\t[/* prettier-ignore */ 12.00|13.00,\r\n\t\tnumber\r\n\t];\r\ntype InlineLater = [\r\n\tnumber, /* prettier-ignore */ 12.00|13.00,\r\n\tstring\r\n];\r\ntype Adjacent = [\r\n\t/**\r\n\t * first\r\n\t *//**\r\n\t * second\r\n\t */\r\n];\r\n",
+        "swcPlugin": "type Empty = [];\r\ntype Single = [\r\n\t/* ordinary block */\r\n];\r\ntype Packet = [\r\n\t/* first block */\r\n\r\n\t/* second block */\r\n\r\n\t// first line\r\n\r\n\t// second line\r\n];\r\ntype Body = [\r\n\t/* keep\r\n\r\nliteral body\r\n*/\r\n];\r\ntype Ignored =\r\n\t[/* prettier-ignore */ /* first pinned */\r\n\r\n  /* second pinned */];\r\ntype Protected = [\r\n\t// @ts-expect-error\r\n\r\n\t// directive covers the closing line\r\n] & MissingEmptyTupleType;\r\ntype InlineFirst =\r\n\t[/* prettier-ignore */ 12.00|13.00,\r\n\t\tnumber\r\n\t];\r\ntype InlineLater = [\r\n\tnumber, /* prettier-ignore */ 12.00|13.00,\r\n\tstring\r\n];\r\ntype Adjacent = [\r\n\t/**\r\n\t * first\r\n\t *//**\r\n\t * second\r\n\t */\r\n];\r\n",
         "prettierNative": "type Empty = [];\r\ntype Single = [\r\n\t/* ordinary block */\r\n];\r\ntype Packet = [\r\n\t/* first block */\r\n\r\n\t/* second block */\r\n\r\n\t// first line\r\n\r\n\t// second line\r\n];\r\ntype Body = [\r\n\t/* keep\r\n\r\nliteral body\r\n*/\r\n];\r\ntype Ignored =\r\n\t[/* prettier-ignore */ /* first pinned */\r\n\r\n  /* second pinned */];\r\ntype Protected = [\r\n\t// @ts-expect-error\r\n\r\n\t// directive covers the closing line\r\n] &\r\n\tMissingEmptyTupleType;\r\ntype InlineFirst = [\r\n\t/* prettier-ignore */ 12.00|13.00,\r\n\tnumber\r\n];\r\ntype InlineLater = [\r\n\tnumber,\r\n\t/* prettier-ignore */ 12.00|13.00,\r\n\tstring\r\n];\r\ntype Adjacent = [\r\n\t/**\r\n\t * first\r\n\t *//**\r\n\t * second\r\n\t */\r\n];\r\n"
       }
     ],

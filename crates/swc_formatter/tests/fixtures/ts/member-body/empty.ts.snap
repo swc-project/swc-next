@@ -22,6 +22,7 @@ type Lines = {
 };
 type Packet = {
   /* first */
+
   /* second */
 };
 interface EmptyInterface {
@@ -45,6 +46,7 @@ type Lines = {
 }
 type Packet = {
   /* first */
+
   /* second */
 }
 interface EmptyInterface {
