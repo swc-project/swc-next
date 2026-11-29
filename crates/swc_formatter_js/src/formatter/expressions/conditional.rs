@@ -155,6 +155,15 @@ impl ConditionalOperator<'_> {
 }
 
 impl<'ast> ExpressionContext<'ast> {
+    pub(super) fn is_jsx_conditional_branch(self) -> bool {
+        self.conditional_chain.is_jsx()
+            && matches!(
+                self.position,
+                ExpressionPosition::ConditionalConsequent
+                    | ExpressionPosition::ConditionalAlternate
+            )
+    }
+
     fn conditional_operand_indent(self) -> OperandIndent {
         match self.position {
             ExpressionPosition::Nested
@@ -1639,9 +1648,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
+    use swc_next_ecma_ast::Lang;
+
     use super::*;
     use crate::formatter::expressions::assert_statement_head;
-    use crate::formatter::with_first_expression;
+    use crate::formatter::{assert_output_after_claims_in, with_first_expression};
 
     fn with_conditional(
         source: &str,
@@ -1783,6 +1794,22 @@ mod tests {
         check_boundaries(
             "test /* test */ ? /* yes */ yes /* separator */ : /* no */ no;",
             &[],
+        );
+    }
+
+    #[test]
+    fn jsx_conditional_suppression() {
+        let target = "<View data = { value } />";
+        assert_output_after_claims_in(
+            "test ? (\n/* prettier-ignore */\n<View data = { value } />) : fallback;",
+            Lang::Tsx,
+            target,
+        );
+
+        assert_output_after_claims_in(
+            "test ? fallback : (\n/* leading */\n/* prettier-ignore */\n<View data = { value } />);",
+            Lang::Tsx,
+            target,
         );
     }
 

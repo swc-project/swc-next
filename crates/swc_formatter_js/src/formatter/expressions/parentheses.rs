@@ -565,6 +565,7 @@ struct HeadDestinationContext {
     computed_receiver: Option<Expr>,
     for_initializer: Option<Span>,
     head_scope: Option<HeadScopeOwner>,
+    jsx_conditional_branch: bool,
 }
 
 impl HeadDestinationContext {
@@ -579,6 +580,7 @@ impl HeadDestinationContext {
             computed_receiver: context.computed_receiver,
             for_initializer,
             head_scope: context.head_scope,
+            jsx_conditional_branch: context.is_jsx_conditional_branch(),
         }
     }
 }
@@ -2530,7 +2532,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.ignored_parentheses_child_with_comments(
             child,
             mode,
-            self.source_parentheses_comments(boundary),
+            &self.source_parentheses_comments(boundary),
         )
     }
 
@@ -2538,7 +2540,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         child: Expr,
         mode: ContentMode,
-        comments: SourceParenthesesComments<'ast>,
+        comments: &SourceParenthesesComments<'ast>,
     ) -> Option<Expr> {
         if !self.has_suppression || mode != ContentMode::Verbatim {
             return None;
@@ -2825,18 +2827,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 mode: context.content_mode,
             };
         }
+        let source_head_owns_suppression_line = || {
+            self.suppressed_comment_runs(comments.head, child_span.start)
+                .any(|(run, position)| {
+                    matches!(position, SuppressionPosition::OwnLine)
+                        || run
+                            .last()
+                            .is_some_and(|last| last.kind == CommentKind::Line)
+                })
+        };
         let protects_operand = match context.position {
             ExpressionPosition::ControlCondition(super::ControlCondition::ProtectedOperand) => true,
             ExpressionPosition::IterationSource(_) if context.is_verbatim() => {
                 // Releasing the pair can put its directive on the operator line,
                 // where it would protect the left operand on the next pass.
-                self.suppressed_comment_runs(comments.head, child_span.start)
-                    .any(|(run, position)| {
-                        matches!(position, SuppressionPosition::OwnLine)
-                            || run
-                                .last()
-                                .is_some_and(|last| last.kind == CommentKind::Line)
-                    })
+                source_head_owns_suppression_line()
             }
             _ => false,
         };
@@ -2955,12 +2960,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
         }
         let ignored_child =
-            self.ignored_parentheses_child_with_comments(child, context.content_mode, comments);
+            self.ignored_parentheses_child_with_comments(child, context.content_mode, &comments);
         if let Some(ignored) = ignored_child
             && (super::raw_tail::raw_expression_has_open_type_end(ignored, self.ast)
                 || !trailing_binding.allows_relocation(None)
                     && context.tail_owner == TailOwner::ParentOperation
                 || self.ignored_operand_owns_operation_head(ignored, context.position)
+                // The branch operator shares its line with the opening pair.
+                // Keep line-owning suppression inside the branch's lexical head.
+                || context.is_jsx_conditional_branch()
+                    && source_head_owns_suppression_line()
                 // The alternate's own tail must stay inside the wrapper around its raw child.
                 || matches!(context.position, ExpressionPosition::ConditionalAlternate)
                     && tail_end != 0
