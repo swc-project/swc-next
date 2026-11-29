@@ -5,7 +5,8 @@ use swc_next_ecma_ast::{
 };
 
 use super::parentheses::{
-    EmittedHeadAnnotation, ExpressionContent, PreparedGeneratedEnclosure, ResolvedExpressionHead,
+    EmittedHeadAnnotation, ExpressionContent, PreparedGeneratedEnclosure, ReleasedExpressionHead,
+    ResolvedExpressionHead,
 };
 use super::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, ExpressionStart, Formatter,
@@ -92,6 +93,7 @@ struct PreparedConditional<'ast> {
 struct PreparedConditionalTest<'ast> {
     content: ExpressionContent,
     context: ExpressionContext<'ast>,
+    before_question: Option<LineConstraint>,
 }
 
 struct ConditionalBranch<'ast> {
@@ -252,7 +254,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         let prepared = self.prepare_conditional(conditional)?;
-        let chain = self.resolve_conditional_chain(context.conditional_chain, &prepared);
+        let chain = self.resolve_conditional_chain(context.conditional_chain, prepared.node);
         let context = context.with_conditional_chain(chain);
         let continuation = context.conditional_envelope == ConditionalEnvelope::OperationHead;
         let closing_line = continuation
@@ -326,7 +328,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExpressionPosition::ConditionalAlternate => ConditionalLayout::Alternate,
             _ => ConditionalLayout::Root,
         };
-        let chain = self.resolve_conditional_chain(context.conditional_chain, &prepared);
+        let chain = self.resolve_conditional_chain(context.conditional_chain, prepared.node);
         let operand_indent = context.conditional_operand_indent();
         let mut test = PreparedConditionalTest {
             content: self.expression_content(prepared.test.original),
@@ -334,8 +336,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .conditional_test(prepared.question.previous_mode())
                 .with_operand_indent(operand_indent)
                 .with_conditional_chain(self.conditional_test_chain(chain, prepared.test.original)),
+            before_question: None,
         };
         test.context = self.with_head_scope(test.context, &test.content);
+        if chain == ConditionalChain::Standard {
+            test.before_question = self.conditional_test_lint_gap(&prepared, &test);
+        }
         // The complete conditional owns this exposed prefix. Emitting it inside
         // the test would make the prefix's required line break the branches.
         // A grammar frame or JSX container still owns its own opening.
@@ -354,18 +360,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let comments = self.ast.comments();
             let first =
                 comments.partition_point(|comment| comment.span.start < prepared.test.source_start);
-            if let Some(head) = self.ordinary_released_expression_head(
+            if let Some(head) = self.released_conditional_test_head(
                 prepared.test.original,
                 &test.content,
                 test.context,
                 &comments[first..],
+                chain == ConditionalChain::Standard
+                    && !matches!(context.position, ExpressionPosition::PropertyValue),
             )? {
-                self.comments.claim(head.comments)?;
+                let comments = self.comments.claim_pending(head.comments)?;
                 test.context.claimed_head_end = head.content_start;
                 test.context.expression_start = self.format_expression_head(
                     prepared.test.original,
                     NodeHead {
-                        comments: head.comments,
+                        comments,
                         content_start: head.content_start,
                         layout: CommentRunLayout::Source,
                         gap_end: Some(head.content_start),
@@ -412,19 +420,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || context.conditional_closing == ConditionalClosing::MemberLine
     }
 
-    fn resolve_conditional_chain(
+    pub(super) fn resolve_conditional_chain(
         &self,
         chain: ConditionalChain,
-        prepared: &PreparedConditional<'_>,
+        conditional: ConditionalExpression,
     ) -> ConditionalChain {
         match chain {
-            ConditionalChain::Root if self.ast.is_jsx() => self.conditional_chain(prepared),
+            ConditionalChain::Root if self.ast.is_jsx() => self.conditional_chain(conditional),
             ConditionalChain::Root => ConditionalChain::Standard,
             chain => chain,
         }
     }
 
-    fn conditional_chain(&self, prepared: &PreparedConditional<'_>) -> ConditionalChain {
+    fn conditional_chain(&self, conditional: ConditionalExpression) -> ConditionalChain {
         fn first_jsx(formatter: &Formatter<'_, '_>, mut expression: Expr) -> Option<Expr> {
             loop {
                 match formatter.ast.expr_data(expression) {
@@ -446,15 +454,79 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         let first = [
-            prepared.test.original,
-            prepared.consequent.original,
-            prepared.alternate.original,
+            conditional.test(self.ast),
+            conditional.consequent(self.ast),
+            conditional.alternate(self.ast),
         ]
         .into_iter()
         .find_map(|expression| first_jsx(self, expression));
         first.map_or(ConditionalChain::Standard, |first| ConditionalChain::Jsx {
             first,
         })
+    }
+
+    pub(super) fn released_conditional_test_head(
+        &self,
+        expression: Expr,
+        content: &ExpressionContent,
+        context: ExpressionContext<'ast>,
+        source: &'ast [Comment],
+        source_gap: bool,
+    ) -> Result<Option<ReleasedExpressionHead<'ast>>, FormatError> {
+        if !source_gap {
+            return self.ordinary_released_expression_head(expression, content, context, source);
+        }
+        Ok(self
+            .relocatable_released_expression_head(expression, content, context, source)?
+            .filter(|head| self.released_head_requires_line(head.comments, head.content_start)))
+    }
+
+    pub(super) fn released_test_head_can_share_line(
+        &self,
+        head: &ReleasedExpressionHead<'_>,
+    ) -> bool {
+        let [comment] = head.comments else {
+            return false;
+        };
+        comment.kind == CommentKind::Block
+            && self.comment_semantics(*comment).is_ordinary()
+            && !self.comment_is_jsdoc_binding(*comment)
+            && !self.has_comment_directive_in(Span::new(head.source.start, head.content_start))
+            && self.line_breaks(comment.span.start, comment.span.end) == 0
+            && self.line_breaks(comment.span.end, head.content_start) == 1
+            && self.line_constraint(comment.span.end, head.content_start)
+                == LineConstraint::Unconstrained
+    }
+
+    fn conditional_test_lint_gap(
+        &self,
+        prepared: &PreparedConditional<'ast>,
+        test: &PreparedConditionalTest<'ast>,
+    ) -> Option<LineConstraint> {
+        if !self.has_lint_line_directives() {
+            return None;
+        }
+        let gap = prepared.question.source_range;
+        let mut end = gap.start;
+        if let Some(removed) = test.content.parentheses
+            && self.lint_gap_is_covered(removed.source.inner.end.checked_sub(1)?, end)
+            && let Some(pair) = prepared.test.original.as_parenthesized_expression(self.ast)
+            && self.source_parentheses_head_is_removable(pair, &test.content, test.context)
+            && !self.expression_has_generated_head_frame(&test.content, test.context)
+        {
+            end = removed.source.inner.end;
+        }
+        // A test ending exactly at the source line's end still belongs to that
+        // line, with or without a released closer.
+        if !self.lint_gap_is_covered(end.checked_sub(1)?, gap.end) {
+            return None;
+        }
+        let operator = self.find_source_token(gap, "?")?;
+        let previous = self
+            .source_comments_in_range(Span::new(end, operator))
+            .last()
+            .map_or(end, |last| last.span.end);
+        Some(self.source_line_constraint(previous, operator))
     }
 
     fn conditional_test_chain(&self, chain: ConditionalChain, test: Expr) -> ConditionalChain {
@@ -584,13 +656,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             write_test(writer)?
         };
-        let (question, mut tail) = self.resolve_conditional_boundary(
+        let (mut question, mut tail) = self.resolve_conditional_boundary(
             question,
             &consequent,
             tail,
             default_before_operator,
             false,
         )?;
+        if let Some(constraint) = prepared_test.before_question {
+            question.before_operator = constraint;
+        }
         let question_head = if chain.is_jsx() {
             None
         } else {

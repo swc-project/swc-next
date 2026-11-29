@@ -7,6 +7,7 @@ use super::arrows::{ArrowHeadGap, ArrowLayout};
 use super::binary::BinaryLike;
 use super::calls::GenericCallLayout;
 use super::chains::RhsCallChainOwnership;
+use super::conditional::ConditionalChain;
 use super::parentheses::{
     EmittedHeadAnnotation, ExpressionContent, PreparedExpressionPlan, PreparedReleasedRhsPair,
     ResolvedExpressionHead, SourceOpeningPacket,
@@ -1374,7 +1375,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn assignment_released_head_requires_line(&self, comments: &[Comment], start: u32) -> bool {
+    pub(super) fn released_head_requires_line(&self, comments: &[Comment], start: u32) -> bool {
         comments.iter().enumerate().any(|(index, comment)| {
             let next = comments
                 .get(index + 1)
@@ -1401,7 +1402,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .prepare_released_source_cast_head(tag, &content, context)
             .is_some_and(|cast| {
                 let head = cast.head();
-                self.assignment_released_head_requires_line(head.comments, head.content_start)
+                self.released_head_requires_line(head.comments, head.content_start)
             }))
     }
 
@@ -1718,6 +1719,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 (right_start, comments)
             };
             let span = Span::new(left_end, right_start);
+            let mut inline_test_head = false;
             let (exposed, released_tag_cast_line) = if !clear_rhs_source
                 && projected.is_none()
                 && before_mode == ContentMode::Formatted
@@ -1751,13 +1753,35 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         && self.assignment_released_tag_cast_requires_line(template, context)?;
                     (
                         head.filter(|head| {
-                            self.assignment_released_head_requires_line(
-                                head.comments,
-                                head.content_start,
-                            )
+                            self.released_head_requires_line(head.comments, head.content_start)
                         }),
                         cast_line,
                     )
+                } else if let ExprData::ConditionalExpression(conditional) = content.data
+                    && comments.is_empty()
+                    && self.resolve_conditional_chain(context.conditional_chain, conditional)
+                        == ConditionalChain::Standard
+                {
+                    let head = self
+                        .released_conditional_test_head(
+                            rhs.expression,
+                            content,
+                            context,
+                            source,
+                            true,
+                        )?
+                        .filter(|head| {
+                            head.comments.last().is_some_and(|last| {
+                                self.line_breaks(last.span.end, head.content_start) <= 1
+                            }) || head.comments.iter().any(|comment| {
+                                comment.kind == CommentKind::Line
+                                    || self.line_breaks(comment.span.start, comment.span.end) != 0
+                            })
+                        });
+                    inline_test_head = head
+                        .as_ref()
+                        .is_some_and(|head| self.released_test_head_can_share_line(head));
+                    (head, false)
                 } else {
                     (
                         self.ordinary_released_expression_head(
@@ -2185,7 +2209,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             });
             let leading_packet = self.assignment_head_packet(
                 leading,
-                AssignmentHeadOrigin::Source,
+                if inline_test_head {
+                    AssignmentHeadOrigin::Released
+                } else {
+                    AssignmentHeadOrigin::Source
+                },
                 boundary.cast_leading,
             )?;
             let released = released_head
@@ -2193,7 +2221,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .transpose()?;
             boundary.released_head = released.map_or(&[], |head| head.comments);
             let joining = self.assignment_joining_gap(&boundary, leading_packet, released);
-            boundary.own_line |= !leading.is_empty() && (before_line || exposed.is_some())
+            boundary.own_line |= !leading.is_empty()
+                && (before_line || exposed.is_some() && !inline_test_head)
                 || leading_packet.own_line;
             if let Some(head) = released {
                 boundary.own_line |= if boundary.mode == ContentMode::Formatted {
