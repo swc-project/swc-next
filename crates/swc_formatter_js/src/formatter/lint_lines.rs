@@ -402,6 +402,14 @@ impl Formatter<'_, '_> {
         self.source_directive_lines().line_at(offset)
     }
 
+    /// A child on a covered line owns the trailing same-line marker inside it.
+    pub(super) fn trailing_lint_line_start(&self, child: Span) -> Option<u32> {
+        let line = self.source_directive_lines().covered_line_at(child.start)?;
+        let marker = line.marker?;
+        (!line.from_next_line && child.start <= marker.start && marker.end <= child.end)
+            .then_some(line.span.start)
+    }
+
     /// Include the following token's start when resolving physical line ownership.
     #[inline]
     pub(super) fn lint_gap_is_covered(&self, start: u32, end: u32) -> bool {

@@ -564,6 +564,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             key_mode: _,
             body_target: _,
         } = parameters;
+        let covered_line_start = match layout {
+            SignatureParameterLayout::CoveredLine(start) => Some(start),
+            _ => None,
+        };
         if let ParameterSource::PrivateEmpty = source {
             return self.format_remaining_verbatim(node.span(ast), writer);
         }
@@ -585,9 +589,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None
         };
         let hugged_parameter = hug.filter(|_| {
-            !first_parameter
-                .as_ref()
-                .is_some_and(PreparedParameterItem::has_binding_head)
+            covered_line_start.is_none()
+                && !first_parameter
+                    .as_ref()
+                    .is_some_and(PreparedParameterItem::has_binding_head)
         });
         let hug = hugged_parameter.is_some();
         let has_parameters = first.is_some() || rest.is_some();
@@ -621,7 +626,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             Default::default()
         };
-        let protect_runtime_items = lint.protect_items;
+        let protect_runtime_items = covered_line_start.is_some() || lint.protect_items;
         let opening = first
             .map(|entry| entry.span.start)
             .or_else(|| {
@@ -636,7 +641,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             })
             .filter(|_| protect_runtime_items)
             .and_then(|first| {
-                if lint.owns_marker {
+                if covered_line_start.is_some() {
+                    let first = self
+                        .source_comments_in_range(Span::new(content.start, first))
+                        .first()
+                        .map_or(first, |comment| comment.span.start);
+                    self.lint_gap_constraint(content.start, first)
+                } else if lint.owns_marker {
                     self.lint_list_opening_constraint(Span::new(content.start, first))
                 } else {
                     self.lint_opening_constraint(content.start, first)
@@ -708,8 +719,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             .between(Span::new(end, span.start))?
                             .first()
                             .map_or(span.start, |comment| comment.span.start);
-                        let constraint =
+                        let mut constraint =
                             self.source_separator_constraint(end, next, transition.as_ref());
+                        if covered_line_start.is_some()
+                            && constraint == LineConstraint::Unconstrained
+                        {
+                            constraint = self.lint_gap_constraint(end, next).unwrap_or(constraint);
+                        }
                         match (frame, separator) {
                             (ParameterFrame::Fixed, Separator::Line | Separator::EmptyLine) => {
                                 constraint.write(writer, FlatSeparator::Space, Writer::space);
@@ -767,6 +783,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             item.set_leading_mode(ContentMode::Verbatim);
                         }
                     }
+                    if covered_line_start
+                        .is_some_and(|start| span.start < start && start < span.end)
+                    {
+                        item.set_leading_mode(ContentMode::Verbatim);
+                    }
                     let hug = if has_previous { None } else { hugged_parameter };
                     let prepared = if has_previous {
                         None
@@ -779,7 +800,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         let source_closing = DelimitedClose::Terminal(
                             self.terminal_close_boundary(content, || Some((span, end))),
                         );
-                        closing = if protect_runtime_items
+                        closing = if covered_line_start.is_some() {
+                            let end = tail.as_ref().map_or(span.end, |tail| tail.source_end);
+                            let end = self
+                                .source_comments_in_range(Span::new(end, content.end))
+                                .last()
+                                .map_or(end, |comment| comment.span.end);
+                            DelimitedClose::Fixed(self.source_line_constraint(end, content.end))
+                        } else if protect_runtime_items
                             && source_closing.constraint(self, span.end, content.end)
                                 == LineConstraint::Unconstrained
                         {
@@ -847,7 +875,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         match layout {
             SignatureParameterLayout::Shared => write(writer),
-            SignatureParameterLayout::Independent => writer.group(false, write),
+            SignatureParameterLayout::Independent | SignatureParameterLayout::CoveredLine(_) => {
+                writer.group(false, write)
+            }
             SignatureParameterLayout::Forced => writer.group(true, write),
         }
     }

@@ -1,0 +1,44 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const read = {
+  getJSDocRoot(node: Node): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
+    return node;
+  }
+};
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const read = {
+  getJSDocRoot(node: Node): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
+    return node;
+  },
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const read = {
+  getJSDocRoot(node: Node): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
+    return node
+  },
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+const read = {
+  getJSDocRoot(node: Node): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
+    return node;
+  },
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+const read = {
+  getJSDocRoot(node: Node): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
+    return node
+  },
+}

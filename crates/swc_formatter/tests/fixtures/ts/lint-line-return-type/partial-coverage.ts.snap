@@ -1,0 +1,49 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+type A = string;
+export function f(
+  p: A
+): A { // eslint-disable-line no-restricted-syntax
+  return p;
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+type A = string;
+export function f(
+  p: A,
+): A { // eslint-disable-line no-restricted-syntax
+  return p;
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+type A = string
+export function f(
+  p: A,
+): A { // eslint-disable-line no-restricted-syntax
+  return p
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+type A = string;
+export function f(
+  p: A,
+): A { // eslint-disable-line no-restricted-syntax
+  return p;
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+type A = string
+export function f(
+  p: A,
+): A { // eslint-disable-line no-restricted-syntax
+  return p
+}

@@ -5,10 +5,13 @@ use super::Formatter;
 use super::comments::{CommentBinding, CommentRunLayout};
 use super::diagnostics::{FlatSeparator, LineConstraint};
 use super::parameters::{CallbackParameterShape, FunctionParameters, ParameterFrame};
+use super::source::is_source_horizontal_whitespace;
 use super::statements::{
     BracedBodyLayout, FunctionBodyLayout, IncomingStatement, StatementBodyLeading,
 };
-use super::suppression::{ContentMode, SuppressionPosition, is_suppression_comment};
+use super::suppression::{
+    CommentDirective, ContentMode, LintLineDirective, SuppressionPosition, is_suppression_comment,
+};
 use super::types::TypeGap;
 use super::types::callable::{
     SignatureParameterLayout, SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget,
@@ -32,10 +35,31 @@ pub(super) struct PreparedFunctionSignature<'ast> {
     span: Span,
     parameters: FunctionParameters,
     body: PreparedFunctionBody<'ast>,
+    lint_coverage: SignatureLintCoverage,
     preceding: Option<SignaturePreceding>,
     result: Option<SignatureReturn<'ast>>,
     generics: Option<PreparedFunctionGenerics<'ast>>,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SignatureLintCoverage {
+    None,
+    Whole(u32),
+    Return { line_start: u32 },
+}
+
+impl SignatureLintCoverage {
+    pub(super) fn on_line(start: u32, return_start: Option<u32>, line_start: u32) -> Self {
+        if line_start <= start {
+            Self::Whole(start)
+        } else if return_start.is_some_and(|start| line_start < start) {
+            Self::Return { line_start }
+        } else {
+            Self::None
+        }
+    }
+}
+
 struct FunctionGenericInput {
     node: TsTypeParameterDeclaration,
     owner: Option<SignaturePreceding>,
@@ -477,6 +501,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             mut result,
             generics,
         } = signature;
+        let lint_coverage = self.signature_lint_coverage(
+            if generics.is_some() {
+                prefix_end
+            } else {
+                span.start
+            },
+            result.as_ref().map(|_| span.end),
+            body.body.span(self.ast),
+        );
         let mut generics = generics.map(|input| {
             let mut mode = input.mode;
             let prefix_gap = Span::new(prefix_end, input.node.span(self.ast).start);
@@ -557,6 +590,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             span,
             parameters,
             body,
+            lint_coverage,
             preceding,
             result,
             generics,
@@ -571,6 +605,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn format_function_signature_with_shape(
+        &mut self,
+        signature: PreparedFunctionSignature<'ast>,
+        callback_shape: Option<&mut CallbackParameterShape>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<PreparedFunctionBody<'ast>, FormatError> {
+        if let SignatureLintCoverage::Whole(start) = signature.lint_coverage {
+            return self.format_covered_signature(
+                Span::new(start, signature.body.signature_end),
+                writer,
+                |formatter, writer| {
+                    formatter.format_function_signature_contents(signature, callback_shape, writer)
+                },
+            );
+        }
+        self.format_function_signature_contents(signature, callback_shape, writer)
+    }
+
+    fn format_function_signature_contents(
         &mut self,
         mut signature: PreparedFunctionSignature<'ast>,
         callback_shape: Option<&mut CallbackParameterShape>,
@@ -606,7 +658,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_type_gap(generic.following, FlatSeparator::Empty, writer)?;
         }
         match signature.result {
-            Some(result) if independent_parameters => {
+            Some(result)
+                if independent_parameters
+                    && !matches!(
+                        signature.lint_coverage,
+                        SignatureLintCoverage::Return { .. }
+                    ) =>
+            {
                 let (parameters, ()) = writer.record_group_with_value(|writer| {
                     self.format_source_parameters_with_layout(
                         signature.parameters.source,
@@ -646,16 +704,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.group(false, |writer| recorded.write(writer));
             }
             result => {
-                let layout = if signature.parameters.force_break {
-                    SignatureParameterLayout::Forced
-                } else if result
-                    .as_ref()
-                    .is_some_and(|result| result.preceding_mode == ContentMode::Verbatim)
-                {
-                    SignatureParameterLayout::Independent
-                } else {
-                    SignatureParameterLayout::Shared
-                };
+                let layout =
+                    if let SignatureLintCoverage::Return { line_start } = signature.lint_coverage {
+                        SignatureParameterLayout::CoveredLine(line_start)
+                    } else if signature.parameters.force_break {
+                        SignatureParameterLayout::Forced
+                    } else if result
+                        .as_ref()
+                        .is_some_and(|result| result.preceding_mode == ContentMode::Verbatim)
+                    {
+                        SignatureParameterLayout::Independent
+                    } else {
+                        SignatureParameterLayout::Shared
+                    };
                 writer.group(false, |writer| {
                     self.format_source_parameters_with_layout(
                         signature.parameters.source,
@@ -664,14 +725,97 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer,
                     )?;
                     if let Some(result) = result {
-                        let tail = self.format_signature_return_before_body(result, writer)?;
-                        self.format_expression_tail(tail, writer)?;
+                        let write_result = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+                            let tail =
+                                formatter.format_signature_return_before_body(result, writer)?;
+                            formatter.format_expression_tail(tail, writer)
+                        };
+                        if matches!(
+                            signature.lint_coverage,
+                            SignatureLintCoverage::Return { .. }
+                        ) {
+                            self.format_covered_signature(
+                                Span::new(signature.span.end, signature.body.signature_end),
+                                writer,
+                                write_result,
+                            )?;
+                        } else {
+                            write_result(self, writer)?;
+                        }
                     }
                     Ok::<_, FormatError>(())
                 })?;
             }
         }
         Ok(signature.body)
+    }
+
+    /// Prefer formatted syntax whose document can hold the entire covered
+    /// signature on one line. Keep the original slice for a non-flat document.
+    #[cold]
+    pub(super) fn format_covered_signature<T>(
+        &mut self,
+        span: Span,
+        writer: &mut Writer<'ast>,
+        format: impl FnOnce(&mut Self, &mut Writer<'ast>) -> Result<T, FormatError>,
+    ) -> Result<T, FormatError> {
+        let checkpoint = self.comments.clone();
+        let (document, output) = writer.record_with_value(|writer| format(self, writer))?;
+        if let Some(flat) = document.try_flat() {
+            writer.write_flat_fragment(flat);
+        } else {
+            self.comments = checkpoint;
+            self.format_remaining_verbatim(span, writer)?;
+        }
+        Ok(output)
+    }
+
+    /// A same-line suffix immediately inside the body can govern the signature
+    /// ending at its opening brace. Parameter and return-type groups share it.
+    pub(super) fn signature_lint_coverage(
+        &self,
+        start: u32,
+        return_start: Option<u32>,
+        body: Span,
+    ) -> SignatureLintCoverage {
+        if !self.has_lint_line_directives() {
+            return SignatureLintCoverage::None;
+        }
+        self.source_signature_lint_coverage(start, return_start, body)
+    }
+
+    #[cold]
+    fn source_signature_lint_coverage(
+        &self,
+        start: u32,
+        return_start: Option<u32>,
+        body: Span,
+    ) -> SignatureLintCoverage {
+        let Some(line) = self.lint_line_at(body.start) else {
+            return SignatureLintCoverage::None;
+        };
+        let coverage = SignatureLintCoverage::on_line(start, return_start, line.start);
+        if coverage == SignatureLintCoverage::None {
+            return coverage;
+        }
+        let mut end = body.start + 1;
+        for &comment in self.source_comments_in_range(Span::new(end, line.end.min(body.end - 1))) {
+            if !self
+                .source(Span::new(end, comment.span.start))
+                .chars()
+                .all(is_source_horizontal_whitespace)
+            {
+                break;
+            }
+            if matches!(
+                self.comment_directive(comment),
+                Some(CommentDirective::LintLine(LintLineDirective::SameLine))
+            ) {
+                return coverage;
+            }
+            end = comment.span.end;
+        }
+        SignatureLintCoverage::None
     }
 
     fn prepare_function_body(
