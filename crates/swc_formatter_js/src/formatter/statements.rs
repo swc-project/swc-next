@@ -310,6 +310,7 @@ struct PreparedStatement<'ast> {
     span: Span,
     decorators: Option<StatementDecorators>,
     mode: ContentMode,
+    source_line: StatementSourceLine,
     source_gap: Option<LineConstraint>,
     annotation_tail: Option<StatementAnnotationTail<'ast>>,
     retention: StatementRetention,
@@ -777,7 +778,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             _ => None,
         };
         let mut previous = hashbang_end.map(|end| StatementBoundary::Hashbang { end });
-        let check_shifts = ast.is_ts() && self.options.semicolons == Semicolons::AsNeeded;
+        let as_needed = self.options.semicolons == Semicolons::AsNeeded;
+        let check_shifts = ast.is_ts() && as_needed;
         let mut shift = boundary::ShiftContinuation::default();
         let mut closing_gap = None;
         let header_barrier = match kind {
@@ -806,32 +808,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             header_barrier,
             prologue,
         };
-        let mut pending = statements.next().map(|item| {
-            self.prepare_sequence_statement(
-                item,
-                statements.peek().copied(),
-                incoming,
-                &mut preparation,
-            )
-        });
+        let (mut pending, _) =
+            self.prepare_next_emitted_statement(&mut statements, incoming, &mut preparation);
+        let mut lookahead = None;
         while let Some(prepared) = pending {
-            let source_line = preparation.source_line;
-            pending = statements.next().map(|item| {
-                self.prepare_sequence_statement(
-                    item,
-                    statements.peek().copied(),
-                    incoming,
-                    &mut preparation,
-                )
+            let (next, omitted) = lookahead.take().unwrap_or_else(|| {
+                self.prepare_next_emitted_statement(&mut statements, incoming, &mut preparation)
             });
-            if prepared.retention == StatementRetention::OmitEmpty {
-                continue;
-            }
+            pending = next;
             let PreparedStatement {
                 item: statement,
                 span: statement_span,
                 decorators,
                 mode: source_mode,
+                source_line,
                 source_gap,
                 ref annotation_tail,
                 prologue,
@@ -842,25 +832,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 statement_span.start,
             );
             let leading_mode = self.source_content_mode(leading_gap);
-            let mut omitted: Option<Span> = None;
-            while let Some(next) = pending.as_ref() {
-                if next.retention != StatementRetention::OmitEmpty {
-                    break;
-                }
-                let empty = next.span;
-                omitted = Some(Span::new(
-                    omitted.map_or(empty.start, |span| span.start),
-                    empty.end,
-                ));
-                pending = statements.next().map(|item| {
-                    self.prepare_sequence_statement(
-                        item,
-                        statements.peek().copied(),
-                        incoming,
-                        &mut preparation,
-                    )
-                });
-            }
             let following = pending.as_ref().map(|next| next.span.start);
             let omitted = omitted.map(|statements| {
                 self.prepare_omitted_statement_tail(
@@ -917,6 +888,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if check_shifts && previous.is_some_and(StatementBoundary::has_terminator) {
                 shift = boundary::ShiftContinuation::default();
             }
+            let mut after_next = statements.peek().copied();
+            if as_needed
+                && self.has_suppression
+                && after_next.is_some_and(|item| item.empty(ast).is_some())
+            {
+                // The following statement's suppression tail extends past omitted empty owners.
+                let prepared = self.prepare_next_emitted_statement(
+                    &mut statements,
+                    incoming,
+                    &mut preparation,
+                );
+                after_next = prepared.0.as_ref().map(|node| node.item);
+                lookahead = Some(prepared);
+            }
             let StatementEnding {
                 punctuation,
                 continuation: source_candidate,
@@ -924,7 +909,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } = StatementGap {
                 current: &prepared,
                 next: pending.as_ref(),
-                after_next: statements.peek().copied(),
+                after_next,
                 sequence_end: span.end,
                 kind,
             }
@@ -1449,6 +1434,31 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok((end, following_gap))
     }
 
+    fn prepare_next_emitted_statement(
+        &self,
+        statements: &mut std::iter::Peekable<impl Iterator<Item = StatementItem>>,
+        incoming: Option<IncomingStatement>,
+        preparation: &mut StatementPreparation,
+    ) -> (Option<PreparedStatement<'ast>>, Option<Span>) {
+        let mut omitted: Option<Span> = None;
+        while let Some(item) = statements.next() {
+            let statement = self.prepare_sequence_statement(
+                item,
+                statements.peek().copied(),
+                incoming,
+                preparation,
+            );
+            if statement.retention != StatementRetention::OmitEmpty {
+                return (Some(statement), omitted);
+            }
+            omitted = Some(Span::new(
+                omitted.map_or(statement.span.start, |span| span.start),
+                statement.span.end,
+            ));
+        }
+        (None, omitted)
+    }
+
     fn prepare_sequence_statement(
         &self,
         item: StatementItem,
@@ -1499,6 +1509,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             mode: incoming
                 .filter(|target| target.span == span)
                 .map_or(ContentMode::Formatted, |target| target.mode),
+            source_line: preparation.source_line,
             source_gap: None,
             annotation_tail,
             retention,
