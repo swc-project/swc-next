@@ -565,7 +565,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         if mode == ContentMode::Verbatim {
-            self.format_verbatim(pattern.span(self.ast), writer)?;
+            self.format_remaining_verbatim(pattern.span(self.ast), writer)?;
             return Ok(None);
         }
         match self.ast.binding_pattern_data(pattern) {
@@ -1495,7 +1495,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             key.span(ast).end
         };
         let gap = Span::new(key_end, value_span.start);
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let Some(colon) = self.find_token(gap, comments, ":") else {
             return Err(self.unsupported("binding property colon", property));
         };
@@ -1509,7 +1509,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             after
         };
         let key_trailing = if self.has_suppression && property.computed(ast) {
-            self.comments.in_range(Span::new(key.span(ast).end, colon))
+            self.source_comments_in_range(Span::new(key.span(ast).end, colon))
         } else {
             before
         };
@@ -1523,7 +1523,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             value_start,
         );
         if suppression.enclosing == ContentMode::Verbatim {
-            self.format_verbatim(property_span, writer)?;
+            self.format_remaining_verbatim(property_span, writer)?;
             return Ok(None);
         }
         let mode = suppression.value;
@@ -1541,8 +1541,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer.group(false, |writer| {
             let clean_width = writer.write_with_clean_text_width(|writer| {
                 self.format_property_key(key, computed, suppression.key, quoting, writer)?;
-                self.comments.claim(before)?;
-                self.format_comment_run(before, CommentRunLayout::SourceAfter(key_end), writer)?;
+                let pending = self.comments.pending_suffix(before);
+                self.comments.claim(pending)?;
+                self.format_comment_run(pending, CommentRunLayout::SourceAfter(key_end), writer)?;
                 let end = before.last().map_or(key_end, |comment| comment.span.end);
                 if before
                     .last()
@@ -1578,6 +1579,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     });
                 },
                 |writer| {
+                    let after = self.comments.pending_suffix(after);
                     self.comments.claim(after)?;
                     self.format_comment_run(
                         after,
@@ -1605,6 +1607,22 @@ mod tests {
         assert_output_after_claims(
             "const [item\n/* prettier-ignore */\n= N  .  value] = list;",
             "N  .  value",
+        );
+    }
+
+    #[test]
+    fn binding_property_owners() {
+        assert_output_after_claims(
+            r"const { key /* : */ : /* prettier-ignore */ \u0061lias } = source;",
+            r"\u0061lias",
+        );
+        assert_output_after_claims(
+            "const { key: /* prettier-ignore */ { /* member */ a   : b } } = source;",
+            "a   : b",
+        );
+        assert_output_after_claims(
+            "const { [ Id  .  key /* inner */ ] /* prettier-ignore */ : text } = source;",
+            "Id  .  key",
         );
     }
 
