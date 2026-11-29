@@ -39680,6 +39680,64 @@
         "prettierNative": "declare function check(value: number): void\nfor (\n  ;\n  // @ts-expect-error\n  check(\"value\");\n) {}\n"
       }
     ],
+    "ts/control-condition-owners/switch-line.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "switch (\n  (\n    // prettier-ignore\n    check(  input  )\n  )\n) {\n  default:\n    break;\n}\n",
+        "prettierNative": "switch (\n  // prettier-ignore\n  check(  input  )\n) {\n  default:\n    break;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (\n  (\n    // prettier-ignore\n    check(  input  )\n  )\n) {\n  default:\n    break\n}\n",
+        "prettierNative": "switch (\n  // prettier-ignore\n  check(  input  )\n) {\n  default:\n    break\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "switch (\n  (\n    // prettier-ignore\n    check(  input  )\n  )\n) {\n  default:\n    break;\n}\n",
+        "prettierNative": "switch (\n  // prettier-ignore\n  check(  input  )\n) {\n  default:\n    break;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (\n  (\n    // prettier-ignore\n    check(  input  )\n  )\n) {\n  default:\n    break\n}\n",
+        "prettierNative": "switch (\n  // prettier-ignore\n  check(  input  )\n) {\n  default:\n    break\n}\n"
+      }
+    ],
+    "ts/control-condition-owners/switch-operand.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "switch (/* prettier-ignore */ check(  input  )) {\n  case first:\n    break;\n}\n",
+        "prettierNative": "switch (\n  /* prettier-ignore */ check(  input  )\n) {\n  case first:\n    break;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (/* prettier-ignore */ check(  input  )) {\n  case first:\n    break\n}\n",
+        "prettierNative": "switch (\n  /* prettier-ignore */ check(  input  )\n) {\n  case first:\n    break\n}\n"
+      }
+    ],
     "ts/control-condition-owners/truthiness.ts": [
       {
         "options": {
