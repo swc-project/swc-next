@@ -432,6 +432,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let child = match data {
                 ExprData::AssignmentExpression(node) => node.right(self.ast),
                 ExprData::ConditionalExpression(node) => node.alternate(self.ast),
+                ExprData::YieldExpression(node) => {
+                    let Some(operand) = node.argument(self.ast) else {
+                        return false;
+                    };
+                    let operand_mode = if mode == ContentMode::Formatted && self.has_suppression {
+                        self.source_content_mode(Span::new(
+                            node.span(self.ast).start + 5,
+                            operand.span(self.ast).start,
+                        ))
+                    } else {
+                        mode
+                    };
+                    let Some(edge) = self.exposed_right_operand(
+                        operand,
+                        ExpressionPosition::YieldArgument,
+                        mode,
+                        operand_mode,
+                    ) else {
+                        return false;
+                    };
+                    (data, mode) = edge;
+                    continue;
+                }
                 ExprData::ArrowFunctionExpression(node) => {
                     match self.ast.arrow_function_body_data(node.body(self.ast)) {
                         ArrowFunctionBodyData::Expr(body) => body,

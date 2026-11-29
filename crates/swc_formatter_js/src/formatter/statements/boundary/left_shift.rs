@@ -147,6 +147,10 @@ fn expression_lookahead(
             ExprData::TsNonNullExpression(node) => node.expression(ast),
             ExprData::TsAsExpression(node) => node.expression(ast),
             ExprData::TsSatisfiesExpression(node) => node.expression(ast),
+            ExprData::YieldExpression(node) => match node.argument(ast) {
+                Some(argument) => argument,
+                None => return tail,
+            },
             // An arrow's return expression can spell a function type's return type.
             ExprData::ArrowFunctionExpression(node) => {
                 match ast.arrow_function_body_data(node.body(ast)) {

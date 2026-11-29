@@ -743,6 +743,14 @@ fn shift_statement_boundaries() {
     let output =
         check("function f() { const mask = 1 << index;\nconst overflow = used > max<T>(); }");
     assert!(output.contains("1 << index\n"));
+
+    let output =
+        check("async function* g() { yield 1 << index;\nconst kind = typeof (await read<T>()); }");
+    assert!(output.contains("yield 1 << index;\n"));
+
+    let output =
+        check("async function* g() { const mask = 1 << index;\nyield used < (await max<T>()); }");
+    assert!(output.contains("1 << index;\n"));
 }
 
 #[test]
