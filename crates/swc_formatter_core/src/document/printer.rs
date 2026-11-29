@@ -571,13 +571,19 @@ struct OutputView {
     fit_state: FitState,
 }
 
-struct Output<'a, M: IndentModel<'a>, const EXTENDED: bool> {
+struct EmittedIndent<S> {
+    end: usize,
+    state: S,
+}
+
+struct Output<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> {
     text: String,
     cursors: [Option<usize>; 2],
     view: OutputView,
     pending_indent: M::State,
     model: M,
     marker: std::marker::PhantomData<&'a ()>,
+    emitted_indent: [Option<EmittedIndent<M::State>>; INDENT_SLOTS],
 }
 
 #[derive(Clone, Copy, Default)]
@@ -642,6 +648,7 @@ trait IndentModel<'a>: Default {
     fn is_empty(&self, state: Self::State) -> bool;
     fn non_whitespace(&self, state: Self::State) -> bool;
     fn emit(&mut self, state: Self::State, output: &mut String, options: PrintOptions);
+    fn generated_tabs_in_suffix(&self, state: Self::State, bytes: usize) -> usize;
 }
 
 #[derive(Default)]
@@ -701,6 +708,9 @@ impl<'a> IndentModel<'a> for SimpleIndent {
             }
         }
     }
+    fn generated_tabs_in_suffix(&self, s: Indentation, bytes: usize) -> usize {
+        s.levels.min(bytes.saturating_sub(s.alignment))
+    }
 }
 
 impl<'a> IndentModel<'a> for indent::Rich<'a> {
@@ -742,6 +752,9 @@ impl<'a> IndentModel<'a> for indent::Rich<'a> {
     fn emit(&mut self, s: Self::State, text: &mut String, _: PrintOptions) {
         self.emit(s, text)
     }
+    fn generated_tabs_in_suffix(&self, s: Self::State, bytes: usize) -> usize {
+        self.generated_tabs_in_suffix(s, bytes)
+    }
 }
 
 pub(super) fn print<'a>(
@@ -750,30 +763,44 @@ pub(super) fn print<'a>(
     track_cursor: bool,
 ) -> Result<PrintResult, CursorError> {
     if doc.root.extended_print() || track_cursor {
-        print_for::<true>(doc, options, track_cursor)
+        print_for::<true, 1>(doc, options, track_cursor)
     } else {
-        print_for::<false>(doc, options, false)
+        print_for::<false, 0>(doc, options, false)
     }
 }
 
-fn print_for<'a, const EXTENDED: bool>(
+fn print_for<'a, const EXTENDED: bool, const INDENT_SLOTS: usize>(
     doc: Doc<'a>,
     options: PrintOptions,
     track_cursor: bool,
 ) -> Result<PrintResult, CursorError> {
     match (doc.root.has_source_groups(), doc.root.rich_indent()) {
-        (false, false) => print_impl::<false, EXTENDED, SimpleIndent>(doc, options, track_cursor),
-        (true, false) => print_impl::<true, EXTENDED, SimpleIndent>(doc, options, track_cursor),
-        (false, true) => {
-            print_impl::<false, EXTENDED, indent::Rich<'a>>(doc, options, track_cursor)
+        (false, false) => {
+            print_impl::<false, EXTENDED, INDENT_SLOTS, SimpleIndent>(doc, options, track_cursor)
         }
-        (true, true) => print_impl::<true, EXTENDED, indent::Rich<'a>>(doc, options, track_cursor),
+        (true, false) => {
+            print_impl::<true, EXTENDED, INDENT_SLOTS, SimpleIndent>(doc, options, track_cursor)
+        }
+        (false, true) => print_impl::<false, EXTENDED, INDENT_SLOTS, indent::Rich<'a>>(
+            doc,
+            options,
+            track_cursor,
+        ),
+        (true, true) => {
+            print_impl::<true, EXTENDED, INDENT_SLOTS, indent::Rich<'a>>(doc, options, track_cursor)
+        }
     }
 }
 
 // Keep the interpreter's register allocation independent of syntax construction.
 #[inline(never)]
-fn print_impl<'a, const SOURCE: bool, const EXTENDED: bool, M: IndentModel<'a>>(
+fn print_impl<
+    'a,
+    const SOURCE: bool,
+    const EXTENDED: bool,
+    const INDENT_SLOTS: usize,
+    M: IndentModel<'a>,
+>(
     doc: Doc<'a>,
     options: PrintOptions,
     track_cursor: bool,
@@ -785,7 +812,8 @@ fn print_impl<'a, const SOURCE: bool, const EXTENDED: bool, M: IndentModel<'a>>(
         ..
     } = doc;
     let elements = root.elements();
-    let mut output = Output::<M, EXTENDED> {
+    const { assert!(INDENT_SLOTS == EXTENDED as usize) };
+    let mut output = Output::<M, INDENT_SLOTS> {
         text: String::new(),
         cursors: [None; 2],
         view: OutputView {
@@ -795,6 +823,7 @@ fn print_impl<'a, const SOURCE: bool, const EXTENDED: bool, M: IndentModel<'a>>(
         pending_indent: M::State::default(),
         model: M::default(),
         marker: std::marker::PhantomData,
+        emitted_indent: [const { None }; INDENT_SLOTS],
     };
     let mut suffixes = Vec::new();
     let mut indent = M::State::default();
@@ -940,9 +969,7 @@ fn print_impl<'a, const SOURCE: bool, const EXTENDED: bool, M: IndentModel<'a>>(
             }
             Instruction::Trim => {
                 if EXTENDED {
-                    output.write_indent(options);
-                    let trimmed = output.trim();
-                    output.view.column = output.view.column.saturating_sub(trimmed);
+                    output.trim_for_layout(options);
                 }
             }
             Instruction::Text { source, width } => {
@@ -1252,7 +1279,7 @@ fn print_impl<'a, const SOURCE: bool, const EXTENDED: bool, M: IndentModel<'a>>(
     })
 }
 
-impl<'a, M: IndentModel<'a>, const EXTENDED: bool> Output<'a, M, EXTENDED> {
+impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLOTS> {
     // An inherited mode consumes the request without refreshing its measurement.
     fn record_group_mode(&mut self, mode: Mode, inherited: bool) {
         if mode == Mode::Break {
@@ -1273,6 +1300,12 @@ impl<'a, M: IndentModel<'a>, const EXTENDED: bool> Output<'a, M, EXTENDED> {
     fn write_pending_indent(&mut self, options: PrintOptions) {
         let indent = std::mem::take(&mut self.pending_indent);
         self.model.emit(indent, &mut self.text, options);
+        if INDENT_SLOTS != 0 && options.indent_style == IndentStyle::Tab {
+            self.emitted_indent[0] = Some(EmittedIndent {
+                end: self.text.len(),
+                state: indent,
+            });
+        }
     }
 
     #[cold]
@@ -1294,7 +1327,7 @@ impl<'a, M: IndentModel<'a>, const EXTENDED: bool> Output<'a, M, EXTENDED> {
     // Keep common text emission inline in both interpreter specializations.
     #[inline(always)]
     fn write_parts(&mut self, source: &str, width: Width, options: PrintOptions) {
-        if EXTENDED && source.is_empty() {
+        if INDENT_SLOTS != 0 && source.is_empty() {
             return;
         }
         self.write_indent(options);
@@ -1316,16 +1349,30 @@ impl<'a, M: IndentModel<'a>, const EXTENDED: bool> Output<'a, M, EXTENDED> {
     }
 
     #[inline]
-    fn trim(&mut self) -> usize {
+    fn trim_text(&mut self) -> usize {
         let len = self.text.trim_end_matches([' ', '\t']).len();
         let trimmed = self.text.len() - len;
         self.text.truncate(len);
-        if EXTENDED && trimmed != 0 {
+        if INDENT_SLOTS != 0 && trimmed != 0 {
             for position in self.cursors.iter_mut().flatten() {
                 *position = (*position).min(len);
             }
         }
         trimmed
+    }
+
+    #[cold]
+    fn trim_for_layout(&mut self, options: PrintOptions) {
+        self.write_indent(options);
+        let bytes = self.trim_text();
+        // Raw tabs use their text width. Only tabs emitted by the indentation
+        // model occupy the configured indentation width.
+        let tabs = self.emitted_indent[0].take().map_or(0, |indent| {
+            let suffix = bytes.min(indent.end.saturating_sub(self.text.len()));
+            self.model.generated_tabs_in_suffix(indent.state, suffix)
+        });
+        let columns = bytes - tabs + tabs * usize::from(options.indent_width.value());
+        self.view.column = self.view.column.saturating_sub(columns);
     }
 
     // The specialized interpreters emit ordinary lines on their hot paths.
@@ -1335,7 +1382,10 @@ impl<'a, M: IndentModel<'a>, const EXTENDED: bool> Output<'a, M, EXTENDED> {
             self.write_indent(options);
         }
         self.pending_indent = M::State::default();
-        self.trim();
+        self.trim_text();
+        if INDENT_SLOTS != 0 {
+            self.emitted_indent[0] = None;
+        }
         self.literal_line(indent, options, mode);
     }
 

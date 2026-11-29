@@ -5880,6 +5880,105 @@ fn trim_during_group_measurement() {
     assert_eq!(document.print(options), "abcF");
 }
 
+fn write_group_after_trim(writer: &mut Writer<'_>, first: &'static str, last: &'static str) {
+    writer.trim();
+    writer.group(false, |writer| {
+        writer.text(first);
+        writer.soft_line();
+        writer.text(last);
+    });
+}
+
+#[test]
+fn trimmed_indentation_columns() {
+    let allocator = Allocator::new();
+    let tabs = PrintOptions {
+        line_width: 20,
+        indent_style: IndentStyle::Tab,
+        indent_width: 4.try_into().unwrap(),
+        ..PrintOptions::default()
+    };
+    let spaces = PrintOptions {
+        indent_style: IndentStyle::Space,
+        ..tabs
+    };
+    let expected = "x\naaaaaaaaaaaaaaaab";
+
+    let pending = doc(&allocator, |writer| {
+        writer.indent(|writer| {
+            writer.indent(|writer| {
+                writer.text("x");
+                writer.hard_line();
+                write_group_after_trim(writer, "aaaaaaaaaaaaaaaa", "b");
+            });
+        });
+    });
+    assert_decoded_prints(Doc { ..pending }, tabs);
+    assert_eq!(Doc { ..pending }.print(tabs), expected);
+    assert_eq!(pending.print(spaces), expected);
+
+    let emitted = doc(&allocator, |writer| {
+        writer.indent(|writer| {
+            writer.indent(|writer| {
+                writer.text("x");
+                writer.hard_line();
+                writer.cursor();
+                writer.text(" \t");
+                writer.trim();
+                writer.text("\t");
+                write_group_after_trim(writer, "aaaaaaaaaaaaaaaa", "b");
+                writer.cursor();
+            });
+        });
+    });
+    let bytes = Doc { ..emitted }.encode();
+    let result = emitted.print_with_cursor(tabs).unwrap();
+    assert_eq!(result.text, expected);
+    assert_eq!(result.cursor_range, Some(2..19));
+    assert_eq!(
+        Doc::decode(&allocator, &bytes)
+            .unwrap()
+            .print_with_cursor(tabs)
+            .unwrap(),
+        result,
+    );
+
+    let rich = doc(&allocator, |writer| {
+        writer.indent(|writer| {
+            writer.align_text("> \t", |writer| {
+                writer.indent(|writer| {
+                    writer.text("x");
+                    writer.hard_line();
+                    writer.text(" \t");
+                    write_group_after_trim(writer, "abcdefghij", "b");
+                });
+            });
+        });
+    });
+    let aligned = PrintOptions {
+        line_width: 16,
+        ..tabs
+    };
+    assert_decoded_prints(Doc { ..rich }, aligned);
+    assert_eq!(Doc { ..rich }.print(aligned), "x\n\t>abcdefghijb");
+    let zero = PrintOptions {
+        line_width: 11,
+        indent_width: 0.try_into().unwrap(),
+        ..tabs
+    };
+    assert_eq!(rich.print(zero), "x\n\t>abcdefghij\n\t> \t\tb");
+
+    let raw = doc(&allocator, |writer| {
+        writer.text(">\t");
+        write_group_after_trim(writer, "abcdefghij", "b");
+    });
+    let narrow = PrintOptions {
+        line_width: 11,
+        ..tabs
+    };
+    assert_eq!(raw.print(narrow), ">abcdefghij\nb");
+}
+
 #[test]
 fn document_line_breaks() {
     let allocator = Allocator::new();
