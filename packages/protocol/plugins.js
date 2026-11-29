@@ -48,20 +48,72 @@ export function runTransformPipeline(source, options, bindings) {
   return output;
 }
 
-export function runNativeTransformPipeline(source, options, bindings, paths) {
-  if (!Array.isArray(paths)) throw new TypeError("nativePlugins must be an array");
+function parseBinaryPluginEntries(entries, optionName, kindLabel) {
+  if (!Array.isArray(entries)) throw new TypeError(`${optionName} must be an array`);
+  const paths = [];
+  const configs = [];
+  const stages = [];
+  for (const [index, entry] of entries.entries()) {
+    const label = `${optionName}[${index}]`;
+    let path;
+    let config;
+    let stage;
+    if (typeof entry === "string") {
+      path = entry;
+    } else if (Array.isArray(entry)) {
+      if (entry.length < 1 || entry.length > 2) {
+        throw new TypeError(`${label} must be [absolute ${kindLabel} path, config?]`);
+      }
+      [path, config] = entry;
+    } else if (entry !== null && typeof entry === "object") {
+      const prototype = Object.getPrototypeOf(entry);
+      if (prototype !== null && Object.getPrototypeOf(prototype) !== null) {
+        throw new TypeError(`${label} must be a path, tuple, or plain object`);
+      }
+      for (const key of Reflect.ownKeys(entry)) {
+        if (key !== "path" && key !== "config" && key !== "stage") {
+          throw new TypeError(`Unsupported option ${label}.${String(key)}`);
+        }
+      }
+      ({ path, config, stage } = entry);
+    } else {
+      throw new TypeError(`${label} must be an absolute ${kindLabel} path, tuple, or descriptor object`);
+    }
+    if (typeof path !== "string" || path.length === 0 || path.includes("\0")) {
+      throw new TypeError(`${label} must specify an absolute ${kindLabel} path`);
+    }
+    let configString;
+    if (config === undefined) {
+      configString = "";
+    } else if (typeof config === "string") {
+      configString = config;
+    } else if (config !== null && typeof config === "object") {
+      configString = JSON.stringify(config);
+    } else {
+      throw new TypeError(`${label} config must be a string or object`);
+    }
+    let stageCode;
+    if (stage === undefined || stage === "afterParse") {
+      stageCode = AFTER_PARSE;
+    } else if (stage === "beforeCodegen") {
+      stageCode = BEFORE_CODEGEN;
+    } else {
+      throw new TypeError(`${label}.stage must be "afterParse" or "beforeCodegen"`);
+    }
+    paths.push(path);
+    configs.push(configString);
+    stages.push(stageCode);
+  }
+  return { paths, configs, stages };
+}
+
+export function runNativeTransformPipeline(source, options, bindings, entries) {
   if (options.plugins !== undefined) {
     throw new TypeError("nativePlugins cannot be combined with JavaScript plugins");
   }
-  const libraries = [];
-  for (const path of paths) {
-    if (typeof path !== "string" || path.length === 0 || path.includes("\0")) {
-      throw new TypeError("nativePlugins entries must be absolute library paths");
-    }
-    libraries.push(path);
-  }
+  const { paths, configs, stages } = parseBinaryPluginEntries(entries, "nativePlugins", "library");
   const packed = encodeTransformApiOptions(options, "nativePlugins");
-  if (libraries.length === 0) {
+  if (paths.length === 0) {
     return decodeJsOutput(bindings.transformSync(encodeSource(source), source.length, packed));
   }
   if (!bindings.__transformV1WithNativePlugins) {
@@ -71,25 +123,17 @@ export function runNativeTransformPipeline(source, options, bindings, paths) {
     encodeSource(source),
     source.length,
     packed,
-    libraries,
+    paths,
+    configs,
+    stages,
   ));
 }
 
 export function runWasmTransformPipeline(source, options, bindings, plugins) {
-  if (!Array.isArray(plugins)) throw new TypeError("wasmPlugins must be an array");
   if (options.plugins !== undefined || options.nativePlugins !== undefined) {
     throw new TypeError("wasmPlugins cannot be combined with JavaScript or native plugins");
   }
-  const paths = [];
-  const configs = [];
-  for (const [index, entry] of plugins.entries()) {
-    if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== "string"
-        || entry[0].length === 0 || entry[0].includes("\0") || typeof entry[1] !== "string") {
-      throw new TypeError(`wasmPlugins[${index}] must be [absolute Wasm module path, config string]`);
-    }
-    paths.push(entry[0]);
-    configs.push(entry[1]);
-  }
+  const { paths, configs, stages } = parseBinaryPluginEntries(plugins, "wasmPlugins", "Wasm module");
   const packed = encodeTransformApiOptions(options, "wasmPlugins");
   if (paths.length === 0) {
     return decodeJsOutput(bindings.transformSync(encodeSource(source), source.length, packed));
@@ -98,7 +142,12 @@ export function runWasmTransformPipeline(source, options, bindings, plugins) {
     throw new TypeError("wasmPlugins requires the native Node.js binding; a Wasm host is not supported");
   }
   return decodeJsOutput(bindings.__transformV1WithWasmPlugins(
-    encodeSource(source), source.length, packed, paths, configs,
+    encodeSource(source),
+    source.length,
+    packed,
+    paths,
+    configs,
+    stages,
   ));
 }
 

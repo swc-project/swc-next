@@ -4021,6 +4021,7 @@ dependencies = [
  "swc_next_ecma_semantic",
  "swc_next_ecma_transformer",
  "swc_next_ecma_transformer_v1",
+ "swc_next_plugin",
  "wasmtime",
 ]
 
@@ -4347,6 +4348,14 @@ dependencies = [
  "napi-build",
  "swc_next",
  "swc_next_bridge",
+ "swc_next_ecma_ast",
+]
+
+[[package]]
+name = "swc_next_plugin"
+version = "0.8.1"
+dependencies = [
+ "swc_next_allocator",
  "swc_next_ecma_ast",
 ]
 

@@ -85,7 +85,7 @@ use swc_next::js::transformer::plugins::{NativePluginCallback, NativePluginOutpu
 #[cfg(not(target_family = "wasm"))]
 #[napi(
     js_name = "__transformV1WithWasmPlugins",
-    ts_args_type = "source: Uint8Array, sourceUtf16Len: number, options: Uint8Array, paths: string[], configs: string[]",
+    ts_args_type = "source: Uint8Array, sourceUtf16Len: number, options: Uint8Array, paths: string[], configs: string[], stages: number[]",
     ts_return_type = "string | Uint8Array"
 )]
 /// # Safety
@@ -97,6 +97,7 @@ pub unsafe fn transform_v1_with_wasm_plugins(
     options: swc_next_bridge::NativeBytes<'_>,
     paths: Vec<String>,
     configs: Vec<String>,
+    stages: Vec<u32>,
 ) -> napi::Result<NativePluginOutput> {
     unsafe {
         swc_next::js::transformer::bridge::transform_with_wasm_plugins_to_node_output(
@@ -106,6 +107,7 @@ pub unsafe fn transform_v1_with_wasm_plugins(
             &options,
             paths,
             configs,
+            stages,
         )
     }
 }
@@ -113,7 +115,7 @@ pub unsafe fn transform_v1_with_wasm_plugins(
 #[cfg(not(target_family = "wasm"))]
 #[napi(
     js_name = "__transformV1WithNativePlugins",
-    ts_args_type = "source: Uint8Array, sourceUtf16Len: number, options: Uint8Array, paths: string[]",
+    ts_args_type = "source: Uint8Array, sourceUtf16Len: number, options: Uint8Array, paths: string[], configs: string[], stages: number[]",
     ts_return_type = "string | Uint8Array"
 )]
 /// # Safety
@@ -125,6 +127,8 @@ pub unsafe fn transform_v1_with_native_plugins(
     source_utf16_len: u32,
     options: swc_next_bridge::NativeBytes<'_>,
     paths: Vec<String>,
+    configs: Vec<String>,
+    stages: Vec<u32>,
 ) -> napi::Result<NativePluginOutput> {
     unsafe {
         swc_next::js::transformer::bridge::transform_with_native_plugins_to_node_output(
@@ -132,7 +136,9 @@ pub unsafe fn transform_v1_with_native_plugins(
             &source,
             source_utf16_len,
             &options,
-            &paths,
+            paths,
+            configs,
+            stages,
         )
     }
 }

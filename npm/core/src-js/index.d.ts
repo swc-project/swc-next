@@ -74,22 +74,46 @@ export declare function transformSync(
   options?: TransformApiOptions | undefined | null,
 ): JsOutput;
 
+/** Pipeline stage for transform plugins. */
+export type PluginStage = "afterParse" | "beforeCodegen";
+
 /** Synchronous AST plugin. Same-stage visitors share one walk with callbacks in array order. */
 export interface JsPlugin {
   name: string;
   /** Run before built-in transforms (default) or after them, just before printing. */
-  stage?: "afterParse" | "beforeCodegen";
+  stage?: PluginStage;
   visitor: WalkHooks<unknown, Node>;
 }
+
+/** Configuration object for a native or Wasm transform plugin pass. */
+export interface BinaryPluginDescriptor {
+  path: string;
+  /** Opaque UTF-8 string or JSON-serializable object passed to the plugin. */
+  config?: string | Record<string, unknown>;
+  /** Run before built-in transforms (default) or after them, just before printing. */
+  stage?: PluginStage;
+}
+
+/** Entry for `nativePlugins`: absolute path, `[path, config?]`, or `{ path, config?, stage? }`. */
+export type NativePluginEntry =
+  | string
+  | readonly [path: string, config?: string | Record<string, unknown>]
+  | BinaryPluginDescriptor;
+
+/** Entry for `wasmPlugins`: absolute path, `[path, config?]`, or `{ path, config?, stage? }`. */
+export type WasmPluginEntry =
+  | string
+  | readonly [path: string, config?: string | Record<string, unknown>]
+  | BinaryPluginDescriptor;
+
 export interface TransformApiOptions extends BindingTransformApiOptions {
   plugins?: readonly JsPlugin[];
-  /** Experimental absolute paths to trusted shared libraries. Run in order after parsing.
-   * Requires the native Node.js binding and cannot be combined with JavaScript `plugins`.
+  /** Ordered native shared-library transform plugins implementing the v2 full-AST C ABI.
+   * Requires the native Node.js binding and cannot be combined with `plugins` or `wasmPlugins`.
    */
-  nativePlugins?: readonly string[];
-  /** Experimental ordered after-parse passes. Requires the native Node.js binding.
-   * Each entry is an absolute Wasm path and an opaque UTF-8 config string.
-   * Cannot be combined with `plugins` or `nativePlugins`.
+  nativePlugins?: readonly NativePluginEntry[];
+  /** Ordered sandboxed Wasm transform plugins implementing the v2 full-AST ABI.
+   * Requires the native Node.js binding and cannot be combined with `plugins` or `nativePlugins`.
    */
-  wasmPlugins?: readonly (readonly [path: string, config: string])[];
+  wasmPlugins?: readonly WasmPluginEntry[];
 }

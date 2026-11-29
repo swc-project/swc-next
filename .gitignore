@@ -1,4 +1,8 @@
 /target
+plugin-bench/plugins/target
+plugin-bench/plugins/Cargo.lock
+npm/core/test/fixtures/transform-plugin/target
+npm/core/test/fixtures/transform-plugin/Cargo.lock
 *.json.gz
 callgrind*
 input.*

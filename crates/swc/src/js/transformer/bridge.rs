@@ -514,17 +514,23 @@ pub unsafe fn transform_with_wasm_plugins_to_node_output(
     options: &[u8],
     paths: Vec<String>,
     configs: Vec<String>,
+    stages: Vec<u32>,
 ) -> napi::Result<NodeTransformOutput> {
-    if paths.len() != configs.len() {
+    if paths.len() != configs.len() || paths.len() != stages.len() {
         return Err(napi::Error::from_reason(
-            "expected one config per Wasm plugin",
+            "expected one config and stage per Wasm plugin",
         ));
     }
-    let plugins = paths
-        .into_iter()
-        .zip(configs)
-        .map(|(path, config)| super::wasm_plugins::WasmPlugin { path, config })
-        .collect::<Vec<_>>();
+    let mut plugins = Vec::with_capacity(paths.len());
+    for ((path, config), stage) in paths.into_iter().zip(configs).zip(stages) {
+        let stage = super::wasm_plugins::PluginStage::from_raw(stage)
+            .ok_or_else(|| napi::Error::from_reason("invalid Wasm plugin stage"))?;
+        plugins.push(super::wasm_plugins::WasmPlugin {
+            path,
+            config,
+            stage,
+        });
+    }
     unsafe {
         transform_node(env, source, source_utf16_len, options, |source, options| {
             super::wasm_plugins::transform_js_with_wasm_plugins(source, options, &plugins)
@@ -544,11 +550,28 @@ pub unsafe fn transform_with_native_plugins_to_node_output(
     source: &[u8],
     source_utf16_len: u32,
     options: &[u8],
-    paths: &[String],
+    paths: Vec<String>,
+    configs: Vec<String>,
+    stages: Vec<u32>,
 ) -> napi::Result<NodeTransformOutput> {
+    if paths.len() != configs.len() || paths.len() != stages.len() {
+        return Err(napi::Error::from_reason(
+            "expected one config and stage per native plugin",
+        ));
+    }
+    let mut plugins = Vec::with_capacity(paths.len());
+    for ((path, config), stage) in paths.into_iter().zip(configs).zip(stages) {
+        let stage = super::native_plugins::PluginStage::from_raw(stage)
+            .ok_or_else(|| napi::Error::from_reason("invalid native plugin stage"))?;
+        plugins.push(super::native_plugins::NativePlugin {
+            path,
+            config,
+            stage,
+        });
+    }
     unsafe {
         transform_node(env, source, source_utf16_len, options, |source, options| {
-            super::native_plugins::transform_js_with_native_plugins(source, options, paths)
+            super::native_plugins::transform_js_with_native_plugins(source, options, &plugins)
                 .map_err(napi::Error::from_reason)
         })
     }

@@ -1,297 +1,271 @@
-//! In-process, experimental C ABI for v1 transform plugins. See
-//! `include/swc_next_transform_plugin.h` and its accompanying README.
+//! In-process zero-copy native transform plugin host.
+//!
+//! Native plugins receive direct mutable access to the host's `AstCtx` in place
+//! (zero AST copies on read or write) and forward heap allocations to the host's
+//! global allocator so `Allocator` arena growth is always freed by the same
+//! allocator. Compatibility is gated by `ABI_VERSION` and `NATIVE_ABI_FINGERPRINT`.
 
 use std::{
+    alloc::{Layout, alloc, alloc_zeroed, dealloc, realloc},
     collections::HashMap,
     ffi::c_void,
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock, Mutex, OnceLock},
+    sync::{LazyLock, Mutex},
 };
 
 use libloading::Library;
 use swc_next_allocator::Allocator;
-use swc_next_ecma_ast::{Ast, AstCtx, GetSpan, NumericLiteral, Visit};
+use swc_next_ecma_ast::AstCtx;
+use swc_next_plugin::abi::{
+    ABI_VERSION, Bytes, HostApi, InitFn, NATIVE_ABI_FINGERPRINT, TransformFn,
+};
 
-use super::plugin_edits::{MAX_MESSAGE, Snapshot};
+pub use swc_next_plugin::Stage as PluginStage;
+
 use super::v1::{self, Hooks, Stage};
 use crate::js::{JsOutput, JsTransformApiOptions};
 
-type TransformFn = unsafe extern "C" fn(*const HostApi, *mut c_void) -> i32;
-type InitFn = unsafe extern "C" fn(*const HostApi, *mut Option<TransformFn>) -> i32;
-type PluginEntry = Arc<OnceLock<Result<TransformFn, String>>>;
-
-static PLUGINS: LazyLock<Mutex<HashMap<PathBuf, PluginEntry>>> =
+static PLUGINS: LazyLock<Mutex<HashMap<PathBuf, TransformFn>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-#[repr(C)]
-struct HostApi {
-    abi_version: u32,
-    size: usize,
-    numeric_literals: unsafe extern "C" fn(*mut c_void, *mut *const Literal) -> usize,
-    replace_numeric_literals: unsafe extern "C" fn(*mut c_void, *const Edit, usize) -> i32,
-    ast_snapshot: unsafe extern "C" fn(*mut c_void, *mut *const u8) -> usize,
-    submit_edits: unsafe extern "C" fn(*mut c_void, *const u8, usize) -> i32,
-    clock_ns: unsafe extern "C" fn() -> u64,
-    record_logic_ns: unsafe extern "C" fn(u64),
+/// One native transform plugin pass, addressed by an absolute shared library path.
+pub struct NativePlugin<P> {
+    pub path: P,
+    pub config: String,
+    pub stage: PluginStage,
 }
 
 static HOST_API: HostApi = HostApi {
-    abi_version: 1,
+    abi_version: ABI_VERSION,
+    _reserved: 0,
+    native_abi_fingerprint: NATIVE_ABI_FINGERPRINT,
     size: size_of::<HostApi>(),
-    numeric_literals,
-    replace_numeric_literals,
-    ast_snapshot,
-    submit_edits,
-    clock_ns,
-    record_logic_ns,
+    alloc: host_alloc,
+    alloc_zeroed: host_alloc_zeroed,
+    dealloc: host_dealloc,
+    realloc: host_realloc,
+    config: host_config,
+    filename: host_filename,
+    stage: host_stage,
+    ast_ctx: host_ast_ctx,
+    mark_modified: host_mark_modified,
+    set_error: host_set_error,
+    clock_ns: host_clock_ns,
+    record_logic_ns: host_record_logic_ns,
+    record_edits: host_record_edits,
 };
 
-#[repr(C)]
-struct Literal {
-    start: u32,
-    end: u32,
-    value: f64,
-}
-
-#[derive(Clone, Copy)]
-#[repr(C)]
-struct Edit {
-    index: usize,
-    value: f64,
-}
-
-struct Literals<'ast, 'arena> {
-    ast: &'ast Ast<'arena>,
-    nodes: Vec<NumericLiteral>,
-    records: Vec<Literal>,
-}
-
-impl<'arena> Visit<'arena> for Literals<'_, 'arena> {
-    fn ast(&self) -> &Ast<'arena> {
-        self.ast
-    }
-
-    fn visit_numeric_literal(&mut self, node: NumericLiteral) {
-        let span = node.span(self.ast);
-        self.nodes.push(node);
-        self.records.push(Literal {
-            start: span.start,
-            end: span.end,
-            value: node.value(self.ast),
-        });
-    }
-}
-
 struct Context<'ast, 'arena> {
-    ast: &'ast AstCtx<'arena>,
-    literals: Option<Literals<'ast, 'arena>>,
-    edits: Vec<Edit>,
-    error: Option<&'static str>,
-    snapshot: Option<Snapshot>,
-    packet: Option<Vec<u8>>,
+    ast: &'ast mut AstCtx<'arena>,
+    filename: Option<&'ast str>,
+    config: &'ast str,
+    stage: u32,
+    changed: bool,
+    error: Option<String>,
 }
 
-unsafe extern "C" fn ast_snapshot(handle: *mut c_void, output: *mut *const u8) -> usize {
+unsafe extern "C" fn host_alloc(size: usize, align: usize) -> *mut u8 {
+    let Ok(layout) = Layout::from_size_align(size, align) else {
+        return std::ptr::null_mut();
+    };
+    unsafe { alloc(layout) }
+}
+
+unsafe extern "C" fn host_alloc_zeroed(size: usize, align: usize) -> *mut u8 {
+    let Ok(layout) = Layout::from_size_align(size, align) else {
+        return std::ptr::null_mut();
+    };
+    unsafe { alloc_zeroed(layout) }
+}
+
+unsafe extern "C" fn host_dealloc(ptr: *mut u8, size: usize, align: usize) {
+    if let Ok(layout) = Layout::from_size_align(size, align) {
+        unsafe { dealloc(ptr, layout) };
+    }
+}
+
+unsafe extern "C" fn host_realloc(
+    ptr: *mut u8,
+    old_size: usize,
+    align: usize,
+    new_size: usize,
+) -> *mut u8 {
+    let Ok(layout) = Layout::from_size_align(old_size, align) else {
+        return std::ptr::null_mut();
+    };
+    unsafe { realloc(ptr, layout, new_size) }
+}
+
+unsafe extern "C" fn host_config(handle: *mut c_void) -> Bytes {
+    let context = unsafe { &*handle.cast::<Context<'_, '_>>() };
+    Bytes {
+        ptr: context.config.as_ptr(),
+        len: context.config.len(),
+    }
+}
+
+unsafe extern "C" fn host_filename(handle: *mut c_void) -> Bytes {
+    let context = unsafe { &*handle.cast::<Context<'_, '_>>() };
+    match context.filename {
+        Some(filename) => Bytes {
+            ptr: filename.as_ptr(),
+            len: filename.len(),
+        },
+        None => Bytes::EMPTY,
+    }
+}
+
+unsafe extern "C" fn host_stage(handle: *mut c_void) -> u32 {
+    let context = unsafe { &*handle.cast::<Context<'_, '_>>() };
+    context.stage
+}
+
+unsafe extern "C" fn host_ast_ctx(handle: *mut c_void) -> *mut c_void {
     let context = unsafe { &mut *handle.cast::<Context<'_, '_>>() };
-    if output.is_null() || !output.is_aligned() {
-        context.error = Some("invalid AST snapshot output pointer");
-        return 0;
-    }
-    if context.snapshot.is_none() {
-        match Snapshot::collect(context.ast) {
-            Ok(snapshot) => context.snapshot = Some(snapshot),
-            Err(error) => {
-                context.error = Some(error);
-                return 0;
-            }
-        }
-    }
-    let bytes = &context.snapshot.as_ref().unwrap().bytes;
-    unsafe { output.write(bytes.as_ptr()) };
-    bytes.len()
+    std::ptr::from_mut(context.ast).cast()
 }
 
-unsafe extern "C" fn submit_edits(handle: *mut c_void, packet: *const u8, size: usize) -> i32 {
+unsafe extern "C" fn host_mark_modified(handle: *mut c_void) {
     let context = unsafe { &mut *handle.cast::<Context<'_, '_>>() };
-    if packet.is_null()
-        || size > MAX_MESSAGE
-        || context.snapshot.is_none()
-        || context.packet.is_some()
-    {
-        context.error = Some("invalid AST edit submission");
-        return 1;
-    }
-    context.packet = Some(unsafe { std::slice::from_raw_parts(packet, size) }.to_vec());
-    0
+    context.changed = true;
 }
 
-unsafe extern "C" fn clock_ns() -> u64 {
+unsafe extern "C" fn host_set_error(handle: *mut c_void, ptr: *const u8, len: usize) {
+    let context = unsafe { &mut *handle.cast::<Context<'_, '_>>() };
+    if len == 0 || ptr.is_null() {
+        return;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    context.error = Some(String::from_utf8_lossy(bytes).into_owned());
+}
+
+unsafe extern "C" fn host_clock_ns() -> u64 {
     #[cfg(feature = "transform_plugin_timing")]
     return super::plugin_timing::now();
     #[cfg(not(feature = "transform_plugin_timing"))]
     0
 }
 
-unsafe extern "C" fn record_logic_ns(_duration: u64) {
+unsafe extern "C" fn host_record_logic_ns(_duration: u64) {
     #[cfg(feature = "transform_plugin_timing")]
     super::plugin_timing::logic(_duration);
 }
 
-unsafe extern "C" fn numeric_literals(handle: *mut c_void, output: *mut *const Literal) -> usize {
-    let context = unsafe { &mut *handle.cast::<Context<'_, '_>>() };
-    if output.is_null() || !output.is_aligned() {
-        context.error = Some("invalid numeric literal output pointer");
-        return 0;
-    }
-    let literals = context.literals.get_or_insert_with(|| {
-        let mut literals = Literals {
-            ast: unsafe { context.ast.ast() },
-            nodes: Vec::new(),
-            records: Vec::new(),
-        };
-        literals.visit_program(context.ast.root_program());
-        literals
-    });
-    let records = if literals.records.is_empty() {
-        std::ptr::null()
-    } else {
-        literals.records.as_ptr()
-    };
-    unsafe { output.write(records) };
-    literals.records.len()
-}
-
-unsafe extern "C" fn replace_numeric_literals(
-    handle: *mut c_void,
-    edits: *const Edit,
-    count: usize,
-) -> i32 {
-    let context = unsafe { &mut *handle.cast::<Context<'_, '_>>() };
-    if count == 0 {
-        return 0;
-    }
-    let len = context
-        .literals
-        .as_ref()
-        .map_or(0, |literals| literals.records.len());
-    if edits.is_null() || !edits.is_aligned() || count > len {
-        context.error = Some("invalid numeric edit batch");
-        return 1;
-    }
-    let edits = unsafe { std::slice::from_raw_parts(edits, count) };
-    if edits
-        .iter()
-        .any(|edit| edit.index >= len || !edit.value.is_finite() || edit.value.is_sign_negative())
-    {
-        context.error = Some("invalid numeric edit index or value");
-        return 1;
-    }
-    context.edits.extend_from_slice(edits);
-    0
+unsafe extern "C" fn host_record_edits(_count: u64) {
+    #[cfg(feature = "transform_plugin_timing")]
+    super::plugin_timing::edit_count(_count);
 }
 
 fn load(path: &Path) -> Result<TransformFn, String> {
     if !path.is_absolute() {
         return Err("expected an absolute library path".into());
     }
-    let entry = {
-        let mut plugins = PLUGINS.lock().unwrap();
-        Arc::clone(plugins.entry(path.to_owned()).or_default())
-    };
-    entry
-        .get_or_init(|| {
-            let library = unsafe { Library::new(path) }.map_err(|error| error.to_string())?;
-            let library = Box::leak(Box::new(library));
-            let init = unsafe { library.get::<InitFn>(b"swc_next_plugin_init_v1\0") }
-                .map_err(|error| format!("missing swc_next_plugin_init_v1: {error}"))?;
-            let mut transform = None;
-            let status = unsafe { init(&HOST_API, &mut transform) };
-            if status != 0 {
-                return Err(format!("initialization failed (status {status})"));
-            }
-            transform.ok_or_else(|| "initialization did not provide a transform callback".into())
-        })
-        .clone()
+    if let Some(&transform) = PLUGINS.lock().unwrap().get(path) {
+        return Ok(transform);
+    }
+    let library = unsafe { Library::new(path) }.map_err(|error| error.to_string())?;
+    let init = unsafe { library.get::<InitFn>(b"swc_next_plugin_init_v2\0") }
+        .map_err(|error| format!("missing swc_next_plugin_init_v2: {error}"))?;
+    let mut transform = None;
+    let status = unsafe { init(&HOST_API, &mut transform) };
+    if status != 0 {
+        return Err(format!("initialization failed (status {status})"));
+    }
+    let transform =
+        transform.ok_or_else(|| "initialization did not provide a transform callback".to_owned())?;
+    let mut plugins = PLUGINS.lock().unwrap();
+    if let Some(&existing) = plugins.get(path) {
+        return Ok(existing);
+    }
+    // Keep the loaded shared library alive for the lifetime of the process.
+    let _ = Box::leak(Box::new(library));
+    plugins.insert(path.to_owned(), transform);
+    Ok(transform)
 }
 
-fn run_plugin(path: &Path, ast: &mut AstCtx<'_>) -> Result<bool, String> {
+fn run_plugin(
+    plugin: &NativePlugin<impl AsRef<Path>>,
+    stage: u32,
+    filename: Option<&str>,
+    ast: &mut AstCtx<'_>,
+) -> Result<bool, String> {
+    let path = plugin.path.as_ref();
     let with_path =
         |message: String| format!("Native transform plugin {}: {message}", path.display());
     let transform = load(path).map_err(with_path)?;
     let mut context = Context {
         ast,
-        literals: None,
-        edits: Vec::new(),
+        filename,
+        config: &plugin.config,
+        stage,
+        changed: false,
         error: None,
-        snapshot: None,
-        packet: None,
     };
     let status = unsafe { transform(&HOST_API, (&raw mut context).cast()) };
     if let Some(error) = context.error {
-        return Err(with_path(error.into()));
+        return Err(with_path(error));
     }
     if status != 0 {
         return Err(with_path(format!("transform failed (status {status})")));
     }
-    if let Some(packet) = context.packet {
-        if !context.edits.is_empty() {
-            return Err(with_path(
-                "cannot mix numeric and generic edits in a pass".into(),
-            ));
-        }
-        return context
-            .snapshot
-            .unwrap()
-            .apply(ast, &packet)
-            .map_err(with_path);
-    }
-    if context.edits.is_empty() {
-        return Ok(false);
-    }
-    let nodes = context.literals.unwrap().nodes;
-    let edits = context.edits;
-    let ast = unsafe { ast.ast_mut() };
-    for edit in edits {
-        nodes[edit.index].set_value(ast, edit.value);
-    }
-    Ok(true)
+    Ok(context.changed)
 }
 
-struct NativeHooks<'paths, P>(&'paths [P]);
+struct NativeHooks<'a, P> {
+    plugins: &'a [NativePlugin<P>],
+    filename: Option<String>,
+}
 
 impl<P: AsRef<Path>> Hooks for NativeHooks<'_, P> {
-    const HAS_BEFORE_CODEGEN: bool = false;
+    const HAS_BEFORE_CODEGEN: bool = true;
     type Error = String;
 
     fn run_plugins<'a>(
         &mut self,
-        _stage: Stage,
+        stage: Stage,
         ast: &mut AstCtx<'a>,
         _allocator: &'a Allocator,
     ) -> Result<bool, String> {
+        let target_stage = match stage {
+            Stage::AfterParse => PluginStage::AfterParse,
+            Stage::BeforeCodegen => PluginStage::BeforeCodegen,
+        };
         let mut changed = false;
-        for path in self.0 {
+        for plugin in self.plugins {
+            if plugin.stage != target_stage {
+                continue;
+            }
             #[cfg(feature = "transform_plugin_timing")]
-            let result = super::plugin_timing::stage(|| run_plugin(path.as_ref(), ast));
+            let result = super::plugin_timing::stage(|| {
+                run_plugin(plugin, target_stage as u32, self.filename.as_deref(), ast)
+            });
             #[cfg(not(feature = "transform_plugin_timing"))]
-            let result = run_plugin(path.as_ref(), ast);
+            let result = run_plugin(plugin, target_stage as u32, self.filename.as_deref(), ast);
             changed |= result?;
         }
         Ok(changed)
     }
 }
 
-/// Run trusted native plugins in order after parsing and before built-in transforms.
-/// Each library must be supplied by absolute path and implement the v1 C ABI.
+/// Run trusted native plugins in order, mutating the host AST directly in place.
 /// Syntax and compiler diagnostics are returned in `JsOutput`; plugin failures are `Err`.
 ///
 /// # Safety
-/// All libraries must be trusted and uphold the ABI contract, including pointer
-/// lifetimes and concurrent use. Their code runs with full access to the host process.
+/// All libraries must be trusted, built with a matching `rustc` and `swc_next_plugin`
+/// ABI fingerprint, and uphold the native plugin contract.
 pub unsafe fn transform_js_with_native_plugins<P: AsRef<Path>>(
     source: &str,
     options: JsTransformApiOptions,
-    paths: &[P],
+    plugins: &[NativePlugin<P>],
 ) -> Result<JsOutput, String> {
-    v1::transform_with_hooks::<true, _>(source, options, &mut NativeHooks(paths))
+    let filename = options
+        .transformer
+        .as_ref()
+        .and_then(|transformer| transformer.filename.clone())
+        .or_else(|| options.filename.clone());
+    v1::transform_with_hooks::<true, _>(
+        source,
+        options,
+        &mut NativeHooks { plugins, filename },
+    )
 }

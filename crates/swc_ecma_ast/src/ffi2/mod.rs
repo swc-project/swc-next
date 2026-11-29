@@ -29,11 +29,22 @@ mod decode;
 mod schema;
 pub use decode::{deserialize, deserialize_unchecked};
 
-use std::{fmt, mem::size_of, ops::Deref, slice};
+use std::{
+    fmt,
+    mem::{align_of, size_of},
+    ops::Deref,
+    ptr::NonNull,
+    slice,
+};
+
+use swc_next_allocator::{
+    Allocator,
+    vec::{ArenaIndexVec, ArenaVec},
+};
 
 use crate::{
-    Ast, AstCtx, AstNode, CloneIn, Diagnostic, ExportSpecifier, ExtraDataUnit, NodeId, NodeKind,
-    NodePayload, Span,
+    Ast, AstCtx, AstNode, CloneIn, Diagnostic, ExportSpecifier, ExtraDataUnit, Lang, NodeId,
+    NodeKind, NodePayload, SourceType, Span,
 };
 
 pub const SPAN_SIZE: usize = 8;
@@ -78,6 +89,47 @@ impl fmt::Display for DeserializeError {
 
 impl std::error::Error for DeserializeError {}
 
+/// Layout fingerprint mixed into plugin ABI handshakes to reject incompatible AST builds.
+pub const AST_LAYOUT_FINGERPRINT: u64 = {
+    const fn mix(mut hash: u64, value: u64) -> u64 {
+        hash ^= value;
+        hash = hash.wrapping_mul(0x1000_0000_01b3);
+        hash
+    }
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    hash = mix(hash, 2); // plugin AST ABI format version
+    hash = mix(hash, schema::NODE_KIND_COUNT as u64);
+    hash = mix(hash, SPAN_SIZE as u64);
+    hash = mix(hash, PAYLOAD_SIZE as u64);
+    hash = mix(hash, size_of::<ExtraDataUnit>() as u64);
+    hash = mix(hash, align_of::<Span>() as u64);
+    hash = mix(hash, align_of::<NodePayload>() as u64);
+    hash = mix(hash, align_of::<ExtraDataUnit>() as u64);
+    hash = mix(hash, NodeKind::Program as u64);
+    hash = mix(hash, NodeKind::ImportDeclaration as u64);
+    hash = mix(hash, NodeKind::MemberExpression as u64);
+    hash = mix(hash, NodeKind::TaggedTemplateExpression as u64);
+    hash = mix(hash, NodeKind::JsxOpeningElement as u64);
+    hash = mix(hash, NodeKind::JsxAttribute as u64);
+    hash = mix(hash, NodeKind::ExportSpecifier as u64);
+    hash
+};
+
+/// Contiguous native-layout AST table slices for zero-copy in-process transfers.
+#[derive(Clone, Copy)]
+pub struct RawAstParts<'a> {
+    pub spans: &'a [u8],
+    pub kinds: &'a [u8],
+    pub payloads: &'a [u8],
+    pub extra_data: &'a [u8],
+    pub source: &'a str,
+    pub extra_strings: &'a [u8],
+    pub node_count: usize,
+    pub extra_data_count: usize,
+    pub root: u32,
+    pub flags: u32,
+}
+
 /// A read-only AST view backed by immutable transfer sections.
 ///
 /// Mutation is unavailable because its tables may alias immutable buffer bytes.
@@ -89,6 +141,55 @@ impl<'a> BorrowedAst<'a> {
     pub(crate) fn from_ast(ast: Ast<'a>) -> Self {
         Self { ast: ast.into() }
     }
+
+    /// Copy the borrowed tables into mutable arena storage backed by `source`.
+    ///
+    /// Native UTF-8 byte spans are preserved without UTF-16 remapping.
+    pub fn to_owned_with_source<'out>(
+        &self,
+        source: &'out str,
+        allocator: &'out Allocator,
+    ) -> Result<AstCtx<'out>, DeserializeError> {
+        if self.source().as_bytes() != source.as_bytes() {
+            return Err(DeserializeError("AST source does not match host source"));
+        }
+        // SAFETY: `self` owns a validated or trusted read-only AST.
+        let original = unsafe { self.ast.ast() };
+        let length = original.node_count();
+        let extra_len = original.extra_data_count();
+        // SAFETY: The AST stays private until its tables are populated below.
+        let mut tree = unsafe { Ast::new(source, allocator) };
+        tree.reserve(
+            length + (length / 8).max(64),
+            extra_len + (extra_len / 8).max(64),
+        );
+        // SAFETY: `reserve` allocated storage for `length` nodes.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                original.nodes.span.as_ptr(),
+                tree.nodes.span.as_ptr(),
+                length,
+            );
+            std::ptr::copy_nonoverlapping(
+                original.nodes.kind.as_ptr(),
+                tree.nodes.kind.as_ptr(),
+                length,
+            );
+            std::ptr::copy_nonoverlapping(
+                original.nodes.data.as_ptr(),
+                tree.nodes.data.as_ptr(),
+                length,
+            );
+            tree.nodes.len = length as u32;
+        }
+        tree.extra_data
+            .extend_from_slice_copy(original.extra_data.as_raw_slice());
+        tree.strings
+            .initialize_extra(original.strings.extra_bytes());
+        tree.root = original.root;
+        tree.set_source_metadata(original.source_type(), original.lang());
+        Ok(tree.into())
+    }
 }
 
 impl<'a> Deref for BorrowedAst<'a> {
@@ -97,6 +198,186 @@ impl<'a> Deref for BorrowedAst<'a> {
     fn deref(&self) -> &Self::Target {
         &self.ast
     }
+}
+
+/// Borrow contiguous little-endian AST tables without copying.
+#[cfg(target_endian = "little")]
+pub fn ast_parts<'a>(tree: &'a Ast<'_>) -> Result<RawAstParts<'a>, SerializeError> {
+    let node_count = tree.node_count();
+    let root = tree.root.ok_or(SerializeError::InvalidTree)?;
+    if root.index() >= node_count {
+        return Err(SerializeError::InvalidTree);
+    }
+    let extra_data_count = tree.extra_data.len();
+    checked(node_count)?;
+    checked(extra_data_count)?;
+    checked(tree.source().len())?;
+    checked(tree.strings.extra_bytes().len())?;
+    // SAFETY: All table entries up to `node_count` / `extra_data_count` are initialized.
+    unsafe {
+        Ok(RawAstParts {
+            spans: slice::from_raw_parts(
+                tree.nodes.span.as_ptr().cast::<u8>(),
+                node_count * SPAN_SIZE,
+            ),
+            kinds: slice::from_raw_parts(tree.nodes.kind.as_ptr().cast::<u8>(), node_count),
+            payloads: slice::from_raw_parts(
+                tree.nodes.data.as_ptr().cast::<u8>(),
+                node_count * PAYLOAD_SIZE,
+            ),
+            extra_data: slice::from_raw_parts(
+                tree.extra_data.as_raw_slice().as_ptr().cast::<u8>(),
+                extra_data_count * 4,
+            ),
+            source: tree.source(),
+            extra_strings: tree.strings.extra_bytes(),
+            node_count,
+            extra_data_count,
+            root: root.index() as u32,
+            flags: (tree.source_type() as u32) | ((tree.lang() as u32) << 2),
+        })
+    }
+}
+
+/// Borrow validated/trusted raw AST tables into a read-only AST without copying.
+///
+/// # Safety
+/// The caller must supply valid native-layout tables whose backing memory stays
+/// immutable for `'a`.
+#[cfg(target_endian = "little")]
+pub unsafe fn borrow_raw_parts<'a>(
+    parts: RawAstParts<'a>,
+    allocator: &'a Allocator,
+) -> Result<BorrowedAst<'a>, DeserializeError> {
+    validate_raw_parts_header(&parts)?;
+    if !parts.spans.as_ptr().addr().is_multiple_of(align_of::<Span>())
+        || !parts
+            .payloads
+            .as_ptr()
+            .addr()
+            .is_multiple_of(align_of::<NodePayload>())
+        || !parts
+            .extra_data
+            .as_ptr()
+            .addr()
+            .is_multiple_of(align_of::<ExtraDataUnit>())
+    {
+        return Err(DeserializeError("unaligned AST table pointer"));
+    }
+    // SAFETY: The returned `BorrowedAst` only exposes read-only access to the tables.
+    unsafe {
+        let mut ast = Ast::new(parts.source, allocator);
+        ast.nodes.span = NonNull::new_unchecked(parts.spans.as_ptr().cast_mut().cast());
+        ast.nodes.kind = NonNull::new_unchecked(parts.kinds.as_ptr().cast_mut().cast());
+        ast.nodes.data = NonNull::new_unchecked(parts.payloads.as_ptr().cast_mut().cast());
+        ast.nodes.len = parts.node_count as u32;
+        ast.nodes.cap = parts.node_count as u32;
+        ast.extra_data = ArenaIndexVec::from_vec(ArenaVec::from_borrowed_slice_in(
+            slice::from_raw_parts(parts.extra_data.as_ptr().cast(), parts.extra_data_count),
+            allocator,
+        ));
+        ast.strings.borrow_extra(parts.extra_strings);
+        ast.root = Some(NodeId::from_usize(parts.root as usize));
+        ast.source_type = std::mem::transmute::<u8, SourceType>((parts.flags & 3) as u8);
+        ast.lang = std::mem::transmute::<u8, Lang>((parts.flags >> 2) as u8);
+        Ok(BorrowedAst::from_ast(ast))
+    }
+}
+
+/// Copy trusted raw AST tables into mutable arena storage backed by `source`.
+///
+/// # Safety
+/// The caller must supply valid native-layout tables matching this AST schema.
+#[cfg(target_endian = "little")]
+pub unsafe fn clone_raw_parts_with_source<'a>(
+    parts: RawAstParts<'_>,
+    source: &'a str,
+    allocator: &'a Allocator,
+) -> Result<AstCtx<'a>, DeserializeError> {
+    validate_raw_parts_header(&parts)?;
+    if parts.source.as_bytes() != source.as_bytes() {
+        return Err(DeserializeError("AST source does not match host source"));
+    }
+    if parts
+        .kinds
+        .iter()
+        .any(|&kind| (kind as usize) >= schema::NODE_KIND_COUNT)
+    {
+        return Err(DeserializeError("invalid node kind"));
+    }
+    if parts.kinds[parts.root as usize] != NodeKind::Program as u8 {
+        return Err(DeserializeError("AST root is not a Program"));
+    }
+    // SAFETY: The AST stays private until all copied tables are initialized below.
+    let mut tree = unsafe { Ast::new(source, allocator) };
+    tree.reserve(parts.node_count, parts.extra_data_count);
+    // SAFETY: `reserve` allocated capacity for every copied section.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            parts.spans.as_ptr(),
+            tree.nodes.span.as_ptr().cast::<u8>(),
+            parts.spans.len(),
+        );
+        std::ptr::copy_nonoverlapping(
+            parts.kinds.as_ptr(),
+            tree.nodes.kind.as_ptr().cast::<u8>(),
+            parts.kinds.len(),
+        );
+        std::ptr::copy_nonoverlapping(
+            parts.payloads.as_ptr(),
+            tree.nodes.data.as_ptr().cast::<u8>(),
+            parts.payloads.len(),
+        );
+        tree.nodes.len = parts.node_count as u32;
+        std::ptr::copy_nonoverlapping(
+            parts.extra_data.as_ptr(),
+            tree.extra_data.as_mut_ptr().cast::<u8>(),
+            parts.extra_data.len(),
+        );
+        tree.extra_data.set_len(parts.extra_data_count);
+        tree.strings.initialize_extra(parts.extra_strings);
+        tree.root = Some(NodeId::from_usize(parts.root as usize));
+        tree.set_source_metadata(
+            std::mem::transmute::<u8, SourceType>((parts.flags & 3) as u8),
+            std::mem::transmute::<u8, Lang>((parts.flags >> 2) as u8),
+        );
+    }
+    Ok(tree.into())
+}
+
+#[cfg(target_endian = "little")]
+fn validate_raw_parts_header(parts: &RawAstParts<'_>) -> Result<(), DeserializeError> {
+    if parts.flags > 31 || (parts.flags >> 2) > 4 {
+        return Err(DeserializeError("invalid AST language flags"));
+    }
+    if parts.node_count == 0
+        || parts.node_count >= NONE as usize
+        || parts.extra_data_count >= NONE as usize
+        || (parts.root as usize) >= parts.node_count
+    {
+        return Err(DeserializeError("invalid AST root or counts"));
+    }
+    if parts.spans.len() != parts.node_count * SPAN_SIZE
+        || parts.kinds.len() != parts.node_count
+        || parts.payloads.len() != parts.node_count * PAYLOAD_SIZE
+        || parts.extra_data.len() != parts.extra_data_count * 4
+    {
+        return Err(DeserializeError("AST table slice length mismatch"));
+    }
+    if parts
+        .source
+        .len()
+        .checked_add(parts.extra_strings.len())
+        .is_none_or(|len| len >= NONE as usize)
+    {
+        return Err(DeserializeError("AST string storage exceeds 32-bit limits"));
+    }
+    Ok(())
+}
+
+/// Serialize an AST into a self-contained native-layout buffer without UTF-16 position runs.
+pub fn serialize_ast(tree: &Ast<'_>) -> Result<Vec<u8>, SerializeError> {
+    serialize(tree, &[], tree.source().len())
 }
 
 /// Give each shorthand export name its own node before encoding a tree.

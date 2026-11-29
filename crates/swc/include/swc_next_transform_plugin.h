@@ -14,41 +14,43 @@ extern "C" {
 #define SWC_NEXT_PLUGIN_EXPORT __attribute__((visibility("default")))
 #endif
 
-#define SWC_NEXT_TRANSFORM_PLUGIN_ABI_VERSION 1
+#define SWC_NEXT_TRANSFORM_PLUGIN_ABI_VERSION 2
+#define SWC_NEXT_STAGE_AFTER_PARSE 1u
+#define SWC_NEXT_STAGE_BEFORE_CODEGEN 2u
 
 typedef struct SwcNextTransformContext SwcNextTransformContext;
 
 typedef struct {
-  uint32_t start;
-  uint32_t end;
-  double value;
-} SwcNextNumericLiteral;
-
-typedef struct {
-  size_t index;
-  double value;
-} SwcNextNumericEdit;
+  const uint8_t *ptr;
+  size_t len;
+} SwcNextBytes;
 
 typedef struct {
   uint32_t abi_version;
+  uint32_t _reserved;
+  uint64_t native_abi_fingerprint;
   size_t size;
-  size_t (*numeric_literals)(SwcNextTransformContext *context,
-                             const SwcNextNumericLiteral **literals);
-  int32_t (*replace_numeric_literals)(SwcNextTransformContext *context,
-                                      const SwcNextNumericEdit *edits,
-                                      size_t count);
-  size_t (*ast_snapshot)(SwcNextTransformContext *context, const uint8_t **bytes);
-  int32_t (*submit_edits)(SwcNextTransformContext *context, const uint8_t *bytes,
-                          size_t size);
+  uint8_t *(*alloc)(size_t size, size_t align);
+  uint8_t *(*alloc_zeroed)(size_t size, size_t align);
+  void (*dealloc)(uint8_t *ptr, size_t size, size_t align);
+  uint8_t *(*realloc)(uint8_t *ptr, size_t old_size, size_t align, size_t new_size);
+  SwcNextBytes (*config)(SwcNextTransformContext *context);
+  SwcNextBytes (*filename)(SwcNextTransformContext *context);
+  uint32_t (*stage)(SwcNextTransformContext *context);
+  void *(*ast_ctx)(SwcNextTransformContext *context);
+  void (*mark_modified)(SwcNextTransformContext *context);
+  void (*set_error)(SwcNextTransformContext *context, const uint8_t *ptr,
+                    size_t len);
   uint64_t (*clock_ns)(void);
   void (*record_logic_ns)(uint64_t duration);
+  void (*record_edits)(uint64_t count);
 } SwcNextHostApi;
 
 typedef int32_t (*SwcNextTransformFn)(const SwcNextHostApi *api,
                                       SwcNextTransformContext *context);
 
 SWC_NEXT_PLUGIN_EXPORT int32_t
-swc_next_plugin_init_v1(const SwcNextHostApi *api, SwcNextTransformFn *transform);
+swc_next_plugin_init_v2(const SwcNextHostApi *api, SwcNextTransformFn *transform);
 
 #ifdef __cplusplus
 }

@@ -1,0 +1,19 @@
+[workspace]
+
+[package]
+edition = "2024"
+name    = "swc_next_test_transform_plugin"
+version = "0.1.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+swc_next_plugin = { path = "../../../../../crates/swc_plugin" }
+
+[profile.release]
+codegen-units = 1
+lto           = "fat"
+opt-level     = 3
+panic         = "abort"
+strip         = "symbols"

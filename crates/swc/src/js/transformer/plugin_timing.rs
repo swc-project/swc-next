@@ -23,10 +23,10 @@ pub(super) fn logic(duration: u64) {
     record(2, duration);
 }
 
-pub(super) fn edit_count(count: usize) {
+pub(super) fn edit_count(count: u64) {
     COUNTERS.with(|cell| {
         let mut counters = cell.get();
-        counters[4] += count as u64;
+        counters[4] += count;
         cell.set(counters);
     });
 }

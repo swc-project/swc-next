@@ -13,14 +13,6 @@ use crate::BoolOr;
 pub mod bridge;
 #[cfg(all(feature = "native_transform_plugins", not(target_family = "wasm")))]
 pub mod native_plugins;
-#[cfg(all(
-    any(
-        feature = "native_transform_plugins",
-        feature = "wasm_transform_plugins"
-    ),
-    not(target_family = "wasm")
-))]
-mod plugin_edits;
 #[cfg(all(feature = "transform_plugin_timing", not(target_family = "wasm")))]
 #[doc(hidden)]
 pub mod plugin_timing;
