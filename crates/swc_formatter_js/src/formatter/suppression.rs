@@ -40,6 +40,16 @@ pub(super) struct DelimitedSuppression {
     pub(super) following: ContentMode,
 }
 
+impl DelimitedSuppression {
+    pub(super) fn item_mode(item: Span, leading: ContentMode, tail: Option<Self>) -> ContentMode {
+        if tail.is_some_and(|source| source.preceding == Some(item)) {
+            ContentMode::Verbatim
+        } else {
+            leading
+        }
+    }
+}
+
 /// Source-run placement is intrinsic; the consumer decides whether it supplies
 /// the terminal boundary needed by an own-line trailing suppression.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -275,6 +285,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         }
         self.resolve_delimited_suppression(target, end, following)
+    }
+
+    pub(super) fn list_item_mode(
+        &self,
+        item: Span,
+        leading: ContentMode,
+        next: Option<Span>,
+        list_end: u32,
+    ) -> ContentMode {
+        let (end, following) = next.map_or((list_end, DelimitedFollowing::End), |node| {
+            (node.start, DelimitedFollowing::Node)
+        });
+        DelimitedSuppression::item_mode(
+            item,
+            leading,
+            self.delimited_suppression(item, end, following),
+        )
     }
 
     fn resolve_delimited_suppression(

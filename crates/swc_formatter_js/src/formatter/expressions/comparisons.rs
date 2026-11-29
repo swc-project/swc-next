@@ -7,7 +7,6 @@ use swc_next_ecma_ast::{
 
 use swc_next_ecma_parser::{TokenReader, TokenTag};
 
-use super::arguments::PreparedItem;
 use super::binary::{BinaryLike, BinaryOperatorKind, OperandSide};
 use super::{ExpressionContext, ExpressionHeadStep, ExpressionPosition, Formatter};
 use crate::formatter::array_slots::array_slots;
@@ -126,16 +125,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Option<(BinaryExpression, ContentMode)> {
         let mode = if self.has_suppression {
             let span = item.span(self.ast);
-            let (next, following) = following.map_or((list_end, DelimitedFollowing::End), |next| {
-                (next.span(self.ast).start, DelimitedFollowing::Node)
-            });
             let leading = self
                 .delimited_suppression(previous, span.start, DelimitedFollowing::Node)
                 .map_or(ContentMode::Formatted, |source| source.following);
-            PreparedItem::content_mode(
+            self.list_item_mode(
                 span,
                 leading,
-                self.delimited_suppression(span, next, following),
+                following.map(|node| node.span(self.ast)),
+                list_end,
             )
         } else {
             ContentMode::Formatted
