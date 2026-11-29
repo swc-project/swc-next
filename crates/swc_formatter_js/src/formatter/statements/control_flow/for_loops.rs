@@ -1196,7 +1196,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.claim_prepared_trailing_run(run, writer)?;
             } else if let Some(flat) = token.empty_slot {
                 self.comments.claim(before)?;
-                self.format_comment_run(before, CommentRunLayout::SourceAfter(start), writer)?;
+                self.format_comment_run_after(
+                    before,
+                    CommentRunLayout::SourceAfter(start),
+                    adjacency,
+                    writer,
+                )?;
                 let constraint = match following.filter(|_| before.is_empty()) {
                     Some(gap) => gap,
                     None => self
