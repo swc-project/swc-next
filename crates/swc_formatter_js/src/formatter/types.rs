@@ -1767,7 +1767,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ),
             TypeBoundaryTarget::Default { .. } => ("=", TypeBoundaryRole::Default),
         };
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let Some(start) = self.find_token(gap, comments, token) else {
             return Err(FormatError::unsupported(
                 "type punctuation boundary",
@@ -1794,6 +1794,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // The relocated run still uses its original source start for layout.
             after_start = gap.start;
         }
+        let pending_boundary = |comments, start, end| {
+            self.prepare_comment_boundary(comments, start, end)
+                .pending(&self.comments)
+        };
         let mut left_mode = ContentMode::Formatted;
         let mut right_mode = ContentMode::Formatted;
         let layout = 'layout: {
@@ -1816,8 +1820,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     role = TypeBoundaryRole::Constraint(LineConstraint::Unconstrained);
                 }
                 break 'layout TypeOperatorLayout::Formatted {
-                    before: self.prepare_comment_boundary(before, gap.start, operator.start),
-                    after: self.prepare_comment_boundary(after, after_start, gap.end),
+                    before: pending_boundary(before, gap.start, operator.start),
+                    after: pending_boundary(after, after_start, gap.end),
                 };
             }
             let packet_owner = match &target {
@@ -1844,8 +1848,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 left_mode = ContentMode::Verbatim;
                 break 'layout TypeOperatorLayout::Formatted {
-                    before: self.prepare_comment_boundary(before, gap.start, operator.start),
-                    after: self.prepare_comment_boundary(after, operator.end, gap.end),
+                    before: pending_boundary(before, gap.start, operator.start),
+                    after: pending_boundary(after, operator.end, gap.end),
                 };
             }
             let attachment = match &target {
@@ -2023,7 +2027,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )
             {
                 break 'layout TypeOperatorLayout::Suppressed {
-                    before: self.prepare_comment_boundary(before, gap.start, operator.start),
+                    before: pending_boundary(before, gap.start, operator.start),
                     head,
                 };
             }
@@ -4068,7 +4072,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         if mode == ContentMode::Verbatim {
-            return self.format_verbatim(name.span(self.ast), writer);
+            return self.format_remaining_verbatim(name.span(self.ast), writer);
         }
         match self.ast.ts_type_name_data(name) {
             TsTypeNameData::IdentifierReference(identifier) => {
@@ -4117,7 +4121,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_qualified_type_left(left, boundary.left_mode, writer)?;
         self.format_type_boundary(&boundary, writer)?;
         if boundary.right_mode == ContentMode::Verbatim {
-            self.format_verbatim(right.span(ast), writer)
+            self.format_remaining_verbatim(right.span(ast), writer)
         } else {
             writer.text(ast.get_utf8(right.name(ast)));
             Ok(())
@@ -4131,7 +4135,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         if mode == ContentMode::Verbatim {
-            return self.format_verbatim(left.span(self.ast), writer);
+            return self.format_remaining_verbatim(left.span(self.ast), writer);
         }
         match self.ast.ts_qualified_name_left_data(left) {
             TsQualifiedNameLeftData::IdentifierReference(node) => {
@@ -5845,6 +5849,27 @@ fn arrow_return_pair_needs_source_syntax(mut node: TsType, ast: &Ast<'_>) -> boo
 mod tests {
     use super::*;
     use crate::formatter::with_first_expression;
+
+    #[test]
+    fn type_operator_ownership() {
+        use crate::formatter::assert_type_output_after_claims;
+        assert_type_output_after_claims(
+            r"value as N /* fake . */ . /* prettier-ignore */ \u0054ype;",
+            r"\u0054ype",
+        );
+        assert_type_output_after_claims(
+            "value as N . Outer /* prettier-ignore */ . Member;",
+            "N . Outer",
+        );
+        assert_type_output_after_claims(
+            "import alias = /* prettier-ignore */ N /* inner */ . Thing;",
+            ". Thing",
+        );
+        assert_type_output_after_claims(
+            "type Label = /* prettier-ignore */ N . Label;",
+            "N . Label",
+        );
+    }
 
     pub(super) fn with_asserted_type<T>(
         source: &str,
