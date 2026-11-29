@@ -779,6 +779,82 @@ mod tests {
     }
 
     #[test]
+    fn link_targets() {
+        fn assert_shortcut(source: &str, options: ParseOptions, expected: &str, tail: &str) {
+            let doc = parse_with_options(source, options);
+            let [first, rest] = paragraph(&doc, &doc.blocks[0]) else {
+                panic!()
+            };
+            let (InlineKind::Link(link) | InlineKind::Image(link)) = &first.kind else {
+                panic!()
+            };
+            let LinkTarget::Reference {
+                kind: ReferenceKind::Shortcut,
+                identifier,
+                ..
+            } = doc.link(*link).target
+            else {
+                panic!()
+            };
+            assert!(doc.reference_definition(identifier).is_some());
+            assert_eq!(
+                matches!(first.kind, InlineKind::Image(_)),
+                expected.starts_with('!')
+            );
+            assert_eq!(doc.text(first.span), expected);
+            assert!(matches!(rest.kind, InlineKind::Text));
+            assert_eq!(doc.text(rest.span), tail);
+        }
+
+        for dialect in [Dialect::Markdown, Dialect::Extended] {
+            let options = ParseOptions {
+                dialect,
+                ..Default::default()
+            };
+            assert_shortcut(
+                "[foo](not a link)\n\n[foo]: /url",
+                options,
+                "[foo]",
+                "(not a link)",
+            );
+
+            assert_shortcut("![alt][broken\n\n[alt]: /img", options, "![alt]", "[broken");
+
+            let doc = parse_with_options("[ ](x y)", options);
+            assert!(matches!(
+                paragraph(&doc, &doc.blocks[0]),
+                [Inline {
+                    kind: InlineKind::Text,
+                    ..
+                }]
+            ));
+
+            let doc = parse_with_options("[[WIP] Title](/dest)", options);
+            let [
+                Inline {
+                    kind: InlineKind::Link(link),
+                    ..
+                },
+            ] = paragraph(&doc, &doc.blocks[0])
+            else {
+                panic!()
+            };
+            let link = doc.link(*link);
+            let LinkTarget::Inline { destination, .. } = link.target else {
+                panic!()
+            };
+            assert_eq!(doc.text(link.label), "[WIP] Title");
+            assert_eq!(doc.text(destination), "/dest");
+
+            let doc = parse_with_options("[[Page]]", options);
+            assert!(matches!(
+                paragraph(&doc, &doc.blocks[0])[0].kind,
+                InlineKind::Extension(InlineExtension::WikiLink)
+            ));
+        }
+    }
+
+    #[test]
     fn nested_links() {
         fn links(source: &str) -> Vec<&str> {
             let document = parse(source);

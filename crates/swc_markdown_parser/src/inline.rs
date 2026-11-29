@@ -574,7 +574,9 @@ impl<'a> Parser<'a> {
                 b'!' if p + 1 < end && bytes[p + 1] == b'[' => {
                     self.link(p, end, depth, true, &openings)
                 }
-                b'[' if bytes.get(p + 1) == Some(&b'[') => self.wiki_link(p, end),
+                b'[' if bytes.get(p + 1) == Some(&b'[') => self
+                    .wiki_link(p, end)
+                    .or_else(|| self.link(p, end, depth, false, &openings)),
                 b'[' => self.link(p, end, depth, false, &openings),
                 b'<' => self.angle(p, end).map(|(next, kind)| {
                     let kind = match kind {
@@ -1020,88 +1022,8 @@ impl<'a> Parser<'a> {
         }
         let label = self.input.span(open + 1, pos);
         let after = pos + 1;
-        let mut next = after;
         let checkpoint = self.store.checkpoint();
-        let target = if bytes.get(after) == Some(&b'(') && after < end {
-            let begin = after + 1;
-            let limit = end.min(begin.saturating_add(self.work));
-            let parsed = destination_and_title(&self.input.text, begin, limit, true);
-            let inspected = match &parsed {
-                Ok((finish, _, _)) => *finish,
-                Err(at) => *at,
-            };
-            self.work = self.work.saturating_sub(inspected - begin);
-            match parsed {
-                Ok((finish, dest, title)) => {
-                    next = finish;
-                    LinkTarget::Inline {
-                        destination: self.input.span(dest.start, dest.end),
-                        title: title.map(|s| self.input.span(s.start, s.end)),
-                    }
-                }
-                Err(_) if self.options.dialect == Dialect::Extended => LinkTarget::Reference {
-                    label: None,
-                    identifier: self.store.push_identifier(&self.input.text[open + 1..pos]),
-                    kind: ReferenceKind::Shortcut,
-                },
-                Err(_) => return None,
-            }
-        } else {
-            let (raw_label, reference, kind) = if bytes.get(after) == Some(&b'[') && after < end {
-                let mut close = after + 1;
-                while close < end && self.work > 0 {
-                    self.work -= 1;
-                    match bytes[close] {
-                        b'\\' => {
-                            close = (close + 2).min(end);
-                            continue;
-                        }
-                        b'[' => return None,
-                        b']' => break,
-                        _ => {
-                            let start = close + 1;
-                            let limit = end.min(start.saturating_add(self.work));
-                            let rest = &bytes[start..limit];
-                            let plain =
-                                memchr::memchr3(b'\\', b'[', b']', rest).unwrap_or(rest.len());
-                            close = start + plain;
-                            self.work -= plain;
-                        }
-                    }
-                }
-                if close >= end || bytes[close] != b']' {
-                    return None;
-                }
-                next = close + 1;
-                if close == after + 1 {
-                    (
-                        &self.input.text[open + 1..pos],
-                        Some(self.input.span(close, close)),
-                        ReferenceKind::Collapsed,
-                    )
-                } else {
-                    (
-                        &self.input.text[after + 1..close],
-                        Some(self.input.span(after + 1, close)),
-                        ReferenceKind::Full,
-                    )
-                }
-            } else {
-                (
-                    &self.input.text[open + 1..pos],
-                    None,
-                    ReferenceKind::Shortcut,
-                )
-            };
-            if !link_label_has_text(raw_label) {
-                return None;
-            }
-            LinkTarget::Reference {
-                label: reference,
-                identifier: self.store.push_identifier(raw_label),
-                kind,
-            }
-        };
+        let (next, target) = self.link_target(open + 1, pos, end)?;
         let opener = (!image).then_some(open);
         if let Some(open) = opener {
             self.link_openers.push(open);
@@ -1177,6 +1099,83 @@ impl<'a> Parser<'a> {
                 InlineKind::Link(link)
             },
         ))
+    }
+
+    fn link_target(
+        &mut self,
+        label_start: usize,
+        close: usize,
+        end: usize,
+    ) -> Option<(usize, LinkTarget)> {
+        let text = &self.input.text;
+        let after = close + 1;
+        let suffix = text.as_bytes()[after..end].first();
+        if suffix == Some(&b'(') {
+            let begin = after + 1;
+            let limit = end.min(begin.saturating_add(self.work));
+            match destination_and_title(text, begin, limit, true) {
+                Ok((finish, dest, title)) => {
+                    self.work -= finish - begin;
+                    return Some((
+                        finish,
+                        LinkTarget::Inline {
+                            destination: self.input.span(dest.start, dest.end),
+                            title: title.map(|s| self.input.span(s.start, s.end)),
+                        },
+                    ));
+                }
+                Err(at) => self.work = self.work.saturating_sub(at - begin),
+            }
+        }
+
+        let mut raw = label_start..close;
+        let (next, label, kind) = if suffix == Some(&b'[')
+            && let Some(second_close) = self.reference_label_end(after + 1, end)
+        {
+            let second = after + 1..second_close;
+            let label = self.input.span(second.start, second.end);
+            let kind = if second.is_empty() {
+                ReferenceKind::Collapsed
+            } else {
+                raw = second;
+                ReferenceKind::Full
+            };
+            (second_close + 1, Some(label), kind)
+        } else {
+            (after, None, ReferenceKind::Shortcut)
+        };
+        let raw = &text[raw];
+        link_label_has_text(raw).then(|| {
+            (
+                next,
+                LinkTarget::Reference {
+                    label,
+                    identifier: self.store.push_identifier(raw),
+                    kind,
+                },
+            )
+        })
+    }
+
+    fn reference_label_end(&mut self, mut pos: usize, end: usize) -> Option<usize> {
+        let bytes = self.input.text.as_bytes();
+        while pos < end {
+            self.work = self.work.checked_sub(1)?;
+            match bytes[pos] {
+                b'\\' => pos += 2,
+                b'[' => return None,
+                b']' => return Some(pos),
+                _ => {
+                    let start = pos + 1;
+                    let limit = end.min(start.saturating_add(self.work));
+                    let rest = &bytes[start..limit];
+                    let plain = memchr::memchr3(b'\\', b'[', b']', rest).unwrap_or(rest.len());
+                    pos = start + plain;
+                    self.work -= plain;
+                }
+            }
+        }
+        None
     }
 }
 

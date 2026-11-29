@@ -533,6 +533,15 @@ fn inline_links() {
     let source = "[x](`ticks`) and ``a ` b``.\n";
     assert_eq!(format(source, layout, options), source);
 
+    let source = "[[WIP] Title](guide \"*status*\")\n";
+    for prose_wrap in [ProseWrap::Preserve, ProseWrap::Never, ProseWrap::Always] {
+        let syntax = SyntaxOptions {
+            prose_wrap,
+            ..Default::default()
+        };
+        assert_eq!(format(source, layout, syntax), source);
+    }
+
     let source = "[x](foo&#10;bar)\n";
     assert_eq!(format(source, layout, options), source);
 
