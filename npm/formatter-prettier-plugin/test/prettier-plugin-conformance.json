@@ -46086,6 +46086,37 @@
         "prettierNative": "async function mask() {\n  const low = value << count;\n  const offset = options.start;\n  const high = bits << (typeof (await read<T>));\n}\n"
       }
     ],
+    "ts/statements/shift-asi/nested-computed-target.ts": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const low =\n  value << count\nouter =\n  store[/* prettier-ignore */ key\n  ] = typeof read<T>\n",
+        "prettierNative": "const low =\n  value << count\nouter = store[\n  /* prettier-ignore */ key\n] = typeof read<T>\n"
+      }
+    ],
+    "ts/statements/shift-asi/nested-value-query.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const low = value << count;\ncached = /* prettier-ignore */ typeof (read<T>)\n",
+        "prettierNative": "const low = value << count\ncached = /* prettier-ignore */ typeof (read<T>)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const low =\n  value << count;\ncached =\n  /* prettier-ignore */ typeof (read<T>)\n",
+        "prettierNative": "const low =\n  value << count\ncached =\n  /* prettier-ignore */ typeof (read<T>)\n"
+      }
+    ],
     "ts/statements/static-header/decorated-first/input.ts": [
       {
         "options": {
