@@ -828,7 +828,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mut context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        if matches!(context.position, ExpressionPosition::ControlCondition) {
+        if matches!(context.position, ExpressionPosition::ControlCondition(_)) {
             return self.format_binary_enclosed_with_context(binary, context, writer);
         }
         let mut chain = self.binary_chain(binary)?;
@@ -1176,7 +1176,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             _ => None,
         };
         let layout = match context.position {
-            ExpressionPosition::ControlCondition => BinaryContinuationLayout::ControlCondition,
+            ExpressionPosition::ControlCondition(_) => BinaryContinuationLayout::ControlCondition,
             _ => BinaryContinuationLayout::Expression,
         };
         let mut entry = chain.first;
@@ -1341,7 +1341,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         chain,
                         ExpressionContext::at(match layout {
                             BinaryContinuationLayout::ControlCondition => {
-                                ExpressionPosition::ControlCondition
+                                ExpressionPosition::ControlCondition(
+                                    super::ControlCondition::BinaryContinuation,
+                                )
                             }
                             BinaryContinuationLayout::Expression => {
                                 ExpressionPosition::BinaryOperand {

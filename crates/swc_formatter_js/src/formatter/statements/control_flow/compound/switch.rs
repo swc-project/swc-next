@@ -131,6 +131,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let keyword_end = span.start + 6;
         let mut condition = self.prepare_condition(discriminant, keyword_end, opening)?;
+        condition.position = ExpressionPosition::ControlCondition(
+            crate::formatter::expressions::ControlCondition::Discriminant,
+        );
         let leading = self.compound_gap(Span::new(keyword_end, disc_span.start));
         let condition_tail = self.compound_gap(Span::new(disc_span.end, opening));
         let mut first_mode = ContentMode::Formatted;
@@ -198,7 +201,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         layout: CommentRunLayout::Source,
                         gap_end: None,
                     },
-                    ExpressionContext::at(ExpressionPosition::ControlCondition)
+                    ExpressionContext::at(condition.position)
                         .with_content_mode(condition.mode)
                         .with_tail_owner(TailOwner::ParentOperation),
                     None,

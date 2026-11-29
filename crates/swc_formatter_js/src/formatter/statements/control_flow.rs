@@ -22,7 +22,8 @@ use crate::formatter::comments::{
 };
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::{
-    ExpressionContext, ExpressionPosition, ExpressionStart, StringStatement, TailOwner,
+    ControlCondition, ExpressionContext, ExpressionPosition, ExpressionStart, StringStatement,
+    TailOwner,
 };
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::ContentMode;
@@ -381,7 +382,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(Condition {
             header,
             expression,
-            position: ExpressionPosition::ControlCondition,
+            position: ExpressionPosition::ControlCondition(ControlCondition::Test),
             closing,
             leading,
             mode,
