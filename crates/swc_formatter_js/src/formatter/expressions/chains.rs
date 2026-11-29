@@ -176,7 +176,7 @@ enum ChainPart<'ast> {
         arguments: SourceArguments<'ast>,
     },
     NonNull(SourceNonNull<'ast>),
-    Parentheses(RemovedExpressionParentheses),
+    Parentheses(RemovedExpressionParentheses, ExpressionPosition),
 }
 
 pub(in crate::formatter) struct PreparedChain<'ast> {
@@ -896,7 +896,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut prepared_head = leading_binding.is_some();
         if leading_binding.is_none() {
             for part in &parts {
-                if let ChainPart::Parentheses(removed) = part {
+                if let ChainPart::Parentheses(removed, _) = part {
                     head_binding = head_binding.combine(removed.head.binding);
                     leading_start.get_or_insert(removed.source.outer.start);
                     prepared_head = true;
@@ -1017,7 +1017,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     current = content.expression;
                     content.parentheses = None;
                     head_content = Some(content);
-                    parts.push(ChainPart::Parentheses(removed));
+                    parts.push(ChainPart::Parentheses(removed, current_context.position));
                 }
                 ExprData::ChainExpression(chain) => {
                     if matches!(
@@ -1132,7 +1132,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(PreparedChain<'ast>, ResolvedExpressionHead<'ast>), FormatError> {
         let mut parts = Vec::new();
         if let Some(removed) = content.parentheses {
-            parts.push(ChainPart::Parentheses(removed));
+            parts.push(ChainPart::Parentheses(removed, context.position));
         }
         // An optional wrapper has no token of its own. Match the real inner
         // printer's root/context while retaining the envelope tail separately.
@@ -1215,7 +1215,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let mut parts = Vec::new();
         if let Some(removed) = content.parentheses {
-            parts.push(ChainPart::Parentheses(removed));
+            parts.push(ChainPart::Parentheses(removed, context.position));
         }
         let mut chain = self.prepare_chain(content.expression, context, parts, None)?;
         // These printers retain local source frames and do not split call suffixes.
@@ -1239,7 +1239,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         });
         if let Some((first, last, start)) = source_head {
             let owner = chain.parts.iter().find_map(|part| {
-                let ChainPart::Parentheses(removed) = part else {
+                let ChainPart::Parentheses(removed, _) = part else {
                     return None;
                 };
                 let ParenthesisInner::Expression(inner) = removed.source.inner_target else {
@@ -1465,9 +1465,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             inner, content, resolved, context, writer,
         )?;
         match removed {
-            Some(removed) => self.capture_expression_tail(
+            Some(removed) => self.capture_released_parentheses_tail(
                 Span::new(removed.source.inner.end, removed.source.outer.end),
                 tail,
+                context.position,
             ),
             None => Ok(tail),
         }
@@ -1483,15 +1484,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         for part in parts {
             match part {
-                ChainPart::Parentheses(removed) => {
-                    tail = self.capture_expression_tail(
+                ChainPart::Parentheses(removed, position) => {
+                    tail = self.capture_released_parentheses_tail(
                         Span::new(removed.source.inner.end, removed.source.outer.end),
                         tail,
+                        position,
                     )?;
                 }
                 ChainPart::Member(member) => {
                     argument_frame = MemberCalleeFrame::Inline;
-                    let boundary = self.prepare_member_boundary(&member.source, tail.take())?;
+                    let boundary = self.prepare_member_boundary(&member.source, tail.take());
                     let lookup = match layout {
                         ChainLookupLayout::InlineContinuation
                             if boundary.empty_line || boundary.gap().requires_line() =>
@@ -1560,15 +1562,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         for part in source.parts.by_ref() {
             match part {
-                ChainPart::Parentheses(removed) => {
-                    source.tail = self.capture_expression_tail(
+                ChainPart::Parentheses(removed, position) => {
+                    source.tail = self.capture_released_parentheses_tail(
                         Span::new(removed.source.inner.end, removed.source.outer.end),
                         source.tail.take(),
+                        position,
                     )?;
                 }
                 ChainPart::Member(member) => {
-                    let boundary =
-                        self.prepare_member_boundary(&member.source, source.tail.take())?;
+                    let boundary = self.prepare_member_boundary(&member.source, source.tail.take());
                     return Ok(Some(ChainOperation::Member(PendingMember {
                         member,
                         boundary,

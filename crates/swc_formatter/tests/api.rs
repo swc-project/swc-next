@@ -470,18 +470,60 @@ fn comment_layout_stability() {
     );
 }
 
+fn format_checked(input: &str, parser: ParserOptions, options: FormatOptions) -> String {
+    let allocator = Allocator::new();
+    let parsed = Parser::init(&allocator, input, parser, NoTokenParserConfig).parse();
+    assert!(parsed.diagnostics.is_empty());
+    let output = format(input, parser, options).unwrap();
+    assert_eq!(format_ast(&parsed.ast, options).unwrap(), output);
+    assert_eq!(format(&output, parser, options).unwrap(), output);
+    output
+}
+
+#[test]
+fn member_statement_boundaries() {
+    let ts = ParserOptions {
+        lang: Lang::Ts,
+        comments: CommentMode::Flat,
+        preserve_parens: true,
+        ..ParserOptions::default()
+    };
+    let as_needed = FormatOptions {
+        semicolons: Semicolons::AsNeeded,
+        ..FormatOptions::prettier()
+    };
+    let check = |source| format_checked(source, ts, as_needed);
+
+    let output = check("setup();\nclient\n  // prettier-ignore\n  .request();");
+    assert_eq!(
+        output,
+        "setup()\nclient\n  // prettier-ignore\n  .request()\n"
+    );
+
+    let output = check("setup();\nclient\n  // prettier-ignore\n  ?.[key]();");
+    assert_eq!(
+        output,
+        "setup()\nclient\n  // prettier-ignore\n  ?.[key]()\n"
+    );
+
+    let output = check("import alias = require;\n(client)\n  // prettier-ignore\n  [key];");
+    assert_eq!(
+        output,
+        "import alias = require;\n(client)\n  // prettier-ignore\n  [key]\n"
+    );
+
+    let output = check("import alias = require;\n(client).field;");
+    assert_eq!(output, "import alias = require\nclient.field\n");
+
+    let output = check("type Factory = abstract;\nnew Service()\n  // prettier-ignore\n  .field;");
+    assert_eq!(
+        output,
+        "type Factory = abstract;\nnew Service()\n  // prettier-ignore\n  .field\n"
+    );
+}
+
 #[test]
 fn comment_token_boundaries() {
-    fn format_checked(input: &str, parser: ParserOptions, options: FormatOptions) -> String {
-        let allocator = Allocator::new();
-        let parsed = Parser::init(&allocator, input, parser, NoTokenParserConfig).parse();
-        assert!(parsed.diagnostics.is_empty());
-        let output = format(input, parser, options).unwrap();
-        assert_eq!(format_ast(&parsed.ast, options).unwrap(), output);
-        assert_eq!(format(&output, parser, options).unwrap(), output);
-        output
-    }
-
     fn assert_order(output: &str, fragments: &[&str]) {
         let mut remaining = output;
         for fragment in fragments {

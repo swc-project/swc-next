@@ -8,8 +8,8 @@ use swc_next_ecma_ast::{
 use super::AccessKind;
 use super::parentheses::ResolvedExpressionHead;
 use super::{
-    ConditionalClosing, ExpressionContext, ExpressionPosition, Formatter, MemberLayout,
-    OperandIndent, TailOwner,
+    ConditionalClosing, ExpressionContext, ExpressionHeadStep, ExpressionPosition, Formatter,
+    MemberLayout, OperandIndent, TailOwner,
 };
 use crate::formatter::comments::{
     CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
@@ -374,16 +374,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         member: MemberExpression,
         context: ExpressionContext<'ast>,
-    ) -> Result<(Expr, ExpressionContext<'ast>), FormatError> {
+    ) -> Result<ExpressionHeadStep<'ast>, FormatError> {
+        if context.is_verbatim() {
+            return Ok(ExpressionHeadStep::Verbatim(Expr::MemberExpression(member)));
+        }
         // Only suppression can change the receiver or preserve the whole member.
         if self.has_suppression {
             return Ok(match self.source_member(member)? {
-                PreparedMember::Verbatim(member) => (
-                    Expr::MemberExpression(member.node),
-                    context.with_content_mode(ContentMode::Verbatim),
-                ),
+                PreparedMember::Verbatim(member) => {
+                    ExpressionHeadStep::Verbatim(Expr::MemberExpression(member.node))
+                }
                 PreparedMember::Formatted(source) => {
-                    (source.object, source.receiver_context(context))
+                    ExpressionHeadStep::Operand(source.object, source.receiver_context(context))
                 }
             });
         }
@@ -399,7 +401,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             member.computed(self.ast),
             receiver,
         );
-        Ok((receiver, context))
+        Ok(ExpressionHeadStep::Operand(receiver, context))
     }
 
     pub(super) fn format_member(
@@ -417,7 +419,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let tail =
             self.format_expression(member.object, member.receiver_context(context), writer)?;
-        let boundary = self.prepare_member_boundary(&member, tail)?;
+        let boundary = self.prepare_member_boundary(&member, tail);
         let layout =
             self.member_lookup_layout(&member, &boundary, MemberLookupOwner::from_context(context));
         if boundary.owns_lookup_comments {
@@ -457,7 +459,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let tail =
             self.format_expression(member.object, member.receiver_context(context), writer)?;
-        let boundary = self.prepare_member_boundary(&member, tail)?;
+        let boundary = self.prepare_member_boundary(&member, tail);
         let layout = self.member_lookup_layout(&member, &boundary, lookup_owner);
         let gap = if boundary.owns_lookup_comments {
             None
@@ -575,6 +577,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.prepare_source_member(&head)
     }
 
+    fn member_gap_comments(&self, gap: Span) -> &'ast [Comment] {
+        // Even an empty line comment needs two slashes and a newline
+        // in addition to the lookup token.
+        if gap.end - gap.start <= 3 {
+            &[]
+        } else {
+            self.source_comments_in_range(gap)
+        }
+    }
+
     fn prepare_source_member(
         &self,
         head: &MemberHead,
@@ -585,7 +597,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let gap = head.gap;
         let key = head.key;
         let access = head.access;
-        let comments = self.comments.in_range(gap);
+        let comments = self.member_gap_comments(gap);
         let mut punctuation = match key {
             MemberKey::Computed(expression) => {
                 let optional = if access == AccessKind::Optional {
@@ -715,20 +727,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         member: &SourceMember,
         tail: Option<ExpressionTail<'ast>>,
-    ) -> Result<MemberBoundary<'ast>, FormatError> {
+    ) -> MemberBoundary<'ast> {
         let operator = member.operator_span();
         let computed = member.is_computed();
         let object_end = member.object.span(self.ast).end;
         let source_end = tail.as_ref().map_or(object_end, |tail| tail.source_end);
-        let comments = self
-            .comments
-            .between(Span::new(source_end, member.property_span.start))?;
-        let before = self.member_lookup_comments(
-            comments,
-            Span::new(source_end, member.property_span.start),
-            operator.start,
-            computed,
-        );
+        let gap = Span::new(source_end, member.property_span.start);
+        let comments = self.member_gap_comments(gap);
+        let before = self.member_lookup_comments(comments, gap, operator.start, computed);
         // Ownership follows the emitted packet's gaps after punctuation and
         // receiver parentheses have been removed, rather than native line starts.
         let mut previous_end = source_end;
@@ -755,13 +761,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let before = self.prepare_comment_boundary(before, source_end, next_start);
         let empty_line = self.next_line_is_empty(before.end(), next_start);
-        Ok(MemberBoundary {
+        MemberBoundary {
             before,
             after,
             owns_lookup_comments,
             empty_line,
             has_boundary_comments,
-        })
+        }
     }
 
     pub(super) fn format_member_trailing(
@@ -769,7 +775,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         boundary: &MemberBoundary<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.format_comment_boundary(&boundary.before, writer)
+        let before = boundary.before.pending(&self.comments);
+        self.format_comment_boundary(&before, writer)
     }
 
     pub(super) fn format_member_access(
@@ -778,7 +785,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         boundary: MemberBoundary<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let after = boundary.after;
         match &member.punctuation {
             MemberPunctuation::Computed {
                 key: expression,
@@ -786,11 +792,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 brackets,
                 opening,
             } => {
+                let mut leading = boundary.after;
                 if let Some(optional) = optional {
                     writer.text("?.");
-                    let before_bracket_count =
-                        after.partition_point(|comment| comment.span.end <= brackets.start);
-                    let before_bracket = &after[..before_bracket_count];
+                    let split =
+                        leading.partition_point(|comment| comment.span.end <= brackets.start);
+                    let (before_bracket, after_bracket) = leading.split_at(split);
+                    leading = after_bracket;
                     let boundary =
                         self.prepare_comment_boundary(before_bracket, optional.end, brackets.start);
                     let separator = if boundary.is_empty() {
@@ -798,14 +806,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     } else {
                         FlatSeparator::Space
                     };
-                    self.format_comment_boundary(&boundary, writer)?;
+                    self.format_comment_boundary(&boundary.pending(&self.comments), writer)?;
                     boundary.gap().write(writer, separator, |writer| {
                         if !boundary.is_empty() {
                             writer.space();
                         }
                     });
                 }
-                self.format_member_key(*expression, *brackets, member.key_mode, *opening, writer)
+                self.format_member_key(
+                    *expression,
+                    *brackets,
+                    member.key_mode,
+                    *opening,
+                    leading,
+                    writer,
+                )
             }
             MemberPunctuation::Static {
                 key: identifier,
@@ -822,6 +837,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.format_delimited_source_gap(*gap, DelimitedFollowing::Node, writer)?;
                     source.following.write(writer, FlatSeparator::Empty, |_| {});
                 } else {
+                    let after = self.comments.pending_suffix(boundary.after);
                     self.comments.claim(after)?;
                     let next = after
                         .first()
@@ -872,8 +888,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         while let ExprData::ParenthesizedExpression(parenthesized) = self.ast.expr_data(operand) {
             operand = parenthesized.expression(self.ast);
         }
-        self.comments
-            .in_range(Span::new(operand.span(self.ast).end, end))
+        self.member_gap_comments(Span::new(operand.span(self.ast).end, end))
     }
 
     fn member_content(
@@ -971,12 +986,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         span: Span,
         mode: ContentMode,
         opening: LineConstraint,
+        leading: &'ast [Comment],
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let expression_span = expression.span(self.ast);
-        let leading = self
-            .comments
-            .between(Span::new(span.start + 1, expression_span.start))?;
         let compact = matches!(self.ast.expr_data(expression), ExprData::NumericLiteral(_));
         writer.group(false, |writer| {
             writer.text("[");
@@ -1006,6 +1019,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else {
                     OperandIndent::Expression
                 };
+                let leading = self.comments.pending_suffix(leading);
                 self.comments.claim(leading)?;
                 let tail = self.format_prepared_expression_with_resolved_head(
                     expression,
@@ -1028,9 +1042,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let end = tail
                     .as_ref()
                     .map_or(expression_span.end, |tail| tail.source_end);
-                let trailing = self.comments.between(Span::new(end, span.end - 1))?;
-                self.comments.claim(trailing)?;
-                self.format_comment_run(trailing, CommentRunLayout::SourceAfter(end), writer)?;
+                let trailing = self.source_comments_in_range(Span::new(end, span.end - 1));
+                let pending = self.comments.pending_suffix(trailing);
+                self.comments.claim(pending)?;
+                self.format_comment_run(pending, CommentRunLayout::SourceAfter(end), writer)?;
                 Ok::<_, FormatError>((
                     trailing.last().map_or(end, |comment| comment.span.end),
                     trailing
@@ -1054,5 +1069,165 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("]");
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::with_first_expression;
+
+    fn check_member(source: &str, owners: &[&str]) {
+        with_first_expression(source, |formatter, expression| {
+            let ast = formatter.ast;
+            let mut current = expression;
+            let node = loop {
+                match ast.expr_data(current) {
+                    ExprData::MemberExpression(member) => break member,
+                    ExprData::CallExpression(call) => current = call.callee(ast),
+                    ExprData::ChainExpression(chain) => current = chain.expression(ast),
+                    _ => panic!("expected a member access"),
+                }
+            };
+            let comments = ast.comments();
+            let mut original_boundary = None;
+            let context = ExpressionContext::at(ExpressionPosition::Nested);
+            for claimed in 0..=comments.len() {
+                let after_claim = || {
+                    let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                    f.comments.claim(&comments[..claimed]).unwrap();
+                    f
+                };
+                let mut f = after_claim();
+                let member = f.source_member(node).unwrap();
+                let mut targets = Vec::new();
+                match member {
+                    PreparedMember::Verbatim(member) => targets.push(member.node.span(ast)),
+                    PreparedMember::Formatted(member) => {
+                        let mut writer = Writer::new(f.allocator);
+                        let tail = f
+                            .format_expression(
+                                member.object,
+                                member.receiver_context(context),
+                                &mut writer,
+                            )
+                            .unwrap();
+                        let boundary = f.prepare_member_boundary(&member, tail);
+                        let source = (
+                            member.operator_span(),
+                            boundary.before.comments(),
+                            boundary.after,
+                            boundary.owns_lookup_comments,
+                        );
+                        assert_eq!(source, *original_boundary.get_or_insert(source));
+                        if member.receiver_mode == ContentMode::Verbatim {
+                            targets.push(member.object.span(ast));
+                        }
+                        if member.key_mode == ContentMode::Verbatim {
+                            targets.push(member.property_span);
+                        }
+                    }
+                }
+                assert_eq!(
+                    targets.iter().map(|&s| f.source(s)).collect::<Vec<_>>(),
+                    owners
+                );
+
+                let mut f = after_claim();
+                let mut writer = Writer::new(f.allocator);
+                let tail = f
+                    .format_expression(expression, context, &mut writer)
+                    .unwrap();
+                f.format_expression_tail(tail, &mut writer).unwrap();
+                assert!(f.comments.first().is_none());
+                let output = writer.finish().print(f.options.into());
+                for comment in comments {
+                    let text = f.source(comment.span);
+                    let remaining = comments[claimed..]
+                        .iter()
+                        .filter(|c| f.source(c.span) == text)
+                        .count();
+                    assert_eq!(output.matches(text).count(), remaining);
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn member_statement_heads() {
+        use super::super::assert_statement_head;
+
+        assert_statement_head(
+            "(client) /* prettier-ignore */ .field;",
+            ";(client) /* prettier-ignore */.field\n",
+        );
+
+        assert_statement_head(
+            "(client) /* prettier-ignore */ [key];",
+            ";(client) /* prettier-ignore */[key]\n",
+        );
+
+        assert_statement_head(
+            "(client) /* prettier-ignore */ ?.field();",
+            ";(client) /* prettier-ignore */?.field()\n",
+        );
+
+        assert_statement_head("(client).field;", "client.field\n");
+
+        assert_statement_head(
+            "(client /* @__PURE__ */) /* prettier-ignore */ .field;",
+            "client /* @__PURE__ */ /* prettier-ignore */.field\n",
+        );
+    }
+
+    #[test]
+    fn member_comments() {
+        check_member("client /* receiver */ . // lookup\n field;", &[]);
+
+        check_member("(client\n/* note */) /* keep */ .field;", &[]);
+
+        check_member("(client /* @__PURE__ */) . // heading\nfield;", &[]);
+
+        check_member(
+            "(client) /* . */ /* prettier-ignore */ .field;",
+            &["(client)"],
+        );
+
+        check_member(
+            "(load(  key  ) /* prettier-ignore */).field;",
+            &["(load(  key  ) /* prettier-ignore */)"],
+        );
+
+        check_member(
+            "client /* [ */ [/* prettier-ignore */ lookup(  key  )];",
+            &["lookup(  key  )"],
+        );
+
+        check_member(
+            "client /* ?. */ ?. /* prettier-ignore */ field;",
+            &["field"],
+        );
+
+        check_member("client?. /* [ */ [key /* prettier-ignore */];", &["key"]);
+
+        check_member(
+            "client /* prettier-ignore */ [1.00 /* prettier-ignore */];",
+            &["client", "1.00"],
+        );
+
+        check_member(
+            "client\n// prettier-ignore\n.request();",
+            &["client\n// prettier-ignore\n.request"],
+        );
+
+        check_member(
+            "client\n// prettier-ignore\n?.[key]();",
+            &["client\n// prettier-ignore\n?.[key]"],
+        );
+
+        check_member(
+            "client[\n/* prettier-ignore */\n(/* @__PURE__ */ key /* prettier-ignore */)];",
+            &["(/* @__PURE__ */ key /* prettier-ignore */)"],
+        );
     }
 }

@@ -18,8 +18,8 @@ use super::{
 };
 use crate::formatter::diagnostics::LineConstraint;
 use crate::formatter::expressions::{
-    CopiedRawOwner, ExpressionContext, ExpressionOutput, ExpressionPosition, ExpressionRightEdge,
-    StringStatement,
+    CopiedRawOwner, ExpressionContext, ExpressionHeadStep, ExpressionOutput, ExpressionPosition,
+    ExpressionRightEdge, StringStatement,
 };
 use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::{RawTypeTerminal, type_tail_is_bare_abstract};
@@ -518,24 +518,33 @@ impl<'ast> StatementGap<'_, 'ast> {
         }
         let mut context = ExpressionContext::at(ExpressionPosition::Statement(string_statement))
             .with_content_mode(mode);
-        loop {
+        let starts_with_new = loop {
             let data = if context.is_verbatim() {
                 ast.expr_data(expression)
             } else {
                 formatter.expression_data(expression)
             };
             if matches!(data, ExprData::NewExpression(_)) {
-                return Ok(previous
-                    .tail_type(ast, true)
-                    .is_some_and(|node| type_tail_is_bare_abstract(node, ast)));
+                break true;
             }
-            let Some((child, child_context)) = formatter.expression_head_operand(data, context)?
-            else {
-                return Ok(false);
-            };
-            expression = child;
-            context = child_context;
-        }
+            match formatter.expression_head_step(data, context)? {
+                ExpressionHeadStep::Operand(child, next) => {
+                    expression = child;
+                    context = next;
+                }
+                ExpressionHeadStep::Verbatim(owner) => {
+                    break matches!(
+                        formatter.source_chain_head(ast.expr_data(owner)),
+                        ExprData::NewExpression(_)
+                    );
+                }
+                ExpressionHeadStep::Leaf => break false,
+            }
+        };
+        Ok(starts_with_new
+            && previous
+                .tail_type(ast, true)
+                .is_some_and(|node| type_tail_is_bare_abstract(node, ast)))
     }
 }
 
