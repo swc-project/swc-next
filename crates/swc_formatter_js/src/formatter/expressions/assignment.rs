@@ -2432,6 +2432,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         match data {
             ExprData::Class(class) if !class.decorators(self.ast).is_empty() => return None,
+            ExprData::SequenceExpression(_) => return None,
             ExprData::AssignmentExpression(assignment) => {
                 return (!matches!(
                     self.expression_data(assignment.right(self.ast)),
@@ -2459,7 +2460,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             data = operand.data;
         }
         content.data = data;
-        (!matches!(data, ExprData::SequenceExpression(_))).then_some(content)
+        Some(content)
     }
 
     /// Strings and compact member/call spines favor the enclosing operator break.

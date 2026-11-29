@@ -3,14 +3,14 @@ formatter * prettier 3.10.1 * js
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
 Fixture files: 859
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 1028/1094 (93.97%)
-Snapshot matched: 1028/1094
+Passed: 1029/1094 (94.06%)
+Snapshot matched: 1029/1094
 AST parity: 1094/1094
 AST mismatched: 0/1094
 AST format errors: 0/1094
-Mismatched: 66/1094
+Mismatched: 65/1094
 Known mismatches: 34/1094
-Unclassified mismatches: 32/1094
+Unclassified mismatches: 31/1094
 Format errors: 0/1094
 Panicked: 0/1094
 Not idempotent: 0/1094
@@ -245,7 +245,6 @@ Unsupported option sets: 16
 - js/last-argument-expansion/edge_case.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/method-chain/issue-18523.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/nullish-coalescing/array-chain.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/sequence-expression/unary.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/top-level-await/test.cjs: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/try-statement/try.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - jsx/comments/in-opening-tag-name.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent

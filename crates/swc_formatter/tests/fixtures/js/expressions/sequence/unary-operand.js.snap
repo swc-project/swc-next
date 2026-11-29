@@ -16,33 +16,43 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-!((first, second),
-third);
+!(
+  (first, second),
+  third
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":8}
 ---------- Output ----------
-!((first,
-second),
-third);
+!(
+  (first,
+  second),
+  third
+);
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-!((first, second),
-third);
+!(
+    (first, second),
+    third
+);
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-!((first, second),
-third);
+!(
+	(first, second),
+	third
+);
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":1,"lineWidth":20}
 ---------- Output ----------
-!((first, second),
-third);
+!(
+ (first, second),
+ third
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}

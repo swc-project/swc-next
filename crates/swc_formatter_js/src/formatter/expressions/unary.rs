@@ -34,7 +34,7 @@ struct UnaryOperandSource<'ast> {
     argument_span: Span,
     leading: &'ast [Comment],
     trailing: &'ast [Comment],
-    leading_end: u32,
+    comment_edges: Span,
 }
 
 impl UnaryOperandSource<'_> {
@@ -195,13 +195,34 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             _ => argument_span.start,
         };
+        let mut comment_edges = Span::new(leading_end, argument_span.end);
+        // The unary comment frame surrounds the sequence's own grammar pair.
+        // Exterior comments follow that pair's edges when it breaks across lines.
+        if mode == ContentMode::Formatted
+            && matches!(content.data, ExprData::SequenceExpression(_))
+            && let ExprData::ParenthesizedExpression(frame) = self.ast.expr_data(source_argument)
+        {
+            let pair = frame.expression(self.ast).span(self.ast);
+            if leading
+                .last()
+                .is_some_and(|comment| comment.span.end <= pair.start)
+            {
+                comment_edges.start = pair.start;
+            }
+            if trailing
+                .first()
+                .is_some_and(|comment| comment.span.start >= pair.end)
+            {
+                comment_edges.end = pair.end;
+            }
+        }
         UnaryOperandSource {
             content,
             context,
             argument_span,
             leading,
             trailing,
-            leading_end,
+            comment_edges,
         }
     }
 
@@ -488,7 +509,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.comments.claim(trailing)?;
                     self.format_comment_run_after(
                         trailing,
-                        CommentRunLayout::SourceAfter(tail_end),
+                        CommentRunLayout::SourceAfter(tail_end.max(source.comment_edges.end)),
                         adjacency,
                         writer,
                     )
@@ -528,7 +549,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 head: NodeHead {
                     comments: source.leading,
                     content_start: argument.span(self.ast).start,
-                    layout: CommentRunLayout::GroupedLeading(source.leading_end),
+                    layout: CommentRunLayout::GroupedLeading(source.comment_edges.start),
                     gap_end: None,
                 },
                 binding: self.expression_head_binding(source.leading, argument),
