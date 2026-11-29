@@ -1233,6 +1233,23 @@ mod tests {
     }
 
     #[test]
+    fn verbatim_method_signatures() {
+        let method = "class C { #read\n/* prettier-ignore */\n(x: number) { return  read( /* inner */ key  ); } }";
+        assert_output_after_claims_in(method, Lang::Ts, "return  read(");
+
+        let repeated = "class C { #read\n/* prettier-ignore */\n(x: number) { /* prettier-ignore */ return  read(  key  ); } }";
+        assert_output_after_claims_in(repeated, Lang::Ts, "return  read(");
+
+        let empty =
+            "class C { read( /* prettier-ignore */ ) { return  read( /* inner */ key  ); } }";
+        assert_output_after_claims_in(empty, Lang::Js, "return  read(");
+
+        let function =
+            "function read( /* prettier-ignore */ ) { return  call( /* inner */ key  ); }";
+        assert_output_after_claims_in(function, Lang::Ts, "return  call(");
+    }
+
+    #[test]
     fn private_parameter_tails() {
         let method = "class C { #read(value\n/* prettier-ignore */\n) { return  read(  key  ); } }";
         assert_output_after_claims_in(method, Lang::Js, "return  read(  key  );");

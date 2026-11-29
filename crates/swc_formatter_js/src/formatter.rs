@@ -424,11 +424,13 @@ fn assert_output_after_claims_in(source: &str, lang: swc_next_ecma_ast::Lang, ex
             formatter.format_program(&mut writer).unwrap();
             let output = writer.finish().print(base.options.into());
             assert!(output.contains(expected), "{output}");
-            for (index, comment) in comments.iter().enumerate() {
-                assert_eq!(
-                    output.matches(base.source(comment.span)).count(),
-                    usize::from(index >= claimed)
-                );
+            for comment in comments {
+                let text = base.source(comment.span);
+                let remaining = comments[claimed..]
+                    .iter()
+                    .filter(|other| base.source(other.span) == text)
+                    .count();
+                assert_eq!(output.matches(text).count(), remaining);
             }
         }
     });

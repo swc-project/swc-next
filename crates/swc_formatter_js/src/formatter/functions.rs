@@ -201,7 +201,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let signature =
             self.source_function_signature(function, FunctionSignatureOwner::Function)?;
         if signature.parameters.source.enclosing_mode() == ContentMode::Verbatim {
-            return self.format_verbatim(function.span(self.ast), writer);
+            return self.format_remaining_verbatim(function.span(self.ast), writer);
         }
         let body = self.format_function_head(function, signature, writer)?;
         self.format_function_body_boundary(body, writer)

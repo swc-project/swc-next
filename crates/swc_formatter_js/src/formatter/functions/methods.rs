@@ -319,7 +319,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let function_span = function.span(ast);
             let key_end = prefix.end(ast);
             let gap = Span::new(key_end, function_span.start);
-            let comments = self.comments.in_range(gap);
+            let comments = self.source_comments_in_range(gap);
             if prefix.following_mode == ContentMode::Verbatim
                 || self
                     .suppression_positions(comments, function_span.start)
@@ -594,7 +594,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             signature,
         } = header;
         if let Some(span) = source {
-            return self.format_verbatim(span, writer);
+            return self.format_remaining_verbatim(span, writer);
         }
         let signature_span = match &signature {
             MethodSignature::Formatted(signature) => signature.span,
@@ -617,16 +617,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             MethodSignature::FunctionValue { prefix, .. } => {
                 // A token-only gap does not carry the Function target. Keep the
                 // prepared source relationship when its annotation cannot move there.
-                self.format_comment_boundary(&prefix.boundary, writer)?;
+                let boundary = prefix.boundary.pending(&self.comments);
+                self.format_comment_boundary(&boundary, writer)?;
                 if prefix.binding.allows_relocation(None) {
-                    prefix
-                        .boundary
-                        .gap()
-                        .write(writer, FlatSeparator::Empty, |_| {});
+                    boundary.gap().write(writer, FlatSeparator::Empty, |_| {});
                 } else {
                     prefix.following.write(writer, FlatSeparator::Empty, |_| {});
                 }
-                self.format_verbatim(signature_span, writer)
+                self.format_remaining_verbatim(signature_span, writer)
             }
         }
     }
