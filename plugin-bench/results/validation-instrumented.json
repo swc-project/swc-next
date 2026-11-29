@@ -1,0 +1,1421 @@
+{
+  "reports": [
+    {
+      "name": "styled-real",
+      "bytes": 57051,
+      "files": 87,
+      "sha256": "75c978bd4da348fdf6ecba536497c8cb5b860a6bfc28623547ff0490d8d602cb",
+      "edits": {
+        "js": 29,
+        "native": 29,
+        "wasm": 29
+      },
+      "outputSha": {
+        "js": "85ef7c0d2813e2eaf09ae17045189a30ade9794a2b125b042f0129bb13684d80",
+        "native": "85ef7c0d2813e2eaf09ae17045189a30ade9794a2b125b042f0129bb13684d80",
+        "wasm": "85ef7c0d2813e2eaf09ae17045189a30ade9794a2b125b042f0129bb13684d80"
+      },
+      "exactOutputDifferences": 0,
+      "expected": 29,
+      "serialExpected": 29,
+      "effective": 29,
+      "perFile": [
+        {
+          "filename": "app/app.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/A/index.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/components/Button/A.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/components/Button/StyledButton.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/components/Button/Wrapper.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/components/Button/buttonStyles.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Button/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Footer/Wrapper.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/components/Footer/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Footer/messages.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/H1/index.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/components/H2/index.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/components/H3/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Header/A.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/components/Header/HeaderLink.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Header/Img.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/components/Header/NavBar.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Header/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Header/messages.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Img/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/IssueIcon/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/List/Ul.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/components/List/Wrapper.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/components/List/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/ListItem/Item.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/components/ListItem/Wrapper.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/components/ListItem/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/LoadingIndicator/Circle.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/LoadingIndicator/Wrapper.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/components/LoadingIndicator/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/ReposList/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Toggle/Select.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/components/Toggle/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/ToggleOption/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/configureStore.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/App/actions.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/App/constants.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/App/index.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/containers/App/reducer.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/App/selectors.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/FeaturePage/List.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/containers/FeaturePage/ListItem.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/containers/FeaturePage/ListItemTitle.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/containers/FeaturePage/Loadable.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/FeaturePage/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/FeaturePage/messages.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/AtPrefix.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/containers/HomePage/CenteredSection.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/containers/HomePage/Form.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/containers/HomePage/Input.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/containers/HomePage/Loadable.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/Section.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/containers/HomePage/actions.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/constants.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/messages.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/reducer.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/saga.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/selectors.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/LanguageProvider/actions.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/LanguageProvider/constants.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/LanguageProvider/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/LanguageProvider/reducer.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/LanguageProvider/selectors.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/LocaleToggle/Wrapper.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/containers/LocaleToggle/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/LocaleToggle/messages.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/NotFoundPage/Loadable.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/NotFoundPage/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/NotFoundPage/messages.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/RepoListItem/IssueIcon.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/containers/RepoListItem/IssueLink.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/containers/RepoListItem/RepoLink.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/containers/RepoListItem/Wrapper.js",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "app/containers/RepoListItem/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/global-styles.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/i18n.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/reducers.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/checkStore.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/constants.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/history.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/injectReducer.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/injectSaga.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/loadable.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/reducerInjectors.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/request.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/sagaInjectors.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        }
+      ]
+    },
+    {
+      "name": "styled",
+      "bytes": 48988,
+      "files": 8,
+      "sha256": "65506453d2c298fef74eb094b9e20c842d6e73690c9a15dad3547386b4b4b79d",
+      "edits": {
+        "js": 140,
+        "native": 140,
+        "wasm": 140
+      },
+      "outputSha": {
+        "js": "7e494fcb27825f6cf25edf6362ef269537615cfbaae81a9d9667dd128d473f23",
+        "native": "7e494fcb27825f6cf25edf6362ef269537615cfbaae81a9d9667dd128d473f23",
+        "wasm": "7e494fcb27825f6cf25edf6362ef269537615cfbaae81a9d9667dd128d473f23"
+      },
+      "exactOutputDifferences": 0,
+      "expected": 140,
+      "serialExpected": 140,
+      "effective": 140,
+      "perFile": [
+        {
+          "filename": "styled-boundaries.jsx",
+          "js": 3,
+          "serial": 3,
+          "effective": 3
+        },
+        {
+          "filename": "react-boundaries.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "env-boundaries.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "all-negative.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "chain.jsx",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "generated-8.jsx",
+          "js": 8,
+          "serial": 8,
+          "effective": 8
+        },
+        {
+          "filename": "generated-32.jsx",
+          "js": 32,
+          "serial": 32,
+          "effective": 32
+        },
+        {
+          "filename": "generated-96.jsx",
+          "js": 96,
+          "serial": 96,
+          "effective": 96
+        }
+      ]
+    },
+    {
+      "name": "react",
+      "bytes": 106039,
+      "files": 95,
+      "sha256": "f5b0426da2a2c16f7ce088a8164bc9851daef53ad6de7abb2abf761e98d0383c",
+      "edits": {
+        "js": 279,
+        "native": 279,
+        "wasm": 279
+      },
+      "outputSha": {
+        "js": "59c1f6e2536d2f41ad314eae9980bd1f8230d60aa64312bbebc674a4946bd337",
+        "native": "59c1f6e2536d2f41ad314eae9980bd1f8230d60aa64312bbebc674a4946bd337",
+        "wasm": "59c1f6e2536d2f41ad314eae9980bd1f8230d60aa64312bbebc674a4946bd337"
+      },
+      "exactOutputDifferences": 0,
+      "expected": 279,
+      "serialExpected": 279,
+      "effective": 278,
+      "perFile": [
+        {
+          "filename": "app/app.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/A/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Button/A.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Button/StyledButton.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Button/Wrapper.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Button/buttonStyles.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Button/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Footer/Wrapper.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Footer/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Footer/messages.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/H1/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/H2/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/H3/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Header/A.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Header/HeaderLink.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Header/Img.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Header/NavBar.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Header/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Header/messages.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Img/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/IssueIcon/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/List/Ul.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/List/Wrapper.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/List/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/ListItem/Item.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/ListItem/Wrapper.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/ListItem/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/LoadingIndicator/Circle.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/LoadingIndicator/Wrapper.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/LoadingIndicator/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/ReposList/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Toggle/Select.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/Toggle/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/components/ToggleOption/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/configureStore.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/App/actions.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/App/constants.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/App/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/App/reducer.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/App/selectors.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/FeaturePage/List.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/FeaturePage/ListItem.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/FeaturePage/ListItemTitle.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/FeaturePage/Loadable.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/FeaturePage/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/FeaturePage/messages.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/AtPrefix.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/CenteredSection.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/Form.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/Input.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/Loadable.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/Section.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/actions.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/constants.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/messages.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/reducer.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/saga.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/HomePage/selectors.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/LanguageProvider/actions.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/LanguageProvider/constants.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/LanguageProvider/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/LanguageProvider/reducer.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/LanguageProvider/selectors.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/LocaleToggle/Wrapper.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/LocaleToggle/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/LocaleToggle/messages.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/NotFoundPage/Loadable.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/NotFoundPage/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/NotFoundPage/messages.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/RepoListItem/IssueIcon.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/RepoListItem/IssueLink.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/RepoListItem/RepoLink.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/RepoListItem/Wrapper.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/containers/RepoListItem/index.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/global-styles.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/i18n.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/reducers.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/checkStore.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/constants.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/history.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/injectReducer.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/injectSaga.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/loadable.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/reducerInjectors.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/request.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "app/utils/sagaInjectors.js",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "styled-boundaries.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "react-boundaries.jsx",
+          "js": 6,
+          "serial": 6,
+          "effective": 5
+        },
+        {
+          "filename": "env-boundaries.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "all-negative.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "chain.jsx",
+          "js": 1,
+          "serial": 1,
+          "effective": 1
+        },
+        {
+          "filename": "generated-8.jsx",
+          "js": 16,
+          "serial": 16,
+          "effective": 16
+        },
+        {
+          "filename": "generated-32.jsx",
+          "js": 64,
+          "serial": 64,
+          "effective": 64
+        },
+        {
+          "filename": "generated-96.jsx",
+          "js": 192,
+          "serial": 192,
+          "effective": 192
+        }
+      ]
+    },
+    {
+      "name": "env",
+      "bytes": 48988,
+      "files": 8,
+      "sha256": "65506453d2c298fef74eb094b9e20c842d6e73690c9a15dad3547386b4b4b79d",
+      "edits": {
+        "js": 416,
+        "native": 416,
+        "wasm": 416
+      },
+      "outputSha": {
+        "js": "b37195cf531021436e1416b514802eed31fddb5cd3a2a53def1390d3d7a9c4ad",
+        "native": "b37195cf531021436e1416b514802eed31fddb5cd3a2a53def1390d3d7a9c4ad",
+        "wasm": "b37195cf531021436e1416b514802eed31fddb5cd3a2a53def1390d3d7a9c4ad"
+      },
+      "exactOutputDifferences": 0,
+      "expected": 416,
+      "serialExpected": 416,
+      "effective": 416,
+      "perFile": [
+        {
+          "filename": "styled-boundaries.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "react-boundaries.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "env-boundaries.jsx",
+          "js": 5,
+          "serial": 5,
+          "effective": 5
+        },
+        {
+          "filename": "all-negative.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "chain.jsx",
+          "js": 3,
+          "serial": 3,
+          "effective": 3
+        },
+        {
+          "filename": "generated-8.jsx",
+          "js": 24,
+          "serial": 24,
+          "effective": 24
+        },
+        {
+          "filename": "generated-32.jsx",
+          "js": 96,
+          "serial": 96,
+          "effective": 96
+        },
+        {
+          "filename": "generated-96.jsx",
+          "js": 288,
+          "serial": 288,
+          "effective": 288
+        }
+      ]
+    },
+    {
+      "name": "chain",
+      "bytes": 48988,
+      "files": 8,
+      "sha256": "65506453d2c298fef74eb094b9e20c842d6e73690c9a15dad3547386b4b4b79d",
+      "edits": {
+        "js": 835,
+        "native": 834,
+        "wasm": 834
+      },
+      "outputSha": {
+        "js": "3fad10de669462d335c1621a4957be7eb87fb3ff1a08d08bbe3492d88826373a",
+        "native": "3fad10de669462d335c1621a4957be7eb87fb3ff1a08d08bbe3492d88826373a",
+        "wasm": "3fad10de669462d335c1621a4957be7eb87fb3ff1a08d08bbe3492d88826373a"
+      },
+      "exactOutputDifferences": 0,
+      "expected": 835,
+      "serialExpected": 834,
+      "effective": 833,
+      "perFile": [
+        {
+          "filename": "styled-boundaries.jsx",
+          "js": 3,
+          "serial": 3,
+          "effective": 3
+        },
+        {
+          "filename": "react-boundaries.jsx",
+          "js": 6,
+          "serial": 6,
+          "effective": 5
+        },
+        {
+          "filename": "env-boundaries.jsx",
+          "js": 5,
+          "serial": 5,
+          "effective": 5
+        },
+        {
+          "filename": "all-negative.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "chain.jsx",
+          "js": 5,
+          "serial": 4,
+          "effective": 4
+        },
+        {
+          "filename": "generated-8.jsx",
+          "js": 48,
+          "serial": 48,
+          "effective": 48
+        },
+        {
+          "filename": "generated-32.jsx",
+          "js": 192,
+          "serial": 192,
+          "effective": 192
+        },
+        {
+          "filename": "generated-96.jsx",
+          "js": 576,
+          "serial": 576,
+          "effective": 576
+        }
+      ]
+    },
+    {
+      "name": "empty",
+      "bytes": 48988,
+      "files": 8,
+      "sha256": "65506453d2c298fef74eb094b9e20c842d6e73690c9a15dad3547386b4b4b79d",
+      "edits": {
+        "js": 0,
+        "native": 0,
+        "wasm": 0
+      },
+      "outputSha": {
+        "js": "0a6a683a6bccc906b892ce30a7b78173a2cf0fb0aaf06d7014bbb1cc84a27f48",
+        "native": "0a6a683a6bccc906b892ce30a7b78173a2cf0fb0aaf06d7014bbb1cc84a27f48",
+        "wasm": "0a6a683a6bccc906b892ce30a7b78173a2cf0fb0aaf06d7014bbb1cc84a27f48"
+      },
+      "exactOutputDifferences": 0,
+      "expected": 0,
+      "serialExpected": 0,
+      "effective": 0,
+      "perFile": [
+        {
+          "filename": "styled-boundaries.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "react-boundaries.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "env-boundaries.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "all-negative.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "chain.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "generated-8.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "generated-32.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        },
+        {
+          "filename": "generated-96.jsx",
+          "js": 0,
+          "serial": 0,
+          "effective": 0
+        }
+      ]
+    }
+  ],
+  "runtime": "styled chaining, JSX lowering, removed side effect and literal values verified"
+}

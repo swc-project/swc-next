@@ -15,6 +15,89 @@ All three options are available on the native Node.js bindings for `@swc-next/co
 ## Benchmarks
 
 <!-- benchmark-results:start -->
+
+Measured 2026-11-29 (UTC) on macOS 26.6.2 (arm64), Apple M5 Max, 18 logical CPUs, 64 GiB RAM; Node v24.20.0, rustc 1.100.0 (0ef1bc386 2026-11-09).
+
+5,928 samples. Values are p50; warm columns are milliseconds per corpus, and cold is milliseconds per first call in a new Node process. Lower is better. Each chart panel has its own scale.
+
+### Styled-components (React Boilerplate)
+
+**Corpus:** 87 files, 57,051 bytes.
+
+![Styled-components (React Boilerplate) latency chart](results/charts/styled-real.svg)
+
+| Path | Warm business | Warm plugin | Warm end-to-end | End-to-end vs. Native | Cold first call |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| No plugin | — | — | 0.308 | 0.62× | 0.389 |
+| JS | 0.159 | 0.910 | 1.449 | 2.90× | 1.727 |
+| Native | 0.015 | 0.124 | 0.500 | 1.00× | 0.830 |
+| Wasm | 0.135 | 1.735 | 2.126 | 4.25× | 16.099 |
+
+### Styled-components (controlled)
+
+**Corpus:** 8 files, 48,988 bytes.
+
+![Styled-components (controlled) latency chart](results/charts/styled.svg)
+
+| Path | Warm business | Warm plugin | Warm end-to-end | End-to-end vs. Native | Cold first call |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| No plugin | — | — | 0.206 | 0.56× | 0.403 |
+| JS | 0.180 | 0.717 | 0.982 | 2.68× | 2.078 |
+| Native | 0.013 | 0.135 | 0.367 | 1.00× | 0.825 |
+| Wasm | 0.162 | 0.536 | 0.752 | 2.05× | 16.190 |
+
+### React JSX attribute removal
+
+**Corpus:** 95 files, 106,039 bytes.
+
+![React JSX attribute removal latency chart](results/charts/react.svg)
+
+| Path | Warm business | Warm plugin | Warm end-to-end | End-to-end vs. Native | Cold first call |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| No plugin | — | — | 0.539 | 0.64× | 0.399 |
+| JS | 0.296 | 1.515 | 2.249 | 2.69× | 1.684 |
+| Native | 0.014 | 0.248 | 0.836 | 1.00× | 0.859 |
+| Wasm | 0.069 | 2.033 | 2.634 | 3.15× | 12.014 |
+
+### `import.meta.env` replacement
+
+**Corpus:** 8 files, 48,988 bytes.
+
+![import.meta.env replacement latency chart](results/charts/env.svg)
+
+| Path | Warm business | Warm plugin | Warm end-to-end | End-to-end vs. Native | Cold first call |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| No plugin | — | — | 0.205 | 0.60× | 0.403 |
+| JS | 0.236 | 0.735 | 0.968 | 2.85× | 1.968 |
+| Native | 0.014 | 0.126 | 0.340 | 1.00× | 0.823 |
+| Wasm | 0.058 | 0.424 | 0.631 | 1.86× | 12.911 |
+
+### Three-plugin chain
+
+**Corpus:** 8 files, 48,988 bytes.
+
+![Three-plugin chain latency chart](results/charts/chain.svg)
+
+| Path | Warm business | Warm plugin | Warm end-to-end | End-to-end vs. Native | Cold first call |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| No plugin | — | — | 0.205 | 0.34× | 0.390 |
+| JS | 0.280 | 0.768 | 1.059 | 1.74× | 2.272 |
+| Native | 0.035 | 0.386 | 0.608 | 1.00× | 1.351 |
+| Wasm | 0.238 | 1.281 | 1.488 | 2.45× | 37.457 |
+
+### Empty plugin
+
+**Corpus:** 8 files, 48,988 bytes.
+
+![Empty plugin latency chart](results/charts/empty.svg)
+
+| Path | Warm business | Warm plugin | Warm end-to-end | End-to-end vs. Native | Cold first call |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| No plugin | — | — | 0.203 | 0.66× | 0.401 |
+| JS | 0.144 | 0.621 | 0.888 | 2.88× | 1.808 |
+| Native | 0.000 | 0.099 | 0.308 | 1.00× | 0.817 |
+| Wasm | 0.005 | 0.353 | 0.565 | 1.83× | 11.393 |
+
 <!-- benchmark-results:end -->
 
 See the [full timing report](results/timings.md) for p10–p90, per-file values, and cold process overhead. The [summary](results/summary.json), [environment and binary hashes](results/environment.json), [raw samples](results/samples.jsonl), and [plain](results/validation-plain.json) / [instrumented](results/validation-instrumented.json) correctness reports are included.
