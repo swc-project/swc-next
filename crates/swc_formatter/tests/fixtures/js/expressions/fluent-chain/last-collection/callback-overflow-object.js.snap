@@ -1,0 +1,15 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const result = items.map(item => item.id).join({ firstLongProperty: firstLongValue, secondLongProperty: secondLongValue, thirdLongProperty: thirdLongValue });
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
+---------- Output ----------
+const result = items
+  .map((item) => item.id)
+  .join({
+    firstLongProperty: firstLongValue,
+    secondLongProperty: secondLongValue,
+    thirdLongProperty: thirdLongValue,
+  });

@@ -386,11 +386,18 @@ struct GroupFacts {
     has_parent_call_group: bool,
 }
 
+#[derive(Clone, Copy)]
+struct CollectionExpansion<'ast> {
+    doc: Fragment<'ast>,
+    /// The terminal call already exceeds a whole line before chain indentation.
+    required: bool,
+}
+
 struct ChainGroup<'ast> {
     doc: Fragment<'ast>,
     source_flat: Option<FlatFragment<'ast>>,
     /// Complete group with its trailing collection expanded in the existing call frame.
-    argument_expansion: Option<Fragment<'ast>>,
+    argument_expansion: Option<CollectionExpansion<'ast>>,
     before: Option<RecordedBoundary<'ast>>,
     facts: GroupFacts,
 }
@@ -507,7 +514,7 @@ impl<'ast> ChainGroups<'ast> {
                     && let Some(arguments) = last.argument_expansion
                 {
                     let (collection, ()) = writer.record_with_value(|writer| {
-                        write_compact(self, Some(arguments), writer);
+                        write_compact(self, Some(arguments.doc), writer);
                         Ok::<_, FormatError>(())
                     })?;
                     writer.write_alternatives(&[compact, collection], expanded);
@@ -573,7 +580,9 @@ impl<'ast> ChainGroups<'ast> {
             } else {
                 None
             };
-        if last_breaks && has_function {
+        if has_function
+            && (last_breaks || last.argument_expansion.is_some_and(|args| args.required))
+        {
             return ChainLayout::Expanded;
         }
         local_scopes &= !last.facts.has_parent_call_group;
@@ -1746,7 +1755,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 None => (prefix, None),
             };
             let (source_flat, expanded) = match expansion {
-                Some(ChainArgumentExpansion::Array(expanded)) => (None, Some(expanded)),
+                Some(ChainArgumentExpansion::Array(expanded)) => (None, Some((expanded, false))),
                 Some(ChainArgumentExpansion::Object { flat, expanded })
                     if let Some(prefix) = alternative_prefix.try_flat() =>
                 {
@@ -1760,7 +1769,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     // chain could make room for it. An overwide call must
                     // expand its collection regardless of its placement.
                     if call.is_some_and(|call| call.exceeds_line_width(self.options.line_width)) {
-                        (None, Some(expanded))
+                        (None, Some((expanded, true)))
                     } else {
                         (
                             call.filter(|_| facts.arguments.source_expanded_object),
@@ -1773,7 +1782,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             (
                 writer.join_fragments(prefix, false, arguments),
                 source_flat,
-                expanded.map(|expanded| writer.join_fragments(alternative_prefix, false, expanded)),
+                expanded.map(|(doc, required)| CollectionExpansion {
+                    doc: writer.join_fragments(alternative_prefix, false, doc),
+                    required,
+                }),
             )
         } else {
             (prefix, None, None)
