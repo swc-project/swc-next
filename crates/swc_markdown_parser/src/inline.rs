@@ -1,7 +1,7 @@
 use std::{
     borrow::Cow,
     cell::{Cell, OnceCell},
-    collections::{HashMap, HashSet},
+    collections::HashMap,
 };
 
 use smallvec::SmallVec;
@@ -323,6 +323,11 @@ pub(crate) fn parse_with_original_lines(
     } else {
         &INLINE_MARKERS
     };
+    let budget = bytes
+        .len()
+        .saturating_mul(24)
+        .saturating_add(128)
+        .min(options.parse.max_inline_steps.unwrap_or(usize::MAX));
     let mut parser = Parser {
         input: &input,
         store: options.store,
@@ -334,17 +339,24 @@ pub(crate) fn parse_with_original_lines(
         ascii: input.text.is_ascii(),
         label_angles: HashMap::new(),
         link_openers: SmallVec::new(),
-        inactive_links: HashSet::new(),
+        inactive_links: HashMap::new(),
         options: options.parse,
         references: options.references,
-        work: bytes
-            .len()
-            .saturating_mul(24)
-            .saturating_add(128)
-            .min(options.parse.max_inline_steps.unwrap_or(usize::MAX)),
+        work: budget,
+        reference_emphasis: ReferenceEmphasis::default(),
     };
     let nodes = options.scratch;
+    let checkpoint = parser.store.checkpoint();
     parser.nodes(0, bytes.len(), 0, None, nodes);
+    if !parser.reference_emphasis.closers.is_empty() {
+        // Replay only ambiguous paragraphs, now that actual delimiter pairs are known.
+        parser.store.rewind(checkpoint);
+        parser.inactive_links.clear();
+        parser.label_angles.clear();
+        parser.work = budget;
+        parser.reference_emphasis.replay = true;
+        parser.nodes(0, bytes.len(), 0, None, nodes);
+    }
     parser.store.append(merged_text(nodes))
 }
 
@@ -395,6 +407,37 @@ impl TickClosers {
     }
 }
 
+/// An unresolved label normally retains its source node. First expose its loose
+/// openers to the ordinary delimiter stack, then keep the label unless one of
+/// those runs actually paired beyond it.
+#[derive(Default)]
+struct ReferenceEmphasis {
+    closers: HashMap<usize, usize>,
+    replay: bool,
+}
+
+impl ReferenceEmphasis {
+    fn crosses(&mut self, openers: &[Opening], after: usize) -> bool {
+        if self.replay {
+            return openers.iter().any(|opener| {
+                self.closers
+                    .get(&opener.start)
+                    .is_some_and(|&close| close >= after)
+            });
+        }
+        for opener in openers {
+            self.closers.entry(opener.start).or_default();
+        }
+        !openers.is_empty()
+    }
+}
+
+#[derive(Clone, Copy)]
+enum InactiveLink {
+    All,
+    Shortcut,
+}
+
 struct Parser<'a> {
     store: &'a mut InlineStore,
     input: &'a Input<'a>,
@@ -409,7 +452,8 @@ struct Parser<'a> {
     /// Open non-image link labels while parsing their contents.
     link_openers: SmallVec<[usize; 2]>,
     /// Openers deactivated by an inner link stay literal when scanning resumes.
-    inactive_links: HashSet<usize>,
+    inactive_links: HashMap<usize, InactiveLink>,
+    reference_emphasis: ReferenceEmphasis,
     work: usize,
     options: ParseOptions,
     references: References<'a>,
@@ -433,10 +477,10 @@ impl<'a> Parser<'a> {
         depth: usize,
         link_opener: Option<usize>,
         nodes: &mut PendingNodes,
-    ) {
+    ) -> SmallVec<[Opening; 2]> {
         nodes.clear();
         if start == end {
-            return;
+            return SmallVec::new();
         }
         if depth >= self.options.max_nesting || self.work == 0 {
             nodes.push(Inline {
@@ -447,7 +491,7 @@ impl<'a> Parser<'a> {
                     RecoveryReason::Nesting
                 }),
             });
-            return;
+            return SmallVec::new();
         }
         let bytes = self.input.text.as_bytes();
         let starts = self.starts;
@@ -457,7 +501,7 @@ impl<'a> Parser<'a> {
         while p < end {
             if link_opener.is_some() && self.link_openers.last().copied() != link_opener {
                 nodes.clear();
-                return;
+                return SmallVec::new();
             }
             if self.work == 0 {
                 if text_start < p {
@@ -470,7 +514,7 @@ impl<'a> Parser<'a> {
                     span: self.input.span(p, end),
                     kind: InlineKind::Recovery(RecoveryReason::InlineWork),
                 });
-                return;
+                return SmallVec::new();
             }
             if !starts.contains(bytes[p]) {
                 // A literal character consumes one step, including a multibyte scalar.
@@ -634,6 +678,7 @@ impl<'a> Parser<'a> {
                 kind: InlineKind::Text,
             });
         }
+        openings
     }
 
     fn code_span_content(&self, start: usize, end: usize) -> Cow<'a, str> {
@@ -836,6 +881,11 @@ impl<'a> Parser<'a> {
                 break;
             };
             let opening = &mut openings[index];
+            if !self.reference_emphasis.replay
+                && let Some(close) = self.reference_emphasis.closers.get_mut(&opening.start)
+            {
+                *close = (*close).max(start);
+            }
             let count = if mark == b'~' {
                 width
             } else {
@@ -949,7 +999,8 @@ impl<'a> Parser<'a> {
         image: bool,
         openings: &[Opening],
     ) -> Option<(usize, usize, InlineKind)> {
-        if !image && self.inactive_links.contains(&p) {
+        let inactive = self.inactive_links.get(&p).copied();
+        if matches!(inactive, Some(InactiveLink::All)) {
             return None;
         }
         let bytes = self.input.text.as_bytes();
@@ -1024,13 +1075,25 @@ impl<'a> Parser<'a> {
         let after = pos + 1;
         let checkpoint = self.store.checkpoint();
         let (next, target) = self.link_target(open + 1, pos, end)?;
+        if matches!(inactive, Some(InactiveLink::Shortcut))
+            && matches!(
+                target,
+                LinkTarget::Reference {
+                    kind: ReferenceKind::Shortcut,
+                    ..
+                }
+            )
+        {
+            self.store.rewind(checkpoint);
+            return None;
+        }
         let opener = (!image).then_some(open);
         if let Some(open) = opener {
             self.link_openers.push(open);
         }
         let mut children = PendingNodes::new();
         let raw = &self.input.text[open + 1..pos];
-        if !raw.is_empty()
+        let label_openers = if !raw.is_empty()
             && depth + 1 < self.options.max_nesting
             && self.work >= raw.len()
             && self.starts.find(raw.as_bytes()).is_none()
@@ -1046,9 +1109,10 @@ impl<'a> Parser<'a> {
                 span: label,
                 kind: InlineKind::Text,
             });
+            SmallVec::new()
         } else {
-            self.nodes(open + 1, pos, depth + 1, opener, &mut children);
-        }
+            self.nodes(open + 1, pos, depth + 1, opener, &mut children)
+        };
         if let Some(open) = opener {
             if self.link_openers.last() != Some(&open) {
                 self.store.rewind(checkpoint);
@@ -1056,10 +1120,25 @@ impl<'a> Parser<'a> {
             }
             self.link_openers.pop();
         }
+        let crosses_left = has_text_delimiter(&children, &closing_delimiters);
         if let LinkTarget::Reference { identifier, .. } = &target
-            && has_text_delimiter(&children, &closing_delimiters)
+            && (crosses_left || next < end && !label_openers.is_empty())
             && !self.references.may_resolve(self.store.text(*identifier))
+            && (crosses_left || self.reference_emphasis.crosses(&label_openers, next))
         {
+            // The second label has already failed resolution. It may still
+            // introduce its own inline or full link when scanning resumes.
+            if matches!(
+                target,
+                LinkTarget::Reference {
+                    kind: ReferenceKind::Full,
+                    ..
+                }
+            ) {
+                self.inactive_links
+                    .entry(after)
+                    .or_insert(InactiveLink::Shortcut);
+            }
             self.store.rewind(checkpoint);
             return None;
         }
@@ -1071,7 +1150,11 @@ impl<'a> Parser<'a> {
                 }
             };
             if resolved {
-                self.inactive_links.extend(self.link_openers.drain(..));
+                self.inactive_links.extend(
+                    self.link_openers
+                        .drain(..)
+                        .map(|open| (open, InactiveLink::All)),
+                );
             }
         }
         let children = self.store.append(merged_text(&mut children));

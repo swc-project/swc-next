@@ -604,6 +604,16 @@ fn inline_markers() {
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
 
+    let result = format("*x [a *b] c*\n", layout, syntax);
+    let document = parse(&result);
+    let BlockKind::Paragraph(nodes) = document.blocks[0].kind else {
+        panic!()
+    };
+    let InlineKind::Emphasis(children) = document.inlines(nodes)[1].kind else {
+        panic!()
+    };
+    assert_eq!(document.text(document.inlines(children)[0].span), "b] c");
+
     let source = "*a*_b_\n";
     assert_eq!(format(source, layout, syntax), source);
 
