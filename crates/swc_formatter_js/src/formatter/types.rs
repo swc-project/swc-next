@@ -511,12 +511,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let node = annotation.type_annotation(ast);
         let gap = Span::new(preceding_end, node.span(ast).start);
-        let comments = self.comments.in_range(gap);
-        let Some(colon_start) = self.find_token(gap, comments, ":") else {
+        let Some(geometry) = self.annotation_geometry(gap, self.source_comments_in_range(gap))
+        else {
             return Err(self.unsupported("type annotation colon", annotation));
         };
-        let colon = Span::new(colon_start, colon_start + 1);
-        let geometry = self.annotation_geometry(gap, colon, comments);
         let content = if geometry.before_mode == ContentMode::Verbatim {
             AnnotationContent::Source(annotation)
         } else {
@@ -558,7 +556,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
             TypeBoundaryLayout::Formatted { before, after } => {
+                let before = before.pending(&self.comments);
                 self.format_annotation_colon(&before, writer)?;
+                let after = after.pending(&self.comments);
                 if let AnnotationContent::Formatted(node) = content.content {
                     if continuation
                         && (after.is_empty()
@@ -825,7 +825,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         match content {
             AnnotationContent::Source(annotation) => {
-                self.format_verbatim(annotation.span(self.ast), writer)?;
+                self.format_remaining_verbatim(annotation.span(self.ast), writer)?;
                 Ok(None)
             }
             AnnotationContent::Formatted(type_node) => {
@@ -4777,12 +4777,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn annotation_geometry(
         &self,
         gap: Span,
-        colon: Span,
         comments: &'ast [Comment],
-    ) -> AnnotationGeometry<'ast> {
+    ) -> Option<AnnotationGeometry<'ast>> {
+        let start = self.find_token(gap, comments, ":")?;
+        let colon = Span::new(start, start + 1);
         let split = comments.partition_point(|comment| comment.span.end <= colon.start);
         let (before, after) = comments.split_at(split);
-        AnnotationGeometry {
+        Some(AnnotationGeometry {
             gap,
             colon,
             before,
@@ -4792,7 +4793,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 ContentMode::Formatted
             },
-        }
+        })
     }
 
     fn annotation_source_prefix(
@@ -4820,12 +4821,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<PreparedBindingAnnotation<'ast>, FormatError> {
         let node = annotation.type_annotation(self.ast);
         let gap = Span::new(preceding_end, node.span(self.ast).start);
-        let comments = self.comments.in_range(gap);
-        let Some(colon_start) = self.find_token(gap, comments, ":") else {
+        let Some(geometry) = self.annotation_geometry(gap, self.comments.in_range(gap)) else {
             return Err(self.unsupported("type annotation colon", annotation));
         };
-        let colon_span = Span::new(colon_start, colon_start + 1);
-        let geometry = self.annotation_geometry(gap, colon_span, comments);
         let leading = geometry.before;
         let colon = geometry.colon.start;
         let before_leading = self.line_constraint(
@@ -5849,6 +5847,19 @@ fn arrow_return_pair_needs_source_syntax(mut node: TsType, ast: &Ast<'_>) -> boo
 mod tests {
     use super::*;
     use crate::formatter::with_first_expression;
+
+    #[test]
+    fn member_annotations() {
+        use crate::formatter::assert_output_after_claims;
+        assert_output_after_claims(
+            "type Box = { item /* : */ : /* prettier-ignore */ N  .  Type };",
+            "N  .  Type",
+        );
+        assert_output_after_claims(
+            "class C { field /* prettier-ignore */ : N  .  Value; }",
+            "N  .  Value",
+        );
+    }
 
     #[test]
     fn type_operator_ownership() {
