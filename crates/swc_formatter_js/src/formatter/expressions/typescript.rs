@@ -129,6 +129,20 @@ enum AssertionOperandLayout {
     Enclosable,
 }
 
+/// A comparison or shift can start speculative type arguments. In that
+/// context an added `(` after an assertion's `>` can become a parameter list.
+fn is_open_angle_right_operand(position: ExpressionPosition) -> bool {
+    matches!(
+        position,
+        ExpressionPosition::BinaryOperand {
+            operator: BinaryOperatorKind::Binary(
+                BinaryOperator::LessThan | BinaryOperator::LeftShift
+            ),
+            side: OperandSide::Right,
+        }
+    )
+}
+
 /// A protected token gap stays source-owned; a relocatable head is prepared
 /// through every removed source envelope before either layout candidate prints it.
 enum TypeAssertionOperandHead<'ast> {
@@ -1370,7 +1384,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             (before, content) => TypeAssertionOperandHead::Boundary { before, content },
         };
         let shift_operand = is_left_shift_right_operand(context.position);
-        let layout = if shift_operand
+        let layout = if is_open_angle_right_operand(context.position)
             || mode == ContentMode::Verbatim
             || direct_body
             || self.diagnostic_range_is_sensitive(span)
@@ -1592,13 +1606,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )
     }
 
-    pub(super) fn left_shift_parentheses_position(
+    pub(super) fn angle_operand_parentheses_position(
         &self,
         expression: Expr,
         content: Option<&ExpressionContent>,
         position: ExpressionPosition,
     ) -> ExpressionPosition {
-        if !is_left_shift_right_operand(position) {
+        if !is_open_angle_right_operand(position) {
             return ExpressionPosition::Nested;
         }
         let data = content.map_or_else(|| self.expression_data(expression), |content| content.data);

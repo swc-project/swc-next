@@ -679,7 +679,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_verbatim(content_span, writer)?;
         } else {
             let position =
-                self.left_shift_parentheses_position(source.content, None, context.position);
+                self.angle_operand_parentheses_position(source.content, None, context.position);
             let mut inner_context = context.inside_parentheses();
             inner_context.position = position;
             if let Some(tail) = self.format_expression(source.content, inner_context, writer)? {
@@ -5037,7 +5037,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )?;
             let position = match boundary.inner_target {
                 ParenthesisInner::Expression(expression) => {
-                    self.left_shift_parentheses_position(expression, None, context.position)
+                    self.angle_operand_parentheses_position(expression, None, context.position)
                 }
                 ParenthesisInner::SourcePair | ParenthesisInner::Unresolved => {
                     ExpressionPosition::Nested
@@ -5902,8 +5902,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if context.expression_start.needs_asi_guard() {
             writer.text(";");
         }
-        let position =
-            self.left_shift_parentheses_position(expression, prepared.as_ref(), context.position);
+        let position = self.angle_operand_parentheses_position(
+            expression,
+            prepared.as_ref(),
+            context.position,
+        );
         let operand_indent = if self.is_nullish_conditional_operand(
             prepared
                 .get_or_insert_with(|| self.expression_content(expression))

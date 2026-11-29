@@ -854,6 +854,9 @@ fn instantiation_operand_comments() {
         };
         let check = |source| format_checked(source, ts, options);
 
+        let output = check("const ok = name < (<string>typeof decode<T>);");
+        assert!(output.contains(">typeof decode<T>"));
+
         let output = check("send((a < b), c > (// note\nfn)<X>);");
         assert!(output.contains("((\n      // note\n      fn\n    )<X>)"));
 
