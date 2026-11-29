@@ -739,15 +739,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             remaining
         };
-        // Iteration heads start immediately after `(` unless a source constraint
-        // forces a break. Only the comments inside the header use this placement.
+        // Comments after an iteration opener or operator start inline unless
+        // the delimiter itself requires a break.
         let head_layout = if !comments.is_empty()
             && !syntax.classic
-            && matches!(relation, HeaderRelation::First)
+            && matches!(relation, HeaderRelation::First | HeaderRelation::Items(_))
             && token_start != token_end
             && tokens[token_end - 1]
                 .as_ref()
-                .is_some_and(|opening| !opening.following.requires_line())
+                .is_some_and(|token| !token.following.requires_line())
         {
             HeaderHeadLayout::Inline
         } else {
@@ -1112,11 +1112,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let start = pending
             .as_ref()
             .map_or(gap.span.start, |tail| tail.source_end);
-        let comments = self.comments.in_range(Span::new(start, gap.span.end));
+        let span = Span::new(start, gap.span.end);
+        let comments = comments_in_range(gap.comments, span);
         let head = comments
             .last()
             .is_some_and(|comment| comment.kind == CommentKind::Line)
-            && !self.diagnostic_range_is_sensitive(Span::new(start, gap.span.end))
+            && !self.diagnostic_range_is_sensitive(span)
             && matches!(
                 self.expression_head_binding(comments, iteration.right),
                 CommentBinding::Unbound
