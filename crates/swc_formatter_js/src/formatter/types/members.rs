@@ -221,9 +221,8 @@ pub(super) struct IncomingTypeMember {
 }
 
 #[derive(Default)]
-pub(super) struct TypeMemberBodyIncoming<'ast> {
+pub(super) struct TypeMemberBodyIncoming {
     pub(super) member: Option<IncomingTypeMember>,
-    pub(super) comments: Option<&'ast [Comment]>,
     pub(super) opening: BodyOpening,
 }
 
@@ -325,7 +324,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         span: Span,
         members: SubRange<TsTypeElement>,
         kind: TypeMemberBodyKind,
-        incoming: TypeMemberBodyIncoming<'ast>,
+        incoming: TypeMemberBodyIncoming,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         self.format_type_member_body_with_layout(
@@ -343,14 +342,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         span: Span,
         members: SubRange<TsTypeElement>,
         kind: TypeMemberBodyKind,
-        incoming: TypeMemberBodyIncoming<'ast>,
+        incoming: TypeMemberBodyIncoming,
         layout: TypeLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let ast = self.ast;
         let TypeMemberBodyIncoming {
             member: incoming,
-            comments: head_comments,
             opening,
         } = incoming;
         let content = Span::new(span.start + 1, span.end - 1);
@@ -384,20 +382,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             })
             .peekable();
         let Some(first) = members.next() else {
-            let comments = head_comments.unwrap_or_else(|| self.comments.in_range(content));
-            if self.content_mode(comments) == ContentMode::Verbatim {
-                self.format_verbatim(span, writer)?;
-                return Ok(());
+            let source_comments = self.source_comments_in_range(content);
+            if self.content_mode(source_comments) == ContentMode::Verbatim {
+                return self.format_verbatim_with_comments(span, source_comments, writer);
             }
-            if comments.is_empty() {
+            let boundary =
+                self.prepare_comment_boundary(source_comments, content.start, content.end);
+            let boundary = boundary.pending(&self.comments);
+            let Some(first_comment) = boundary.first_comment_start() else {
                 writer.text("{}");
                 return Ok(());
-            }
-            let opening_end =
-                head_comments.map_or(content.start, |comments| comments[0].span.start);
-            let boundary = self.prepare_comment_boundary(comments, opening_end, content.end);
+            };
             let can_relocate = self
-                .comment_binding(comments, content, None)
+                .comment_binding(source_comments, content, None)
                 .allows_relocation(None);
             let comment_layout = if can_relocate {
                 CommentRunLayout::Lines
@@ -405,13 +402,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 CommentRunLayout::Source
             };
             let expanded = matches!(kind, TypeMemberBodyKind::Interface)
-                || comments
+                || source_comments
                     .iter()
                     .any(|comment| comment.kind == CommentKind::Line);
             let mut write = |writer: &mut Writer<'ast>| {
                 writer.text("{");
                 writer.indent(|writer| {
-                    self.line_constraint(opening_end, comments[0].span.start)
+                    self.line_constraint(boundary.source_end(), first_comment)
                         .write(writer, FlatSeparator::Empty, |writer| {
                             if expanded {
                                 writer.hard_line();
@@ -441,12 +438,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let first_start = first.span(ast).start;
         let leading_span = Span::new(content.start, first_start);
-        let leading_comments =
-            head_comments.unwrap_or_else(|| self.source_comments_in_range(leading_span));
+        let leading_comments = self.source_comments_in_range(leading_span);
         let mut mode = incoming
             .filter(|member| member.node == first.node)
             .map_or_else(|| self.content_mode(leading_comments), |member| member.mode);
-        let opening_start = head_comments.map_or(content.start, |comments| comments[0].span.start);
         let body_always_breaks = matches!(kind, TypeMemberBodyKind::Interface);
         let expanded = body_always_breaks || self.type_body_expands(content.start, first_start);
         let mut write = |writer: &mut Writer<'ast>| {
@@ -454,7 +449,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let closing = writer.indent(|writer| {
                 self.format_member_opening(
                     self.comments.pending_suffix(leading_comments),
-                    opening_start,
+                    content.start,
                     first_start,
                     kind,
                     writer,
@@ -1616,9 +1611,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         FormatError,
     > {
         let ast = self.ast;
-        let comments = self.comments.in_range(span);
-        let opening = self
-            .find_token(span, comments, "[")
+        let (opening, comments) = self
+            .source_delimiter(span, b'[')
             .ok_or_else(|| self.unsupported("index signature opening", node))?;
         let prefix_span = Span::new(span.start, opening);
         let token = |modifier: IndexModifier| -> Result<Span, FormatError> {
@@ -2120,6 +2114,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::formatter::assert_output_after_claims;
     use crate::formatter::types::tests::with_asserted_type;
 
     fn check_member(
@@ -2279,6 +2274,28 @@ mod tests {
             "value as { run /* fake ? */ ? /* note */ (v: T): R };",
             None,
         );
+    }
+
+    #[test]
+    fn index_signature_opening() {
+        check_member(
+            "value as { readonly /* [ */ [key: string]: number };",
+            ContentMode::Formatted,
+            |formatter, member| {
+                let MemberContent::Index(index) = member else {
+                    panic!("expected an index signature");
+                };
+                assert_eq!(
+                    formatter.source(Span::new(index.opening, index.opening + 4)),
+                    "[key"
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn empty_member_body() {
+        assert_output_after_claims("type Shape = { /* prettier-ignore */     };", "     }");
     }
 
     fn check_ending(source: &str, expected: &str) {

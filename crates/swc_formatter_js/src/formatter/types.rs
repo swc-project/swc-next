@@ -873,7 +873,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if source {
             return TypeGap::Source(gap);
         }
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         TypeGap::Formatted(self.prepare_comment_boundary(comments, gap.start, gap.end))
     }
 
@@ -5955,6 +5955,33 @@ fn arrow_return_pair_needs_source_syntax(mut node: TsType, ast: &Ast<'_>) -> boo
 mod tests {
     use super::*;
     use crate::formatter::with_first_expression;
+
+    #[test]
+    fn type_gap_comments() {
+        let source = "value as { readonly // note\n[key: string]: number };";
+        with_asserted_type(source, |formatter, _| {
+            let start = source.find("readonly").unwrap() + "readonly".len();
+            let end = source.find("[key").unwrap();
+            let gap = Span::new(start as u32, end as u32);
+            for expected_comments in [1, 0] {
+                let TypeGap::Formatted(boundary) = formatter.prepare_type_gap(gap, false) else {
+                    panic!("expected a formatted gap");
+                };
+                assert_eq!(boundary.comments().len(), 1);
+                assert!(matches!(boundary.gap(), CommentGap::LineComment));
+                let mut writer = Writer::new(formatter.allocator);
+                formatter
+                    .format_type_gap(
+                        TypeGap::Formatted(boundary),
+                        FlatSeparator::Space,
+                        &mut writer,
+                    )
+                    .unwrap();
+                let output = writer.finish().print(formatter.options.into());
+                assert_eq!(output.matches("// note").count(), expected_comments);
+            }
+        });
+    }
 
     #[test]
     fn member_annotations() {
