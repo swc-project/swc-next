@@ -3189,6 +3189,27 @@ mod tests {
         assert_argument_edges("run(first, /* after */ second);", false);
     }
 
+    #[test]
+    fn callback_parentheses_comments() {
+        assert_call_frame("test(('name' /* label */), () => {});", |frame| {
+            matches!(frame, CallArgumentFrame::Ordinary)
+        });
+
+        assert_call_frame("test('name', (/* callback */ () => {}));", |frame| {
+            matches!(frame, CallArgumentFrame::Ordinary)
+        });
+
+        assert_call_frame("test('name', () => { /* body */ });", |frame| {
+            matches!(
+                frame,
+                CallArgumentFrame::Fixed {
+                    role: CallFrameRole::TestCallback(_),
+                    ..
+                }
+            )
+        });
+    }
+
     fn empty_call_is_protected(source: &str) -> (bool, bool) {
         with_first_expression(source, |formatter, expression| {
             let ast = formatter.ast;

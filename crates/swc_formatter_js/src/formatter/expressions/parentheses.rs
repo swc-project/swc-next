@@ -75,6 +75,14 @@ pub(in crate::formatter) struct ExpressionContent {
     pub(super) parentheses: Option<RemovedExpressionParentheses>,
 }
 
+impl ExpressionContent {
+    /// Comments in a removed pair stay with the operand when a call chooses its frame.
+    pub(super) fn has_parentheses_comments(&self) -> bool {
+        self.parentheses
+            .is_some_and(|removed| removed.head.has_comments || removed.tail.is_some())
+    }
+}
+
 /// A rare prepared entry borrows its owners only for the current call.
 pub(super) enum PreparedExpressionPlan<'plan, 'ast> {
     Released {

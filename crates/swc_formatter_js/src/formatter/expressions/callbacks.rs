@@ -331,16 +331,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         };
         let content = self.expression_content(expression);
-        if let Some(boundary) = content.parentheses.map(|removed| removed.source)
-            && (!self
-                .comments
-                .in_range(Span::new(boundary.outer.start, boundary.inner.start))
-                .is_empty()
-                || !self
-                    .comments
-                    .in_range(Span::new(boundary.inner.end, boundary.outer.end))
-                    .is_empty())
-        {
+        if content.has_parentheses_comments() {
             return None;
         }
         Some(content.data)
@@ -434,16 +425,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn callback_content(&self, content: &ExpressionContent) -> Option<Callback> {
-        if let Some(boundary) = content.parentheses.map(|removed| removed.source)
-            && (!self
-                .comments
-                .in_range(Span::new(boundary.outer.start, boundary.inner.start))
-                .is_empty()
-                || !self
-                    .comments
-                    .in_range(Span::new(boundary.inner.end, boundary.outer.end))
-                    .is_empty())
-        {
+        if content.has_parentheses_comments() {
             return None;
         }
         let kind = match content.data {
@@ -533,9 +515,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         };
         let content = self.expression_content(expression);
-        let clear_parentheses = content
-            .parentheses
-            .is_none_or(|removed| !removed.head.has_comments && removed.tail.is_none());
+        let clear_parentheses = !content.has_parentheses_comments();
         let callback = match content.data {
             ExprData::ArrowFunctionExpression(_)
             | ExprData::Function(_)
