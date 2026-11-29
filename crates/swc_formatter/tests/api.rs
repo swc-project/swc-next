@@ -728,6 +728,24 @@ fn comparison_arguments() {
 }
 
 #[test]
+fn shift_statement_boundaries() {
+    let check = format_ts_as_needed;
+    let output = check(
+        "async function f() { const mask = 1 << index;\nconst overflow = used > (await max<T>()); }",
+    );
+    assert!(output.contains("1 << index;\n"));
+
+    let output = check(
+        "async function f() { mask = flags << shift;\nconst noop = () => 1;\nconst state = bits << typeof (await read<string>); }",
+    );
+    assert!(output.contains("() => 1;\n"));
+
+    let output =
+        check("function f() { const mask = 1 << index;\nconst overflow = used > max<T>(); }");
+    assert!(output.contains("1 << index\n"));
+}
+
+#[test]
 fn operand_statement_boundaries() {
     let check = format_ts_as_needed;
 

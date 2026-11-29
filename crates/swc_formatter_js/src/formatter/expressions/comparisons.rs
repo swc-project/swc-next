@@ -345,7 +345,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn comparison_requires_fence(&self, greater: BinaryExpression, mode: ContentMode) -> bool {
+    pub(in crate::formatter) fn comparison_requires_fence(
+        &self,
+        greater: BinaryExpression,
+        mode: ContentMode,
+    ) -> bool {
         let ast = self.ast;
         let left = greater.left(ast).span(ast);
         let right = greater.right(ast);

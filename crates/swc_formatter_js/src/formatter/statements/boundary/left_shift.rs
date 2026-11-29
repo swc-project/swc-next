@@ -3,9 +3,10 @@
 //! list can consume another binding (and its default) across a line break.
 
 use swc_next_ecma_ast::{
-    AssignmentOperator, Ast, BinaryOperator, BindingPatternData, ClassBody, DeclData, Expr,
-    ExprData, FunctionBody, JsxElement, JsxFragment, StmtData, TsType, TsTypeAssertion,
-    TsTypeParameterDeclaration, TsTypeParameterInstantiation, UnaryOperator, Visit, VisitWith,
+    ArrowFunctionBodyData, AssignmentOperator, Ast, BinaryOperator, BindingPatternData, ClassBody,
+    DeclData, Expr, ExprData, FunctionBody, JsxElement, JsxFragment, StmtData, TsType,
+    TsTypeAssertion, TsTypeParameterDeclaration, TsTypeParameterInstantiation, UnaryOperator,
+    Visit, VisitWith,
 };
 
 use super::super::{ExpressionOrType, StatementItem};
@@ -27,10 +28,10 @@ enum TypeParameterLookahead {
 }
 
 impl ShiftContinuation {
-    pub(super) fn needs_terminator(
+    pub(super) fn needs_terminator<'ast>(
         &mut self,
-        gap: &StatementGap<'_, '_>,
-        formatter: &Formatter<'_, '_>,
+        gap: &StatementGap<'_, 'ast>,
+        formatter: &Formatter<'ast, '_>,
         mode: ContentMode,
     ) -> bool {
         let Some(next) = gap.next else { return false };
@@ -40,19 +41,27 @@ impl ShiftContinuation {
         {
             return false;
         }
-        let lookahead = following_type_parameter(formatter.ast, next.item);
+        let lookahead =
+            following_type_parameter(formatter, next.item, gap.following_mode(formatter, next));
         self.open = lookahead == TypeParameterLookahead::Continues;
         lookahead == TypeParameterLookahead::ClosingAngle
     }
 }
 
-fn following_type_parameter(ast: &Ast<'_>, statement: StatementItem) -> TypeParameterLookahead {
+fn following_type_parameter(
+    formatter: &Formatter<'_, '_>,
+    statement: StatementItem,
+    mode: ContentMode,
+) -> TypeParameterLookahead {
     use TypeParameterLookahead::*;
+    let ast = formatter.ast;
     let StatementItem::Statement(statement) = statement else {
         return Ends;
     };
     match ast.stmt_data(statement) {
-        StmtData::ExpressionStatement(node) => expression_lookahead(ast, node.expression(ast)),
+        StmtData::ExpressionStatement(node) => {
+            expression_lookahead(formatter, node.expression(ast), mode)
+        }
         StmtData::Declaration(decl) => match ast.decl_data(decl) {
             DeclData::VariableDeclaration(decl) => {
                 for id in decl.declarators(ast).iter() {
@@ -64,7 +73,7 @@ fn following_type_parameter(ast: &Ast<'_>, statement: StatementItem) -> TypePara
                         return Ends;
                     }
                     if let Some(init) = binding.init(ast) {
-                        let result = expression_lookahead(ast, init);
+                        let result = expression_lookahead(formatter, init, mode);
                         if result != Continues {
                             return result;
                         }
@@ -81,8 +90,13 @@ fn following_type_parameter(ast: &Ast<'_>, statement: StatementItem) -> TypePara
 
 /// A simple name or default can extend the parameter list. A second
 /// angle expression or a keyword operand can supply its closing token.
-fn expression_lookahead(ast: &Ast<'_>, mut expr: Expr) -> TypeParameterLookahead {
+fn expression_lookahead(
+    formatter: &Formatter<'_, '_>,
+    mut expr: Expr,
+    mode: ContentMode,
+) -> TypeParameterLookahead {
     use TypeParameterLookahead::*;
+    let ast = formatter.ast;
     let mut tail = Continues;
     let mut may_have_angle = true;
     loop {
@@ -95,6 +109,13 @@ fn expression_lookahead(ast: &Ast<'_>, mut expr: Expr) -> TypeParameterLookahead
             }
             ExprData::BinaryExpression(node) => {
                 match node.operator(ast) {
+                    BinaryOperator::GreaterThan
+                        if may_have_angle
+                            && operand_has_angle(ast, node.right(ast))
+                            && formatter.comparison_requires_fence(node, mode) =>
+                    {
+                        return ClosingAngle;
+                    }
                     BinaryOperator::LeftShift | BinaryOperator::LessThan => {
                         if may_have_angle && operand_has_angle(ast, node.right(ast)) {
                             return ClosingAngle;
@@ -126,6 +147,18 @@ fn expression_lookahead(ast: &Ast<'_>, mut expr: Expr) -> TypeParameterLookahead
             ExprData::TsNonNullExpression(node) => node.expression(ast),
             ExprData::TsAsExpression(node) => node.expression(ast),
             ExprData::TsSatisfiesExpression(node) => node.expression(ast),
+            // An arrow's return expression can spell a function type's return type.
+            ExprData::ArrowFunctionExpression(node) => {
+                match ast.arrow_function_body_data(node.body(ast)) {
+                    ArrowFunctionBodyData::Expr(body) => body,
+                    ArrowFunctionBodyData::FunctionBody(body)
+                        if body.body(ast).is_empty() && body.directives(ast).is_empty() =>
+                    {
+                        return tail;
+                    }
+                    ArrowFunctionBodyData::FunctionBody(_) => return Ends,
+                }
+            }
             // Tuple and object literal types may also serve as defaults.
             ExprData::IdentifierReference(_)
             | ExprData::ArrayExpression(_)
