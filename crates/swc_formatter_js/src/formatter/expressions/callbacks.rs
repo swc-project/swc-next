@@ -45,13 +45,14 @@ struct Callback {
 pub(super) enum CallbackRole {
     First,
     Last,
-    Test,
+    Test(ParameterFrame),
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct TestCallback {
     pub(super) argument: Argument,
     callback: Callback,
+    parameter_frame: ParameterFrame,
 }
 
 pub(super) struct SelectedCallback {
@@ -265,24 +266,35 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 CallFrameRole::TestWrapper { expression, call }
             } else {
                 let callback = self.callback(argument)?;
-                if timeout.is_some() {
-                    if !self.callback_has_block(callback) {
-                        return None;
+                let (parameters, this_parameter) = match callback.kind {
+                    CallbackKind::Arrow(arrow) => (arrow.params(ast), false),
+                    CallbackKind::Function(function) => {
+                        (function.params(ast), function.this_param(ast).is_some())
                     }
-                    let (parameters, this_parameter) = match callback.kind {
-                        CallbackKind::Arrow(arrow) => (arrow.params(ast), false),
-                        CallbackKind::Function(function) => {
-                            (function.params(ast), function.this_param(ast).is_some())
-                        }
-                    };
+                };
+                if timeout.is_some() {
                     let count = parameters.items(ast).len()
                         + usize::from(parameters.rest(ast).is_some())
                         + usize::from(this_parameter);
-                    if count > 1 {
+                    if !self.callback_has_block(callback) || count > 1 {
                         return None;
                     }
                 }
-                CallFrameRole::TestCallback(TestCallback { argument, callback })
+                // A line comment in the signature owns its following separator.
+                let parameter_frame = if self
+                    .source_comments_in_range(parameters.span(ast))
+                    .iter()
+                    .any(|comment| comment.kind == swc_next_ecma_ast::CommentKind::Line)
+                {
+                    ParameterFrame::Ordinary
+                } else {
+                    ParameterFrame::Fixed
+                };
+                CallFrameRole::TestCallback(TestCallback {
+                    argument,
+                    callback,
+                    parameter_frame,
+                })
             }
         };
         self.argument_boundaries_are_clear(list)
@@ -382,7 +394,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut selected = SelectedCallback {
             argument: callback.argument,
             callback: callback.callback,
-            role: CallbackRole::Test,
+            role: CallbackRole::Test(callback.parameter_frame),
             prepared_body: None,
         };
         let (value, tail) =
@@ -906,24 +918,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(RecordedValue<'ast>, Option<ExpressionTail<'ast>>), FormatError> {
         let callback = selected.callback;
-        let frame = if selected.role == CallbackRole::Test {
-            let parameters = match callback.kind {
-                CallbackKind::Arrow(arrow) => arrow.params(self.ast),
-                CallbackKind::Function(function) => function.params(self.ast),
-            };
-            // A line-comment packet owns its following separator, including an empty line.
-            if self
-                .comments
-                .in_range(parameters.span(self.ast))
-                .iter()
-                .any(|comment| comment.kind == swc_next_ecma_ast::CommentKind::Line)
-            {
-                ParameterFrame::Ordinary
-            } else {
-                ParameterFrame::Fixed
-            }
-        } else {
-            ParameterFrame::Ordinary
+        let frame = match selected.role {
+            CallbackRole::Test(frame) => frame,
+            CallbackRole::First | CallbackRole::Last => ParameterFrame::Ordinary,
         };
         let layout = self.expression_layout(callback.expression);
         let (signature, body, normal, tail, independent) = match callback.kind {
@@ -1038,7 +1035,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             };
         let signature = match (selected.role, callback.kind, layout) {
-            (CallbackRole::Test, _, _) => Some(GroupedSignature::Independent(signature)),
+            (CallbackRole::Test(_), _, _) => Some(GroupedSignature::Independent(signature)),
             (CallbackRole::First, CallbackKind::Function(_), ExpressionLayout::Normal) => {
                 Some(GroupedSignature::Independent(signature))
             }
@@ -1473,4 +1470,41 @@ fn write_grouped_arguments<'a>(
     }
     writer.write_flat_fragment(flat_closing);
     writer.text(")");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        CallArgumentFrame, CallFrameRole, ExpressionContext, ExpressionPosition, ParameterFrame,
+    };
+    use crate::formatter::with_call_claims;
+
+    fn assert_signature_frame(source: &str, expected: ParameterFrame) {
+        with_call_claims(source, |f, call| {
+            let list = f
+                .source_call(call, &ExpressionContext::at(ExpressionPosition::Nested))
+                .unwrap();
+            let CallArgumentFrame::Fixed {
+                role: CallFrameRole::TestCallback(callback),
+                ..
+            } = list.frame
+            else {
+                panic!("expected a test callback");
+            };
+            assert!(callback.parameter_frame == expected);
+        });
+    }
+
+    #[test]
+    fn test_callback_parameter_comments() {
+        assert_signature_frame(
+            "test('name', (first, // note\nsecond) => {});",
+            ParameterFrame::Ordinary,
+        );
+
+        assert_signature_frame(
+            "test('name', function (first, /* note */ second) {});",
+            ParameterFrame::Fixed,
+        );
+    }
 }

@@ -3020,32 +3020,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use swc_next_ecma_ast::{CallExpression, ExprData, GetSpan, Span};
+    use swc_next_ecma_ast::{ExprData, GetSpan, Span};
 
     use super::{CallArgumentFrame, CallFrameRole, FollowingItem, SelectedArgument};
     use crate::document::Writer;
     use crate::formatter::diagnostics::LineConstraint;
     use crate::formatter::expressions::{ExpressionContext, ExpressionPosition, StringStatement};
     use crate::formatter::suppression::ContentMode;
-    use crate::formatter::{Formatter, with_first_expression};
-
-    fn with_call_claims(source: &str, check: impl Fn(&mut Formatter<'_, '_>, CallExpression)) {
-        with_first_expression(source, |base, expression| {
-            let ast = base.ast;
-            let expression = match ast.expr_data(expression) {
-                ExprData::ChainExpression(chain) => chain.expression(ast),
-                _ => expression,
-            };
-            let ExprData::CallExpression(call) = ast.expr_data(expression) else {
-                panic!("expected a call")
-            };
-            for count in 0..=ast.comments().len() {
-                let mut formatter = Formatter::new(ast, base.options, base.allocator);
-                formatter.comments.claim(&ast.comments()[..count]).unwrap();
-                check(&mut formatter, call);
-            }
-        });
-    }
+    use crate::formatter::{with_call_claims, with_first_expression};
 
     #[test]
     fn covered_terminal_comments() {
