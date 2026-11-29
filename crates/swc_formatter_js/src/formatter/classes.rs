@@ -116,11 +116,20 @@ enum ClassCaller {
 struct SourceClassHeritage<'ast> {
     caller: ClassCaller,
     separate_superclass: bool,
-    superclass_tail_opening: Option<LineConstraint>,
+    comments: SuperclassComments,
     expression: Expr,
     mode: ContentMode,
     prefix: HeritagePrefix<'ast>,
     arguments: Option<ExpressionTypeArguments<'ast>>,
+}
+
+/// Where the superclass prints its source comments after removing transparent pairs.
+#[derive(Clone, Copy)]
+enum SuperclassComments {
+    None,
+    Operand,
+    EnclosedTail(LineConstraint),
+    BeforeBody,
 }
 
 struct SourceClassImplements<'ast> {
@@ -494,8 +503,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )?;
             }
             let write_heritage = |writer: &mut Writer<'ast>| {
+                let mut body_tail = None;
                 if let Some(heritage) = heritage {
-                    self.format_class_heritage(
+                    body_tail = self.format_class_heritage(
                         heritage,
                         if layout.grouped() {
                             HeritageLayout::Single
@@ -508,13 +518,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if let Some(implements) = implements {
                     self.format_class_implements(implements, layout, writer)?;
                 }
-                Ok(())
+                Ok::<_, FormatError>(body_tail)
             };
-            if layout.grouped() {
-                writer.indent(write_heritage)?;
+            let body_tail = if layout.grouped() {
+                writer.indent(write_heritage)?
             } else {
-                write_heritage(writer)?;
-            }
+                write_heritage(writer)?
+            };
+            self.format_operand_tail_on_source_lines(body_tail, None, writer)?;
             self.format_comment_boundary(&body_boundary.pending(&self.comments), writer)?;
             body_gap.write(writer, FlatSeparator::Space, |writer| {
                 if layout.grouped() && body_boundary.is_empty() && !body.body(self.ast).is_empty() {
@@ -667,42 +678,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 None
             };
-            let expression_comments = self.comments.in_range(expression.span(ast));
-            let superclass_tail_opening = if mode == ContentMode::Formatted
-                && let Some(first) = expression_comments.first()
-                && matches!(
-                    ast.expr_data(expression),
-                    ExprData::ParenthesizedExpression(_)
-                )
-                && expression_comments.last().is_some_and(|comment| {
-                    let own_line = self.source_position_starts_line(comment.span.start);
-                    let line_comment = comment.kind == CommentKind::Line;
-                    // The body cannot receive this packet. With a following
-                    // suffix, fence only a line the suffix would absorb or move.
-                    (first_implements.is_none()
-                        && arguments.is_none()
-                        && (line_comment || own_line))
-                        || line_comment && own_line && arguments.is_some()
-                }) {
-                // A comment originally inline after the pair's opening keeps
-                // its relationship to the following operand, including ignore.
-                let opening =
-                    self.source(Span::new(expression.span(ast).start + 1, first.span.start));
-                Some(
-                    if opening
-                        .chars()
-                        .all(|ch| ch == '(' || is_source_horizontal_whitespace(ch))
-                    {
-                        LineConstraint::SameLine
-                    } else {
-                        LineConstraint::NewLine(1)
-                    },
-                )
-            } else {
-                None
-            };
+            let comments = self.superclass_comments(
+                expression,
+                mode,
+                arguments.is_some(),
+                first_implements.is_none(),
+            );
             grouped |= prepared.prefix.has_comments
-                || !expression_comments.is_empty()
+                || matches!(
+                    comments,
+                    SuperclassComments::Operand | SuperclassComments::EnclosedTail(_)
+                )
                 || matches!(caller, ClassCaller::Ordinary)
                     && arguments.is_none()
                     && self.heritage_expression_is_member(expression);
@@ -715,7 +701,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 caller,
                 separate_superclass: mode == ContentMode::Formatted
                     && prefix.source_ends_at(extends.end),
-                superclass_tail_opening,
+                comments,
                 expression,
                 mode,
                 prefix,
@@ -939,12 +925,69 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok((keyword_end, prefix))
     }
 
+    fn superclass_comments(
+        &self,
+        expression: Expr,
+        mode: ContentMode,
+        has_arguments: bool,
+        last_clause: bool,
+    ) -> SuperclassComments {
+        let span = expression.span(self.ast);
+        let comments = self.source_comments_in_range(span);
+        let Some((first, rest)) = comments.split_first() else {
+            return SuperclassComments::None;
+        };
+        if mode == ContentMode::Verbatim
+            || !matches!(
+                self.ast.expr_data(expression),
+                ExprData::ParenthesizedExpression(_)
+            )
+        {
+            return SuperclassComments::Operand;
+        }
+        let last = rest.last().unwrap_or(first);
+        let own_line = self.source_position_starts_line(last.span.start);
+        let line_comment = last.kind == CommentKind::Line;
+        if last_clause && !has_arguments && (line_comment || own_line)
+            || line_comment && own_line && has_arguments
+        {
+            let opening = self.source(Span::new(span.start + 1, first.span.start));
+            let constraint = if opening
+                .chars()
+                .all(|ch| ch == '(' || is_source_horizontal_whitespace(ch))
+            {
+                LineConstraint::SameLine
+            } else {
+                LineConstraint::NewLine(1)
+            };
+            return SuperclassComments::EnclosedTail(constraint);
+        }
+        if last_clause && !has_arguments {
+            let content =
+                self.expression_content_for_position(expression, ExpressionPosition::Superclass);
+            if content.expression.span(self.ast).end <= first.span.start
+                && !self.expression_is_parenthesized(
+                    content.data,
+                    ExpressionContext::at(ExpressionPosition::Superclass),
+                )
+                && comments.iter().all(|&comment| {
+                    comment.kind == CommentKind::Block
+                        && self.comment_semantics(comment).is_ordinary()
+                        && !self.comment_is_jsdoc_binding(comment)
+                })
+            {
+                return SuperclassComments::BeforeBody;
+            }
+        }
+        SuperclassComments::Operand
+    }
+
     fn format_class_heritage(
         &mut self,
         heritage: SourceClassHeritage<'ast>,
         layout: HeritageLayout,
         writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
+    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         self.format_heritage_clause(
             heritage.prefix,
             "extends",
@@ -967,7 +1010,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 // This frame keeps a released tail on its superclass line and
                 // before the type arguments or class body.
-                let recorded = if let Some(opening) = heritage.superclass_tail_opening {
+                let recorded = if let SuperclassComments::EnclosedTail(opening) = heritage.comments
+                {
                     let (superclass, tail) =
                         writer.record_with_value(|writer| format_superclass(formatter, writer))?;
                     if tail.is_some() {
@@ -982,7 +1026,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         if let Some(arguments) = heritage.arguments {
                             formatter.format_expression_type_arguments(arguments, None, writer)?;
                         }
-                        return Ok(());
+                        return Ok(None);
                     }
                     Some((superclass, tail))
                 } else {
@@ -1017,10 +1061,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     write_superclass(formatter, writer)?
                 };
                 if let Some(arguments) = heritage.arguments {
-                    formatter.format_expression_type_arguments(arguments, tail, writer)
+                    formatter.format_expression_type_arguments(arguments, tail, writer)?;
+                } else if matches!(heritage.comments, SuperclassComments::BeforeBody) {
+                    return Ok(tail);
                 } else {
-                    formatter.format_operand_tail_on_source_lines(tail, None, writer)
+                    formatter.format_operand_tail_on_source_lines(tail, None, writer)?;
                 }
+                Ok(None)
             },
         )
     }

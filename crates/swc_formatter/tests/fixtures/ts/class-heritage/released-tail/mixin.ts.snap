@@ -1,0 +1,32 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+class CachedRepositoryWithMetrics extends (createRepositoryWithMetrics(BaseRepository) /* shared backend */) {}
+---------- Options ----------
+{"lineWidth":24,"semicolons":"always"}
+---------- Output ----------
+class CachedRepositoryWithMetrics extends createRepositoryWithMetrics(
+	BaseRepository,
+) /* shared backend */ {}
+
+---------- Options ----------
+{"lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+class CachedRepositoryWithMetrics extends createRepositoryWithMetrics(
+	BaseRepository,
+) /* shared backend */ {}
+
+---------- Options ----------
+{"lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+class CachedRepositoryWithMetrics extends createRepositoryWithMetrics(
+	BaseRepository,
+) /* shared backend */ {}
+
+---------- Options ----------
+{"lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+class CachedRepositoryWithMetrics extends createRepositoryWithMetrics(
+	BaseRepository,
+) /* shared backend */ {}

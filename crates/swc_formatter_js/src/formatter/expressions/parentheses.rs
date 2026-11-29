@@ -763,7 +763,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    pub(super) fn expression_content_for_position(
+    pub(in crate::formatter) fn expression_content_for_position(
         &self,
         expression: Expr,
         position: ExpressionPosition,

@@ -1,0 +1,6 @@
+[
+  { "lineWidth": 24, "semicolons": "always" },
+  { "lineWidth": 24, "semicolons": "as-needed" },
+  { "lineWidth": 80, "semicolons": "always" },
+  { "lineWidth": 80, "semicolons": "as-needed" }
+]

@@ -55,3 +55,20 @@ fn class_body_ownership() {
     let source = "class Service\n// prettier-ignore\n{ field   = 1; }";
     assert_output_after_claims(source, "field   = 1;");
 }
+
+#[test]
+fn superclass_comment_ownership() {
+    with_class(
+        "class Derived extends ((makeBase() /* tail */)) {}",
+        |f, class| {
+            let PreparedClassHead::Source(head) = f.prepare_class(class, None).unwrap().head else {
+                panic!("expected a class header")
+            };
+            assert!(matches!(
+                head.heritage.unwrap().comments,
+                SuperclassComments::BeforeBody
+            ));
+            assert!(!head.layout.grouped());
+        },
+    );
+}
