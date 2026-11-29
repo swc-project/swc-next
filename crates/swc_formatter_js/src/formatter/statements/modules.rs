@@ -194,7 +194,7 @@ struct ModuleAttributes<'ast> {
     keyword: Span,
     list: ModuleList<'ast>,
     mode: ContentMode,
-    source_comments: Option<Span>,
+    source_head: Option<(u32, &'ast [Comment])>,
 }
 
 /// The list claims this source-leading prefix together with its own trailing suffix.
@@ -1013,7 +1013,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         ))
         .then(|| self.module_operator(Span::new(preceding_end, source_span.start), "from"))
         .transpose()?;
-        let after = self.comments.in_range(Span::new(
+        let after = self.source_comments_in_range(Span::new(
             from.map_or(preceding_end, |token| token.end),
             source_span.start,
         ));
@@ -1185,11 +1185,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source_span.end,
             first.map_or(end, |node| node.span(ast).start),
         );
+        let comments = self.source_comments_in_range(header);
         let attribute_keyword = self
-            .find_source_token(header, "with")
+            .find_token(header, comments, "with")
             .map(|start| Span::new(start, start + 4))
             .or_else(|| {
-                self.find_source_token(header, "assert")
+                self.find_token(header, comments, "assert")
                     .map(|start| Span::new(start, start + 6))
             });
         let mut attribute_list = attribute_keyword
@@ -1254,7 +1255,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     list.span.end - 1
                 };
                 let header = Span::new(source_span.end, head_end);
-                let comments = self.comments.in_range(header);
+                let comments = self.source_comments_in_range(header);
                 let mut following_mode = ContentMode::Formatted;
                 if first.is_none() {
                     if self.content_mode(comments) == ContentMode::Verbatim {
@@ -1269,7 +1270,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }
                     }
                 }
-                let source_comments = (!self.diagnostic_range_is_sensitive(header)
+                let source_head = (!self.diagnostic_range_is_sensitive(header)
                     && comments.iter().all(|comment| {
                         comment.span.end <= keyword.start
                             || comment.kind == CommentKind::Block
@@ -1279,12 +1280,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         || comments
                             .iter()
                             .all(|&comment| self.comment_semantics(comment).is_ordinary())))
-                .then_some(header);
+                .then_some((header.end, comments));
                 ModuleAttributes {
                     keyword,
                     list,
                     mode: following_mode,
-                    source_comments,
+                    source_head,
                 }
             });
         Ok(ModuleSource {
@@ -1477,17 +1478,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 keyword,
                 list,
                 mode,
-                source_comments,
+                source_head,
             } = attributes_source;
-            if let Some(header) = source_comments {
-                let comments = self.comments.between(header)?;
-                self.comments.claim(comments)?;
+            if let Some((head_end, comments)) = source_head {
+                let comments = self.comments.claim_pending(comments)?;
                 writer.space();
-                self.format_comment_run(
-                    comments,
-                    CommentRunLayout::FlatLeading(header.end),
-                    writer,
-                )?;
+                self.format_comment_run(comments, CommentRunLayout::FlatLeading(head_end), writer)?;
                 writer.text(self.source(keyword));
                 writer.space();
             } else {
@@ -1496,7 +1492,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_module_gap(keyword.end, list.span.start, true, writer)?;
             }
             end = list.span.end;
-            if attributes.is_empty() && source_comments.is_some() {
+            if attributes.is_empty() && source_head.is_some() {
                 writer.text("{}");
             } else {
                 self.format_module_list(
@@ -2452,7 +2448,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_statement_claims;
+    use crate::formatter::{assert_output_after_claims, with_statement_claims};
     use swc_next_ecma_ast::StmtData;
 
     fn with_import_claims(source: &str, check: impl Fn(&Formatter<'_, '_>, ImportDeclaration)) {
@@ -2506,5 +2502,26 @@ mod tests {
             let keyword = prepared.attributes.unwrap().keyword;
             assert_eq!(keyword.start, source.rfind("with").unwrap() as u32);
         });
+    }
+
+    #[test]
+    fn module_source_comment_owners() {
+        assert_output_after_claims("import /* prettier-ignore */ 'pkg';", "'pkg'");
+        assert_output_after_claims("export { name } from /* prettier-ignore */ 'pkg';", "'pkg'");
+    }
+
+    #[test]
+    fn module_attribute_comment_owners() {
+        let source = "import 'pkg' with /* prettier-ignore */ { type: 'json' };";
+        assert_output_after_claims(source, "import 'pkg'");
+
+        let source = "import 'pkg' with /* disabled */ { type: 'json' };";
+        assert_output_after_claims(source, "import \"pkg\"");
+
+        let source = "import 'pkg' with\n// prettier-ignore\n{ type:  'json' };";
+        assert_output_after_claims(source, "type:  'json'");
+
+        let source = "import 'pkg' with\n// disabled\n{ type:  'json' };";
+        assert_output_after_claims(source, "type: \"json\"");
     }
 }
