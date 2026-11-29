@@ -355,8 +355,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let left_end = left.span(ast).end;
         let right_start = right.span(ast).start;
         let gap = Span::new(left_end, right_start);
-        let comments = self.comments.in_range(gap);
-        let Some(operator) = self.find_token(gap, comments, "=") else {
+        let Some(equals) = self.initializer_gap(gap) else {
             return Err(self.unsupported("variable initializer boundary", declarator));
         };
         let content = self.expression_content(right);
@@ -370,11 +369,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_operator_tail_destination(operator_tail_destination)
             .with_decorated_function_call(decorated_function);
         let rhs = self.assignment_rhs(right, &content);
-        let (left_mode, source) = self.declarator_initializer_source(comments, operator);
+        let (left_mode, source) =
+            self.declarator_initializer_source(equals.comments, equals.operator.start);
         let boundary = self.prepare_initializer_boundary(
             left.span(ast),
             &rhs,
-            Span::new(operator, operator + 1),
+            equals.operator,
             source,
             initializer_context,
         )?;

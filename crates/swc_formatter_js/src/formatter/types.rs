@@ -5102,10 +5102,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .map(VariableDeclaratorOutput::formatted);
         };
         let gap = Span::new(left_end, right.span(ast).start);
-        let comments = self.comments.in_range(gap);
-        let Some(operator) = self.find_token(gap, comments, "=") else {
+        let Some(equals) = self.initializer_gap(gap) else {
             return Err(self.unsupported("typed variable initializer boundary", declarator));
         };
+        let comments = equals.comments;
+        let operator = equals.operator.start;
         let split = comments.partition_point(|comment| comment.span.end <= operator);
         let (before, after) = comments.split_at(split);
         let mut left_mode = ContentMode::Formatted;
