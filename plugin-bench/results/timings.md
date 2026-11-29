@@ -4,34 +4,34 @@
 
 Timing cells show `mean; p50 [p10–p90]` in **milliseconds per corpus**. The per-file column divides the corpus mean by the number of files. Warm plugin and Warm plugin routine use the instrumented build. End-to-end uses the uninstrumented build.
 
-Warm plugin measures walking and editing ESTree in JS, or scanning the AST projection and building an edit buffer in Native/Wasm. Warm plugin routine also includes input preparation, transfers across the plugin boundary, and updates to the host AST. Native/Wasm include cache lookups, and Wasm still creates a fresh instance on each pass. Warm timings exclude the first Native library load and Wasm compilation.
+Warm plugin measures walking and editing ESTree in JS, traversing and mutating the host `Ast` in place in Native, or traversing and editing the full `ffi2` AST in Wasm. Warm plugin routine also includes input preparation, transfers across the plugin boundary, and host AST validation/application where applicable. Native/Wasm include cache lookups, and Wasm instantiates a fresh pooled instance on each pass. Warm timings exclude the first Native library load and Wasm compilation.
 
 | Workload | Path | Files / edits | Warm plugin | Warm plugin routine | End-to-end | End-to-end μs/file | End-to-end vs. Native (Δms / ratio) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Styled-components (React Boilerplate) | No plugin | 87 / 0 | — | — | 0.325; 0.314 [0.293–0.369] | 3.732 | -0.179 / 0.65× |
-| Styled-components (React Boilerplate) | JS | 87 / 29 | 0.158; 0.155 [0.146–0.169] | 0.914; 0.901 [0.802–1.039] | 1.465; 1.458 [1.335–1.601] | 16.839 | +0.962 / 2.91× |
-| Styled-components (React Boilerplate) | Native | 87 / 29 | 0.015; 0.015 [0.014–0.016] | 0.121; 0.121 [0.113–0.127] | 0.503; 0.496 [0.461–0.553] | 5.785 | +0.000 / 1.00× |
-| Styled-components (React Boilerplate) | Wasm | 87 / 29 | 0.133; 0.132 [0.128–0.139] | 1.665; 1.664 [1.587–1.753] | 2.103; 2.090 [1.966–2.253] | 24.177 | +1.600 / 4.18× |
-| Styled-components (controlled) | No plugin | 8 / 0 | — | — | 0.212; 0.206 [0.200–0.223] | 26.445 | -0.154 / 0.58× |
-| Styled-components (controlled) | JS | 8 / 140 | 0.181; 0.178 [0.171–0.187] | 0.725; 0.690 [0.612–0.870] | 0.989; 0.973 [0.869–1.116] | 123.610 | +0.623 / 2.70× |
-| Styled-components (controlled) | Native | 8 / 140 | 0.013; 0.013 [0.012–0.014] | 0.138; 0.136 [0.129–0.148] | 0.366; 0.363 [0.348–0.387] | 45.714 | +0.000 / 1.00× |
-| Styled-components (controlled) | Wasm | 8 / 140 | 0.160; 0.160 [0.153–0.166] | 0.518; 0.518 [0.489–0.553] | 0.753; 0.748 [0.715–0.799] | 94.115 | +0.387 / 2.06× |
-| React JSX attribute removal | No plugin | 95 / 0 | — | — | 0.551; 0.540 [0.508–0.603] | 5.800 | -0.304 / 0.64× |
-| React JSX attribute removal | JS | 95 / 279 | 0.295; 0.294 [0.281–0.308] | 1.516; 1.473 [1.336–1.727] | 2.300; 2.300 [2.082–2.473] | 24.208 | +1.445 / 2.69× |
-| React JSX attribute removal | Native | 95 / 279 | 0.014; 0.014 [0.013–0.015] | 0.248; 0.247 [0.230–0.268] | 0.855; 0.849 [0.798–0.902] | 9.002 | +0.000 / 1.00× |
-| React JSX attribute removal | Wasm | 95 / 279 | 0.070; 0.070 [0.067–0.075] | 1.954; 1.947 [1.855–2.030] | 2.611; 2.577 [2.440–2.774] | 27.482 | +1.756 / 3.05× |
-| `import.meta.env` replacement | No plugin | 8 / 0 | — | — | 0.208; 0.206 [0.199–0.217] | 25.953 | -0.135 / 0.61× |
-| `import.meta.env` replacement | JS | 8 / 416 | 0.234; 0.235 [0.227–0.241] | 0.726; 0.692 [0.630–0.862] | 0.982; 0.979 [0.870–1.073] | 122.786 | +0.640 / 2.87× |
-| `import.meta.env` replacement | Native | 8 / 416 | 0.015; 0.015 [0.014–0.016] | 0.130; 0.128 [0.121–0.144] | 0.343; 0.340 [0.327–0.365] | 42.846 | +0.000 / 1.00× |
-| `import.meta.env` replacement | Wasm | 8 / 416 | 0.058; 0.058 [0.055–0.062] | 0.412; 0.415 [0.386–0.436] | 0.631; 0.629 [0.595–0.662] | 78.900 | +0.288 / 1.84× |
-| Three-plugin chain | No plugin | 8 / 0 | — | — | 0.207; 0.205 [0.200–0.217] | 25.934 | -0.404 / 0.34× |
-| Three-plugin chain | JS | 8 / 835 | 0.279; 0.277 [0.267–0.289] | 0.772; 0.760 [0.670–0.880] | 1.056; 1.053 [0.950–1.181] | 132.054 | +0.445 / 1.73× |
-| Three-plugin chain | Native | 8 / 834 | 0.033; 0.033 [0.032–0.035] | 0.388; 0.387 [0.374–0.404] | 0.611; 0.608 [0.591–0.638] | 76.403 | +0.000 / 1.00× |
-| Three-plugin chain | Wasm | 8 / 834 | 0.238; 0.238 [0.231–0.245] | 1.238; 1.240 [1.186–1.288] | 1.486; 1.476 [1.412–1.556] | 185.745 | +0.875 / 2.43× |
-| Empty plugin | No plugin | 8 / 0 | — | — | 0.206; 0.204 [0.199–0.216] | 25.751 | -0.110 / 0.65× |
-| Empty plugin | JS | 8 / 0 | 0.145; 0.145 [0.140–0.150] | 0.646; 0.628 [0.547–0.766] | 0.880; 0.878 [0.777–1.000] | 109.986 | +0.564 / 2.78× |
-| Empty plugin | Native | 8 / 0 | 0.000; 0.000 [0.000–0.000] | 0.100; 0.098 [0.095–0.104] | 0.316; 0.313 [0.302–0.328] | 39.548 | +0.000 / 1.00× |
-| Empty plugin | Wasm | 8 / 0 | 0.005; 0.005 [0.004–0.006] | 0.341; 0.341 [0.320–0.363] | 0.560; 0.556 [0.528–0.586] | 69.947 | +0.243 / 1.77× |
+| Styled-components (React Boilerplate) | No plugin | 87 / 0 | — | — | 0.325; 0.315 [0.288–0.377] | 3.738 | -0.079 / 0.80× |
+| Styled-components (React Boilerplate) | JS | 87 / 29 | 0.160; 0.156 [0.145–0.174] | 0.911; 0.904 [0.792–1.017] | 1.484; 1.454 [1.317–1.683] | 17.057 | +1.079 / 3.67× |
+| Styled-components (React Boilerplate) | Native | 87 / 29 | 0.009; 0.008 [0.008–0.009] | 0.021; 0.021 [0.020–0.022] | 0.405; 0.396 [0.361–0.447] | 4.651 | +0.000 / 1.00× |
+| Styled-components (React Boilerplate) | Wasm | 87 / 29 | 0.028; 0.028 [0.026–0.030] | 0.954; 0.928 [0.861–1.064] | 1.402; 1.353 [1.271–1.562] | 16.115 | +0.997 / 3.47× |
+| Styled-components (controlled) | No plugin | 8 / 0 | — | — | 0.211; 0.208 [0.201–0.224] | 26.419 | -0.037 / 0.85× |
+| Styled-components (controlled) | JS | 8 / 140 | 0.179; 0.176 [0.170–0.185] | 0.729; 0.721 [0.616–0.851] | 0.998; 0.987 [0.870–1.137] | 124.695 | +0.749 / 4.02× |
+| Styled-components (controlled) | Native | 8 / 140 | 0.014; 0.012 [0.011–0.016] | 0.015; 0.014 [0.013–0.018] | 0.248; 0.242 [0.232–0.274] | 31.049 | +0.000 / 1.00× |
+| Styled-components (controlled) | Wasm | 8 / 140 | 0.079; 0.077 [0.074–0.085] | 0.446; 0.435 [0.413–0.476] | 0.689; 0.667 [0.634–0.771] | 86.075 | +0.440 / 2.77× |
+| React JSX attribute removal | No plugin | 95 / 0 | — | — | 0.555; 0.541 [0.500–0.616] | 5.842 | -0.107 / 0.84× |
+| React JSX attribute removal | JS | 95 / 279 | 0.297; 0.292 [0.280–0.317] | 1.524; 1.524 [1.344–1.738] | 2.309; 2.287 [2.080–2.560] | 24.302 | +1.646 / 3.49× |
+| React JSX attribute removal | Native | 95 / 279 | 0.034; 0.033 [0.032–0.036] | 0.047; 0.047 [0.046–0.050] | 0.662; 0.648 [0.600–0.723] | 6.971 | +0.000 / 1.00× |
+| React JSX attribute removal | Wasm | 95 / 279 | 0.240; 0.238 [0.232–0.247] | 1.444; 1.435 [1.352–1.556] | 2.144; 2.085 [1.963–2.367] | 22.570 | +1.482 / 3.24× |
+| `import.meta.env` replacement | No plugin | 8 / 0 | — | — | 0.211; 0.207 [0.202–0.222] | 26.339 | -0.025 / 0.89× |
+| `import.meta.env` replacement | JS | 8 / 416 | 0.237; 0.234 [0.227–0.244] | 0.740; 0.723 [0.642–0.865] | 0.995; 0.981 [0.873–1.133] | 124.364 | +0.759 / 4.21× |
+| `import.meta.env` replacement | Native | 8 / 416 | 0.018; 0.018 [0.017–0.018] | 0.019; 0.019 [0.018–0.020] | 0.236; 0.230 [0.222–0.251] | 29.525 | +0.000 / 1.00× |
+| `import.meta.env` replacement | Wasm | 8 / 416 | 0.185; 0.184 [0.179–0.194] | 0.533; 0.527 [0.500–0.570] | 0.752; 0.739 [0.711–0.794] | 94.005 | +0.516 / 3.18× |
+| Three-plugin chain | No plugin | 8 / 0 | — | — | 0.210; 0.207 [0.202–0.217] | 26.280 | -0.064 / 0.77× |
+| Three-plugin chain | JS | 8 / 835 | 0.283; 0.279 [0.269–0.296] | 0.779; 0.782 [0.678–0.889] | 1.068; 1.058 [0.951–1.202] | 133.553 | +0.794 / 3.89× |
+| Three-plugin chain | Native | 8 / 834 | 0.049; 0.048 [0.046–0.051] | 0.052; 0.052 [0.049–0.055] | 0.274; 0.270 [0.261–0.291] | 34.294 | +0.000 / 1.00× |
+| Three-plugin chain | Wasm | 8 / 834 | 0.438; 0.435 [0.423–0.455] | 1.464; 1.449 [1.401–1.535] | 1.695; 1.682 [1.617–1.786] | 211.831 | +1.420 / 6.18× |
+| Empty plugin | No plugin | 8 / 0 | — | — | 0.208; 0.203 [0.199–0.213] | 26.015 | -0.008 / 0.96× |
+| Empty plugin | JS | 8 / 0 | 0.144; 0.143 [0.137–0.151] | 0.643; 0.624 [0.550–0.755] | 0.903; 0.891 [0.776–0.997] | 112.819 | +0.686 / 4.18× |
+| Empty plugin | Native | 8 / 0 | 0.000; 0.000 [0.000–0.000] | 0.002; 0.002 [0.001–0.002] | 0.216; 0.212 [0.207–0.231] | 27.011 | +0.000 / 1.00× |
+| Empty plugin | Wasm | 8 / 0 | 0.000; 0.000 [0.000–0.000] | 0.125; 0.123 [0.108–0.140] | 0.345; 0.340 [0.321–0.363] | 43.081 | +0.129 / 1.59× |
 
 ## Warm: Plugin Timings vs. Native
 
@@ -39,15 +39,15 @@ Each cell compares arithmetic means with Native as `Δms per corpus / ratio`.
 
 | Workload | JS Warm plugin | Wasm Warm plugin | JS Warm plugin routine | Wasm Warm plugin routine |
 | --- | ---: | ---: | ---: | ---: |
-| Styled-components (React Boilerplate) | +0.143 / 10.75× | +0.118 / 9.07× | +0.794 / 7.57× | +1.545 / 13.78× |
-| Styled-components (controlled) | +0.168 / 14.15× | +0.147 / 12.51× | +0.587 / 5.25× | +0.380 / 3.75× |
-| React JSX attribute removal | +0.281 / 21.55× | +0.057 / 5.14× | +1.268 / 6.11× | +1.706 / 7.88× |
-| `import.meta.env` replacement | +0.220 / 15.92× | +0.044 / 3.96× | +0.596 / 5.57× | +0.281 / 3.16× |
-| Three-plugin chain | +0.245 / 8.37× | +0.204 / 7.14× | +0.384 / 1.99× | +0.850 / 3.19× |
-| Empty plugin | — | — | +0.547 / 6.49× | +0.241 / 3.42× |
+| Styled-components (React Boilerplate) | +0.151 / 18.62× | +0.019 / 3.26× | +0.890 / 43.38× | +0.933 / 45.43× |
+| Styled-components (controlled) | +0.165 / 13.04× | +0.065 / 5.73× | +0.714 / 47.98× | +0.431 / 29.35× |
+| React JSX attribute removal | +0.263 / 8.81× | +0.206 / 7.11× | +1.477 / 32.12× | +1.396 / 30.42× |
+| `import.meta.env` replacement | +0.219 / 13.27× | +0.168 / 10.38× | +0.720 / 38.15× | +0.514 / 27.51× |
+| Three-plugin chain | +0.234 / 5.82× | +0.390 / 9.01× | +0.726 / 14.88× | +1.411 / 27.97× |
+| Empty plugin | — | — | +0.641 / 405.15× | +0.123 / 78.67× |
 
 The Native empty plugin's Warm plugin timing is near the measurement floor, so the table omits comparisons for that metric. Empty plugins do different amounts of work: JS still traverses ESTree, while Native/Wasm do not scan the projection. Raw timings remain in the JSON results.
-Median measurement floor in instrumented processes: about 41 ns between consecutive JS clock reads; about 19 / 583 ns per file for the Native/Wasm empty Warm plugin timings, including minimal ABI and view operations. These values are not subtracted from other results.
+Median measurement floor in instrumented processes: about 41 ns between consecutive JS clock reads; about 19 / 24 ns per file for the Native/Wasm empty Warm plugin timings, including minimal ABI and view operations. These values are not subtracted from other results.
 
 ## Cold Timings
 
@@ -55,29 +55,29 @@ Cold end-to-end measures the first full corpus pass in a fresh Node process, inc
 
 | Workload | Path | Cold end-to-end (corpus) | First call | Binding import | Total child-process time |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Styled-components (React Boilerplate) | No plugin | 1.259; 1.259 [1.219–1.298] | 0.383; 0.379 [0.367–0.402] | 5.568; 5.564 [5.305–5.742] | 64.443; 64.120 [62.731–66.496] |
-| Styled-components (React Boilerplate) | JS | 8.345; 8.352 [8.243–8.490] | 1.690; 1.671 [1.642–1.759] | 5.501; 5.480 [5.322–5.684] | 73.769; 73.540 [71.965–75.057] |
-| Styled-components (React Boilerplate) | Native | 1.923; 1.892 [1.812–2.010] | 0.800; 0.779 [0.720–0.872] | 5.537; 5.500 [5.393–5.641] | 65.092; 64.762 [63.704–66.233] |
-| Styled-components (React Boilerplate) | Wasm | 18.456; 18.467 [18.029–18.856] | 15.790; 15.848 [15.423–16.092] | 5.459; 5.490 [5.264–5.657] | 81.722; 81.059 [80.475–83.385] |
-| Styled-components (controlled) | No plugin | 0.819; 0.818 [0.804–0.847] | 0.393; 0.391 [0.376–0.412] | 5.528; 5.528 [5.368–5.637] | 63.602; 63.327 [62.206–65.341] |
-| Styled-components (controlled) | JS | 7.452; 7.413 [7.271–7.642] | 1.989; 1.991 [1.936–2.042] | 5.529; 5.470 [5.319–5.777] | 70.631; 70.520 [69.676–71.960] |
-| Styled-components (controlled) | Native | 1.458; 1.460 [1.400–1.521] | 0.805; 0.806 [0.746–0.850] | 5.564; 5.566 [5.369–5.734] | 64.261; 64.009 [63.072–65.437] |
-| Styled-components (controlled) | Wasm | 16.847; 16.818 [16.438–17.185] | 15.814; 15.765 [15.443–16.169] | 5.509; 5.509 [5.317–5.761] | 80.009; 79.402 [78.374–82.524] |
-| React JSX attribute removal | No plugin | 1.563; 1.554 [1.498–1.607] | 0.388; 0.384 [0.364–0.415] | 5.452; 5.406 [5.340–5.633] | 71.007; 64.080 [63.171–66.800] |
-| React JSX attribute removal | JS | 11.197; 11.200 [10.952–11.486] | 1.681; 1.675 [1.625–1.739] | 5.532; 5.523 [5.328–5.743] | 75.822; 75.504 [73.747–78.076] |
-| React JSX attribute removal | Native | 2.355; 2.363 [2.260–2.438] | 0.798; 0.798 [0.749–0.850] | 5.572; 5.587 [5.365–5.765] | 65.797; 65.472 [64.438–67.744] |
-| React JSX attribute removal | Wasm | 15.045; 15.036 [14.732–15.363] | 11.886; 11.903 [11.608–12.160] | 5.519; 5.521 [5.343–5.672] | 77.743; 77.633 [76.696–79.012] |
-| `import.meta.env` replacement | No plugin | 0.816; 0.814 [0.788–0.846] | 0.391; 0.388 [0.376–0.405] | 5.464; 5.465 [5.231–5.665] | 63.695; 63.304 [62.189–65.134] |
-| `import.meta.env` replacement | JS | 7.644; 7.617 [7.428–7.913] | 1.961; 1.948 [1.883–2.037] | 5.504; 5.470 [5.289–5.685] | 70.773; 70.486 [69.092–72.307] |
-| `import.meta.env` replacement | Native | 1.418; 1.398 [1.322–1.461] | 0.804; 0.778 [0.737–0.833] | 5.611; 5.571 [5.411–5.764] | 64.546; 64.365 [63.382–65.817] |
-| `import.meta.env` replacement | Wasm | 14.071; 13.636 [13.322–14.123] | 13.157; 12.762 [12.414–13.142] | 5.604; 5.470 [5.308–5.638] | 77.518; 76.803 [75.266–79.018] |
-| Three-plugin chain | No plugin | 0.813; 0.815 [0.792–0.838] | 0.387; 0.384 [0.374–0.404] | 5.546; 5.530 [5.355–5.725] | 63.844; 63.419 [62.859–64.688] |
-| Three-plugin chain | JS | 8.494; 8.480 [8.285–8.720] | 2.209; 2.209 [2.132–2.282] | 5.514; 5.524 [5.317–5.677] | 71.374; 71.125 [69.850–73.260] |
-| Three-plugin chain | Native | 2.321; 2.309 [2.235–2.421] | 1.339; 1.338 [1.265–1.431] | 5.631; 5.496 [5.314–5.852] | 65.838; 65.298 [64.007–67.033] |
-| Three-plugin chain | Wasm | 38.816; 38.765 [38.301–39.119] | 37.054; 36.994 [36.562–37.360] | 5.497; 5.496 [5.343–5.715] | 102.192; 101.897 [100.578–103.840] |
-| Empty plugin | No plugin | 0.836; 0.810 [0.774–0.892] | 0.398; 0.389 [0.374–0.415] | 5.701; 5.497 [5.275–5.800] | 65.116; 63.613 [62.129–66.855] |
-| Empty plugin | JS | 6.640; 6.579 [6.378–6.896] | 1.737; 1.727 [1.668–1.793] | 5.467; 5.458 [5.292–5.596] | 69.453; 69.318 [68.190–71.307] |
-| Empty plugin | Native | 1.408; 1.387 [1.358–1.448] | 0.800; 0.788 [0.750–0.822] | 5.573; 5.542 [5.396–5.692] | 64.729; 64.118 [63.016–67.937] |
-| Empty plugin | Wasm | 11.961; 11.974 [11.578–12.316] | 11.111; 11.136 [10.725–11.505] | 5.491; 5.518 [5.265–5.654] | 75.030; 74.844 [73.748–76.692] |
+| Styled-components (React Boilerplate) | No plugin | 1.248; 1.237 [1.205–1.319] | 0.379; 0.376 [0.365–0.397] | 5.527; 5.453 [5.269–5.783] | 63.575; 62.904 [61.359–65.796] |
+| Styled-components (React Boilerplate) | JS | 8.325; 8.247 [8.096–8.738] | 1.672; 1.670 [1.625–1.718] | 5.469; 5.441 [5.255–5.775] | 71.894; 71.796 [69.643–74.260] |
+| Styled-components (React Boilerplate) | Native | 1.825; 1.799 [1.742–1.884] | 0.830; 0.804 [0.768–0.851] | 5.449; 5.393 [5.252–5.708] | 63.996; 64.243 [61.817–66.147] |
+| Styled-components (React Boilerplate) | Wasm | 31.138; 31.084 [30.791–31.433] | 29.096; 29.077 [28.830–29.388] | 5.456; 5.379 [5.271–5.731] | 93.278; 93.253 [91.212–94.813] |
+| Styled-components (controlled) | No plugin | 0.808; 0.806 [0.778–0.844] | 0.389; 0.388 [0.373–0.408] | 5.536; 5.413 [5.235–5.628] | 63.190; 62.417 [60.757–64.444] |
+| Styled-components (controlled) | JS | 7.623; 7.428 [7.124–7.771] | 2.066; 1.975 [1.931–2.119] | 5.469; 5.444 [5.283–5.692] | 69.742; 69.118 [66.951–71.673] |
+| Styled-components (controlled) | Native | 1.302; 1.285 [1.238–1.384] | 0.823; 0.813 [0.781–0.878] | 5.522; 5.480 [5.271–5.712] | 63.918; 63.469 [61.218–66.022] |
+| Styled-components (controlled) | Wasm | 30.315; 30.049 [29.811–30.506] | 29.363; 29.122 [28.869–29.551] | 5.450; 5.364 [5.211–5.748] | 93.071; 91.874 [89.977–93.892] |
+| React JSX attribute removal | No plugin | 1.535; 1.532 [1.481–1.608] | 0.387; 0.382 [0.370–0.409] | 5.496; 5.431 [5.254–5.728] | 63.986; 63.577 [61.193–67.311] |
+| React JSX attribute removal | JS | 11.109; 11.057 [10.806–11.456] | 1.687; 1.667 [1.642–1.752] | 5.468; 5.392 [5.255–5.816] | 74.786; 73.725 [72.258–77.704] |
+| React JSX attribute removal | Native | 2.169; 2.112 [2.037–2.276] | 0.862; 0.804 [0.769–0.920] | 5.537; 5.451 [5.295–5.785] | 65.227; 64.710 [61.867–69.241] |
+| React JSX attribute removal | Wasm | 39.540; 39.408 [39.041–40.455] | 36.702; 36.577 [36.076–37.662] | 5.435; 5.392 [5.232–5.670] | 102.747; 101.772 [99.527–107.914] |
+| `import.meta.env` replacement | No plugin | 0.825; 0.810 [0.783–0.869] | 0.394; 0.390 [0.376–0.415] | 5.467; 5.424 [5.243–5.688] | 63.426; 62.296 [60.677–67.284] |
+| `import.meta.env` replacement | JS | 7.536; 7.519 [7.338–7.777] | 1.932; 1.928 [1.871–1.980] | 5.508; 5.494 [5.321–5.734] | 69.855; 69.474 [67.874–72.478] |
+| `import.meta.env` replacement | Native | 1.336; 1.293 [1.246–1.410] | 0.861; 0.823 [0.787–0.929] | 5.476; 5.427 [5.260–5.766] | 63.556; 62.996 [61.390–66.434] |
+| `import.meta.env` replacement | Wasm | 40.776; 40.386 [40.089–40.689] | 39.739; 39.373 [39.088–39.684] | 5.485; 5.375 [5.209–5.699] | 103.830; 103.225 [100.389–106.415] |
+| Three-plugin chain | No plugin | 0.812; 0.805 [0.781–0.843] | 0.391; 0.387 [0.374–0.412] | 5.554; 5.479 [5.295–5.909] | 63.651; 63.779 [61.315–65.350] |
+| Three-plugin chain | JS | 8.510; 8.473 [8.232–8.794] | 2.209; 2.203 [2.148–2.282] | 5.482; 5.446 [5.311–5.732] | 70.439; 70.643 [68.275–72.534] |
+| Three-plugin chain | Native | 1.901; 1.894 [1.814–2.022] | 1.367; 1.355 [1.293–1.455] | 5.472; 5.430 [5.280–5.659] | 64.540; 63.463 [62.044–67.326] |
+| Three-plugin chain | Wasm | 103.150; 102.987 [102.070–104.377] | 101.158; 100.995 [100.101–102.356] | 5.454; 5.407 [5.260–5.663] | 165.744; 165.491 [163.154–167.839] |
+| Empty plugin | No plugin | 0.800; 0.800 [0.774–0.827] | 0.387; 0.384 [0.373–0.404] | 5.401; 5.390 [5.225–5.565] | 63.102; 63.011 [60.679–65.894] |
+| Empty plugin | JS | 6.527; 6.564 [6.280–6.743] | 1.722; 1.715 [1.677–1.803] | 5.470; 5.410 [5.268–5.763] | 68.636; 68.212 [66.705–70.508] |
+| Empty plugin | Native | 1.171; 1.109 [1.059–1.204] | 0.722; 0.672 [0.637–0.733] | 5.674; 5.461 [5.245–5.879] | 64.170; 63.434 [61.184–68.530] |
+| Empty plugin | Wasm | 15.055; 15.011 [14.794–15.339] | 14.460; 14.426 [14.236–14.743] | 5.466; 5.438 [5.252–5.659] | 77.629; 77.227 [75.172–80.802] |
 
 See `plugin-bench/README.md` for timing scope and reproduction steps. `environment.json` records the machine, versions, and sampling settings. `validation-*.json` records edit checks and output hashes. `samples.jsonl` contains all raw samples.

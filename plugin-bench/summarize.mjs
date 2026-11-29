@@ -61,7 +61,7 @@ const lines = [
   "# SWC Next Transform Plugin Timings", "",
   "## Warm: Plugin Logic, Full Plugin Routine, and End-to-End", "",
   "Timing cells show `mean; p50 [p10–p90]` in **milliseconds per corpus**. The per-file column divides the corpus mean by the number of files. Warm plugin and Warm plugin routine use the instrumented build. End-to-end uses the uninstrumented build.", "",
-  "Warm plugin measures walking and editing ESTree in JS, or scanning the AST projection and building an edit buffer in Native/Wasm. Warm plugin routine also includes input preparation, transfers across the plugin boundary, and updates to the host AST. Native/Wasm include cache lookups, and Wasm still creates a fresh instance on each pass. Warm timings exclude the first Native library load and Wasm compilation.", "",
+  "Warm plugin measures walking and editing ESTree in JS, traversing and mutating the host `Ast` in place in Native, or traversing and editing the full `ffi2` AST in Wasm. Warm plugin routine also includes input preparation, transfers across the plugin boundary, and host AST validation/application where applicable. Native/Wasm include cache lookups, and Wasm instantiates a fresh pooled instance on each pass. Warm timings exclude the first Native library load and Wasm compilation.", "",
   "| Workload | Path | Files / edits | Warm plugin | Warm plugin routine | End-to-end | End-to-end μs/file | End-to-end vs. Native (Δms / ratio) |",
   "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
 ];

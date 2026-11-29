@@ -1,0 +1,13 @@
+[package]
+edition = "2024"
+name    = "bench_plugin_react"
+version = "0.1.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+bench_timing = ["swc_next_plugin/bench_timing"]
+
+[dependencies]
+swc_next_plugin = { path = "../../../crates/swc_plugin" }

@@ -1,0 +1,11 @@
+[workspace]
+members  = ["empty", "env", "react", "styled"]
+resolver = "3"
+
+[profile.bench-plugin]
+inherits      = "release"
+codegen-units = 1
+lto           = "fat"
+opt-level     = 3
+panic         = "abort"
+strip         = "symbols"

@@ -8,80 +8,80 @@
   "logicalCpuCount": 18,
   "ram": 68719476736,
   "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: aarch64-apple-darwin\nrelease: 1.100.0\nLLVM version: 23.1.5",
-  "git": "27f1854cce2b21f4e21b371af8f81acf05227f61",
+  "git": "1c850448fc52f780c2ce7547e7e82fadb002af56",
   "gitDirty": true,
   "binaries": [
     {
       "path": "npm/core/dist/swc-next-core.darwin-arm64.node",
-      "sha256": "46947831a5d468cfc35fadef72b4f87a5ebfd396368145cb28fbf7e7264d8cd1"
+      "sha256": "eed8db41189a586a4d5e532e39cd437ae078a868db5ed5b819c6c74f437123b0"
     },
     {
       "path": "target/transform-plugin-bench/plain/empty.dylib",
-      "sha256": "73e39ecc6cd3df2f01c6c12ba2029a7ff77425097534ad59122e2427175fe5f0"
+      "sha256": "c60f3e5224da73eb127caa635ac6fa41df0069540d7ab3eb2f6db2584610779c"
     },
     {
       "path": "target/transform-plugin-bench/plain/empty.wasm",
-      "sha256": "d4f2d95fc1ecc8cbbe45eb3506048c218660956acd1fb7b562046dc0f40691f0"
+      "sha256": "7609252a810d9d8989b84ce5dc49d996fe577a9a2323d3de90e00a271c5f7eb4"
     },
     {
       "path": "target/transform-plugin-bench/plain/env.dylib",
-      "sha256": "01c1f6a622bb5a85e25f06e010e1f11b606147ac7439f7a760c4031c4bfd9ee1"
+      "sha256": "edc91b4c7864e8bfb0e0a38a9cdcb7ba93ae8fdd540a277ed70335c01e5ad907"
     },
     {
       "path": "target/transform-plugin-bench/plain/env.wasm",
-      "sha256": "e6fe084d205dd19a98cce5e2391db93248a221beffef54df64fea229c4533b14"
+      "sha256": "f4c2d0cc87b23a730f374be25895c0968c3793da6e24196f47f3041dbf594a69"
     },
     {
       "path": "target/transform-plugin-bench/plain/react.dylib",
-      "sha256": "af78f0d36d2a0847d5d4fb026786d523f36c8dd5f2ba1e4a71dfe9ebe8aa3f76"
+      "sha256": "3aa1be7b998937a677bc2115438b7ad02f277a78d810370c2ccc8d7ac3bf6bf7"
     },
     {
       "path": "target/transform-plugin-bench/plain/react.wasm",
-      "sha256": "16900143018ec4f0e0881d054088b4cf21ce8fce9e3c095902ec72c76dc569ae"
+      "sha256": "115536af164d439b9827db015fa4092fe9d6dfa1d408e231d39fc23111c05b7e"
     },
     {
       "path": "target/transform-plugin-bench/plain/styled.dylib",
-      "sha256": "3e086ceb38acc2427fd615e1934becdcbb1616b96fbd663ee31b15d717ddebe0"
+      "sha256": "4e6166a2e3053395aaacc90bf59e045c58bba231c1089bef05f43dcbd5c2cb92"
     },
     {
       "path": "target/transform-plugin-bench/plain/styled.wasm",
-      "sha256": "20f9fe063498f983fb7e609fa13f1f82449a5e25dda89be210db78ce94794215"
+      "sha256": "1f50b6a82590be13fed1beed996b98ec97eb93e016bb3e0b0e56f4ee08ca46d8"
     },
     {
       "path": "target/transform-plugin-bench/instrumented/core.node",
-      "sha256": "481d09eab45b46050a6145f24339c933e09330a5e4343c01b30db4d42cc95345"
+      "sha256": "134b6e054207645fa0b0eadd8cee6f1ea390472d8c796372c75d48a0849f333d"
     },
     {
       "path": "target/transform-plugin-bench/instrumented/empty.dylib",
-      "sha256": "2125e6114dec4519c24a96831bfd514345cd26d068d35cb2170b3954fdf2a627"
+      "sha256": "c542c016f09c5f15e78e42bcaeceb3b83ddde4a6e2f7ff6abc6ea500c3e7780e"
     },
     {
       "path": "target/transform-plugin-bench/instrumented/empty.wasm",
-      "sha256": "62f55141a5fca665c2fa8540926a914e1fc1682582757dbcc30e6fa5318f3236"
+      "sha256": "c3345606f103d2f9c13f35f842b7ffd09c24fb335625edb6f9283ab035c320bd"
     },
     {
       "path": "target/transform-plugin-bench/instrumented/env.dylib",
-      "sha256": "448ffa2c797501872f927382f4e7eedd77e075eeef4981abfc3f93c14950da6b"
+      "sha256": "9a7d387c0ec552a7da7c372619bccba07c1ee345fdb72427eafc4047c89ce9e9"
     },
     {
       "path": "target/transform-plugin-bench/instrumented/env.wasm",
-      "sha256": "b4461ed4875e7e31654e0a80b656aa547b5406a6db126ed2d16445cf433f4e5d"
+      "sha256": "e6c317b550e742ee1f18f9f0cfb90dac3fceb2ea8acb29c394d09fd4370d04e5"
     },
     {
       "path": "target/transform-plugin-bench/instrumented/react.dylib",
-      "sha256": "0a3b20b34303092cbe2cfb9ea76e3cc19ffe9a0131f7950d66627ecdd9171e66"
+      "sha256": "7a1a162a1627f7b7d45d94a8ead6dcc188612186da18b86429e78bec894682be"
     },
     {
       "path": "target/transform-plugin-bench/instrumented/react.wasm",
-      "sha256": "2eb3c54378ef930655c0c280c7355b3d67e642f3617fccedbf107b54945a7bca"
+      "sha256": "0796ba5a4c1049da52d3cee75965b04454684cb2833976e5f4c9633d20305c15"
     },
     {
       "path": "target/transform-plugin-bench/instrumented/styled.dylib",
-      "sha256": "21e1a587d7982a801d56f006f8a84742e2ede243179cf9e370f44d24ac69995a"
+      "sha256": "0619930a7383906405e99b7dd6e3545e2877f0d52f21bf071facf0a28a10e97a"
     },
     {
       "path": "target/transform-plugin-bench/instrumented/styled.wasm",
-      "sha256": "5ced5c2201dc30e9f2cabd1b39af5f15d173b69fd6368f7dca7fb8e08d2ecf3e"
+      "sha256": "6c615423f77e310ce4ffcf29a21b8e96d23e8e20e7455b409f2f51982221add3"
     }
   ],
   "nodeOptions": null,
@@ -89,7 +89,7 @@
     "head": "d19099afeff64ecfb09133c06c1cb18c0d40887e",
     "upstream": "https://github.com/react-boilerplate/react-boilerplate"
   },
-  "date": "2026-11-29T20:11:22.022Z",
+  "date": "2026-11-29T21:07:56.554Z",
   "warmProcesses": 5,
   "coldProcesses": 30,
   "rounds": 24,
@@ -106,112 +106,112 @@
       "kind": "instrumented",
       "seed": 0,
       "minNs": 0,
-      "p50Ns": 41.00000000306636,
-      "p90Ns": 42.000000000541604,
+      "p50Ns": 40.999999995960934,
+      "p90Ns": 42.00000000764703,
       "emptyBusinessNsPerFile": {
         "native": {
-          "p50Ns": 19.125,
-          "p90Ns": 24.375
+          "p50Ns": 22.583333333333332,
+          "p90Ns": 27.625
         },
         "wasm": {
-          "p50Ns": 552.0416666666666,
-          "p90Ns": 623.2916666666666
+          "p50Ns": 22.583333333333332,
+          "p90Ns": 27.791666666666668
         }
       }
     },
     {
       "kind": "instrumented",
       "seed": 1,
+      "minNs": 0,
+      "p50Ns": 41.00000000306636,
+      "p90Ns": 42.000000000541604,
+      "emptyBusinessNsPerFile": {
+        "native": {
+          "p50Ns": 18.916666666666668,
+          "p90Ns": 26.041666666666668
+        },
+        "wasm": {
+          "p50Ns": 24.208333333333332,
+          "p90Ns": 29.625
+        }
+      }
+    },
+    {
+      "kind": "plain",
+      "seed": 1,
+      "minNs": 0,
+      "p50Ns": 41.00000000306636,
+      "p90Ns": 42.000000000541604
+    },
+    {
+      "kind": "plain",
+      "seed": 2,
+      "minNs": 0,
+      "p50Ns": 41.00000000306636,
+      "p90Ns": 42.000000000541604
+    },
+    {
+      "kind": "instrumented",
+      "seed": 2,
+      "minNs": 0,
+      "p50Ns": 41.00000000306636,
+      "p90Ns": 42.000000000541604,
+      "emptyBusinessNsPerFile": {
+        "native": {
+          "p50Ns": 19.125,
+          "p90Ns": 22.416666666666668
+        },
+        "wasm": {
+          "p50Ns": 24.208333333333332,
+          "p90Ns": 29.5
+        }
+      }
+    },
+    {
+      "kind": "instrumented",
+      "seed": 3,
       "minNs": 0,
       "p50Ns": 41.00000000306636,
       "p90Ns": 42.000000000541604,
       "emptyBusinessNsPerFile": {
         "native": {
           "p50Ns": 17.458333333333332,
-          "p90Ns": 22.666666666666668
-        },
-        "wasm": {
-          "p50Ns": 578.0416666666666,
-          "p90Ns": 708.375
-        }
-      }
-    },
-    {
-      "kind": "plain",
-      "seed": 1,
-      "minNs": 0,
-      "p50Ns": 41.00000000306636,
-      "p90Ns": 42.000000000541604
-    },
-    {
-      "kind": "plain",
-      "seed": 2,
-      "minNs": 0,
-      "p50Ns": 41.00000000306636,
-      "p90Ns": 42.000000000541604
-    },
-    {
-      "kind": "instrumented",
-      "seed": 2,
-      "minNs": 0,
-      "p50Ns": 41.00000000306636,
-      "p90Ns": 42.000000000541604,
-      "emptyBusinessNsPerFile": {
-        "native": {
-          "p50Ns": 19.041666666666668,
-          "p90Ns": 22.583333333333332
-        },
-        "wasm": {
-          "p50Ns": 583.4166666666666,
-          "p90Ns": 645.7916666666666
-        }
-      }
-    },
-    {
-      "kind": "instrumented",
-      "seed": 3,
-      "minNs": 0,
-      "p50Ns": 41.00000000306636,
-      "p90Ns": 42.000000000541604,
-      "emptyBusinessNsPerFile": {
-        "native": {
-          "p50Ns": 19.166666666666668,
-          "p90Ns": 25.916666666666668
-        },
-        "wasm": {
-          "p50Ns": 593.7916666666666,
-          "p90Ns": 708.2916666666666
-        }
-      }
-    },
-    {
-      "kind": "plain",
-      "seed": 3,
-      "minNs": 0,
-      "p50Ns": 41.00000000306636,
-      "p90Ns": 42.000000000541604
-    },
-    {
-      "kind": "plain",
-      "seed": 4,
-      "minNs": 0,
-      "p50Ns": 41.00000000306636,
-      "p90Ns": 42.000000000541604
-    },
-    {
-      "kind": "instrumented",
-      "seed": 4,
-      "minNs": 0,
-      "p50Ns": 41.00000000306636,
-      "p90Ns": 42.000000000541604,
-      "emptyBusinessNsPerFile": {
-        "native": {
-          "p50Ns": 18.958333333333332,
           "p90Ns": 26
         },
         "wasm": {
-          "p50Ns": 588.4166666666666,
-          "p90Ns": 829.7916666666666
+          "p50Ns": 24.416666666666668,
+          "p90Ns": 29.541666666666668
+        }
+      }
+    },
+    {
+      "kind": "plain",
+      "seed": 3,
+      "minNs": 0,
+      "p50Ns": 41.00000000306636,
+      "p90Ns": 42.000000000541604
+    },
+    {
+      "kind": "plain",
+      "seed": 4,
+      "minNs": 0,
+      "p50Ns": 41.00000000306636,
+      "p90Ns": 42.000000000541604
+    },
+    {
+      "kind": "instrumented",
+      "seed": 4,
+      "minNs": 0,
+      "p50Ns": 41.00000000306636,
+      "p90Ns": 42.000000000541604,
+      "emptyBusinessNsPerFile": {
+        "native": {
+          "p50Ns": 20.791666666666668,
+          "p90Ns": 24.333333333333332
+        },
+        "wasm": {
+          "p50Ns": 22.583333333333332,
+          "p90Ns": 27.833333333333332
         }
       }
     }
