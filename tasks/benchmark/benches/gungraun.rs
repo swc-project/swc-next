@@ -309,6 +309,7 @@ fn setup_transform_v1(source: &'static str, filename: &str) -> TransformV1Input 
         }),
         module: V1ModuleOptions {
             r#type: V1ModuleType::CommonJs,
+            ..Default::default()
         },
     };
     (ast, options)

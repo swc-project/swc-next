@@ -61,7 +61,10 @@
 //!         refresh: Some(ReactRefreshOptions::default()),
 //!         ..Default::default()
 //!     }),
-//!     module: ModuleOptions { r#type: ModuleType::CommonJs },
+//!     module: ModuleOptions {
+//!         r#type: ModuleType::CommonJs,
+//!         ..Default::default()
+//!     },
 //!     typescript: Some(TypeScriptOptions {
 //!         import_export_assign_config: TsImportExportAssignConfig::EsNext,
 //!         ..Default::default()
@@ -253,7 +256,7 @@ impl Transformer {
         module::transform(
             context.ast,
             &mut context.state,
-            options.module.r#type,
+            options.module,
             options.filename.as_deref(),
             options.env.module_features,
         );

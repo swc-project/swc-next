@@ -15,8 +15,9 @@ use swc_next_bridge::{BridgeDecode, bridge};
 use swc_next_ecma_ast::ffi::ast::{diagnostics_buffer_size, serialize_diagnostics};
 
 use super::{
-    JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsFeature, JsModuleConfig, JsModuleType,
-    JsReactRefreshConfig, JsTarget, JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime,
+    JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule,
+    JsModuleConfig, JsModuleInterop, JsModuleType, JsReactRefreshConfig, JsTarget,
+    JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime,
     transform_js_v1 as transform_js,
 };
 
@@ -132,6 +133,18 @@ fn decode_jsx_runtime(bits: u32) -> Option<Option<JsxRuntime>> {
         0 => Some(None),
         1 => Some(Some(JsxRuntime::Classic)),
         2 => Some(Some(JsxRuntime::Automatic)),
+        _ => None,
+    }
+}
+
+fn decode_module_type(bits: u32) -> Option<Option<JsModuleType>> {
+    match bits & 7 {
+        0 => Some(None),
+        1 => Some(Some(JsModuleType::Preserve)),
+        2 => Some(Some(JsModuleType::CommonJs)),
+        3 => Some(Some(JsModuleType::Amd)),
+        4 => Some(Some(JsModuleType::Umd)),
+        5 => Some(Some(JsModuleType::SystemJs)),
         _ => None,
     }
 }
@@ -300,22 +313,36 @@ fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
 
     let module = match (flags >> 9) & 7 {
         0 => None,
-        1 => Some(JsModuleConfig { r#type: None }),
-        2 => Some(JsModuleConfig {
-            r#type: Some(JsModuleType::Preserve),
-        }),
-        3 => Some(JsModuleConfig {
-            r#type: Some(JsModuleType::CommonJs),
-        }),
-        4 => Some(JsModuleConfig {
-            r#type: Some(JsModuleType::Amd),
-        }),
-        5 => Some(JsModuleConfig {
-            r#type: Some(JsModuleType::Umd),
-        }),
-        6 => Some(JsModuleConfig {
-            r#type: Some(JsModuleType::SystemJs),
-        }),
+        1 => Some(JsModule::Type(JsModuleType::Preserve)),
+        2 => Some(JsModule::Type(JsModuleType::CommonJs)),
+        3 => Some(JsModule::Type(JsModuleType::Amd)),
+        4 => Some(JsModule::Type(JsModuleType::Umd)),
+        5 => Some(JsModule::Type(JsModuleType::SystemJs)),
+        6 => {
+            let mod_flags = u32::from(reader.read_u8()?);
+            if mod_flags & !0x7f != 0 {
+                return None;
+            }
+            let r#type = decode_module_type(mod_flags)?;
+            let interop = match (mod_flags >> 3) & 3 {
+                0 => None,
+                1 => Some(JsModuleInterop::Babel),
+                2 => Some(JsModuleInterop::Node),
+                3 => Some(JsModuleInterop::None),
+                _ => unreachable!(),
+            };
+            let dynamic_import = match (mod_flags >> 5) & 3 {
+                0 => None,
+                1 => Some(JsDynamicImport::Transform),
+                2 => Some(JsDynamicImport::Preserve),
+                _ => return None,
+            };
+            Some(JsModule::Config(JsModuleConfig {
+                r#type,
+                interop,
+                dynamic_import,
+            }))
+        }
         _ => return None,
     };
 

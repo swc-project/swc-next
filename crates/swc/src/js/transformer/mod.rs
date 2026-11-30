@@ -63,8 +63,13 @@ pub struct JsTransformerConfig {
     #[cfg_attr(feature = "bridge", bridge(ts_type = "boolean | DecoratorConfig"))]
     pub decorators: Option<BoolOr<JsDecoratorConfig>>,
     /// Module output format. Defaults to preserving ECMAScript modules.
-    #[cfg_attr(feature = "bridge", bridge(ts_type = "ModuleConfig"))]
-    pub module: Option<JsModuleConfig>,
+    #[cfg_attr(
+        feature = "bridge",
+        bridge(
+            ts_type = "\"preserve\" | \"commonjs\" | \"amd\" | \"umd\" | \"systemjs\" | ModuleConfig"
+        )
+    )]
+    pub module: Option<JsModule>,
     /// Per-feature overrides. `true` enables a transform; `false` disables it.
     #[cfg_attr(
         feature = "bridge",
@@ -124,6 +129,36 @@ pub enum JsDecoratorVersion {
     Legacy,
 }
 
+/// Module output configuration or format shorthand.
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(untagged))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum JsModule {
+    Type(JsModuleType),
+    Config(JsModuleConfig),
+}
+
+impl JsModule {
+    pub fn module_type(self) -> JsModuleType {
+        match self {
+            Self::Type(r#type) => r#type,
+            Self::Config(config) => config.r#type.unwrap_or_default(),
+        }
+    }
+}
+
+impl From<JsModuleType> for JsModule {
+    fn from(r#type: JsModuleType) -> Self {
+        Self::Type(r#type)
+    }
+}
+
+impl From<JsModuleConfig> for JsModule {
+    fn from(config: JsModuleConfig) -> Self {
+        Self::Config(config)
+    }
+}
+
 /// Module output configuration.
 #[cfg_attr(feature = "bridge", bridge(object, js_name = "ModuleConfig"))]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
@@ -141,6 +176,20 @@ pub struct JsModuleConfig {
         bridge(ts_type = "\"preserve\" | \"commonjs\" | \"amd\" | \"umd\" | \"systemjs\"")
     )]
     pub r#type: Option<JsModuleType>,
+    /// Interoperability strategy for lowered default and namespace imports.
+    /// Applies to `"commonjs"`, `"amd"`, and `"umd"`.
+    ///
+    /// @default "babel"
+    #[cfg_attr(
+        feature = "bridge",
+        bridge(ts_type = "\"babel\" | \"node\" | \"none\"")
+    )]
+    pub interop: Option<JsModuleInterop>,
+    /// Dynamic `import()` handling. Applies to `"commonjs"` and `"amd"`.
+    ///
+    /// @default "transform"
+    #[cfg_attr(feature = "bridge", bridge(ts_type = "\"transform\" | \"preserve\""))]
+    pub dynamic_import: Option<JsDynamicImport>,
 }
 
 /// Output module format.
@@ -154,6 +203,27 @@ pub enum JsModuleType {
     Amd,
     Umd,
     SystemJs,
+}
+
+/// Interoperability strategy for lowered default and namespace imports.
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum JsModuleInterop {
+    #[default]
+    Babel,
+    Node,
+    None,
+}
+
+/// Dynamic `import()` handling for lowered modules.
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum JsDynamicImport {
+    #[default]
+    Transform,
+    Preserve,
 }
 
 /// Names of individually controllable lowering transforms.

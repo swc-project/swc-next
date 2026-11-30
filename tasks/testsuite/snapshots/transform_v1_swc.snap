@@ -1,9 +1,9 @@
 transform_v1 * swc
 ========================
-Positive Passed: 462/2110 (21.90%)
+Positive Passed: 469/2110 (22.23%)
 Negative Passed: 0/0 (0.00%)
 Panicked: 0/2110 (0.00%)
-Skipped: 1608/2110 (76.21%)
+Skipped: 1601/2110 (75.88%)
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/compat/class_fields_use_set/basic/1/input/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/env/regressions/issues-2xxx/2154/case1/input/index.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/env/regressions/issues-6xxx/6371/input/input.js - transformed output differs from expected output

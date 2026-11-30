@@ -62,26 +62,24 @@ impl ModuleRequestUsage {
         self.star_export
     }
 
+    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L710>.
+    pub fn has_named(self) -> bool {
+        self.named
+    }
+
     /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L706>.
-    fn needs_interop(self) -> bool {
+    pub fn needs_interop(self) -> bool {
         self.default
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L714>.
-    fn needs_namespace_object(self) -> bool {
+    pub fn needs_namespace_object(self) -> bool {
         self.named && self.default
     }
 
-    pub fn interop_require_helper(self) -> Option<&'static str> {
-        if self.needs_interop() {
-            Some(if self.needs_namespace_object() {
-                "interop_require_wildcard"
-            } else {
-                "interop_require_default"
-            })
-        } else {
-            None
-        }
+    pub fn clear_namespace(&mut self) {
+        self.named = false;
+        self.default = false;
     }
 }
 
@@ -511,6 +509,7 @@ pub(super) fn reduce(
     import_map: &mut ImportMap,
     export_bindings: &mut Vec<LocalExportEntry>,
     mod_ident: SymbolId,
+    default_nowrap: bool,
 ) -> bool {
     let mut needs_binding = false;
 
@@ -533,12 +532,12 @@ pub(super) fn reduce(
             ModuleRecordEntry::ImportDefault { local_name } => {
                 needs_binding = true;
                 let local = cx.resolver.symbol_of(local_name.node_id());
-                let name = cx.ast.add_utf8("default");
+                let mod_prop = (!default_nowrap).then(|| cx.ast.add_utf8("default"));
                 import_map.insert(
                     local,
                     ImportBinding {
                         mod_ident,
-                        mod_prop: Some(name),
+                        mod_prop,
                     },
                 );
             }

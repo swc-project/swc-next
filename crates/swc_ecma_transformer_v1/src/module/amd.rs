@@ -3,7 +3,7 @@ use swc_next_ecma_ast::*;
 use crate::common::build;
 
 use super::{
-    ModuleType, common_js,
+    ImportInterop, common_js,
     module_ref_rewriter::rewrite_import_bindings,
     syntax_strip,
     util::{self, ModuleCtx},
@@ -17,7 +17,7 @@ pub(super) fn amd(cx: &mut ModuleCtx<'_, '_>) {
     let module_id = get_amd_module_id_from_comments(cx.ast);
     // Source references to the ambient require use the AMD loader parameter.
     let require = cx.global_binding("require");
-    let mut module = syntax_strip::lower(cx, ModuleType::Amd);
+    let mut module = syntax_strip::lower(cx);
     let module_param = common_js::rewrite_special_refs(cx, &mut module.body, Some(require));
     rewrite_import_bindings(&mut module.body, cx, &module.import_map);
 
@@ -83,8 +83,18 @@ pub(super) fn amd_dynamic_import(
     let module = cx.private("m");
 
     let value = cx.reference(module);
-    let helper = cx.helper("interop_require_wildcard");
-    let value = build::call(cx.ast, helper, [value], true);
+    let value = match cx.options.import_interop {
+        ImportInterop::None => value,
+        ImportInterop::Swc => {
+            let helper = cx.helper("interop_require_wildcard");
+            build::call(cx.ast, helper, [value], true)
+        }
+        ImportInterop::Node => {
+            let helper = cx.helper("interop_require_wildcard");
+            let node_interop = cx.ast.expr_boolean_literal(DUMMY_SP, true);
+            build::call(cx.ast, helper, [value, node_interop], true)
+        }
+    };
     let resolve_ref = cx.reference(resolve);
     let value = build::call(cx.ast, resolve_ref, [value], false);
     let callback = util::into_lazy_auto(cx, [module], value);

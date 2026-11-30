@@ -106,6 +106,27 @@ test("transform forwards transformer v1 options", () => {
     assert.equal(decorators.diagnostics.length, 0);
     assert.doesNotMatch(decorators.code, /@dec/);
 
+    const moduleShorthand = transform("export const x = 1;", {
+      transformer: { module: "commonjs" },
+    });
+    assert.equal(moduleShorthand.diagnostics.length, 0);
+    assert.match(moduleShorthand.code, /Object\.defineProperty\(exports, "x"/);
+
+    const moduleOptions = transform("import foo from 'foo';\nimport('bar');\nexport const x = foo;", {
+      transformer: {
+        module: { type: "commonjs", interop: "none", dynamicImport: "preserve" },
+      },
+    });
+    assert.equal(moduleOptions.diagnostics.length, 0);
+    assert.doesNotMatch(moduleOptions.code, /__esModule/);
+    assert.match(moduleOptions.code, /import\("bar"\)/);
+
+    const invalidModule = transform("export const x = 1;", {
+      transformer: { module: { type: "preserve", interop: "none" } },
+    });
+    assert.equal(invalidModule.code, "");
+    assert.equal(invalidModule.diagnostics[0].severity, "error");
+
     const invalidTarget = transform("const x = 1;", {
       transformer: { target: "not-a-browser 1" },
     });

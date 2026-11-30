@@ -10,6 +10,8 @@ const comments = ["all", "none"];
 const jsxRuntimes = ["classic", "automatic"];
 const decoratorVersions = ["2023-11", "legacy"];
 const moduleTypes = ["preserve", "commonjs", "amd", "umd", "systemjs"];
+const moduleInterops = ["babel", "node", "none"];
+const dynamicImports = ["transform", "preserve"];
 
 const transformApiKeys = new Set([
   "filename",
@@ -60,7 +62,7 @@ const refreshKeys = new Set([
   "emitFullSignatures",
 ]);
 const decoratorKeys = new Set(["version", "metadata"]);
-const moduleKeys = new Set(["type"]);
+const moduleKeys = new Set(["type", "interop", "dynamicImport"]);
 const featureList = [
   "exponentiation-operator",
   "async-to-generator",
@@ -205,9 +207,14 @@ function writeTransformerConfig(transformer) {
 
   let moduleCode = 0;
   if (transformer.module != null) {
-    assertObject(transformer.module, "transformer.module");
-    assertKnownKeys(transformer.module, moduleKeys, "transformer.module");
-    moduleCode = 1 + enumeration(transformer.module.type, moduleTypes, "transformer.module.type");
+    if (typeof transformer.module === "string") {
+      moduleCode = enumeration(transformer.module, moduleTypes, "transformer.module");
+    } else if (isPlainObject(transformer.module)) {
+      assertKnownKeys(transformer.module, moduleKeys, "transformer.module");
+      moduleCode = 6;
+    } else {
+      throw new TypeError("transformer.module must be a string or an object");
+    }
   }
 
   const hasFeatures = transformer.features != null;
@@ -305,6 +312,15 @@ function writeTransformerConfig(transformer) {
     writeU8(
       enumeration(dec.version, decoratorVersions, "transformer.decorators.version") |
         (boolean(dec.metadata, "transformer.decorators.metadata") << 2),
+    );
+  }
+
+  if (moduleCode === 6) {
+    const mod = transformer.module;
+    writeU8(
+      enumeration(mod.type, moduleTypes, "transformer.module.type") |
+        (enumeration(mod.interop, moduleInterops, "transformer.module.interop") << 3) |
+        (enumeration(mod.dynamicImport, dynamicImports, "transformer.module.dynamicImport") << 5),
     );
   }
 

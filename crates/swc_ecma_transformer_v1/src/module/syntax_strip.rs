@@ -3,7 +3,7 @@ use swc_next_ecma_ast::*;
 use crate::common::build;
 
 use super::{
-    ModuleType,
+    ImportInterop, ModuleType,
     module_record::{
         ExportName, LocalExportEntries, LocalExportEntry, RequestedModules, SourceModule,
         SourceModuleItem, binding_name, default_export_name, external_ts_import_equals_source,
@@ -30,7 +30,7 @@ pub(super) struct SyntaxStrippedModule {
 
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/syntax_strip.rs#L21>.
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/common_js.rs#L69>.
-pub(super) fn lower(cx: &mut ModuleCtx<'_, '_>, format: ModuleType) -> SyntaxStrippedModule {
+pub(super) fn lower(cx: &mut ModuleCtx<'_, '_>) -> SyntaxStrippedModule {
     let SourceModule {
         requested_modules,
         mut local_export_entries,
@@ -48,8 +48,11 @@ pub(super) fn lower(cx: &mut ModuleCtx<'_, '_>, format: ModuleType) -> SyntaxStr
         exports: None,
         is_export_assign: export_assign.is_some(),
     };
-    let is_common_js = format == ModuleType::CommonJs;
-    if has_module_syntax && !module.is_export_assign {
+    let is_common_js = cx.options.r#type == ModuleType::CommonJs;
+    if has_module_syntax
+        && cx.options.import_interop != ImportInterop::None
+        && !module.is_export_assign
+    {
         let exports = exports(cx, &mut module, is_common_js);
         module.body.push(define_es_module(cx, exports));
     }
@@ -105,7 +108,13 @@ fn handle_import_export(
     let mut bindings = Vec::new();
     let mut imports = Vec::with_capacity(requested_modules.len());
 
+    let import_interop = cx.options.import_interop;
     for (request, data) in requested_modules {
+        let mut usage = data.usage;
+        if import_interop == ImportInterop::None {
+            usage.clear_namespace();
+        }
+        let is_node_default = !usage.has_named() && import_interop == ImportInterop::Node;
         let name = util::local_name_for_src(cx.ast.get_utf8(request.specifier));
         let binding = cx.private(&name);
         let namespace = cx.resolver.symbol_of(binding.node_id());
@@ -115,6 +124,7 @@ fn handle_import_export(
             &mut module.import_map,
             &mut bindings,
             namespace,
+            is_node_default,
         );
 
         let mut value = if is_common_js {
@@ -126,17 +136,31 @@ fn handle_import_export(
             });
             cx.reference(binding)
         };
-        if data.usage.has_star_export() {
+        if usage.has_star_export() {
             let helper = cx.helper("export_star");
             let exports = exports(cx, module, is_common_js);
             let target = cx.reference(exports);
             value = build::call(cx.ast, helper, [value, target], false);
         }
-        let interop = data.usage.interop_require_helper();
-        if let Some(helper) = interop {
-            let helper = cx.helper(helper);
-            value = build::call(cx.ast, helper, [value], true);
-        }
+        let wrapped = match import_interop {
+            ImportInterop::Swc if usage.needs_interop() => {
+                let helper = if usage.needs_namespace_object() {
+                    "interop_require_wildcard"
+                } else {
+                    "interop_require_default"
+                };
+                let helper = cx.helper(helper);
+                value = build::call(cx.ast, helper, [value], true);
+                true
+            }
+            ImportInterop::Node if usage.needs_namespace_object() => {
+                let helper = cx.helper("interop_require_wildcard");
+                let node_interop = cx.ast.expr_boolean_literal(DUMMY_SP, true);
+                value = build::call(cx.ast, helper, [value, node_interop], true);
+                true
+            }
+            _ => false,
+        };
 
         if is_common_js {
             if needs_binding {
@@ -149,11 +173,11 @@ fn handle_import_export(
             } else {
                 imports.push(cx.ast.stmt_expression_statement(DUMMY_SP, value));
             }
-        } else if interop.is_some() {
+        } else if wrapped {
             let target = cx.reference(binding);
             let value = build::assign(cx.ast, target, value);
             imports.push(cx.ast.stmt_expression_statement(DUMMY_SP, value));
-        } else if data.usage.has_star_export() {
+        } else if usage.has_star_export() {
             imports.push(cx.ast.stmt_expression_statement(DUMMY_SP, value));
         }
     }

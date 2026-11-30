@@ -11,7 +11,7 @@ use swc_next_ecma_transformer_v1::{
     env::{Engine, EnvConfig, EnvOptions, EsVersion, Target},
     es2022::ClassFieldsUseSetOptions,
     jsx::{JsxOptions, JsxRuntime as V1JsxRuntime, ReactRefreshOptions},
-    module::{ModuleOptions, ModuleType},
+    module::{ImportInterop, ModuleOptions, ModuleType},
     typescript::{JsxImportOptions, TsImportExportAssignConfig, TypeScriptOptions},
 };
 
@@ -21,9 +21,9 @@ use crate::{
 };
 
 use super::{
-    JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsFeature, JsModuleConfig, JsModuleType,
-    JsReactRefreshConfig, JsTarget, JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime,
-    enabled_options, has_errors,
+    JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule,
+    JsModuleConfig, JsModuleInterop, JsModuleType, JsReactRefreshConfig, JsTarget,
+    JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime, enabled_options, has_errors,
 };
 
 fn target_diagnostic(error: swc_next_ecma_transformer_v1::env::TargetError) -> Diagnostic {
@@ -126,7 +126,11 @@ pub(super) fn to_options(
     apply_assumptions(&mut env, assumptions);
 
     let jsx: Option<JsxOptions> = enabled_options(config.jsx);
-    let module = config.module.map(to_module_options).unwrap_or_default();
+    let module = config
+        .module
+        .map(to_module_options)
+        .transpose()?
+        .unwrap_or_default();
 
     let set_public_fields = assumptions.set_public_class_fields.unwrap_or(false);
     let native_class_properties = !set_public_fields && env.es2022.class_properties.is_none();
@@ -213,16 +217,60 @@ impl From<JsTypeScriptConfig> for TypeScriptOptions {
     }
 }
 
-fn to_module_options(options: JsModuleConfig) -> ModuleOptions {
-    ModuleOptions {
-        r#type: match options.r#type.unwrap_or_default() {
-            JsModuleType::Preserve => ModuleType::Preserve,
-            JsModuleType::CommonJs => ModuleType::CommonJs,
-            JsModuleType::Amd => ModuleType::Amd,
-            JsModuleType::Umd => ModuleType::Umd,
-            JsModuleType::SystemJs => ModuleType::SystemJs,
-        },
+fn to_module_type(module_type: JsModuleType) -> ModuleType {
+    match module_type {
+        JsModuleType::Preserve => ModuleType::Preserve,
+        JsModuleType::CommonJs => ModuleType::CommonJs,
+        JsModuleType::Amd => ModuleType::Amd,
+        JsModuleType::Umd => ModuleType::Umd,
+        JsModuleType::SystemJs => ModuleType::SystemJs,
     }
+}
+
+fn to_module_options(options: JsModule) -> Result<ModuleOptions, Diagnostic> {
+    let config = match options {
+        JsModule::Type(r#type) => JsModuleConfig {
+            r#type: Some(r#type),
+            ..Default::default()
+        },
+        JsModule::Config(config) => config,
+    };
+    let module_type = to_module_type(config.r#type.unwrap_or_default());
+
+    if config.interop.is_some()
+        && !matches!(
+            module_type,
+            ModuleType::CommonJs | ModuleType::Amd | ModuleType::Umd
+        )
+    {
+        let mut diagnostic = Diagnostic::error("Invalid module configuration", DUMMY_SP);
+        diagnostic.help = Some(
+            "`module.interop` is only supported when `module.type` is \"commonjs\", \"amd\", or \"umd\""
+                .into(),
+        );
+        return Err(diagnostic);
+    }
+
+    if config.dynamic_import.is_some()
+        && !matches!(module_type, ModuleType::CommonJs | ModuleType::Amd)
+    {
+        let mut diagnostic = Diagnostic::error("Invalid module configuration", DUMMY_SP);
+        diagnostic.help = Some(
+            "`module.dynamicImport` is only supported when `module.type` is \"commonjs\" or \"amd\""
+                .into(),
+        );
+        return Err(diagnostic);
+    }
+
+    Ok(ModuleOptions {
+        r#type: module_type,
+        import_interop: match config.interop.unwrap_or_default() {
+            JsModuleInterop::Babel => ImportInterop::Swc,
+            JsModuleInterop::Node => ImportInterop::Node,
+            JsModuleInterop::None => ImportInterop::None,
+        },
+        ignore_dynamic: matches!(config.dynamic_import, Some(JsDynamicImport::Preserve)),
+    })
 }
 
 impl From<JsxRuntime> for V1JsxRuntime {
@@ -309,7 +357,7 @@ pub fn transform_js<const TRANSFORM: bool>(
         let jsx_enabled = !matches!(&transform.jsx, None | Some(BoolOr::Bool(false)));
         let typescript_enabled = !matches!(&transform.typescript, None | Some(BoolOr::Bool(false)));
         let amd_enabled = matches!(
-            transform.module.and_then(|module| module.r#type),
+            transform.module.map(JsModule::module_type),
             Some(JsModuleType::Amd)
         );
         let collect_pragmas = TRANSFORM

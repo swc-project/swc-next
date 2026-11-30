@@ -147,6 +147,19 @@ export interface ModuleConfig {
    * @default "preserve"
    */
   type?: "preserve" | "commonjs" | "amd" | "umd" | "systemjs"
+  /**
+   * Interoperability strategy for lowered default and namespace imports.
+   * Applies to `"commonjs"`, `"amd"`, and `"umd"`.
+   *
+   * @default "babel"
+   */
+  interop?: "babel" | "node" | "none"
+  /**
+   * Dynamic `import()` handling. Applies to `"commonjs"` and `"amd"`.
+   *
+   * @default "transform"
+   */
+  dynamicImport?: "transform" | "preserve"
 }
 
 /** JavaScript and TypeScript parser options. */
@@ -256,7 +269,7 @@ export interface TransformerConfig {
    */
   decorators?: boolean | DecoratorConfig
   /** Module output format. Defaults to preserving ECMAScript modules. */
-  module?: ModuleConfig
+  module?: "preserve" | "commonjs" | "amd" | "umd" | "systemjs" | ModuleConfig
   /** Per-feature overrides. `true` enables a transform; `false` disables it. */
   features?: Partial<Record<"exponentiation-operator" | "async-to-generator" | "async-generator-functions" | "object-rest-spread" | "optional-catch-binding" | "export-namespace-from" | "nullish-coalescing-operator" | "optional-chaining" | "logical-assignment-operators" | "class-static-block" | "class-properties" | "private-property-in-object" | "dotall-regex" | "sticky-regex" | "unicode-regex" | "unicode-sets-regex", boolean>>
   /** Babel-compatible assumptions. */
