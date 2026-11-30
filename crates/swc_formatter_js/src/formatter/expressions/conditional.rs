@@ -9,7 +9,7 @@ use super::parentheses::{
 };
 use super::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, ExpressionStart, Formatter,
-    OperandIndent, ParenthesesOwner, TailOwner,
+    IterationSourceKind, OperandIndent, ParenthesesOwner, TailOwner,
 };
 use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
@@ -157,7 +157,7 @@ impl<'ast> ExpressionContext<'ast> {
     fn conditional_operand_indent(self) -> OperandIndent {
         match self.position {
             ExpressionPosition::Nested
-            | ExpressionPosition::ForOfRight
+            | ExpressionPosition::IterationSource(IterationSourceKind::Of)
             | ExpressionPosition::RestrictedArgument
             | ExpressionPosition::CallCallee { .. }
             | ExpressionPosition::NewCallee => self.operand_indent,

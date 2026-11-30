@@ -2696,8 +2696,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 context.position,
                 ExpressionPosition::ControlCondition(super::ControlCondition::Test)
                     | ExpressionPosition::ForTest
-                    | ExpressionPosition::ForInRight
-                    | ExpressionPosition::ForOfRight
+                    | ExpressionPosition::IterationSource(_)
             )
         {
             // TypeScript checks the entire condition or iteration source. Its opening
@@ -2776,9 +2775,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let protects_operand = match context.position {
             ExpressionPosition::ControlCondition(super::ControlCondition::ProtectedOperand) => true,
-            ExpressionPosition::ForInRight | ExpressionPosition::ForOfRight
-                if context.is_verbatim() =>
-            {
+            ExpressionPosition::IterationSource(_) if context.is_verbatim() => {
                 // Releasing the pair can put its directive on the operator line,
                 // where it would protect the left operand on the next pass.
                 self.suppressed_comment_runs(comments.head, child_span.start)

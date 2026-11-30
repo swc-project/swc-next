@@ -17,7 +17,7 @@ use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
 use crate::formatter::expressions::targets::SourceTarget;
 use crate::formatter::expressions::{
-    ExpressionContext, ExpressionPosition, ForInitializerGrammar, TailOwner,
+    ExpressionContext, ExpressionPosition, ForInitializerGrammar, IterationSourceKind, TailOwner,
 };
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::formatter::variables::VariableContext;
@@ -424,14 +424,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         };
         let iteration = IterationGap { operator, right };
-        let right = self.for_expression_node(
-            right,
-            if of {
-                ExpressionPosition::ForOfRight
-            } else {
-                ExpressionPosition::ForInRight
-            },
-        );
+        let kind = if of {
+            IterationSourceKind::Of
+        } else {
+            IterationSourceKind::In
+        };
+        let right = self.for_expression_node(right, ExpressionPosition::IterationSource(kind));
         let syntax = HeaderSyntax {
             comments,
             keyword_end,
