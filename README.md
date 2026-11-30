@@ -29,14 +29,19 @@ The JavaScript API is available from [`@swc-next/core`](npm/core). Install it wi
 npm install @swc-next/core
 ```
 
-Then parse and print a program:
+Then parse, transform, and print a program:
 
 ```js
-import { parseSync, generateSync } from "@swc-next/core";
+import { parseSync, generateSync, transformSync } from "@swc-next/core";
 
 const { program, diagnostics } = parseSync("const answer = 42;");
 console.log(diagnostics);
 console.log(generateSync(program).code);
+
+const { code } = transformSync("const answer: number = 42;", {
+  filename: "index.ts",
+});
+console.log(code);
 ```
 
 ## Roadmap

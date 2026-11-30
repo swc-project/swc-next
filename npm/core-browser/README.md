@@ -5,16 +5,19 @@ binary and browser JavaScript bindings. Running the binary requires WebAssembly
 SIMD support.
 
 ```js
-import init, { parseSync, generateSync } from "@swc-next/core-browser";
+import init, { parseSync, generateSync, transformSync } from "@swc-next/core-browser";
 
 await init();
 
 const { program } = parseSync("const value = 1;");
 program.body[0].declarations[0].init.value = 2;
 console.log(generateSync(program).code);
+
+const { code } = transformSync("const value: number = 1;", { filename: "index.ts" });
+console.log(code);
 ```
 
-Call `init()` before parsing or printing. It loads the bundled `.wasm` file;
+Call `init()` before parsing, transforming, or printing. It loads the bundled `.wasm` file;
 subsequent calls are idempotent.
 
 Parser options use strings, for example

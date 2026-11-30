@@ -106,4 +106,4 @@ interface GenerateOutput {
 }
 ```
 
-The JavaScript interface returns generated code only. It does not expose source maps or comment emission options; the parser's separate comment list is not passed to the generator.
+The JavaScript interface returns generated code only. It does not expose source maps or comment emission options; the parser's separate comment list is not passed to the generator. For source-to-source compilation with comment preservation and source maps, use [`transformSync`](/api/javascript/transformer).
