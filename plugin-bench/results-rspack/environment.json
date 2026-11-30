@@ -1,0 +1,16 @@
+{
+  "node": "v24.20.0",
+  "v8": "13.6.233.17-node.53",
+  "arch": "arm64",
+  "os": "25.6.0",
+  "cpus": "Apple M5 Max",
+  "macOS": "26.6.2",
+  "logicalCpuCount": 18,
+  "ram": 68719476736,
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: aarch64-apple-darwin\nrelease: 1.100.0\nLLVM version: 23.1.5",
+  "threads": 8,
+  "warmProcesses": 3,
+  "coldProcesses": 5,
+  "rounds": 6,
+  "date": "2026-11-30T11:05:27.171Z"
+}

@@ -1,6 +1,8 @@
 /target
 plugin-bench/plugins/target
 plugin-bench/plugins/Cargo.lock
+plugin-bench/rspack-sim/target
+plugin-bench/rspack-sim/Cargo.lock
 npm/core/test/fixtures/transform-plugin/target
 npm/core/test/fixtures/transform-plugin/Cargo.lock
 *.json.gz

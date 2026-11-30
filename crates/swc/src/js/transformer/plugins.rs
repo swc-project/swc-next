@@ -79,6 +79,21 @@ impl<E, F: FnMut(u32, Vec<u8>) -> Result<Vec<u8>, E>, M: Fn(String) -> E> Plugin
     }
 }
 
+/// Run the existing v1 pipeline with a caller-supplied AST hook callback.
+///
+/// # Safety
+/// The source must be valid UTF-8 with the supplied UTF-16 length. The callback
+/// must return a valid AST transfer encoded with that same original source.
+pub unsafe fn transform_with_callback(
+    source: &[u8],
+    source_utf16_len: u32,
+    config: &[u8],
+    stages: u32,
+    callback: impl FnMut(u32, Vec<u8>) -> Result<Vec<u8>, String>,
+) -> Result<JsOutput, String> {
+    unsafe { run_v1_pipeline(source, source_utf16_len, config, stages, callback, |e| e) }
+}
+
 /// Run the existing v1 pipeline with synchronous JavaScript AST hooks.
 ///
 /// # Safety

@@ -1,0 +1,23 @@
+[workspace]
+
+[package]
+name = "swc_next_rspack_sim"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+mimalloc = { version = "0.1.48", features = ["v2"] }
+napi = { version = "3.16.2", default-features = false, features = ["dyn-symbols", "napi4", "async"] }
+napi-derive = "3.7.1"
+swc_next = { path = "../../crates/swc", features = ["bridge", "js_transformer_v1", "native_transform_plugins", "wasm_transform_plugins"] }
+
+[build-dependencies]
+napi-build = "2.6.0"
+
+[profile.bench-plugin]
+inherits = "release"
+lto = "thin"
+codegen-units = 1
