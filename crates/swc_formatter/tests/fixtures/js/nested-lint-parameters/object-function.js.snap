@@ -9,16 +9,14 @@ consume({
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 consume({
-  method:
-    function (firstParameter, secondParameter, thirdParameter) {}, // eslint-disable-line no-unused-vars
+  method: function (firstParameter, secondParameter, thirdParameter) {}, // eslint-disable-line no-unused-vars
 });
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 consume({
-  method:
-    function (firstParameter, secondParameter, thirdParameter) {}, // eslint-disable-line no-unused-vars
+  method: function (firstParameter, secondParameter, thirdParameter) {}, // eslint-disable-line no-unused-vars
 })
 
 ---------- Options ----------

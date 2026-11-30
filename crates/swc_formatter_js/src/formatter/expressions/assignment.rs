@@ -1776,8 +1776,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .any(|comment| comment.kind == CommentKind::Line);
             }
             let sensitive = !clear_rhs_source && self.diagnostic_range_is_sensitive(span);
-            let keeps_lint_line =
-                !clear_rhs_source && self.lint_gap_is_covered(span.start, span.end);
+            // A surrounding marker can cover the entire assignment even
+            // when the initializer has no source packet of its own.
+            let keeps_lint_line = if clear_rhs_source {
+                self.lint_line_at(left.start)
+                    .is_some_and(|line| right_start < line.end)
+            } else {
+                self.lint_gap_is_covered(span.start, span.end)
+            };
             if comments.is_empty() && !sensitive && !keeps_lint_line {
                 // Only an actual released packet needs an emitted owner or gap.
                 // Retained heads have already contributed their own-line constraint.

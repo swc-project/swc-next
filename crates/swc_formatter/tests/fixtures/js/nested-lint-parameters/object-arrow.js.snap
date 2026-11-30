@@ -9,30 +9,26 @@ const callbacks = {
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 const callbacks = {
-  onSelectionChange:
-    (event, selectedValue, previousValue, options, extra) => {}, // eslint-disable-line no-unused-vars
+  onSelectionChange: (event, selectedValue, previousValue, options, extra) => {}, // eslint-disable-line no-unused-vars
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 const callbacks = {
-  onSelectionChange:
-    (event, selectedValue, previousValue, options, extra) => {}, // eslint-disable-line no-unused-vars
+  onSelectionChange: (event, selectedValue, previousValue, options, extra) => {}, // eslint-disable-line no-unused-vars
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 const callbacks = {
-  onSelectionChange:
-    (event, selectedValue, previousValue, options, extra) => {}, // eslint-disable-line no-unused-vars
+  onSelectionChange: (event, selectedValue, previousValue, options, extra) => {}, // eslint-disable-line no-unused-vars
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const callbacks = {
-  onSelectionChange:
-    (event, selectedValue, previousValue, options, extra) => {}, // eslint-disable-line no-unused-vars
+  onSelectionChange: (event, selectedValue, previousValue, options, extra) => {}, // eslint-disable-line no-unused-vars
 }

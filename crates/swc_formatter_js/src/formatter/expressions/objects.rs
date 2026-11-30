@@ -1058,8 +1058,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
+        let value_separator = || {
+            self.lint_gap_constraint(colon.end, value_start)
+                .unwrap_or_else(|| self.line_constraint(colon.end, value_start))
+        };
         if comments.is_empty() && release_source.is_none() {
-            boundary.value.separator = self.line_constraint(colon.end, value_start);
+            boundary.value.separator = value_separator();
             return Ok(boundary);
         }
         let key_covered =
@@ -1086,7 +1090,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         if boundary.comments.is_empty() {
-            boundary.value.separator = self.line_constraint(colon.end, value_start);
+            boundary.value.separator = value_separator();
             return Ok(boundary);
         }
         // Both packet paths must preserve the covered key's preceding directive.

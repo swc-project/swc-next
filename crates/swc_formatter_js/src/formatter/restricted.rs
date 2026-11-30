@@ -229,7 +229,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ArgumentEnvelope::Required
             } else {
                 match content.data {
-                    ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_) => {
+                    ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_)
+                        if self
+                            .lint_header_line_end(keyword_end)
+                            .is_none_or(|end| span.start >= end.get()) =>
+                    {
                         ArgumentEnvelope::Breakable
                     }
                     ExprData::ParenthesizedExpression(_) => ArgumentEnvelope::Source,

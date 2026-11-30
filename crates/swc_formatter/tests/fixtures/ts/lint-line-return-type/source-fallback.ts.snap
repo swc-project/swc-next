@@ -8,27 +8,27 @@ export function getJSDocRoot( node: Node = () => { /* keep comment */ return sou
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-export function getJSDocRoot( node: Node = () => { /* keep comment */ return source } ): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
+export function getJSDocRoot(node: Node = () => { /* keep comment */ return source }): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
   return node;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-export function getJSDocRoot( node: Node = () => { /* keep comment */ return source } ): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
+export function getJSDocRoot(node: Node = () => { /* keep comment */ return source }): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
   return node
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
-export function getJSDocRoot( node: Node = () => { /* keep comment */ return source } ): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
+export function getJSDocRoot(node: Node = () => { /* keep comment */ return source }): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
   return node;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
-export function getJSDocRoot( node: Node = () => { /* keep comment */ return source } ): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
+export function getJSDocRoot(node: Node = () => { /* keep comment */ return source }): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
   return node
 }
