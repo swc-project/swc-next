@@ -7,6 +7,7 @@ use swc_next_ecma_ast::{
 };
 
 use super::Formatter;
+use super::bindings::BindingGroup;
 use super::comments::{CommentRunLayout, ExpressionTail};
 use super::decorators::{DecoratorLayout, DecoratorPrefix};
 use super::expressions::arguments::{ArgumentLayout, DelimitedClose, FollowingItem, Separator};
@@ -1212,14 +1213,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .format_object_binding_contents(object, writer)
                 .map(|()| None);
         }
+        let pattern = BindingPattern::from(pattern);
         let default = parameter
             .initializer(self.ast)
             .map(|initializer| {
-                self.prepare_binding_default(
-                    self.parameter_binding(pattern),
-                    initializer,
-                    parameter.span(self.ast),
-                )
+                self.prepare_binding_default(pattern, initializer, parameter.span(self.ast))
             })
             .transpose()?;
         let default = match default {
@@ -1230,7 +1228,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         writer.group(false, |writer| match default {
             Some(default) => self.format_binding_default(default, writer),
-            None => self.format_parameter_binding(pattern, mode, writer),
+            None => self.format_binding_pattern(pattern, BindingGroup::Auto, mode, writer),
         })
     }
 
@@ -1258,7 +1256,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         rest: FormalParameterRest,
     ) -> RestParameterHead<'ast> {
-        let argument = self.parameter_binding(rest.argument(self.ast));
+        let argument = BindingPattern::from(rest.argument(self.ast));
         let comments = self.source_comments_in_range(Span::new(
             rest.span(self.ast).start + 3,
             argument.span(self.ast).start,
@@ -1285,7 +1283,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             )?;
         }
-        self.format_parameter_pattern(head.argument, head.mode, writer)
+        self.format_binding_pattern(head.argument, BindingGroup::Auto, head.mode, writer)
     }
 }
 

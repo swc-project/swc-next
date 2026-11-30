@@ -793,7 +793,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         TargetNode::Simple(node) => {
                             self.format_simple_target(node, context, writer)?
                         }
-                        TargetNode::Pattern { pattern, group } => self.format_binding_with_group(
+                        TargetNode::Pattern { pattern, group } => self.format_binding_pattern(
                             pattern,
                             group.unwrap_or(BindingGroup::Auto),
                             context.content_mode,

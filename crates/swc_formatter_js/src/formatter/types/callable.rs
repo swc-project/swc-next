@@ -609,7 +609,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     return None;
                 }
                 let pattern = node.pattern(ast);
-                if self.empty_binding_has_line_comment(self.parameter_binding(pattern)) {
+                if self.empty_binding_has_line_comment(pattern.into()) {
                     return None;
                 }
                 let initializer = node.initializer(ast);
@@ -1623,7 +1623,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 None,
             ),
             CallableParameter::Formal(parameter) => {
-                let pattern = self.parameter_binding(parameter.pattern(ast));
+                let pattern = BindingPattern::from(parameter.pattern(ast));
                 let initializer = if let Some(right) = parameter.initializer(ast) {
                     let left_end = if let Some(annotation) = annotation {
                         annotation.span(ast).end
@@ -1853,8 +1853,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     if let Some(object) = pattern.as_object_pattern(self.ast) {
                         self.format_object_binding_contents(object, writer)?;
                     } else {
-                        let tail =
-                            self.format_parameter_pattern(pattern, ContentMode::Formatted, writer)?;
+                        let tail = self.format_binding_pattern(
+                            pattern,
+                            BindingGroup::Auto,
+                            ContentMode::Formatted,
+                            writer,
+                        )?;
                         self.format_expression_tail(tail, writer)?;
                     }
                     pattern.span(self.ast).end
@@ -1866,11 +1870,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     end
                 }
                 ParameterBinding::Pattern { node, mode } => {
-                    let tail = if shared_annotation {
-                        self.format_binding_with_group(node, BindingGroup::Parent, mode, writer)?
+                    let group = if shared_annotation {
+                        BindingGroup::Parent
                     } else {
-                        self.format_parameter_pattern(node, mode, writer)?
+                        BindingGroup::Auto
                     };
+                    let tail = self.format_binding_pattern(node, group, mode, writer)?;
                     self.format_expression_tail(tail, writer)?;
                     node.span(self.ast).end
                 }

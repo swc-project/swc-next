@@ -588,7 +588,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             writer,
                         )?;
                     }
-                    let tail = self.format_catch_binding(binding.pattern, binding.mode, writer)?;
+                    let tail = self.format_binding_pattern(
+                        binding.pattern,
+                        BindingGroup::Auto,
+                        binding.mode,
+                        writer,
+                    )?;
                     if binding.tail.has_suppression() {
                         self.format_expression_tail(tail, writer)?;
                         Ok((span.end, false))

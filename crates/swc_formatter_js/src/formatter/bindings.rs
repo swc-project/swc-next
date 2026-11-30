@@ -16,8 +16,7 @@ use super::types::generics::TypeArgumentOwner;
 use crate::{FormatError, TrailingCommas, document::Writer};
 use swc_next_ecma_ast::{
     ArrayPattern, Ast, BindingPattern, BindingPatternData, BindingProperty, Comment, CommentKind,
-    Expr, ExprData, FormalParameterPattern, FormalParameterPatternData, GetSpan, ObjectPattern,
-    Span, TsEnumMemberName, TsTypeAnnotation,
+    Expr, ExprData, GetSpan, ObjectPattern, Span, TsEnumMemberName, TsTypeAnnotation,
 };
 
 pub(super) struct PreparedAnnotatedBinding<'ast> {
@@ -310,7 +309,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             group
         };
         let write = |writer: &mut Writer<'ast>| {
-            let tail = self.format_binding_with_group(
+            let tail = self.format_binding_pattern(
                 pattern,
                 pattern_group,
                 ContentMode::Formatted,
@@ -346,44 +345,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    pub(super) fn format_parameter_binding(
-        &mut self,
-        pattern: FormalParameterPattern,
-        mode: ContentMode,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        let pattern = self.parameter_binding(pattern);
-        self.format_parameter_pattern(pattern, mode, writer)
-    }
-
-    pub(super) fn format_parameter_pattern(
-        &mut self,
-        pattern: BindingPattern,
-        mode: ContentMode,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_binding_with_group(pattern, BindingGroup::Auto, mode, writer)
-    }
-
-    pub(super) fn format_catch_binding(
-        &mut self,
-        pattern: BindingPattern,
-        mode: ContentMode,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_binding_with_group(pattern, BindingGroup::Auto, mode, writer)
-    }
-
-    pub(super) fn parameter_binding(&self, pattern: FormalParameterPattern) -> BindingPattern {
-        match self.ast.formal_parameter_pattern_data(pattern) {
-            FormalParameterPatternData::BindingIdentifier(node) => {
-                BindingPattern::BindingIdentifier(node)
-            }
-            FormalParameterPatternData::ArrayPattern(node) => BindingPattern::ArrayPattern(node),
-            FormalParameterPatternData::ObjectPattern(node) => BindingPattern::ObjectPattern(node),
-        }
-    }
-
     pub(super) fn empty_binding_has_line_comment(&self, pattern: BindingPattern) -> bool {
         let ast = self.ast;
         let empty = match ast.binding_pattern_data(pattern) {
@@ -415,7 +376,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             BindingGroup::Auto
         };
-        self.format_binding_with_group(pattern, group, mode, writer)
+        self.format_binding_pattern(pattern, group, mode, writer)
     }
 
     pub(super) fn declaration_binding_group(&self, pattern: BindingPattern) -> BindingGroup {
@@ -552,7 +513,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    pub(super) fn format_binding_with_group(
+    pub(super) fn format_binding_pattern(
         &mut self,
         pattern: BindingPattern,
         group: BindingGroup,
@@ -984,7 +945,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     computed.map_or(name.span(self.ast).end, |span| span.end)
                 }
                 InitializerLeft::Binding { pattern, group } => {
-                    let tail = self.format_binding_with_group(pattern, group, left_mode, writer)?;
+                    let tail = self.format_binding_pattern(pattern, group, left_mode, writer)?;
                     self.format_expression_tail(tail, writer)?;
                     pattern.span(self.ast).end
                 }
