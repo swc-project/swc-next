@@ -1215,7 +1215,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let riding = token.ends_node
                 && !before.is_empty()
                 && self
-                    .prepare_delimited_trailing_run(before, start, token.span.start, true, None)
+                    .prepare_delimited_trailing_run(before, start, token.span.start, true)
                     .is_some_and(|run| run.len() == before.len());
             if riding {
                 let pending = self.comments.claim_pending(before)?;
@@ -1399,7 +1399,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .with_content_mode(mode)
                         .with_tail_owner(TailOwner::ParentOperation)
                         .with_operator_tail_destination(operator_tail_destination),
-                    None,
                     writer,
                 )
                 .map(|output| HeaderItemTail {
@@ -1436,7 +1435,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     context
                         .with_content_mode(ContentMode::Verbatim)
                         .with_tail_owner(TailOwner::ParentOperation),
-                    None,
                     writer,
                 )?;
                 self.capture_expression_tail(Span::new(span.end, node.span.end), tail)

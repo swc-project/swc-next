@@ -378,7 +378,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     },
                     CommentBinding::Unbound,
                     test.context,
-                    None,
                     writer,
                 )?;
             }
@@ -1657,9 +1656,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .map(|_| self.recursion_scope(original))
                     .transpose()?
                     .flatten();
-                self.format_node_head(head, ExpressionStart::None, None, writer)?;
+                self.format_node_head(head, ExpressionStart::None, writer)?;
                 self.comments.claim(pair.exterior_head.comments)?;
-                self.format_node_head(pair.exterior_head, ExpressionStart::None, None, writer)?;
+                self.format_node_head(pair.exterior_head, ExpressionStart::None, writer)?;
                 let mut output =
                     self.format_parenthesized_operand(writer, |formatter, writer| {
                         let _scope = formatter.recursion_scope(content.expression)?;
@@ -1669,7 +1668,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             None,
                             pair.head,
                             context.inside_parentheses(),
-                            None,
                             writer,
                         )?;
                         formatter.capture_expression_tail(pair.tail, pending)

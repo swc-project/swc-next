@@ -1789,7 +1789,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         let start = self.format_node_head(
                             head.head,
                             operand.context.expression_start,
-                            None,
                             writer,
                         )?;
                         chain.set_expression_start(start);

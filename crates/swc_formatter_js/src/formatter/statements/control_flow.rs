@@ -599,7 +599,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     ExpressionContext::at(position)
                         .with_content_mode(mode)
                         .with_tail_owner(TailOwner::ParentOperation),
-                    None,
                     writer,
                 )?
             };
@@ -1037,7 +1036,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 },
             };
             let mut printed = if mode == ControlledBodyContent::SourceNode {
-                self.format_node_head(head, layout.start, None, writer)?;
+                self.format_node_head(head, layout.start, writer)?;
                 self.format_verbatim_statement(
                     span,
                     VerbatimContent::SourceNode,

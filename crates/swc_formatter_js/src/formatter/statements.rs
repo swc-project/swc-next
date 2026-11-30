@@ -1051,7 +1051,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         gap_end: Some(first.span.start),
                     },
                     ExpressionStart::None,
-                    None,
                     writer,
                 )?;
             }
@@ -1071,7 +1070,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             let mut printed = match statement {
                 StatementItem::Directive(_) if source_line.owns() => {
-                    self.format_node_head(head, expression_start, None, writer)?;
+                    self.format_node_head(head, expression_start, writer)?;
                     self.format_verbatim(statement_span, writer)?;
                     StatementBoundary::SourceEnd {
                         end: statement_span.end,
@@ -1080,7 +1079,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .into()
                 }
                 StatementItem::Directive(directive) => {
-                    self.format_node_head(head, expression_start, None, writer)?;
+                    self.format_node_head(head, expression_start, writer)?;
                     let expression = directive.expression(ast);
                     if mode == ContentMode::Verbatim {
                         self.format_verbatim(expression.span(ast), writer)?;
@@ -1118,7 +1117,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         None
                     };
                     if let Some((block, incoming, has_leading, coverage)) = braced_body {
-                        self.format_node_head(head, expression_start, None, writer)?;
+                        self.format_node_head(head, expression_start, writer)?;
                         // The case has already claimed this packet; the actual
                         // braced body consumes it at its typed statement target.
                         self.format_braced_body(
@@ -1476,7 +1475,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else if !binding.allows_relocation(None) {
             self.format_comment_run(comments, CommentRunLayout::SourceAfter(source_end), writer)?;
         } else {
-            self.format_trailing_comment_run(comments, None, None, writer)?;
+            self.format_inline_trailing_comments(comments, writer)?;
         }
         Ok((end, following_gap))
     }
@@ -1927,7 +1926,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         ) {
             head
         } else {
-            layout.start = self.format_node_head(head, layout.start, None, writer)?;
+            layout.start = self.format_node_head(head, layout.start, writer)?;
             NodeHead {
                 comments: &[],
                 content_start: span.start,
@@ -2011,7 +2010,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .with_tail_boundary(punctuation.tail_boundary())
                     .with_operator_tail_destination(layout.operator_tail_destination)
                     .with_content_mode(mode),
-                None,
                 writer,
             )?;
             if matches!(content, StatementMode::SourceLine) {
@@ -2050,7 +2048,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             );
         }
-        self.format_node_head(head, layout.start, None, writer)?;
+        self.format_node_head(head, layout.start, writer)?;
         if matches!(content, StatementMode::SourceLine) {
             self.format_verbatim(span, writer)?;
             let boundary = StatementBoundary::SourceEnd {

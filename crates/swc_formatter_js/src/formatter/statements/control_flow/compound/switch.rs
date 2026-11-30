@@ -186,7 +186,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     ExpressionContext::at(condition.position)
                         .with_content_mode(condition.mode)
                         .with_tail_owner(TailOwner::ParentOperation),
-                    None,
                     writer,
                 )?;
                 self.format_expression_tail(tail, writer)?;
@@ -763,7 +762,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ExpressionContext::at(ExpressionPosition::Nested)
                     .with_content_mode(node.test_mode)
                     .with_tail_owner(TailOwner::ParentOperation),
-                None,
                 writer,
             )?;
             if node.body_head.has_suppression() {

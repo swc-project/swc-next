@@ -813,7 +813,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 },
                 binding,
                 operand_context,
-                None,
                 writer,
             )?
         } else {

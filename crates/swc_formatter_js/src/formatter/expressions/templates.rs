@@ -177,9 +177,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     Some(content) => formatter.format_prepared_expression_with_leading_comments(
                         expression, content, head, context, writer,
                     ),
-                    None => formatter.format_expression_with_leading_comments(
-                        expression, head, context, None, writer,
-                    ),
+                    None => formatter
+                        .format_expression_with_leading_comments(expression, head, context, writer),
                 }?;
                 let mut closing = after.gap();
                 if after.is_empty()

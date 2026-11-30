@@ -524,7 +524,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 write_heritage(writer)?
             };
-            self.format_operand_tail_on_source_lines(body_tail, None, writer)?;
+            self.format_operand_tail_on_source_lines(body_tail, writer)?;
             self.format_comment_boundary(&body_boundary.pending(&self.comments), writer)?;
             body_gap
                 .constraint()
@@ -1023,7 +1023,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer.indent(|writer| {
                             opening.write(writer, FlatSeparator::Empty, |_| {});
                             writer.write_fragment(superclass);
-                            formatter.format_operand_tail_on_source_lines(tail, None, writer)
+                            formatter.format_operand_tail_on_source_lines(tail, writer)
                         })?;
                         writer.hard_line();
                         writer.text(")");
@@ -1069,7 +1069,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else if matches!(heritage.comments, SuperclassComments::BeforeBody) {
                     return Ok(tail);
                 } else {
-                    formatter.format_operand_tail_on_source_lines(tail, None, writer)?;
+                    formatter.format_operand_tail_on_source_lines(tail, writer)?;
                 }
                 Ok(None)
             },
@@ -1394,7 +1394,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         head.comments = self.comments.pending_suffix(head.comments);
         self.comments.claim(head.comments)?;
-        self.format_node_head(head, ExpressionStart::None, None, writer)?;
+        self.format_node_head(head, ExpressionStart::None, writer)?;
         Ok(())
     }
 

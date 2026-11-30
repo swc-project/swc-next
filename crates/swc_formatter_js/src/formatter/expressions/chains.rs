@@ -1345,7 +1345,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 chain.head_context,
             );
             let start =
-                self.format_node_head(leading, chain.head_context.expression_start, None, writer)?;
+                self.format_node_head(leading, chain.head_context.expression_start, writer)?;
             head.has_comments = false;
             chain.set_expression_start(start);
         }
@@ -1835,7 +1835,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<Option<CallArgumentAlternative<'ast>>, FormatError> {
         if let Some((_, head)) = source.operation_head.take_if(|(owner, _)| *owner == call) {
-            self.format_node_head(head, ExpressionStart::None, None, writer)?;
+            self.format_node_head(head, ExpressionStart::None, writer)?;
             facts.has_boundary_comments = true;
             facts.source_break = true;
         }

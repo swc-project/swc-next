@@ -81,6 +81,10 @@ impl<'ast> CommentCursor<'ast> {
         self.remaining.first().copied()
     }
 
+    pub(in crate::formatter) fn claimed_end(&self) -> u32 {
+        self.claimed_end
+    }
+
     pub(in crate::formatter) fn has_claimed_after(&self, position: u32) -> bool {
         self.claimed_end > position
     }

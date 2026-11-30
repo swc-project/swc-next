@@ -924,7 +924,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             head: ResolvedExpressionHead { head, binding },
                         },
                         context,
-                        None,
                         writer,
                         prefix,
                     );

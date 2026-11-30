@@ -38,20 +38,30 @@ impl PreparedElision {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
-    pub(in crate::formatter) fn finish_covered_array_item(
+    #[cold]
+    pub(in crate::formatter) fn runtime_array_item_close(
+        &self,
+        item: &PreparedItem,
+        tail: Option<&ExpressionTail<'ast>>,
+        planned: Option<DelimitedClose>,
+        closing: Option<TerminalCloseBoundary>,
+    ) -> Option<DelimitedClose> {
+        planned
+            .or_else(|| {
+                closing.and_then(|_| self.covered_runtime_list_close(item.item_span, item.span.end))
+            })
+            .or_else(|| self.runtime_lint_close(item, tail))
+    }
+
+    pub(in crate::formatter) fn finish_array_item(
         &mut self,
         item: PreparedItem,
         tail: Option<ExpressionTail<'ast>>,
         array_comments: Option<&mut ArrayCommentOwner<'ast>>,
-        planned: Option<DelimitedClose>,
+        placement: Option<DelimitedClose>,
         closing: Option<TerminalCloseBoundary>,
         writer: &mut Writer<'ast>,
     ) -> Result<ItemBoundary, FormatError> {
-        let placement = planned
-            .or_else(|| {
-                closing.and_then(|_| self.covered_runtime_list_close(item.item_span, item.span.end))
-            })
-            .or_else(|| self.runtime_lint_close(&item, tail.as_ref()));
         let constraint = placement
             .map(|placement| placement.constraint(self, item.item_span.end, item.span.end));
         let mut boundary = self.finish_delimited_item_with_boundary(
@@ -62,9 +72,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             closing,
             writer,
         )?;
-        if let Some(constraint) = constraint {
-            boundary.terminal_close = Some(constraint);
-        }
+        boundary.terminal_close = constraint.or(boundary.terminal_close);
         Ok(boundary)
     }
 
@@ -336,7 +344,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
-    pub(in crate::formatter) fn finish_delimited_item_with_boundary(
+    fn finish_delimited_item_with_boundary(
         &mut self,
         item: PreparedItem,
         tail: Option<ExpressionTail<'ast>>,
@@ -372,11 +380,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let preceding = suppression.as_ref().and_then(|source| source.preceding);
         if let (true, Some(following_start)) = (source_following, following_start) {
             let gap = Span::new(item_span.end, following_start);
-            self.format_expression_tail_with_array_comments(
-                tail,
-                array_comments.as_deref_mut(),
-                writer,
-            )?;
+            self.format_expression_tail(tail, writer)?;
             let mut source = self.prepare_delimited_source_gap(gap, DelimitedFollowing::Node);
             source.following = self.source_line_constraint(source.end, gap.end);
             let source = self.format_prepared_delimited_source_gap(source, writer)?;
@@ -400,11 +404,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let own_line = tail.as_ref().is_some_and(|tail| {
                 self.comment_run_has_own_line_tail(tail.comments, tail.source_end)
             });
-            self.format_expression_tail_with_array_comments(
-                tail,
-                array_comments.as_deref_mut(),
-                writer,
-            )?;
+            self.format_expression_tail(tail, writer)?;
             if own_line {
                 writer.hard_line();
             }
@@ -730,18 +730,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .then(|| self.prepare_delimited_optimizer_run(comments, tail.as_ref(), comma))
             .flatten();
         let prepared_run = optimizer_run.map(|run| (&comments[..0], run)).or_else(|| {
-            if prepare_run {
-                self.prepare_delimited_trailing_run(
+            if !prepare_run {
+                return None;
+            }
+            let has_following = following_span.is_some();
+            let run = match array_comments.as_deref_mut() {
+                Some(owner) => owner.prepare_trailing_run(
+                    self,
                     comments,
                     content_end,
                     trailing_limit,
-                    following_span.is_some(),
-                    array_comments.as_deref_mut(),
-                )
-                .map(PreparedTrailingRun::split_at_line)
-            } else {
-                None
-            }
+                    has_following,
+                ),
+                None => self.prepare_delimited_trailing_run(
+                    comments,
+                    content_end,
+                    trailing_limit,
+                    has_following,
+                ),
+            };
+            run.map(PreparedTrailingRun::split_at_line)
         });
         let canonical_run = prepared_run.is_some();
         let boundary_count = match (elision.as_ref(), prepared_run.as_ref()) {
@@ -836,11 +844,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && trailing
                 .last()
                 .is_some_and(|comment| comment.kind == CommentKind::Line);
-        self.format_inline_trailing_comments_with_array_comments(
-            trailing,
-            array_comments.as_deref_mut(),
-            writer,
-        )?;
+        self.format_inline_trailing_comments(trailing, writer)?;
         if let Some(first) = before_comma.first() {
             let layout = if elision.is_some() {
                 self.comment_gap(trailing_end, first.span.start, writer);
@@ -850,12 +854,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 CommentRunLayout::SourceAfter(trailing_end)
             };
-            self.format_comment_run_with_array_comments(
-                before_comma,
-                layout,
-                array_comments.as_deref_mut(),
-                writer,
-            )?;
+            self.format_comment_run(before_comma, layout, writer)?;
         }
         // The leading side of a real comma can occupy a separate line even
         // when the comma precedes its first Block on that line. Carry that
@@ -942,7 +941,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if let Some((_, run)) = prepared_run {
             // The next real separator owns its mandatory suffix termination.
-            self.format_prepared_trailing_run(run, array_comments.as_deref_mut(), writer)?;
+            self.format_prepared_trailing_run(run, writer)?;
             trailing_suffix_pending = true;
         }
         if trailing_suffix_pending && !matches!(separator, Separator::EmptyLine) {
@@ -954,8 +953,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && !matches!(following, FollowingItem::Elision { .. })
         {
             let own_line = self.comments.between(Span::new(end, span.end))?;
-            let own_line = self.comments.take(own_line.len());
             if let Some(first) = own_line.first() {
+                if let Some(owner) = array_comments.as_deref_mut() {
+                    // A Line prepared during separator lookahead can belong to
+                    // this packet. Retire the earlier claims before taking it.
+                    owner.finish_claimed(self);
+                }
+                self.comments.take(own_line.len());
                 let has_separator = !constrained
                     || required_comma
                     || matches!(trailing_comma, TrailingCommaPolicy::IfBreak(_));
@@ -978,24 +982,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer.hard_line();
                     }
                 }
-                self.format_comment_run_with_array_comments(
-                    own_line,
-                    if constrained {
-                        CommentRunLayout::Source
-                    } else if own_line
-                        .iter()
-                        .any(|comment| comment.kind == CommentKind::Line)
-                    {
-                        CommentRunLayout::SourceDangling
-                    } else {
-                        CommentRunLayout::OwnLineTrailing
-                    },
-                    array_comments,
-                    writer,
-                )?;
-            }
-            if let Some(last) = own_line.last() {
-                end = last.span.end;
+                if constrained {
+                    self.format_comment_run(own_line, CommentRunLayout::Source, writer)?;
+                } else if own_line
+                    .iter()
+                    .any(|comment| comment.kind == CommentKind::Line)
+                {
+                    self.format_source_dangling_comments(own_line, array_comments, writer)?;
+                } else {
+                    self.format_comment_run(own_line, CommentRunLayout::OwnLineTrailing, writer)?;
+                }
+                end = own_line.last().map_or(end, |last| last.span.end);
             }
         }
         Ok(ItemBoundary {

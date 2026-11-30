@@ -172,7 +172,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     gap_end: None,
                 },
                 context,
-                None,
                 writer,
             )?
         } else {
@@ -190,7 +189,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     gap_end: comments.last().map(|_| span.start),
                 },
                 context,
-                None,
                 writer,
             )?
         };

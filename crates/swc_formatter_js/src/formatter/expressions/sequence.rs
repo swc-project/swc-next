@@ -396,7 +396,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )
         {
             context.expression_start =
-                self.format_node_head(head, context.expression_start, None, writer)?;
+                self.format_node_head(head, context.expression_start, writer)?;
             return self
                 .format_prepared_generated_enclosure(
                     PreparedGeneratedEnclosure {
@@ -411,7 +411,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let start = if enclosed_head {
             context.expression_start
         } else {
-            self.format_node_head(head, context.expression_start, None, writer)?
+            self.format_node_head(head, context.expression_start, writer)?
         };
         if start.needs_asi_guard() {
             writer.text(";");
@@ -534,7 +534,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let (pending, close_on_next_line) = self.format_parentheses_tail(
                     context.source_parentheses_tail,
                     tail.pending,
-                    None,
                     writer,
                 )?;
                 if close_on_next_line {
@@ -598,7 +597,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             prepared,
             ResolvedExpressionHead { head, binding },
             context.with_content_mode(mode).with_tail_owner(tail_owner),
-            None,
             writer,
         )
     }

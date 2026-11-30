@@ -496,7 +496,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     0
                 };
                 let trailing = if blocks == 0 && !all_comments.is_empty() {
-                    self.prepare_delimited_trailing_run(all_comments, end, span.start, true, None)
+                    self.prepare_delimited_trailing_run(all_comments, end, span.start, true)
                 } else {
                     None
                 };

@@ -169,8 +169,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Some(content) => self.format_prepared_expression_with_leading_comments(
                 expression, content, head, context, writer,
             ),
-            None => self
-                .format_expression_with_leading_comments(expression, head, context, None, writer),
+            None => self.format_expression_with_leading_comments(expression, head, context, writer),
         }
     }
 

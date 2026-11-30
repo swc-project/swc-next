@@ -599,7 +599,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             gap_end: None,
                         },
                         right_context,
-                        None,
                         writer,
                     ),
                 }
@@ -868,7 +867,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     right,
                     boundary.right_head(),
                     context,
-                    None,
                     writer,
                 )
             }
@@ -890,7 +888,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Some(content),
                 head,
                 context,
-                None,
                 plan,
                 writer,
             ),
@@ -961,7 +958,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             }),
                     },
                     *context,
-                    None,
                     writer,
                     prefix,
                 )
@@ -2006,7 +2002,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && before_line
                 && after.is_empty()
                 && self
-                    .prepare_delimited_trailing_run(before, left_end, operator_start, true, None)
+                    .prepare_delimited_trailing_run(before, left_end, operator_start, true)
                     .is_some_and(|run| run.len() == before.len());
             // A movable left suffix and an operator-line suffix have the same
             // emitted owner. Resolve both before choosing the complete RHS layout.

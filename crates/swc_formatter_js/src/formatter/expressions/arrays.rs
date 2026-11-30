@@ -15,7 +15,8 @@ use crate::formatter::diagnostics::TerminalCloseBoundary;
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lint_lines::RuntimeListLint;
 use crate::formatter::lists::{
-    FollowingItem, ItemBoundary, ItemOpening, ListLayout, PreparedItem, TrailingCommaPolicy,
+    DelimitedClose, FollowingItem, ItemBoundary, ItemOpening, ListLayout, PreparedItem,
+    TrailingCommaPolicy,
 };
 use crate::formatter::suppression::ContentMode;
 use crate::{
@@ -295,12 +296,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })?;
         closing.write_breakable(writer, FlatSeparator::Empty);
         writer.text("]");
-        if let Some(owner) = numeric_comments.as_mut() {
-            owner.finish_source(self, source.content.end);
-        }
-        Ok(numeric_comments
-            .as_ref()
-            .is_some_and(ArrayCommentOwner::is_concise))
+        Ok(numeric_comments.is_some_and(|comments| comments.finish(self)))
     }
 
     fn array_trailing_comma_group(
@@ -313,7 +309,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .then(|| writer.next_group_id())
     }
 
-    /// Selected Multiple qualification reduces two decisions in one element pass.
+    /// Multiple-argument layout can qualify for two kinds of numeric packing.
+    /// Its borrowed comment stream is valid only when every slot is a real numeric child.
     fn numeric_array_facts(&self, array: ArrayExpression) -> NumericArrayFacts {
         let mut elements = array
             .elements(self.ast)
@@ -501,7 +498,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             trailing_comma,
             ItemOpening {
                 head: CommentRunLayout::Source,
-                array_comments: array_comments.as_deref_mut(),
                 separator_transition: slot.transition,
                 protect_lint_lines: lint.protect_items,
                 layout: slot.layout,
@@ -509,25 +505,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer,
         )?;
         item.set_leading_mode(slot.mode);
-        if lint.protect_items {
+        let (tail, placement) = if lint.protect_items {
             self.protect_runtime_item(&mut item);
+            self.format_runtime_array_item_expression(slot.value, &item, closing, writer)?
+        } else {
+            (
+                self.format_array_item_expression(slot.value, &item, writer)?,
+                None,
+            )
+        };
+        if let Some(owner) = array_comments.as_deref_mut() {
+            owner.finish_claimed(self);
         }
-        if lint.protect_items {
-            return self.format_runtime_array_item(
-                slot.value,
-                item,
-                closing,
-                array_comments,
-                writer,
-            );
-        }
-        let tail = self.format_array_item_expression(
-            slot.value,
-            &item,
-            array_comments.as_deref_mut(),
-            writer,
-        )?;
-        self.finish_delimited_item_with_boundary(item, tail, array_comments, None, closing, writer)
+        self.finish_array_item(item, tail, array_comments, placement, closing, writer)
     }
 
     #[inline]
@@ -535,25 +525,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         argument: Argument,
         item: &PreparedItem,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        let write = |writer: &mut Writer<'ast>| {
-            self.format_argument_with_array_comments(argument, item.mode, array_comments, writer)
-        };
-        item.write_array_element(writer, write)
+        item.write_array_element(writer, |writer| {
+            self.format_argument(argument, item.mode, writer)
+        })
     }
 
     #[cold]
-    fn format_runtime_array_item(
+    fn format_runtime_array_item_expression(
         &mut self,
         argument: Argument,
-        item: PreparedItem,
+        item: &PreparedItem,
         closing: Option<TerminalCloseBoundary>,
-        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
-    ) -> Result<ItemBoundary, FormatError> {
-        let (tail, planned) = if let Some(line) = self.runtime_terminal_line(&item)
+    ) -> Result<(Option<ExpressionTail<'ast>>, Option<DelimitedClose>), FormatError> {
+        let (tail, planned) = if let Some(line) = self.runtime_terminal_line(item)
             && let ArgumentData::Expr(expression) = self.ast.argument_data(argument)
             && let Some(unary) = self.prepare_lint_unary_operand(expression, line)
         {
@@ -574,38 +561,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     },
                     ExpressionContext::at(ExpressionPosition::Nested)
                         .with_arrow_layout(super::arrows::ArrowLayout::Argument),
-                    array_comments.as_deref_mut(),
                     &plan,
                     writer,
                 )
             };
             let output = item.write_array_element(writer, write)?;
-            if let Some(owner) = array_comments.as_deref_mut() {
-                let end = output
-                    .pending
-                    .as_ref()
-                    .map_or(span.end, |tail| tail.source_end);
-                owner.finish_source(self, end);
-            }
             let placement = match output.right_edge {
                 ExpressionRightEdge::CoveredClosing(end) => {
-                    self.runtime_terminal_packet(&item, end, line)
+                    self.runtime_terminal_packet(item, end, line)
                 }
                 _ => None,
             };
             (output.pending, placement)
         } else {
             (
-                self.format_array_item_expression(
-                    argument,
-                    &item,
-                    array_comments.as_deref_mut(),
-                    writer,
-                )?,
+                self.format_array_item_expression(argument, item, writer)?,
                 None,
             )
         };
-        self.finish_covered_array_item(item, tail, array_comments, planned, closing, writer)
+        let placement = self.runtime_array_item_close(item, tail.as_ref(), planned, closing);
+        Ok((tail, placement))
     }
 
     fn format_array_items(
@@ -662,12 +637,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             self.comment_gap(ending.end, first.span.start, writer);
         }
-        self.format_comment_run_with_array_comments(
-            dangling,
-            CommentRunLayout::Lines,
-            numeric_comments,
-            writer,
-        )?;
+        self.format_comment_run(dangling, CommentRunLayout::Lines, writer)?;
         let end = dangling
             .last()
             .map_or(ending.end, |comment| comment.span.end);

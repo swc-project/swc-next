@@ -46,7 +46,7 @@ use self::parentheses::{
 };
 use super::Formatter;
 use super::comments::{
-    ArrayCommentOwner, CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, PreparedHeadGaps,
+    CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, PreparedHeadGaps,
 };
 use super::suppression::ContentMode;
 use crate::{
@@ -787,7 +787,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_expression_with_array_comments(expression, context, None, writer)
+        self.format_expression_output(expression, context, writer)
+            .map(|output| output.pending)
     }
 
     fn format_expression_output(
@@ -805,7 +806,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 gap_end: None,
             },
             context,
-            None,
             writer,
         )
     }
@@ -870,38 +870,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 binding,
             },
             context,
-            None,
             entry,
             writer,
         )
-    }
-
-    pub(super) fn format_expression_with_array_comments(
-        &mut self,
-        expression: Expr,
-        context: ExpressionContext<'ast>,
-        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        let tail = self.format_expression_with_leading_comments(
-            expression,
-            NodeHead {
-                comments: &[],
-                content_start: expression.span(self.ast).start,
-                layout: CommentRunLayout::Leading(expression.span(self.ast).start),
-                gap_end: None,
-            },
-            context,
-            array_comments.as_deref_mut(),
-            writer,
-        )?;
-        if let Some(owner) = array_comments {
-            let end = tail
-                .as_ref()
-                .map_or(expression.span(self.ast).end, |tail| tail.source_end);
-            owner.finish_source(self, end);
-        }
-        Ok(tail)
     }
 
     fn format_expression_prepared(
@@ -911,48 +882,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_expression_prepared_with_array_comments(
-            expression, prepared, context, None, writer,
-        )
-    }
-
-    fn format_expression_prepared_with_array_comments(
-        &mut self,
-        expression: Expr,
-        prepared: Option<ExpressionContent>,
-        context: ExpressionContext<'ast>,
-        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        let binding = prepared
-            .as_ref()
-            .and_then(|content| content.parentheses)
-            .map_or(super::comments::CommentBinding::Unbound, |removed| {
-                removed.head.binding
-            });
-        let tail = self.format_expression_leading_prepared(
-            expression,
-            prepared,
-            ResolvedExpressionHead {
-                head: NodeHead {
-                    comments: &[],
-                    content_start: expression.span(self.ast).start,
-                    layout: CommentRunLayout::Source,
-                    gap_end: None,
-                },
-                binding,
-            },
-            context,
-            array_comments.as_deref_mut(),
-            writer,
-        )?;
-        if let Some(owner) = array_comments {
-            let end = tail
-                .as_ref()
-                .map_or(expression.span(self.ast).end, |tail| tail.source_end);
-            owner.finish_source(self, end);
-        }
-        Ok(tail)
+        self.format_expression_prepared_output(expression, prepared, context, writer)
+            .map(|output| output.pending)
     }
 
     pub(super) fn for_head_grammar_pair_is_enclosed(
@@ -2253,38 +2184,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mode: ContentMode,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_argument_with_array_comments(argument, mode, None, writer)
-    }
-
-    fn format_argument_with_array_comments(
-        &mut self,
-        argument: Argument,
-        mode: ContentMode,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_argument_data_with_array_comments(
-            self.ast.argument_data(argument),
-            mode,
-            array_comments,
-            writer,
-        )
-    }
-
-    fn format_argument_data_with_array_comments(
-        &mut self,
-        argument: ArgumentData,
-        mode: ContentMode,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        match argument {
-            ArgumentData::Expr(expression) => self.format_expression_with_array_comments(
+        match self.ast.argument_data(argument) {
+            ArgumentData::Expr(expression) => self.format_expression(
                 expression,
                 ExpressionContext::at(ExpressionPosition::Nested)
                     .with_content_mode(mode)
                     .with_arrow_layout(arrows::ArrowLayout::Argument),
-                array_comments,
                 writer,
             ),
             ArgumentData::SpreadElement(spread) => {

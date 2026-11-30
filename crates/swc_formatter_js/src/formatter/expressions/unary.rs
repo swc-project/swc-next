@@ -549,13 +549,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let context = source.context.with_operand_indent(operand_indent);
             let mut output = match source_pair {
                 Some(boundary) => self
-                    .format_protected_grammar_parentheses(
-                        boundary,
-                        source.content,
-                        context,
-                        None,
-                        writer,
-                    )
+                    .format_protected_grammar_parentheses(boundary, source.content, context, writer)
                     .map(ExpressionOutput::closed)?,
                 None => self.format_expression_prepared_output(
                     source.content.expression,
@@ -603,7 +597,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 source_end: operator_end,
                 comments,
             }),
-            None,
             writer,
         )?;
         if let Some(last) = leading.last() {
@@ -732,7 +725,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             Some(content),
                             resolved,
                             body_context,
-                            None,
                             &plan,
                             writer,
                         )?
@@ -743,7 +735,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             Some(content),
                             resolved,
                             body_context,
-                            None,
                             writer,
                         )?
                     };

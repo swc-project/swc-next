@@ -1026,7 +1026,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         gap_end: None,
                     },
                     context.with_content_mode(right_mode),
-                    None,
                     writer,
                 );
             }

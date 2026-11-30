@@ -1,9 +1,11 @@
 //! Comment placement and printing at syntax boundaries.
 
 mod annotations;
+mod array;
 mod cursor;
 
 pub(super) use annotations::{CommentRoles, FileCommentAnalysis};
+pub(super) use array::ArrayCommentOwner;
 pub(super) use cursor::{CommentCursor, comments_in_range};
 
 use swc_next_ecma_ast::{Comment, CommentKind, Span};
@@ -496,120 +498,6 @@ struct SourceCommentRun {
     ordinary: bool,
 }
 
-/// A real array item resets source protection; commas and whitespace do not.
-struct SourceCommentPrefix {
-    previous: Comment,
-    ordinary: bool,
-}
-
-/// One selected array owns this borrowed source stream through its real children.
-/// A boundary can prepare a Line before the following leading owner emits it.
-pub(super) struct ArrayCommentOwner<'ast> {
-    remaining: &'ast [Comment],
-    first_end: u32,
-    last_start: u32,
-    run: Option<SourceCommentRun>,
-    prefix: Option<SourceCommentPrefix>,
-    pending: Option<PreparedLineFact>,
-    reference_inline_trailing: bool,
-}
-
-impl<'ast> ArrayCommentOwner<'ast> {
-    pub(super) fn new(comments: &'ast [Comment], first_end: u32, last_start: u32) -> Self {
-        Self {
-            remaining: comments,
-            first_end,
-            last_start,
-            run: None,
-            prefix: None,
-            pending: None,
-            reference_inline_trailing: false,
-        }
-    }
-
-    fn advance(
-        &mut self,
-        formatter: &Formatter<'ast, '_>,
-        comment: Comment,
-    ) -> Option<PreparedLineFact> {
-        let fact = formatter.prepare_array_comment(comment, &mut self.run, &mut self.prefix);
-        if let Some(fact) = fact {
-            let has_preceding = comment.span.start >= self.first_end;
-            let has_following = comment.span.end <= self.last_start;
-            self.reference_inline_trailing |= !fact.current_starts_line
-                && fact.attachment(has_preceding, has_following) == LineAttachment::Trailing;
-        }
-        fact
-    }
-
-    fn prepare(
-        &mut self,
-        formatter: &Formatter<'ast, '_>,
-        comment: Comment,
-    ) -> Option<PreparedLineFact> {
-        if let Some(fact) = self.pending
-            && fact.comment.span == comment.span
-        {
-            return Some(fact);
-        }
-        let mut result = None;
-        while let Some((&next, rest)) = self.remaining.split_first()
-            && next.span.end <= comment.span.end
-        {
-            self.remaining = rest;
-            let fact = self.advance(formatter, next);
-            if next.span == comment.span {
-                result = fact;
-            }
-        }
-        if let Some(fact) = result {
-            debug_assert!(
-                self.pending.is_none(),
-                "an array's prepared Line must reach its real owner before a later Line",
-            );
-            self.pending = Some(fact);
-        }
-        result
-    }
-
-    fn consume(
-        &mut self,
-        formatter: &Formatter<'ast, '_>,
-        comment: Comment,
-    ) -> Option<PreparedLineFact> {
-        let fact = self.prepare(formatter, comment);
-        debug_assert!(
-            comment.kind != CommentKind::Line || fact.is_some(),
-            "an array-owned Line must reach its renderer with its prepared source fact",
-        );
-        if fact.is_some() {
-            self.pending = None;
-        }
-        fact
-    }
-
-    /// Raw children and completed source owners can consume trivia without a
-    /// comment renderer. Retain its source facts, without changing that policy.
-    pub(super) fn finish_source(&mut self, formatter: &Formatter<'ast, '_>, end: u32) {
-        if self
-            .pending
-            .is_some_and(|fact| fact.comment.span.end <= end)
-        {
-            self.pending = None;
-        }
-        while let Some((&comment, rest)) = self.remaining.split_first()
-            && comment.span.end <= end
-        {
-            self.remaining = rest;
-            self.advance(formatter, comment);
-        }
-    }
-
-    pub(super) fn is_concise(&self) -> bool {
-        !self.reference_inline_trailing
-    }
-}
-
 /// One complete prefix owned by a real delimiter boundary.
 /// Its source facts survive a split between Blocks and the final Line suffix.
 pub(super) struct PreparedTrailingRun<'ast> {
@@ -874,7 +762,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             CommentRunLayout::SourceAfter(boundary.source_end),
             CommentOpening::Provided,
             None,
-            None,
             writer,
         )
     }
@@ -929,48 +816,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
-    fn prepare_array_comment(
-        &self,
-        comment: Comment,
-        run: &mut Option<SourceCommentRun>,
-        prefix: &mut Option<SourceCommentPrefix>,
-    ) -> Option<PreparedLineFact> {
-        let mut ordinary = self.comment_roles(comment).is_empty();
-        if let Some(previous) = prefix
-            && self
-                .source(Span::new(previous.previous.span.end, comment.span.start))
-                .chars()
-                .all(|character| is_source_whitespace(character) || character == ',')
-        {
-            ordinary &= previous.ordinary;
-        }
-        *prefix = Some(SourceCommentPrefix {
-            previous: comment,
-            ordinary,
-        });
-        let mut fact = self.prepare_source_comment(comment, run)?;
-        if !ordinary {
-            // Source-owned packets retain physical gaps instead of releasing
-            // a Line across indentation that the renderer will normalize.
-            fact.current_starts_line = self.source_position_starts_line(comment.span.start);
-            fact.run_starts_line = self.source_position_starts_line(fact.run_start);
-        }
-        Some(fact)
-    }
-
-    pub(super) fn array_has_inline_line_comments(
-        &self,
-        comments: &[Comment],
-        first_end: u32,
-    ) -> bool {
-        let mut run = None;
-        let mut prefix = None;
-        comments.iter().any(|&comment| {
-            self.prepare_array_comment(comment, &mut run, &mut prefix)
-                .is_some_and(|fact| comment.span.start >= first_end && !fact.current_starts_line)
-        })
-    }
-
     /// Prepare the complete prefix after the old physical boundary decision.
     /// Canonicalizing only its Line would discard the preceding run's owner.
     /// A rejected prefix keeps its leading or dangling owner.
@@ -980,9 +825,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         source_end: u32,
         trailing_limit: u32,
         has_following: bool,
-        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
     ) -> Option<PreparedTrailingRun<'ast>> {
         let mut run = None;
+        self.select_delimited_trailing_run(
+            comments,
+            source_end,
+            trailing_limit,
+            has_following,
+            |comment| {
+                let fact = self.prepare_source_comment(comment, &mut run);
+                (fact, run.as_ref().is_none_or(|run| run.ordinary))
+            },
+        )
+    }
+
+    fn select_delimited_trailing_run(
+        &self,
+        comments: &'ast [Comment],
+        source_end: u32,
+        trailing_limit: u32,
+        has_following: bool,
+        mut prepare: impl FnMut(Comment) -> (Option<PreparedLineFact>, bool),
+    ) -> Option<PreparedTrailingRun<'ast>> {
         let mut ordinary_prefix = true;
         let mut inline_prefix = true;
         for (index, &comment) in comments.iter().enumerate() {
@@ -990,18 +854,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 break;
             }
             inline_prefix &= !self.layout_line_starts_line(comment.span.start);
-            let fact = match array_comments.as_deref_mut() {
-                Some(owner) => {
-                    let fact = owner.prepare(self, comment);
-                    ordinary_prefix &= owner.run.as_ref().is_none_or(|run| run.ordinary);
-                    fact
-                }
-                None => {
-                    let fact = self.prepare_source_comment(comment, &mut run);
-                    ordinary_prefix &= run.as_ref().is_none_or(|run| run.ordinary);
-                    fact
-                }
-            };
+            let (fact, ordinary_run) = prepare(comment);
+            ordinary_prefix &= ordinary_run;
             if let Some(fact) = fact {
                 // End boundaries keep own-line Blocks dangling. The final
                 // source run cannot lift that complete prefix onto the item.
@@ -1145,13 +999,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if run.comments.is_empty() {
             return Ok(());
         }
-        self.format_prepared_trailing_run(run, None, writer)
+        self.format_prepared_trailing_run(run, writer)
     }
 
     pub(super) fn format_prepared_trailing_run(
         &self,
         run: PreparedTrailingRun<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         debug_assert!(
@@ -1164,11 +1017,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && run.fact.run_start <= run.fact.comment.span.start,
             "a prepared trailing run must retain its actual final Line and delimiter owner",
         );
-        self.format_inline_trailing_comments_with_array_comments(
-            run.comments,
-            array_comments,
-            writer,
-        )
+        self.format_inline_trailing_comments(run.comments, writer)
     }
 
     pub(super) fn separator_comment_starts_following(
@@ -1777,7 +1626,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         layout: CommentRunLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.format_comment_run_with_array_comments(comments, layout, None, writer)
+        if comments.is_empty() {
+            return Ok(());
+        }
+        self.format_comment_run_with_source_packet(comments, layout, None, writer)
     }
 
     pub(super) fn format_comment_run_after_separator(
@@ -1791,21 +1643,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             layout,
             CommentOpening::Provided,
             None,
-            None,
             writer,
         )
-    }
-    pub(super) fn format_comment_run_with_array_comments(
-        &self,
-        comments: &[Comment],
-        layout: CommentRunLayout,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        if comments.is_empty() {
-            return Ok(());
-        }
-        self.format_comment_run_with_source_packet(comments, layout, None, array_comments, writer)
     }
 
     pub(super) fn format_comment_run_with_source_packet(
@@ -1813,7 +1652,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         comments: &[Comment],
         layout: CommentRunLayout,
         packet: Option<&SourceSeparatorPacket<'ast>>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         self.format_comment_run_with_opening(
@@ -1821,6 +1659,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             layout,
             CommentOpening::Needed,
             packet,
+            writer,
+        )
+    }
+
+    pub(super) fn format_source_dangling_comments(
+        &self,
+        comments: &[Comment],
+        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        self.format_comment_run_with_adjacency(
+            comments,
+            CommentRunLayout::SourceDangling,
+            CommentRunStart {
+                opening: CommentOpening::Needed,
+                adjacency: PreparedCommentAdjacency::default(),
+            },
+            None,
             array_comments,
             writer,
         )
@@ -1832,7 +1688,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         layout: CommentRunLayout,
         opening: CommentOpening,
         packet: Option<&SourceSeparatorPacket<'ast>>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         self.format_comment_run_with_adjacency(
@@ -1843,7 +1698,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 adjacency: PreparedCommentAdjacency::default(),
             },
             packet,
-            array_comments,
+            None,
             writer,
         )
     }
@@ -1866,15 +1721,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut source_run = None;
         let mut ordinary_prefix = true;
         for &comment in comments {
-            if matches!(layout, CommentRunLayout::SourceDangling) {
+            let fact = if matches!(layout, CommentRunLayout::SourceDangling) {
                 ordinary_prefix &= self.comment_roles(comment).is_empty();
-            }
-            let fact = match array_comments.as_deref_mut() {
-                Some(owner) => owner.consume(self, comment),
-                None if matches!(layout, CommentRunLayout::SourceDangling) => {
-                    self.prepare_source_comment(comment, &mut source_run)
+                match array_comments.as_deref_mut() {
+                    Some(owner) => owner.consume(self, comment),
+                    None => self.prepare_source_comment(comment, &mut source_run),
                 }
-                None => None,
+            } else {
+                None
             };
             let prepared = self.prepare_comment(comment)?;
             let source_gap = if let CommentRunLayout::SourceLineTail(start) = layout {
@@ -2071,7 +1925,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         tail: Option<ExpressionTail<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.format_expression_tail_with_array_comments(tail, None, writer)
+        self.format_expression_tail_with_layout(tail, CommentRunLayout::SourceAfter, writer)
     }
 
     pub(super) fn format_expression_tail_adjacency(
@@ -2113,35 +1967,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 last.span.start,
             ) != 0
     }
-    pub(super) fn format_expression_tail_with_array_comments(
-        &mut self,
-        tail: Option<ExpressionTail<'ast>>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        self.format_expression_tail_with_layout(
-            tail,
-            CommentRunLayout::SourceAfter,
-            array_comments,
-            writer,
-        )
-    }
 
     pub(super) fn format_expression_tail_with_layout(
         &mut self,
         tail: Option<ExpressionTail<'ast>>,
         layout: impl FnOnce(u32) -> CommentRunLayout,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         if let Some(tail) = tail {
             self.comments.claim(tail.comments)?;
-            self.format_comment_run_with_array_comments(
-                tail.comments,
-                layout(tail.source_end),
-                array_comments,
-                writer,
-            )?;
+            self.format_comment_run(tail.comments, layout(tail.source_end), writer)?;
         }
         Ok(())
     }
@@ -2149,26 +1984,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn format_operand_tail_on_source_lines(
         &mut self,
         tail: Option<ExpressionTail<'ast>>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let Some(tail) = tail else {
             return Ok(());
         };
         if !self.has_source_only_comment_gap(tail.source_end, tail.comments) {
-            return self.format_expression_tail_with_array_comments(
-                Some(tail),
-                array_comments,
-                writer,
-            );
+            return self.format_expression_tail(Some(tail), writer);
         }
-        self.format_source_operand_tail(tail, array_comments, writer)
+        self.format_source_operand_tail(tail, writer)
     }
 
     pub(super) fn format_source_operand_tail(
         &mut self,
         tail: ExpressionTail<'ast>,
-        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         // An ECMAScript line separator can put a comment on its own source
@@ -2178,10 +2007,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         for comment in tail.comments {
             self.source_line_constraint(previous, comment.span.start)
                 .write(writer, FlatSeparator::Space, Writer::space);
-            self.format_comment_run_with_array_comments(
+            self.format_comment_run(
                 std::slice::from_ref(comment),
                 CommentRunLayout::Source,
-                array_comments.as_deref_mut(),
                 writer,
             )?;
             previous = comment.span.end;
@@ -2412,7 +2240,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         comments: &[Comment],
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.format_inline_trailing_comments_with_array_comments(comments, None, writer)
+        self.format_trailing_comment_run_with_opening(
+            comments,
+            None,
+            CommentOpening::Needed,
+            writer,
+        )
     }
 
     pub(super) fn format_inline_trailing_comments_after(
@@ -2421,7 +2254,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         adjacency: PreparedCommentAdjacency,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.format_trailing_comment_run(comments, adjacency.previous, None, writer)
+        self.format_trailing_comment_run_with_opening(
+            comments,
+            adjacency.previous,
+            CommentOpening::Needed,
+            writer,
+        )
     }
 
     pub(super) fn format_inline_trailing_comments_with_opening(
@@ -2430,31 +2268,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         opening: CommentOpening,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.format_trailing_comment_run_with_opening(comments, None, opening, None, writer)
-    }
-    pub(super) fn format_inline_trailing_comments_with_array_comments(
-        &self,
-        comments: &[Comment],
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        self.format_trailing_comment_run(comments, None, array_comments, writer)
-    }
-
-    pub(super) fn format_trailing_comment_run(
-        &self,
-        comments: &[Comment],
-        previous: Option<Comment>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        self.format_trailing_comment_run_with_opening(
-            comments,
-            previous,
-            CommentOpening::Needed,
-            array_comments,
-            writer,
-        )
+        self.format_trailing_comment_run_with_opening(comments, None, opening, writer)
     }
 
     fn format_trailing_comment_run_with_opening(
@@ -2462,16 +2276,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         comments: &[Comment],
         previous: Option<Comment>,
         opening: CommentOpening,
-        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let mut previous = previous
             .map(|comment| self.prepare_comment(comment))
             .transpose()?;
         for &comment in comments {
-            if let Some(owner) = array_comments.as_deref_mut() {
-                owner.consume(self, comment);
-            }
             let prepared = self.prepare_comment(comment)?;
             if previous
                 .as_ref()

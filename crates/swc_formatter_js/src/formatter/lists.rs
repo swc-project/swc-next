@@ -7,8 +7,7 @@ pub(super) use sequence::DelimitedSequence;
 
 use super::Formatter;
 use super::comments::{
-    ArrayCommentOwner, CommentBinding, CommentRunLayout, SourceSeparatorPacket,
-    SourceSeparatorTransition,
+    CommentBinding, CommentRunLayout, SourceSeparatorPacket, SourceSeparatorTransition,
 };
 use super::diagnostics::TerminalCloseBoundary;
 use super::line_layout::{FlatSeparator, LineConstraint};
@@ -114,9 +113,8 @@ impl DelimitedClose {
     }
 }
 
-pub(super) struct ItemOpening<'item, 'ast> {
+pub(super) struct ItemOpening {
     pub(super) head: CommentRunLayout,
-    pub(super) array_comments: Option<&'item mut ArrayCommentOwner<'ast>>,
     /// The preceding boundary's certificate for borrowing the leading comment packet.
     pub(super) separator_transition: Option<SourceSeparatorTransition>,
     pub(super) protect_lint_lines: bool,
@@ -344,7 +342,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             trailing_comma,
             ItemOpening {
                 head: CommentRunLayout::Source,
-                array_comments: None,
                 separator_transition: transition,
                 protect_lint_lines: false,
                 layout: ListLayout::Lines,
@@ -359,7 +356,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         following: FollowingItem,
         span: Span,
         trailing_comma: TrailingCommaPolicy,
-        opening: ItemOpening<'_, 'ast>,
+        opening: ItemOpening,
         writer: &mut Writer<'ast>,
     ) -> Result<PreparedItem, FormatError> {
         let layout = opening.layout;
@@ -397,12 +394,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn format_list_item_opening(
-        &mut self,
+        &self,
         leading_gap: Span,
         item: Span,
         leading: &'ast [Comment],
         packet: Option<&SourceSeparatorPacket<'ast>>,
-        opening: ItemOpening<'_, 'ast>,
+        opening: ItemOpening,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let source_marker = opening.protect_lint_lines
@@ -423,13 +420,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             opening.head
         };
-        self.format_comment_run_with_source_packet(
-            leading,
-            layout,
-            packet,
-            opening.array_comments,
-            writer,
-        )?;
+        self.format_comment_run_with_source_packet(leading, layout, packet, writer)?;
         if source_head && let Some(last) = leading.last() {
             let end = item.start;
             if source_marker {

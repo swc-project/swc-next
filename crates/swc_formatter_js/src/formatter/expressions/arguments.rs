@@ -81,7 +81,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TrailingCommaPolicy::optional(policy.trailing_comma),
             ItemOpening {
                 head: CommentRunLayout::GroupedLeading(item_span.start),
-                array_comments: None,
                 separator_transition: transition,
                 protect_lint_lines: policy.protect_runtime_items,
                 layout: ListLayout::Lines,
@@ -801,12 +800,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_arrow_layout(super::arrows::ArrowLayout::Argument)
             .with_jsx_callback(jsx_callback);
         let write = |formatter: &mut Self, writer: &mut Writer<'ast>| match data {
-            ArgumentData::Expr(expression) => formatter
-                .format_expression_prepared_with_array_comments(
-                    expression, content, context, None, writer,
-                ),
-            ArgumentData::SpreadElement(_) => {
-                formatter.format_argument_data_with_array_comments(data, mode, None, writer)
+            ArgumentData::Expr(expression) => {
+                formatter.format_expression_prepared(expression, content, context, writer)
+            }
+            ArgumentData::SpreadElement(spread) => {
+                formatter.format_spread_element(spread, mode, None, writer)
             }
         };
         if let Some(facts) = facts

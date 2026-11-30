@@ -90,7 +90,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .with_member_layout(MemberLayout::Tight)
                 .with_content_mode(mode)
                 .with_conditional_envelope(context.conditional_envelope.terminal_head()),
-            None,
             writer,
         )?;
         if let Some(arguments) = arguments {

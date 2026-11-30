@@ -763,7 +763,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     gap_end: None,
                 }),
                 context,
-                None,
                 writer,
             );
         }
@@ -848,11 +847,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             head,
                             self.expression_head_binding(leading, node.expression),
                             context,
-                            None,
                             writer,
                         )?,
                         TargetNode::Pattern { .. } => {
-                            self.format_node_head(head, context.expression_start, None, writer)?
+                            self.format_node_head(head, context.expression_start, writer)?
                         }
                     };
                     layers = remaining;

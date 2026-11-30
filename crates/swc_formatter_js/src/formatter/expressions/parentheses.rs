@@ -11,7 +11,7 @@ use super::{
     Formatter, OperandIndent, ParenthesesOwner, SourceTailOwner, TailBoundary, TailOwner,
 };
 use crate::formatter::comments::{
-    ArrayCommentOwner, CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
+    CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
 };
 use crate::formatter::diagnostics::DiagnosticCoverage;
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
@@ -2093,7 +2093,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             released.resolved.head,
             released.resolved.binding,
             context.with_content_mode(released.mode),
-            None,
             writer,
         )?;
         // Preserve the selected source-envelope permission after claiming its
@@ -2483,7 +2482,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         owner: Option<SourceParenthesesTail>,
         tail: Option<ExpressionTail<'ast>>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<(Option<ExpressionTail<'ast>>, bool), FormatError> {
         let Some(owner) = owner else {
@@ -2495,7 +2493,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .last()
                 .is_some_and(|comment| comment.kind == CommentKind::Line)
         });
-        self.format_expression_tail_with_array_comments(tail, array_comments, writer)?;
+        self.format_expression_tail(tail, writer)?;
         Ok((None, line_comment))
     }
 
@@ -3035,17 +3033,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         expression: Expr,
         head: NodeHead<'ast>,
         context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_expression_with_leading_comments_and_raw_end(
-            expression,
-            head,
-            context,
-            array_comments,
-            writer,
-        )
-        .map(|output| output.pending)
+        self.format_expression_with_leading_comments_and_raw_end(expression, head, context, writer)
+            .map(|output| output.pending)
     }
 
     pub(in crate::formatter) fn format_expression_with_leading_comments_and_raw_end(
@@ -3053,7 +3044,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         expression: Expr,
         head: NodeHead<'ast>,
         context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let binding = self.expression_head_binding(head.comments, expression);
@@ -3062,7 +3052,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None,
             ResolvedExpressionHead { head, binding },
             context,
-            array_comments,
             writer,
         )
     }
@@ -3073,16 +3062,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         prepared: Option<ExpressionContent>,
         resolved: ResolvedExpressionHead<'ast>,
         context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         self.format_expression_leading_prepared_with_raw_end(
-            expression,
-            prepared,
-            resolved,
-            context,
-            array_comments,
-            writer,
+            expression, prepared, resolved, context, writer,
         )
         .map(|output| output.pending)
     }
@@ -3093,7 +3076,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         prepared: Option<ExpressionContent>,
         resolved: ResolvedExpressionHead<'ast>,
         context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         self.format_expression_leading_with_entry(
@@ -3101,23 +3083,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             prepared,
             resolved,
             context,
-            array_comments,
             OrdinaryExpressionEntry,
             writer,
         )
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Keep borrowed preparation separate from Context and ordinary content without adding a hot carrier."
-    )]
     pub(super) fn format_expression_leading_with_plan(
         &mut self,
         expression: Expr,
         prepared: Option<ExpressionContent>,
         resolved: ResolvedExpressionHead<'ast>,
         context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         plan: &PreparedExpressionPlan<'_, 'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
@@ -3126,23 +3102,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             prepared,
             resolved,
             context,
-            array_comments,
             PlannedExpressionEntry(plan),
             writer,
         )
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Keep borrowed preparation separate from Context and ordinary content without adding a hot carrier."
-    )]
     pub(super) fn format_expression_leading_with_entry<P: ExpressionEntry<'ast>>(
         &mut self,
         expression: Expr,
         mut prepared: Option<ExpressionContent>,
         resolved: ResolvedExpressionHead<'ast>,
         context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         entry: P,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
@@ -3155,13 +3125,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if context.content_mode == ContentMode::Formatted && !self.diagnostic_lines.is_empty() {
             return self.format_diagnostic_expression_head_and_content(
-                expression,
-                prepared,
-                resolved,
-                context,
-                array_comments,
-                entry,
-                writer,
+                expression, prepared, resolved, context, entry, writer,
             );
         }
         // An empty head has no packet or diagnostic enclosure to place.
@@ -3180,35 +3144,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     exterior: None,
                 },
                 context,
-                array_comments,
                 entry,
                 writer,
             );
         }
         self.expression_layout(expression).write(writer, |writer| {
-            self.format_expression_content_with_entry(
-                expression,
-                prepared,
-                context,
-                array_comments,
-                entry,
-                writer,
-            )
+            self.format_expression_content_with_entry(expression, prepared, context, entry, writer)
         })
     }
 
     /// Diagnostic source ownership prepares its complete head before printing.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Keep borrowed preparation separate from Context and ordinary content without adding a hot carrier."
-    )]
     fn format_diagnostic_expression_head_and_content<P: ExpressionEntry<'ast>>(
         &mut self,
         expression: Expr,
         mut prepared: Option<ExpressionContent>,
         resolved: ResolvedExpressionHead<'ast>,
         mut context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         entry: P,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
@@ -3246,20 +3197,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     exterior: exterior.as_ref(),
                 },
                 context,
-                array_comments,
                 entry,
                 writer,
             );
         }
         self.expression_layout(expression).write(writer, |writer| {
-            self.format_expression_content_with_entry(
-                expression,
-                prepared,
-                context,
-                array_comments,
-                entry,
-                writer,
-            )
+            self.format_expression_content_with_entry(expression, prepared, context, entry, writer)
         })
     }
 
@@ -3281,7 +3224,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         frame: OptionalJsxHeadFrame<'ast>,
         context: ExpressionContext<'ast>,
-        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
         prefix: impl FnOnce(&mut Self, &mut Writer<'ast>) -> Result<(), FormatError>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
@@ -3311,15 +3253,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 prepared,
                 ResolvedExpressionHead { head, binding },
                 context.inside_parentheses(),
-                array_comments.as_deref_mut(),
                 writer,
             )?;
-            let (tail, close_on_next_line) = formatter.format_parentheses_tail(
-                context.source_parentheses_tail,
-                tail,
-                array_comments.as_deref_mut(),
-                writer,
-            )?;
+            let (tail, close_on_next_line) =
+                formatter.format_parentheses_tail(context.source_parentheses_tail, tail, writer)?;
             if close_on_next_line {
                 writer.hard_line();
             }
@@ -3330,11 +3267,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer.break_parent();
                 }
                 let tail = formatter.capture_expression_tail(owner.span, tail)?;
-                formatter.format_expression_tail_with_array_comments(
-                    tail,
-                    array_comments.as_deref_mut(),
-                    writer,
-                )?;
+                formatter.format_expression_tail(tail, writer)?;
                 None
             } else {
                 tail
@@ -3344,11 +3277,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 Ok(tail)
             } else {
-                formatter.format_expression_tail_with_array_comments(
-                    tail,
-                    array_comments,
-                    writer,
-                )?;
+                formatter.format_expression_tail(tail, writer)?;
                 Ok(None)
             }
         })
@@ -3360,16 +3289,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         prepared: Option<ExpressionContent>,
         plan: PreparedHeadEnclosure<'ast, '_>,
         context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         self.format_expression_head_enclosure_with_raw_end(
-            expression,
-            prepared,
-            plan,
-            context,
-            array_comments,
-            writer,
+            expression, prepared, plan, context, writer,
         )
         .map(|output| output.pending)
     }
@@ -3380,7 +3303,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         prepared: Option<ExpressionContent>,
         plan: PreparedHeadEnclosure<'ast, '_>,
         context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         self.format_expression_head_enclosure_with_entry(
@@ -3388,23 +3310,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             prepared,
             plan,
             context,
-            array_comments,
             OrdinaryExpressionEntry,
             writer,
         )
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Keep borrowed preparation separate from Context and ordinary content without adding a hot carrier."
-    )]
     fn format_expression_head_enclosure_with_entry<P: ExpressionEntry<'ast>>(
         &mut self,
         expression: Expr,
         mut prepared: Option<ExpressionContent>,
         plan: PreparedHeadEnclosure<'ast, '_>,
         mut context: ExpressionContext<'ast>,
-        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         entry: P,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
@@ -3450,7 +3366,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             },
                             binding,
                             context,
-                            array_comments.as_deref_mut(),
                             writer,
                         )?;
                     }
@@ -3464,7 +3379,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         },
                         CommentBinding::SourceBound,
                         context,
-                        array_comments.as_deref_mut(),
                         writer,
                     )?;
                     // The actual grammar pair keeps first-code and closing
@@ -3481,7 +3395,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             gap_end: None,
                         }),
                         context,
-                        array_comments,
                         writer,
                     );
                 }
@@ -3510,7 +3423,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     },
                     binding,
                     context,
-                    array_comments.as_deref_mut(),
                     writer,
                 )?;
             }
@@ -3530,7 +3442,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         ..head
                     }),
                     context,
-                    array_comments,
                     writer,
                 );
             }
@@ -3544,16 +3455,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         leading_mode: None,
                     },
                     context,
-                    array_comments,
                     writer,
-                    |formatter, context, array_comments, writer| {
-                        formatter.format_expression_prepared_with_array_comments(
-                            inner,
-                            Some(content),
-                            context,
-                            array_comments,
-                            writer,
-                        )
+                    |formatter, context, writer| {
+                        formatter.format_expression_prepared(inner, Some(content), context, writer)
                     },
                 )
                 .map(ExpressionOutput::closed);
@@ -3576,7 +3480,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     prepared,
                     PreparedPairHead::Grammar(head),
                     context,
-                    array_comments,
                     writer,
                 );
             }
@@ -3600,7 +3503,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         head: ResolvedExpressionHead { head, binding },
                     },
                     context,
-                    array_comments,
                     writer,
                     |_, _| Ok(()),
                 )
@@ -3755,7 +3657,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     },
                     binding,
                     context,
-                    array_comments.as_deref_mut(),
                     writer,
                 )?;
                 if context.expression_start.needs_asi_guard() {
@@ -3781,7 +3682,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     PreparedPairHead::Lexical(head)
                 },
                 context,
-                array_comments.as_deref_mut(),
                 writer,
             );
         }
@@ -3811,7 +3711,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 binding,
                 released_head,
                 context,
-                array_comments.as_deref_mut(),
                 writer,
             )?;
         }
@@ -3822,20 +3721,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )
         {
             return self
-                .format_generated_enclosure(owner, prepared, context, array_comments, writer)
+                .format_generated_enclosure(owner, prepared, context, writer)
                 .map(ExpressionOutput::closed);
         }
         self.expression_layout(expression).write(writer, |writer| {
             if let Some(exterior) = exterior {
-                self.format_exterior_cast(exterior, context, array_comments, entry, writer)
+                self.format_exterior_cast(exterior, context, entry, writer)
             } else {
                 self.format_expression_content_with_entry(
-                    expression,
-                    prepared,
-                    context,
-                    array_comments,
-                    entry,
-                    writer,
+                    expression, prepared, context, entry, writer,
                 )
             }
         })
@@ -3866,14 +3760,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         expression: Expr,
         prepared: Option<ExpressionContent>,
         context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         self.format_expression_content_with_entry(
             expression,
             prepared,
             context,
-            array_comments,
             OrdinaryExpressionEntry,
             writer,
         )
@@ -3884,7 +3776,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         expression: Expr,
         prepared: Option<ExpressionContent>,
         mut context: ExpressionContext<'ast>,
-        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         entry: P,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
@@ -3903,7 +3794,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     parenthesized,
                     prepared,
                     context,
-                    array_comments,
                     OrdinaryExpressionEntry,
                     writer,
                 );
@@ -3917,7 +3807,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 parenthesized,
                 prepared,
                 context,
-                array_comments.as_deref_mut(),
                 entry,
                 writer,
             );
@@ -3951,7 +3840,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     gap_end: None,
                 }),
                 context,
-                array_comments,
                 writer,
             );
         }
@@ -4088,7 +3976,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let (tail, close_on_next_line) = self.format_parentheses_tail(
                 context.source_parentheses_tail,
                 output.pending,
-                array_comments,
                 writer,
             )?;
             if close_on_next_line {
@@ -4111,7 +3998,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         head: NodeHead<'ast>,
         binding: CommentBinding,
         context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionStart, FormatError> {
         self.format_expression_head_with_released_comments(
@@ -4120,15 +4006,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             binding,
             &[],
             context,
-            array_comments,
             writer,
         )
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Keep the released source head borrowed from the prepared expression owner."
-    )]
     fn format_expression_head_with_released_comments(
         &self,
         expression: Expr,
@@ -4136,7 +4017,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         binding: CommentBinding,
         released: &[Comment],
         mut context: ExpressionContext<'ast>,
-        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionStart, FormatError> {
         let binding = context.resolve_emitted_head_binding(&head, binding);
@@ -4154,7 +4034,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     gap_end: prefix_gap_end.map(|_| protected[0].span.start),
                 },
                 ExpressionStart::None,
-                array_comments.as_deref_mut(),
                 writer,
             )?;
             guard.write(context.expression_start, writer);
@@ -4202,12 +4081,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // The function owns its final head gap, while the packet keeps its
             // original internal layout and any protected annotation binding.
             head.gap_end = None;
-            let start =
-                self.format_node_head(head, context.expression_start, array_comments, writer)?;
+            let start = self.format_node_head(head, context.expression_start, writer)?;
             writer.space();
             return Ok(start);
         }
-        self.format_node_head(head, context.expression_start, array_comments, writer)
+        self.format_node_head(head, context.expression_start, writer)
     }
 
     /// A direct projected owner has no remaining lexical edge or generated frame.
@@ -4316,7 +4194,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         head: NodeHead<'ast>,
         mut start: ExpressionStart,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionStart, FormatError> {
         if head.comments.is_empty() {
@@ -4329,12 +4206,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             start.write_statement_guard(writer);
             start = ExpressionStart::None;
         }
-        self.format_comment_run_with_array_comments(
-            head.comments,
-            head.layout,
-            array_comments,
-            writer,
-        )?;
+        self.format_comment_run(head.comments, head.layout, writer)?;
         if let Some(end) = head.gap_end
             && let Some(last) = head.comments.last()
         {
@@ -4358,7 +4230,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         parenthesized: ParenthesizedExpression,
         prepared: Option<ExpressionContent>,
         mut context: ExpressionContext<'ast>,
-        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         entry: P,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
@@ -4378,12 +4249,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }) {
             debug_assert!(source_pair.is_none());
             return self
-                .format_prepared_annotation_parentheses(frame, context, array_comments, writer)
+                .format_prepared_annotation_parentheses(frame, context, writer)
                 .map(ExpressionOutput::closed);
         }
         if let Some(plan) = self.prepare_exterior_cast(parenthesized, context) {
             debug_assert!(source_pair.is_none());
-            return self.format_exterior_cast(&plan, context, array_comments, entry, writer);
+            return self.format_exterior_cast(&plan, context, entry, writer);
         }
         let choice = if let Some(plan) = source_pair {
             debug_assert!(plan.pair == parenthesized);
@@ -4410,7 +4281,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         parenthesized,
                         context.with_content_mode(mode),
                         kind,
-                        array_comments.as_deref_mut(),
                         writer,
                     )
                     .map(ExpressionOutput::closed);
@@ -4432,13 +4302,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let (inner, mode) = match self.source_content_opening(&content, ignored_child, context) {
             SourceContentOpening::Grammar(boundary) => {
                 return self
-                    .format_protected_grammar_parentheses(
-                        boundary,
-                        content,
-                        context,
-                        array_comments.as_deref_mut(),
-                        writer,
-                    )
+                    .format_protected_grammar_parentheses(boundary, content, context, writer)
                     .map(ExpressionOutput::closed);
             }
             SourceContentOpening::Annotation => {
@@ -4447,7 +4311,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         parenthesized,
                         context,
                         RetainedParentheses::Annotation,
-                        array_comments.as_deref_mut(),
                         writer,
                     )
                     .map(ExpressionOutput::closed);
@@ -4528,7 +4391,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     binding,
                 },
                 context.with_content_mode(mode),
-                array_comments,
                 writer,
             )
         })?;
@@ -4553,7 +4415,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         entry: P,
         resolved: ResolvedExpressionHead<'ast>,
         context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         match entry.plan() {
@@ -4563,13 +4424,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }) => {
                 let following = PreparedExpressionPlan::Unary(unary);
                 self.format_expression_leading_with_plan(
-                    expression,
-                    None,
-                    resolved,
-                    context,
-                    array_comments,
-                    &following,
-                    writer,
+                    expression, None, resolved, context, &following, writer,
                 )
             }
             Some(PreparedExpressionPlan::Released {
@@ -4577,21 +4432,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ..
             })
             | None => self.format_expression_leading_prepared_with_raw_end(
-                expression,
-                None,
-                resolved,
-                context,
-                array_comments,
-                writer,
+                expression, None, resolved, context, writer,
             ),
             Some(plan) => self.format_expression_leading_with_plan(
-                expression,
-                None,
-                resolved,
-                context,
-                array_comments,
-                plan,
-                writer,
+                expression, None, resolved, context, plan, writer,
             ),
         }
     }
@@ -4709,7 +4553,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         plan: &PreparedExteriorCast<'ast>,
         mut context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         entry: P,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
@@ -4740,13 +4583,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         leading_mode: None,
                     },
                     context,
-                    array_comments,
                     writer,
-                    |formatter, context, array_comments, writer| {
-                        formatter.format_expression_with_array_comments(
+                    |formatter, context, writer| {
+                        formatter.format_expression(
                             Expr::ParenthesizedExpression(cast.pair),
                             context,
-                            array_comments,
                             writer,
                         )
                     },
@@ -4780,7 +4621,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 binding: head.binding,
             },
             context,
-            array_comments,
             entry,
             writer,
         )?;
@@ -4876,7 +4716,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         frame: &PreparedAnnotationParentheses,
         context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         self.format_retained_source_parentheses_with_head_destination(
@@ -4889,10 +4728,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             },
             context,
             Some(frame.head_destination),
-            array_comments,
             writer,
-            |formatter, context, array_comments, writer| {
-                formatter.format_expression_prepared_with_array_comments(
+            |formatter, context, writer| {
+                formatter.format_expression_prepared(
                     frame.body.expression,
                     Some(ExpressionContent {
                         expression: frame.body.expression,
@@ -4900,7 +4738,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         parentheses: None,
                     }),
                     context,
-                    array_comments,
                     writer,
                 )
             },
@@ -4912,19 +4749,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         parenthesized: ParenthesizedExpression,
         context: ExpressionContext<'ast>,
         kind: RetainedParentheses,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         if matches!(kind, RetainedParentheses::Annotation)
             && context.content_mode == ContentMode::Formatted
         {
             let frame = self.prepare_annotation_parentheses_body(parenthesized, context);
-            return self.format_prepared_annotation_parentheses(
-                &frame,
-                context,
-                array_comments,
-                writer,
-            );
+            return self.format_prepared_annotation_parentheses(&frame, context, writer);
         }
         let span = parenthesized.span(self.ast);
         let child = parenthesized.expression(self.ast);
@@ -4957,9 +4788,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 leading_mode: None,
             },
             context,
-            array_comments,
             writer,
-            |formatter, context, array_comments, writer| {
+            |formatter, context, writer| {
                 if copied_body {
                     if let LintOperandBody::CoveredLookup(lookup) = lint_body
                         && !context.is_verbatim()
@@ -4971,12 +4801,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     return Ok(None);
                 }
                 let format = |formatter: &mut Self, writer: &mut Writer<'ast>| {
-                    formatter.format_expression_with_array_comments(
-                        inner,
-                        context,
-                        array_comments,
-                        writer,
-                    )
+                    formatter.format_expression(inner, context, writer)
                 };
                 if !matches!(lint_body, LintOperandBody::Flat) {
                     return format(formatter, writer);
@@ -5033,7 +4858,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             parenthesized,
             context,
             RetainedParentheses::Lint(body),
-            None,
             writer,
         )?;
         Ok(())
@@ -5064,9 +4888,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 leading_mode: None,
             },
             context,
-            None,
             writer,
-            |formatter, context, _, writer| content(formatter, context, writer),
+            content,
         )
     }
 
@@ -5074,22 +4897,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         source: RetainedSourceParentheses<'ast>,
         context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
         content: impl FnOnce(
             &mut Self,
             ExpressionContext<'ast>,
-            Option<&mut ArrayCommentOwner<'ast>>,
             &mut Writer<'ast>,
         ) -> Result<Option<ExpressionTail<'ast>>, FormatError>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         self.format_retained_source_parentheses_with_head_destination(
-            source,
-            context,
-            None,
-            array_comments,
-            writer,
-            content,
+            source, context, None, writer, content,
         )
     }
 
@@ -5113,12 +4929,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         source: RetainedSourceParentheses<'ast>,
         context: ExpressionContext<'ast>,
         head_destination: Option<RetainedHeadDestination>,
-        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
         content: impl FnOnce(
             &mut Self,
             ExpressionContext<'ast>,
-            Option<&mut ArrayCommentOwner<'ast>>,
             &mut Writer<'ast>,
         ) -> Result<Option<ExpressionTail<'ast>>, FormatError>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
@@ -5311,18 +5125,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             let write_body = |formatter: &mut Self, writer: &mut Writer<'ast>| {
                 formatter.comments.claim(pending_head)?;
-                formatter.format_comment_run_with_array_comments(
-                    leading,
-                    leading_layout,
-                    array_comments.as_deref_mut(),
-                    writer,
-                )?;
-                content(
-                    formatter,
-                    inner_context,
-                    array_comments.as_deref_mut(),
-                    writer,
-                )
+                formatter.format_comment_run(leading, leading_layout, writer)?;
+                content(formatter, inner_context, writer)
             };
             let tail = if group_lint_opening {
                 writer.group(false, |writer| {
@@ -5343,7 +5147,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return self.format_expression_tail_with_layout(
                     tail,
                     CommentRunLayout::SourceLineTail,
-                    array_comments,
                     writer,
                 );
             }
@@ -5358,7 +5161,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         source_end,
                         comments: tail_comments,
                     };
-                    return self.format_source_operand_tail(tail, array_comments, writer);
+                    return self.format_source_operand_tail(tail, writer);
                 }
             }
             let tail = self.capture_expression_tail(Span::new(inner_span.end, span.end), tail)?;
@@ -5366,11 +5169,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_expression_tail_with_layout(
                     tail,
                     CommentRunLayout::EnclosedTail,
-                    array_comments,
                     writer,
                 )
             } else {
-                self.format_expression_tail_with_array_comments(tail, array_comments, writer)
+                self.format_expression_tail(tail, writer)
             }
         };
         let write = |writer: &mut Writer<'ast>| {
@@ -5922,7 +5724,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 exterior: None,
             },
             context,
-            None,
             writer,
         )
     }
@@ -5954,7 +5755,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Some(content),
             resolved,
             context,
-            None,
             writer,
         )
     }
@@ -5996,7 +5796,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Some(content),
             ResolvedExpressionHead { head, binding },
             context,
-            None,
             entry,
             writer,
         )
@@ -6046,7 +5845,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             head,
             CommentBinding::Unbound,
             context,
-            None,
             writer,
         )?;
         self.format_prepared_generated_enclosure(enclosure, context, writer)
@@ -6058,13 +5856,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_generated_enclosure(
-            enclosure.owner,
-            Some(enclosure.content),
-            context,
-            None,
-            writer,
-        )
+        self.format_generated_enclosure(enclosure.owner, Some(enclosure.content), context, writer)
     }
 
     fn format_generated_enclosure(
@@ -6072,7 +5864,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         owner: GeneratedEnclosureOwner,
         prepared: Option<ExpressionContent>,
         context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         // This known annotation owner is lexical even when the same pair also
@@ -6096,7 +5887,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 gap_end: None,
             }),
             context,
-            array_comments,
             writer,
         )
     }
@@ -6107,18 +5897,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         prepared: Option<ExpressionContent>,
         pair: PreparedPairHead<'ast>,
         context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_parenthesized_expression_output(
-            expression,
-            prepared,
-            pair,
-            context,
-            array_comments,
-            writer,
-        )
-        .map(|output| output.pending)
+        self.format_parenthesized_expression_output(expression, prepared, pair, context, writer)
+            .map(|output| output.pending)
     }
 
     fn format_parenthesized_expression_output(
@@ -6127,7 +5909,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mut prepared: Option<ExpressionContent>,
         pair: PreparedPairHead<'ast>,
         context: ExpressionContext<'ast>,
-        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let (head, grammar_body, source_bound_body) = match pair {
@@ -6145,13 +5926,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && self.expression_is_parenthesized(content.data, context)
                 && !Self::for_head_grammar_pair_is_enclosed(content.data, context.position)
             {
-                return self.format_expression_content_with_raw_end(
-                    expression,
-                    prepared,
-                    context,
-                    array_comments,
-                    writer,
-                );
+                return self
+                    .format_expression_content_with_raw_end(expression, prepared, context, writer);
             }
             // The real grammar owner keeps the sequence's canonical body.
             // A lexical cast pair instead uses the retained-cast body below.
@@ -6214,7 +5990,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("(");
             let (tail, close_on_next_line) = writer.indent(|writer| {
                 opening.write_breakable(writer, FlatSeparator::Empty);
-                self.format_comment_run_with_array_comments(
+                self.format_comment_run(
                     head.comments,
                     if matches!(
                         self.ast.expr_data(expression),
@@ -6224,7 +6000,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     } else {
                         CommentRunLayout::FlatLeading(head.content_start)
                     },
-                    array_comments.as_deref_mut(),
                     writer,
                 )?;
                 let mut body_context = ExpressionContext::at(position)
@@ -6237,23 +6012,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if source_bound_body {
                     body_context.protected_head_start = context.protected_head_start;
                 }
-                let tail = self.format_expression_prepared_with_array_comments(
-                    expression,
-                    prepared,
-                    body_context,
-                    array_comments.as_deref_mut(),
-                    writer,
-                )?;
-                let (tail, close_on_next_line) = self.format_parentheses_tail(
-                    context.source_parentheses_tail,
-                    tail,
-                    array_comments.as_deref_mut(),
-                    writer,
-                )?;
+                let tail =
+                    self.format_expression_prepared(expression, prepared, body_context, writer)?;
+                let (tail, close_on_next_line) =
+                    self.format_parentheses_tail(context.source_parentheses_tail, tail, writer)?;
                 if context.tail_owner == TailOwner::ParentOperation {
                     Ok((tail, close_on_next_line))
                 } else {
-                    self.format_expression_tail_with_array_comments(tail, array_comments, writer)?;
+                    self.format_expression_tail(tail, writer)?;
                     Ok((None, close_on_next_line))
                 }
             })?;
@@ -6387,7 +6153,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.indent(|writer| {
                 writer.soft_line();
                 self.comments.claim(head.comments)?;
-                self.format_expression_head(expression, head, binding, context, None, writer)?;
+                self.format_expression_head(expression, head, binding, context, writer)?;
                 first_code.write_breakable(writer, FlatSeparator::Space);
                 // This actual unary frame has consumed the complete source
                 // head. The child keeps its grammar pair, not the old head
@@ -6603,7 +6369,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         boundary: SourceParentheses,
         content: ExpressionContent,
         context: ExpressionContext<'ast>,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         let context = if matches!(
@@ -6624,14 +6389,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 leading_mode: None,
             },
             context,
-            array_comments,
             writer,
-            |formatter, inner, array_comments, writer| {
-                formatter.format_expression_prepared_with_array_comments(
+            |formatter, inner, writer| {
+                formatter.format_expression_prepared(
                     content.expression,
                     Some(content),
                     inner.with_tail_owner(context.tail_owner),
-                    array_comments,
                     writer,
                 )
             },
