@@ -71,7 +71,7 @@ jobs:
       - name: Bump workspace versions
         id: release
         run: |
-          cargo ws version "$BUMP" --force "swc*" --no-git-commit --yes
+          cargo ws version "$BUMP" --all --force "swc*" --no-git-commit --yes
           version="$(node .github/scripts/release/version.mjs cargo-version)"
           branch="release/v${version}"
           git switch -c "$branch"
