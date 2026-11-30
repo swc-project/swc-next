@@ -101,8 +101,8 @@ fn variable_lookahead(
         }
         if let Some(init) = binding.init(ast) {
             let span = binding.span(ast);
-            let mode = if mode == ContentMode::Verbatim || !formatter.has_suppression {
-                Some(mode)
+            let (init, mode) = if mode == ContentMode::Verbatim || !formatter.has_suppression {
+                (init, Some(mode))
             } else {
                 let item = formatter.list_item_mode(
                     span,
@@ -110,7 +110,9 @@ fn variable_lookahead(
                     items.peek().map(|item| item.span(ast)),
                     span.end,
                 );
-                formatter.untyped_initializer_mode(binding, init, item)
+                formatter
+                    .untyped_initializer_operand(binding, init, item)
+                    .map_or((init, None), |(operand, mode)| (operand, Some(mode)))
             };
             let result = expression_lookahead(formatter, init, mode);
             if result != Continues {
@@ -156,14 +158,14 @@ fn expression_lookahead(
             ExprData::AssignmentExpression(node)
                 if node.operator(ast) == AssignmentOperator::Assign =>
             {
-                if nested_mode.is_none() {
-                    // A copied RHS keeps its spelling even if the entire assignment
-                    // was copied. A formatted RHS needs a known enclosing mode.
-                    child_mode = formatter
-                        .suppressed_assignment_right_mode(node)
-                        .filter(|child| *child == ContentMode::Verbatim || mode.is_some());
+                if nested_mode.is_none()
+                    && let Some((operand, printed)) = formatter.assignment_right_operand(node, mode)
+                {
+                    child_mode = Some(printed);
+                    operand
+                } else {
+                    node.right(ast)
                 }
-                node.right(ast)
             }
             ExprData::BinaryExpression(node) => {
                 match node.operator(ast) {

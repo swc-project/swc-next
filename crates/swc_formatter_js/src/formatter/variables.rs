@@ -418,17 +418,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         .map(VariableDeclaratorOutput::initializer)
     }
 
-    pub(super) fn untyped_initializer_mode(
+    pub(super) fn untyped_initializer_operand(
         &self,
         declarator: VariableDeclarator,
         value: Expr,
         item_mode: ContentMode,
-    ) -> Option<ContentMode> {
+    ) -> Option<(Expr, ContentMode)> {
         let ast = self.ast;
         if item_mode == ContentMode::Verbatim
             || self.source_content_mode(declarator.span(ast)) == ContentMode::Formatted
         {
-            return Some(item_mode);
+            return Some((value, item_mode));
         }
         let left = declarator.id(ast).span(ast);
         let equals = self.declarator_initializer(Span::new(left.end, value.span(ast).start))?;
@@ -438,8 +438,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             value,
             VariableContext::Statement(TailBoundary::Adjacent),
         );
-        self.prepare_initializer_boundary(left, &rhs, equals.operator, equals.source, context)
-            .ok()
-            .map(|boundary| boundary.mode)
+        let boundary = self
+            .prepare_initializer_boundary(left, &rhs, equals.operator, equals.source, context)
+            .ok()?;
+        let context = boundary.with_head_gap(context.with_content_mode(boundary.mode));
+        // A released source pair can expose a copied operand even when the
+        // initializer boundary itself uses ordinary formatting.
+        let copied_operand = value
+            .as_parenthesized_expression(ast)
+            .and_then(|pair| self.source_parentheses_head_operand(pair, context))
+            .filter(|(_, mode)| *mode == ContentMode::Verbatim);
+        Some(copied_operand.unwrap_or((value, boundary.mode)))
     }
 }

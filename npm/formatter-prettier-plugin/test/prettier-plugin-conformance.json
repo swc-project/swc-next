@@ -45800,6 +45800,26 @@
         "prettierNative": "async function mask() {\n  const low = value << count;\n  const high = bits << (typeof (await read<T>));\n}\n"
       }
     ],
+    "ts/statements/shift-asi/ignored-parenthesized-type-call.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const low = value << count;\nconst high = /* prettier-ignore */ typeof read<T>()\n",
+        "prettierNative": "const low = value << count\nconst high = /* prettier-ignore */ typeof read<T>()\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const low =\n  value << count;\nconst high =\n  /* prettier-ignore */ typeof read<T>()\n",
+        "prettierNative": "const low =\n  value << count\nconst high =\n  /* prettier-ignore */ typeof read<T>()\n"
+      }
+    ],
     "ts/statements/shift-asi/ignored.ts": [
       {
         "options": {
