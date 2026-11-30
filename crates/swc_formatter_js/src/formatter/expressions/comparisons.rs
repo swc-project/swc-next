@@ -10,6 +10,7 @@ use swc_next_ecma_parser::{TokenReader, TokenTag};
 use super::arguments::PreparedItem;
 use super::binary::{BinaryLike, BinaryOperatorKind, OperandSide};
 use super::{ExpressionContext, ExpressionHeadStep, ExpressionPosition, Formatter};
+use crate::formatter::array_slots::array_slots;
 use crate::formatter::comments::CommentBinding;
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing};
 
@@ -57,19 +58,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut opening: Option<BinaryExpression> = None;
         let mut angles = 0;
         let mut previous = None;
-        let mut items = items.peekable();
-        while let Some(item) = items.next() {
-            let Some(ArgumentData::Expr(item)) = item.map(|argument| ast.argument_data(argument))
+        // Array printing uses the next real element as the suppression boundary.
+        // Each intervening hole still breaks the run of comparison operands.
+        let mut items = array_slots(items).peekable();
+        while let Some(slot) = items.next() {
+            if slot.holes != 0 {
+                opening = None;
+                angles = 0;
+            }
+            let Some(ArgumentData::Expr(item)) =
+                slot.value.map(|argument| ast.argument_data(argument))
             else {
                 opening = None;
                 angles = 0;
                 continue;
             };
+            let following = items.peek();
             if let (Some(less), Some(previous)) = (opening, previous)
                 && let Some((greater, mode)) = self.closing_list_comparison(
                     item,
                     previous,
-                    items.peek().copied().flatten(),
+                    following.and_then(|slot| slot.value),
                     end,
                 )
                 && greater.operator(ast).as_str().len() <= angles
@@ -89,7 +98,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 opening = None;
                 angles = 0;
             }
-            if items.peek().is_none() {
+            if following.is_none() {
                 break;
             }
             previous = Some(item.span(ast));

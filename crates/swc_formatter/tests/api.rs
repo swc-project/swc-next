@@ -639,6 +639,20 @@ fn comparison_arguments() {
     let output = format_ts_as_needed("send((a < b), c > fn<T>, /* prettier-ignore */ ...values);");
     assert!(output.contains("(a < b),"));
 
+    let output =
+        format_ts_as_needed("const arr = [(a < b), c > fn<T>, , /* prettier-ignore */ x];");
+    assert_eq!(
+        output,
+        "const arr = [(a < b), c > (fn<T>), , /* prettier-ignore */ x]\n"
+    );
+
+    let output =
+        format_ts_as_needed("const arr = [(a < b), c > await g(), , , /* prettier-ignore */ x];");
+    assert_eq!(
+        output,
+        "const arr = [(a < b), c > (await g()), , , /* prettier-ignore */ x]\n"
+    );
+
     let output = format_ts_as_needed(
         "async function f() { send(a < b, c > await limit(), ...rest,\n// prettier-ignore\nlookup(1,2)); }",
     );
