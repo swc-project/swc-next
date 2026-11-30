@@ -2,7 +2,6 @@
 
 use std::ops::ControlFlow;
 
-use super::arguments::PreparedItem;
 use super::arrows::{ArrowHeadGap, ArrowLayout};
 use super::binary::BinaryLike;
 use super::calls::GenericCallLayout;
@@ -23,6 +22,7 @@ use crate::formatter::comments::{
     HeadGapPlacement, NodeHead, PreparedCommentAdjacency, PreparedHeadGap, PreparedHeadGaps,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
+use crate::formatter::lists::PreparedItem;
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::formatter::types::generics::CallTypeArgumentLayout;
 use crate::{

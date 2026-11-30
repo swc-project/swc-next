@@ -17,9 +17,9 @@ use crate::formatter::comments::{
     CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, PreparedCommentAdjacency,
     SourceCommentText,
 };
-use crate::formatter::expressions::arguments::{ArgumentLayout, FollowingItem, Separator};
 use crate::formatter::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
+use crate::formatter::lists::{FollowingItem, ListLayout, Separator, TrailingCommaPolicy};
 use crate::formatter::member_separator::{
     MemberBody, MemberSeparator, ts_member_modifier, ts_member_modifier_needs_separator,
 };
@@ -1991,7 +1991,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 while let Some(node) = members.next() {
                     let span = node.span(ast);
                     if following_mode.is_some() {
-                        ArgumentLayout::Lines.separator(
+                        ListLayout::Lines.separator(
                             separator,
                             self.source_separator_constraint(end, span.start, transition.as_ref()),
                             writer,
@@ -2021,7 +2021,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         span,
                         following,
                         Span::new(end, index.closing),
-                        false,
+                        TrailingCommaPolicy::Forbidden,
                         transition,
                         writer,
                     )?;

@@ -19,10 +19,10 @@ use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
 };
 use crate::formatter::expressions::ExpressionContext;
-use crate::formatter::expressions::arguments::{
-    ArgumentLayout, DelimitedClose, FollowingItem, Separator,
-};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
+use crate::formatter::lists::{
+    DelimitedClose, FollowingItem, ListLayout, Separator, TrailingCommaPolicy,
+};
 use crate::formatter::parameters::RestParameterHead;
 use crate::formatter::suppression::{ContentMode, DelimitedSuppression, SuppressionPosition};
 use crate::{
@@ -1494,7 +1494,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .between(Span::new(end, member_span.start))?
                         .first()
                         .map_or(member_span.start, |comment| comment.span.start);
-                    ArgumentLayout::Lines.separator(
+                    ListLayout::Lines.separator(
                         separator,
                         self.source_separator_constraint(end, next, transition.as_ref()),
                         writer,
@@ -1518,9 +1518,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     member_span,
                     following,
                     Span::new(end, content.end),
-                    hug.is_none()
-                        && !matches!(member, CallableParameter::Rest(_))
-                        && self.options.trailing_commas == TrailingCommas::All,
+                    TrailingCommaPolicy::optional(
+                        hug.is_none()
+                            && !matches!(member, CallableParameter::Rest(_))
+                            && self.options.trailing_commas == TrailingCommas::All,
+                    ),
                     transition,
                     writer,
                 )?;

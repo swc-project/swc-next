@@ -8,9 +8,9 @@ use super::Formatter;
 use super::comments::{
     CommentBinding, CommentBoundary, CommentGap, CommentRoles, CommentRunLayout,
 };
-use super::expressions::arguments::{ArgumentLayout, FollowingItem, ItemBoundary};
 use super::expressions::{ExpressionContext, ExpressionPosition, TailOwner};
 use super::line_layout::{FlatSeparator, LineConstraint};
+use super::lists::{FollowingItem, ItemBoundary, ListLayout, TrailingCommaPolicy};
 use super::suppression::{ContentMode, SuppressionPosition};
 use crate::{FormatError, document::Writer};
 
@@ -447,7 +447,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .between(Span::new(end, span.start))?
                     .first()
                     .map_or(span.start, |comment| comment.span.start);
-                ArgumentLayout::Lines.separator(
+                ListLayout::Lines.separator(
                     previous.separator,
                     self.source_separator_constraint(end, next, previous.transition.as_ref()),
                     writer,
@@ -460,7 +460,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 span,
                 following,
                 Span::new(end, list_end),
-                false,
+                TrailingCommaPolicy::Forbidden,
                 previous.and_then(|boundary| boundary.transition),
                 writer,
             )?;

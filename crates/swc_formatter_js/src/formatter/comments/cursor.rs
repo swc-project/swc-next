@@ -97,9 +97,9 @@ impl<'ast> CommentCursor<'ast> {
         &source[claimed..]
     }
 
-    pub(in crate::formatter) fn between(&self, span: Span) -> Result<&'ast [Comment], FormatError> {
-        if let Some(comment) = self.first()
-            && comment.span.start < span.start
+    fn pending_from(&self, start: u32) -> Result<&'ast [Comment], FormatError> {
+        if let Some(comment) = self.remaining.first()
+            && comment.span.start < start
         {
             return Err(FormatError::unsupported(
                 "comment placement",
@@ -107,7 +107,22 @@ impl<'ast> CommentCursor<'ast> {
                 comment.span,
             ));
         }
-        Ok(comment_prefix(self.remaining, |comment| {
+        Ok(self.remaining)
+    }
+
+    pub(in crate::formatter) fn first_between(
+        &self,
+        span: Span,
+    ) -> Result<Option<Comment>, FormatError> {
+        Ok(self
+            .pending_from(span.start)?
+            .first()
+            .copied()
+            .filter(|comment| comment.span.end <= span.end))
+    }
+
+    pub(in crate::formatter) fn between(&self, span: Span) -> Result<&'ast [Comment], FormatError> {
+        Ok(comment_prefix(self.pending_from(span.start)?, |comment| {
             comment.span.end <= span.end
         }))
     }
@@ -213,6 +228,7 @@ mod tests {
         with_first_statement(source, |formatter, _| {
             let comments = formatter.ast.comments();
             for claimed in 0..=comments.len() {
+                let pending = &comments[claimed..];
                 for (i, _) in comments.iter().enumerate() {
                     for end in i..=comments.len() {
                         let packet = &comments[i..end];
@@ -256,8 +272,26 @@ mod tests {
                                 .comments
                                 .in_range(span)
                                 .iter()
-                                .eq(comments[claimed..].iter().filter(within))
+                                .eq(pending.iter().filter(within))
                         );
+                        if pending.first().is_some_and(|c| c.span.start < start) {
+                            assert!(formatter.comments.first_between(span).is_err());
+                            assert!(formatter.comments.between(span).is_err());
+                        } else {
+                            let expected = pending.iter().filter(within);
+                            assert!(
+                                formatter
+                                    .comments
+                                    .between(span)
+                                    .unwrap()
+                                    .iter()
+                                    .eq(expected.clone())
+                            );
+                            assert_eq!(
+                                formatter.comments.first_between(span).unwrap(),
+                                expected.copied().next()
+                            );
+                        }
                     }
                 }
                 if claimed < comments.len() {

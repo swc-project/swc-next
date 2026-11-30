@@ -1,6 +1,6 @@
 //! Expression dispatch and immediate grammar and statement-start contexts.
 
-pub(super) mod arguments;
+mod arguments;
 mod arrays;
 pub(super) mod arrows;
 pub(super) mod assignment;

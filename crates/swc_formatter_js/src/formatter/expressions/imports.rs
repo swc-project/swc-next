@@ -4,13 +4,13 @@ use swc_next_ecma_ast::{
     Comment, Expr, ExprData, GetSpan, ImportExpression, ImportPhase, ObjectExpression, Span,
 };
 
-use super::arguments::{ArgumentLayout, FollowingItem, ItemBoundary};
 use super::arrows::ArrowLayout;
 use super::objects::RecordedObject;
 use super::parentheses::ExpressionContent;
 use super::{ExpressionContext, ExpressionPosition, Formatter};
 use crate::formatter::comments::{CommentBoundary, CommentRunLayout, ExpressionTail, NodeHead};
 use crate::formatter::line_layout::FlatSeparator;
+use crate::formatter::lists::{FollowingItem, ItemBoundary, ListLayout};
 use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError,
@@ -221,7 +221,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             .between(Span::new(end, item_span.start))?
                             .first()
                             .map_or(item_span.start, |comment| comment.span.start);
-                        ArgumentLayout::Lines.separator(
+                        ListLayout::Lines.separator(
                             boundary.separator,
                             self.source_separator_constraint(
                                 end,
@@ -331,7 +331,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .between(Span::new(boundary.end, options.span.start))?
                 .first()
                 .map_or(options.span.start, |comment| comment.span.start);
-            ArgumentLayout::Lines.separator(
+            ListLayout::Lines.separator(
                 boundary.separator,
                 self.source_separator_constraint(boundary.end, next, boundary.transition.as_ref()),
                 writer,

@@ -4,12 +4,12 @@ use super::array_slots::{ArrayListLayout, ArraySlot, array_slots};
 use super::comments::{
     CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, SourceSeparatorTransition,
 };
-use super::expressions::arguments::{ArgumentLayout, DelimitedClose, FollowingItem, Separator};
 use super::expressions::assignment::{AssignmentBoundary, InitializerSource, RhsLayout};
 use super::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
 use super::expressions::targets::{PreparedTarget, SimpleTarget};
 use super::expressions::{ExpressionContext, ExpressionOutput, ExpressionPosition};
 use super::line_layout::{FlatSeparator, LineConstraint};
+use super::lists::{DelimitedClose, FollowingItem, ListLayout, Separator, TrailingCommaPolicy};
 use super::suppression::{ContentMode, SuppressionPosition};
 use super::types::PreparedBindingAnnotation;
 use super::types::generics::TypeArgumentOwner;
@@ -219,7 +219,7 @@ fn binding_separator(separator: Separator, constraint: LineConstraint, writer: &
     if matches!(separator, Separator::EmptyLine) {
         writer.break_parent();
     }
-    ArgumentLayout::Lines.separator(separator, constraint, writer);
+    ListLayout::Lines.separator(separator, constraint, writer);
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
@@ -1193,7 +1193,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             slot.span,
                             slot.following,
                             slot.remaining,
-                            !rest && formatter.options.trailing_commas != TrailingCommas::None,
+                            TrailingCommaPolicy::optional(!rest && formatter.options.trailing_commas != TrailingCommas::None),
                             slot.transition,
                             writer,
                         )?;
@@ -1307,7 +1307,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         property.span(ast),
                         following,
                         Span::new(end, content.end),
-                        self.options.trailing_commas != TrailingCommas::None,
+                        TrailingCommaPolicy::optional(
+                            self.options.trailing_commas != TrailingCommas::None,
+                        ),
                         transition,
                         writer,
                     )?;
@@ -1346,7 +1348,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         rest.span(ast),
                         FollowingItem::End,
                         Span::new(end, content.end),
-                        false,
+                        TrailingCommaPolicy::Forbidden,
                         transition,
                         writer,
                     )?;

@@ -11,12 +11,12 @@ use super::bindings::{
     BindingGroup, BindingInitializerOwner, InitializerLayout, InitializerLeft, PreparedInitializer,
 };
 use super::comments::{CommentBinding, CommentRoles, ExpressionTail};
-use super::expressions::arguments::{ArgumentLayout, FollowingItem, PreparedItem, Separator};
 use super::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
 use super::expressions::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, ForInitializerGrammar, TailBoundary,
 };
 use super::line_layout::FlatSeparator;
+use super::lists::{FollowingItem, ListLayout, PreparedItem, Separator, TrailingCommaPolicy};
 use super::statements::{DeclarationKeyword, StatementSourceTail};
 use super::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
@@ -224,7 +224,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 Writer::hard_line,
                             );
                         } else {
-                            ArgumentLayout::Lines.separator(
+                            ListLayout::Lines.separator(
                                 separator,
                                 self.source_separator_constraint(
                                     previous_end,
@@ -239,7 +239,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         span,
                         following,
                         Span::new(previous_end, end),
-                        false,
+                        TrailingCommaPolicy::Forbidden,
                         transition,
                         writer,
                     )?;

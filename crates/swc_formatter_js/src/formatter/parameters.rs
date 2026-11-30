@@ -10,8 +10,8 @@ use super::Formatter;
 use super::bindings::BindingGroup;
 use super::comments::{CommentRunLayout, ExpressionTail};
 use super::decorators::{DecoratorLayout, DecoratorPrefix};
-use super::expressions::arguments::{ArgumentLayout, DelimitedClose, FollowingItem, Separator};
 use super::line_layout::{FlatSeparator, LineConstraint};
+use super::lists::{DelimitedClose, FollowingItem, ListLayout, Separator, TrailingCommaPolicy};
 use super::suppression::{ContentMode, DelimitedSuppression, SuppressionPosition};
 use super::types::TypeGap;
 use super::types::callable::{
@@ -730,7 +730,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             (ParameterFrame::Fixed, Separator::Line | Separator::EmptyLine) => {
                                 constraint.write(writer, FlatSeparator::Space, Writer::space);
                             }
-                            _ => ArgumentLayout::Lines.separator(separator, constraint, writer),
+                            _ => ListLayout::Lines.separator(separator, constraint, writer),
                         }
                     }
                     let following = next
@@ -748,12 +748,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         span,
                         following,
                         Span::new(end, content.end),
-                        !matches!(
-                            parameter.node,
-                            RuntimeParameter::Callable(CallableParameter::Rest(_))
-                        ) && !hug
-                            && frame == ParameterFrame::Ordinary
-                            && self.options.trailing_commas == TrailingCommas::All,
+                        TrailingCommaPolicy::optional(
+                            !matches!(
+                                parameter.node,
+                                RuntimeParameter::Callable(CallableParameter::Rest(_))
+                            ) && !hug
+                                && frame == ParameterFrame::Ordinary
+                                && self.options.trailing_commas == TrailingCommas::All,
+                        ),
                         transition,
                         writer,
                     )?;

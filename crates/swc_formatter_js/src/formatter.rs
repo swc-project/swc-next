@@ -12,6 +12,7 @@ mod functions;
 mod heritage;
 mod line_layout;
 mod lint_lines;
+mod lists;
 mod literals;
 mod member_separator;
 mod parameters;

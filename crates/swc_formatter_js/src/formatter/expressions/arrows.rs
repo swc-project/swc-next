@@ -6,7 +6,6 @@ use swc_next_ecma_ast::{
     FormalParameters, FunctionBody, GetSpan, Span, TsTypeAnnotation, TsTypeParameterDeclaration,
 };
 
-use super::arguments::TrailingCommaPolicy;
 use super::parentheses::{ExpressionContent, ResolvedExpressionHead, SourceParentheses};
 use super::{
     CopiedRawExpression, ExpressionContext, ExpressionLayout, ExpressionOpening, ExpressionOutput,
@@ -19,6 +18,7 @@ use crate::formatter::functions::{
     FunctionBodyAttachment, SignatureBoundaryRole, SignatureLintCoverage,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
+use crate::formatter::lists::TrailingCommaPolicy;
 use crate::formatter::parameters::{ArrowParameterParentheses, ParameterFrame, SourceParameters};
 use crate::formatter::statements::{FunctionBodyLayout, IncomingStatement, StatementBodyLeading};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};

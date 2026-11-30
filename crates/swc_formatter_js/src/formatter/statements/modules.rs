@@ -12,13 +12,13 @@ use super::{Formatter, PrintedStatement, StatementBoundary, StatementPunctuation
 use crate::formatter::bindings::InitializerLayout;
 use crate::formatter::comments::{CommentRoles, CommentRunLayout, NodeHead};
 use crate::formatter::decorators::{DecoratorLayout, DecoratorPrefix};
-use crate::formatter::expressions::arguments::{
-    ArgumentLayout, DelimitedClose, FollowingItem, Separator,
-};
 use crate::formatter::expressions::assignment::{AssignmentBoundary, RhsLayout};
 use crate::formatter::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
+use crate::formatter::lists::{
+    DelimitedClose, FollowingItem, ListLayout, Separator, TrailingCommaPolicy,
+};
 use crate::formatter::literals::StringContext;
 use crate::formatter::suppression::{ContentMode, DelimitedSuppression, SuppressionPosition};
 use crate::{FormatError, TrailingCommas, document::Writer};
@@ -1574,7 +1574,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     span,
                     following,
                     content,
-                    trailing_comma,
+                    TrailingCommaPolicy::optional(trailing_comma),
                     transition,
                     writer,
                 )?;
@@ -1675,7 +1675,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     } else {
                         boundary.separator
                     };
-                    ArgumentLayout::Lines.separator(separator, constraint, writer);
+                    ListLayout::Lines.separator(separator, constraint, writer);
                     incoming = boundary.following_mode;
                 }
                 current = next;
