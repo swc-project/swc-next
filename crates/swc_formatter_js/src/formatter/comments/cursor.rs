@@ -127,7 +127,7 @@ impl<'ast> CommentCursor<'ast> {
         }))
     }
 
-    /// Emit only the suffix of a source-owned packet still on this cursor.
+    /// Earlier children may already have claimed the beginning of this source-owned packet.
     pub(in crate::formatter) fn claim_pending(
         &mut self,
         source: &'ast [Comment],

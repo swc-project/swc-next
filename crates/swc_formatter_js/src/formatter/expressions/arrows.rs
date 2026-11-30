@@ -1221,8 +1221,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         writer.text("=>");
         if child.lint_line_start.is_some() {
-            let pending = self.comments.pending_suffix(child.leading);
-            self.comments.claim(pending)?;
+            let pending = self.comments.claim_pending(child.leading)?;
             self.format_comment_run(
                 pending,
                 CommentRunLayout::SourceAfter(source.operator + 2),
@@ -1254,8 +1253,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             },
         );
-        let pending = self.comments.pending_suffix(child.leading);
-        self.comments.claim(pending)?;
+        let pending = self.comments.claim_pending(child.leading)?;
         self.format_comment_run(
             pending,
             CommentRunLayout::GroupedLeading(child.start),
@@ -1293,8 +1291,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             self.format_arrow_signature_contents(source, writer)?
         };
-        let pending = self.comments.pending_suffix(before);
-        self.comments.claim(pending)?;
+        let pending = self.comments.claim_pending(before)?;
         self.format_comment_run(
             pending,
             CommentRunLayout::SourceAfter(signature_end),

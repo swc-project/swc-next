@@ -2767,8 +2767,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         packet: &PreparedPrecedingTypePacket<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let comments = self.comments.pending_suffix(packet.comments);
-        self.comments.claim(comments)?;
+        let comments = self.comments.claim_pending(packet.comments)?;
         self.format_inline_trailing_comments(comments, writer)
     }
 
@@ -3025,8 +3024,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         head: &SuppressedTypeHead<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let comments = self.comments.pending_suffix(head.comments);
-        self.comments.claim(comments)?;
+        let comments = self.comments.claim_pending(head.comments)?;
         self.format_comment_run(comments, CommentRunLayout::Leading(head.next_start), writer)
     }
 

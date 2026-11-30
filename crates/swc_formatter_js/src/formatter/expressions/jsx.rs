@@ -1038,8 +1038,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .map_or(expression_span.start, |comment| comment.span.start);
             let opening_constraint = self.line_constraint(opening, first);
             let inspect_tail = hug && !self.source_comments_in_range(expression_span).is_empty();
-            let leading = self.comments.pending_suffix(leading);
-            self.comments.claim(leading)?;
+            let leading = self.comments.claim_pending(leading)?;
             let format_content = |writer: &mut Writer<'ast>| {
                 let head = NodeHead {
                     comments: leading,
@@ -1262,8 +1261,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer.group(false, |writer| {
             writer.text("{");
             let format_inner = |writer: &mut Writer<'ast>| {
-                let prefix = self.comments.pending_suffix(prefix);
-                self.comments.claim(prefix)?;
+                let prefix = self.comments.claim_pending(prefix)?;
                 self.format_comment_run(
                     prefix,
                     CommentRunLayout::GroupedLeading(prefix_end),
@@ -1275,8 +1273,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .map_or(body_span.start, |comment| comment.span.start);
                 self.line_constraint(marker + 3, first)
                     .write(writer, FlatSeparator::Empty, |_| {});
-                let head = self.comments.pending_suffix(head);
-                self.comments.claim(head)?;
+                let head = self.comments.claim_pending(head)?;
                 let head = NodeHead {
                     comments: head,
                     content_start: body_span.start,

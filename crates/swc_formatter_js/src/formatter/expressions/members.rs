@@ -908,8 +908,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.format_delimited_source_gap(*gap, DelimitedFollowing::Node, writer)?;
                     source.following.write(writer, FlatSeparator::Empty, |_| {});
                 } else {
-                    let after = self.comments.pending_suffix(boundary.after);
-                    self.comments.claim(after)?;
+                    let after = self.comments.claim_pending(boundary.after)?;
                     let next = after
                         .first()
                         .map_or(member.property_span.start, |comment| comment.span.start);
@@ -1090,8 +1089,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else {
                     OperandIndent::Expression
                 };
-                let leading = self.comments.pending_suffix(leading);
-                self.comments.claim(leading)?;
+                let leading = self.comments.claim_pending(leading)?;
                 let tail = self.format_prepared_expression_with_resolved_head(
                     expression,
                     content,
@@ -1114,8 +1112,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .as_ref()
                     .map_or(expression_span.end, |tail| tail.source_end);
                 let trailing = self.source_comments_in_range(Span::new(end, span.end - 1));
-                let pending = self.comments.pending_suffix(trailing);
-                self.comments.claim(pending)?;
+                let pending = self.comments.claim_pending(trailing)?;
                 self.format_comment_run(pending, CommentRunLayout::SourceAfter(end), writer)?;
                 Ok::<_, FormatError>((
                     trailing.last().map_or(end, |comment| comment.span.end),

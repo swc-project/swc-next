@@ -1277,8 +1277,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         writer.text("...");
         if !head.comments.is_empty() {
-            let comments = self.comments.pending_suffix(head.comments);
-            self.comments.claim(comments)?;
+            let comments = self.comments.claim_pending(head.comments)?;
             self.format_comment_run(
                 comments,
                 CommentRunLayout::FlatLeading(head.argument.span(self.ast).start),

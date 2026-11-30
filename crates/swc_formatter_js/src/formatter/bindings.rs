@@ -1474,8 +1474,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer.group(false, |writer| {
             let clean_width = writer.write_with_clean_text_width(|writer| {
                 self.format_property_key(key, computed, suppression.key, quoting, writer)?;
-                let pending = self.comments.pending_suffix(before);
-                self.comments.claim(pending)?;
+                let pending = self.comments.claim_pending(before)?;
                 self.format_comment_run(pending, CommentRunLayout::SourceAfter(key_end), writer)?;
                 let end = before.last().map_or(key_end, |comment| comment.span.end);
                 if before
@@ -1512,8 +1511,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     });
                 },
                 |writer| {
-                    let after = self.comments.pending_suffix(after);
-                    self.comments.claim(after)?;
+                    let after = self.comments.claim_pending(after)?;
                     self.format_comment_run(
                         after,
                         CommentRunLayout::FlatLeading(value_start),

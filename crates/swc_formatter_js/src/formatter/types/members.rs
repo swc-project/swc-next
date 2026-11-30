@@ -1695,8 +1695,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             ),
             Some(TypeMemberLeading::Formatted { comments, gap }) => {
-                let comments = self.comments.pending_suffix(comments);
-                self.comments.claim(comments)?;
+                let comments = self.comments.claim_pending(comments)?;
                 self.format_comment_run(comments, CommentRunLayout::Source, writer)?;
                 gap.constraint()
                     .write_breakable(writer, FlatSeparator::Space);
