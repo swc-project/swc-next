@@ -267,7 +267,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_statement_claims;
+    use crate::formatter::test_support::with_statement_claims;
     use swc_next_ecma_ast::{DeclData, StmtData};
 
     #[test]

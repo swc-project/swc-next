@@ -1526,7 +1526,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::{DefaultCommentPlacement, DefaultOwner, Span};
-    use crate::formatter::{
+    use crate::formatter::test_support::{
         assert_output_after_claims, with_first_expression, with_first_statement,
     };
     use swc_next_ecma_ast::{ExprData, FormalParameterItemData, GetSpan};

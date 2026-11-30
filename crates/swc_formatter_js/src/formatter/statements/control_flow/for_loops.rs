@@ -1476,7 +1476,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use crate::formatter::assert_output_after_claims;
+    use crate::formatter::test_support::assert_output_after_claims;
 
     #[test]
     fn protected_header_item_comments() {

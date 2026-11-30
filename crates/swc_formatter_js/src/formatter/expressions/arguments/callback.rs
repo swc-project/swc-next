@@ -552,10 +552,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::with_call_claims;
     use super::{
         CallArgumentFrame, CallFrameRole, ExpressionContext, ExpressionPosition, ParameterFrame,
     };
-    use crate::formatter::with_call_claims;
 
     fn assert_signature_frame(source: &str, expected: ParameterFrame) {
         with_call_claims(source, |f, call| {

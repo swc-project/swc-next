@@ -737,7 +737,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_statement_in;
+    use crate::formatter::test_support::with_first_statement_in;
     use swc_next_ecma_ast::Lang;
 
     fn check_child_comments(source: &str, check: impl Fn(&str)) {

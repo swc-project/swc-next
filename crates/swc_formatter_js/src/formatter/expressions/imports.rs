@@ -422,7 +422,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_expression;
+    use crate::formatter::test_support::with_first_expression;
 
     fn check(source: &str, argument: &str) {
         with_first_expression(source, |formatter, expression| {

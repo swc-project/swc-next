@@ -296,7 +296,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::{assert_output_after_claims, with_statement_claims};
+    use crate::formatter::test_support::{assert_output_after_claims, with_statement_claims};
 
     #[test]
     fn do_while_keyword_packet() {

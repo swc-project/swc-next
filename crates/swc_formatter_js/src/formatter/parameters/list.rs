@@ -497,7 +497,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::types::tests::{check_each_claim, with_asserted_type};
+    use crate::formatter::test_support::{check_each_claim, with_asserted_type};
 
     fn signature_hugs_after_claims(source: &str) -> bool {
         with_asserted_type(source, |formatter, node| {

@@ -29,6 +29,8 @@ mod source;
 mod statements;
 mod suppression;
 mod templates;
+#[cfg(test)]
+mod test_support;
 mod types;
 mod variables;
 
@@ -367,112 +369,4 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )
         })
     }
-}
-
-#[cfg(test)]
-fn with_first_statement<T>(
-    source: &str,
-    check: impl FnOnce(&mut Formatter<'_, '_>, swc_next_ecma_ast::Stmt) -> T,
-) -> T {
-    with_first_statement_in(source, swc_next_ecma_ast::Lang::Ts, check)
-}
-
-#[cfg(test)]
-fn with_first_statement_in<T>(
-    source: &str,
-    lang: swc_next_ecma_ast::Lang,
-    check: impl FnOnce(&mut Formatter<'_, '_>, swc_next_ecma_ast::Stmt) -> T,
-) -> T {
-    let allocator = swc_next_allocator::Allocator::new();
-    let parser = swc_next_ecma_parser::Options {
-        lang,
-        ..Default::default()
-    };
-    let parsed = crate::EcmaDocumentProducer::new(parser)
-        .parse(&allocator, source)
-        .unwrap();
-    // SAFETY: The formatter only reads handles from this unmodified AST.
-    let ast = unsafe { parsed.ast() };
-    let first = ast.root_program().body(ast).iter().next().unwrap();
-    let mut formatter = Formatter::new(ast, FormatOptions::prettier(), &allocator);
-    check(&mut formatter, ast.get_node_in_sub_range(first))
-}
-
-#[cfg(test)]
-fn with_statement_claims(
-    source: &str,
-    check: impl Fn(&Formatter<'_, '_>, swc_next_ecma_ast::Stmt),
-) {
-    with_first_statement(source, |f, statement| {
-        check(f, statement);
-        for _ in f.ast.comments() {
-            f.comments.take(1);
-            check(f, statement);
-        }
-    });
-}
-
-#[cfg(test)]
-fn assert_output_after_claims(source: &str, expected: &str) {
-    assert_output_after_claims_in(source, swc_next_ecma_ast::Lang::Ts, expected)
-}
-
-#[cfg(test)]
-fn assert_output_after_claims_in(source: &str, lang: swc_next_ecma_ast::Lang, expected: &str) {
-    with_first_statement_in(source, lang, |base, _| {
-        let comments = base.ast.comments();
-        for claimed in 0..=comments.len() {
-            let mut formatter = Formatter::new(base.ast, base.options, base.allocator);
-            formatter.comments.claim(&comments[..claimed]).unwrap();
-            let mut writer = Writer::new(base.allocator);
-            formatter.format_program(&mut writer).unwrap();
-            let output = writer.finish().print(base.options.into());
-            assert!(output.contains(expected), "{output}");
-            for comment in comments {
-                let text = base.source(comment.span);
-                let remaining = comments[claimed..]
-                    .iter()
-                    .filter(|other| base.source(other.span) == text)
-                    .count();
-                assert_eq!(output.matches(text).count(), remaining);
-            }
-        }
-    });
-}
-
-#[cfg(test)]
-fn with_first_expression<T>(
-    source: &str,
-    check: impl FnOnce(&mut Formatter<'_, '_>, swc_next_ecma_ast::Expr) -> T,
-) -> T {
-    with_first_statement(source, |formatter, statement| {
-        let StmtData::ExpressionStatement(statement) = formatter.ast.stmt_data(statement) else {
-            panic!("expected an expression statement")
-        };
-        check(formatter, statement.expression(formatter.ast))
-    })
-}
-
-#[cfg(test)]
-fn with_call_claims(
-    source: &str,
-    check: impl Fn(&mut Formatter<'_, '_>, swc_next_ecma_ast::CallExpression),
-) {
-    use swc_next_ecma_ast::ExprData;
-
-    with_first_expression(source, |base, expression| {
-        let ast = base.ast;
-        let expression = match ast.expr_data(expression) {
-            ExprData::ChainExpression(chain) => chain.expression(ast),
-            _ => expression,
-        };
-        let ExprData::CallExpression(call) = ast.expr_data(expression) else {
-            panic!("expected a call")
-        };
-        for count in 0..=ast.comments().len() {
-            let mut formatter = Formatter::new(ast, base.options, base.allocator);
-            formatter.comments.claim(&ast.comments()[..count]).unwrap();
-            check(&mut formatter, call);
-        }
-    });
 }

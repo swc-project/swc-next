@@ -440,7 +440,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::{FollowingItem, TrailingCommaPolicy};
-    use crate::{document::Writer, formatter::with_first_expression};
+    use crate::{document::Writer, formatter::test_support::with_first_expression};
     use swc_next_ecma_ast::Span;
 
     fn list_owns_line(source: &str) -> (bool, bool) {

@@ -6517,7 +6517,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_expression;
+    use crate::formatter::test_support::with_first_expression;
 
     #[test]
     fn released_cast_head() {

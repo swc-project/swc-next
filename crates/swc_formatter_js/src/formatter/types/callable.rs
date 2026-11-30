@@ -1078,8 +1078,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::types::tests::{check_each_claim, with_asserted_type};
-    use crate::formatter::{assert_output_after_claims, with_first_statement};
+    use crate::formatter::test_support::{
+        assert_output_after_claims, check_each_claim, with_asserted_type, with_first_statement,
+    };
     use swc_next_ecma_ast::TsTypeElementData;
 
     fn check(source: &str, copy_parameter: bool, owner: Option<&str>) {

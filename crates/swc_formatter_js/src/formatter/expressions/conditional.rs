@@ -1736,7 +1736,7 @@ mod tests {
 
     use super::*;
     use crate::formatter::expressions::assert_statement_head;
-    use crate::formatter::{assert_output_after_claims_in, with_first_expression};
+    use crate::formatter::test_support::{assert_output_after_claims_in, with_first_expression};
 
     fn with_conditional(
         source: &str,
@@ -1752,30 +1752,19 @@ mod tests {
 
     #[test]
     fn conditional_statement_heads() {
-        assert_statement_head(
-            "(value) /* prettier-ignore */ ? yes : no;",
-            ";(value) /* prettier-ignore */ ? yes : no\n",
-        );
+        assert_statement_head("(value) /* prettier-ignore */ ? yes : no;", true, "(");
 
-        assert_statement_head(
-            "(value) ? /* prettier-ignore */ yes : no;",
-            "value ? /* prettier-ignore */ yes : no\n",
-        );
+        assert_statement_head("(value) ? /* prettier-ignore */ yes : no;", false, "value");
 
         assert_statement_head(
             "(value /* @__PURE__ */) /* prettier-ignore */ ? yes : no;",
-            "value /* @__PURE__ */ /* prettier-ignore */ ? yes : no\n",
+            false,
+            "value",
         );
 
-        assert_statement_head(
-            "(value /* prettier-ignore */) ? yes : no;",
-            ";(value /* prettier-ignore */) ? yes : no\n",
-        );
+        assert_statement_head("(value /* prettier-ignore */) ? yes : no;", true, "(");
 
-        assert_statement_head(
-            "(ready ? yes : no) ? x : y;",
-            ";(ready ? yes : no) ? x : y\n",
-        );
+        assert_statement_head("(ready ? yes : no) ? x : y;", true, "(");
     }
 
     fn ignored_operands<'ast>(

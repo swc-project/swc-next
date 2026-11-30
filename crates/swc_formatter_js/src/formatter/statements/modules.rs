@@ -2440,7 +2440,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::{assert_output_after_claims, with_statement_claims};
+    use crate::formatter::test_support::{assert_output_after_claims, with_statement_claims};
     use swc_next_ecma_ast::StmtData;
 
     fn with_import_claims(source: &str, check: impl Fn(&Formatter<'_, '_>, ImportDeclaration)) {

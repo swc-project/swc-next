@@ -1948,7 +1948,7 @@ fn call_type_is_noncompact(data: TsTypeData) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_statement;
+    use crate::formatter::test_support::with_first_statement;
 
     fn check(source: &str, (kind, left, right): (TypeListKind, bool, bool)) {
         with_first_statement(source, |formatter, _| {

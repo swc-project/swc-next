@@ -5977,9 +5977,11 @@ fn arrow_return_pair_needs_source_syntax(mut node: TsType, ast: &Ast<'_>) -> boo
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use super::*;
-    use crate::formatter::with_first_expression;
+    use crate::formatter::test_support::{
+        assert_output_after_claims, check_each_claim, with_asserted_type, with_first_statement,
+    };
 
     #[test]
     fn type_gap_comments() {
@@ -6010,7 +6012,6 @@ pub(super) mod tests {
 
     #[test]
     fn member_annotations() {
-        use crate::formatter::assert_output_after_claims;
         assert_output_after_claims(
             "type Box = { item /* : */ : /* prettier-ignore */ N  .  Type };",
             "N  .  Type",
@@ -6023,7 +6024,6 @@ pub(super) mod tests {
 
     #[test]
     fn binding_annotations() {
-        use crate::formatter::assert_output_after_claims;
         assert_output_after_claims(
             "let value /* : */ : /* prettier-ignore */ N  .  Type;",
             "N  .  Type",
@@ -6037,7 +6037,6 @@ pub(super) mod tests {
 
     #[test]
     fn definite_markers() {
-        use crate::formatter::{assert_output_after_claims, with_first_statement};
         use swc_next_ecma_ast::{DeclData, StmtData};
 
         with_first_statement("let name /* ! */ /* note */ !;", |formatter, stmt| {
@@ -6061,7 +6060,6 @@ pub(super) mod tests {
 
     #[test]
     fn typed_initializer_owners() {
-        use crate::formatter::assert_output_after_claims;
         assert_output_after_claims(
             "const value: N /* inner */ .  Type /* prettier-ignore */ = make();",
             ".  Type",
@@ -6082,7 +6080,6 @@ pub(super) mod tests {
 
     #[test]
     fn type_operator_ownership() {
-        use crate::formatter::assert_output_after_claims;
         assert_output_after_claims(
             r"value as N /* fake . */ . /* prettier-ignore */ \u0054ype;",
             r"\u0054ype",
@@ -6096,19 +6093,6 @@ pub(super) mod tests {
             ". Thing",
         );
         assert_output_after_claims("type Label = /* prettier-ignore */ N . Label;", "N . Label");
-    }
-
-    pub(in crate::formatter) fn with_asserted_type<T>(
-        source: &str,
-        check: impl FnOnce(&mut Formatter<'_, '_>, TsType) -> T,
-    ) -> T {
-        with_first_expression(source, |formatter, expression| {
-            let ast = formatter.ast;
-            let ExprData::TsAsExpression(assertion) = ast.expr_data(expression) else {
-                panic!("expected a type assertion");
-            };
-            check(formatter, assertion.type_annotation(ast))
-        })
     }
 
     fn with_keyof_operand<T>(
@@ -6145,21 +6129,6 @@ pub(super) mod tests {
                     == TypeLayout::ContinuationRoot
             }));
         });
-    }
-
-    pub(in crate::formatter) fn check_each_claim<T: PartialEq + std::fmt::Debug>(
-        formatter: &mut Formatter<'_, '_>,
-        decision: impl Fn(&Formatter<'_, '_>) -> T,
-    ) -> T {
-        let expected = decision(formatter);
-        for comment in formatter.ast.comments() {
-            formatter
-                .comments
-                .claim(std::slice::from_ref(comment))
-                .unwrap();
-            assert_eq!(decision(formatter), expected);
-        }
-        expected
     }
 
     fn check_prefix(source: &str, raw_owner: Option<&str>) {

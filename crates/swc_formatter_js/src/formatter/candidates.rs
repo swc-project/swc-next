@@ -80,7 +80,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 mod tests {
     use super::*;
     use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
-    use crate::formatter::with_first_expression;
+    use crate::formatter::test_support::with_first_expression;
 
     fn flat_candidate(source: &str, eligible: bool) -> (bool, bool) {
         with_first_expression(source, |formatter, expression| {

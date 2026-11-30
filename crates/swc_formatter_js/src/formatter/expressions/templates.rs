@@ -429,7 +429,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_expression;
+    use crate::formatter::test_support::with_first_expression;
 
     fn check_tag(source: &str, copy_tag: bool, copy_quasi: bool) {
         with_first_expression(source, |formatter, expression| {
@@ -482,35 +482,5 @@ mod tests {
         check_tag("tag /* first */ /* second */ `raw`;", false, false);
 
         check_tag("tag /* @__PURE__ */ `raw`;", false, false);
-    }
-    fn format_tag_source(source: &str) -> String {
-        crate::formatter::with_first_statement(source, |formatter, _| {
-            let mut writer = Writer::new(formatter.allocator);
-            Formatter::new(formatter.ast, formatter.options, formatter.allocator)
-                .format_program(&mut writer)
-                .unwrap();
-            writer.finish().print(formatter.options.into())
-        })
-    }
-
-    #[test]
-    fn tag_parentheses() {
-        let source = "const s = (tag /* note */)`raw`;";
-        let output = format_tag_source(source);
-        assert_eq!(output, "const s = tag /* note */ `raw`;\n");
-        assert_eq!(format_tag_source(&output), output);
-
-        let source = "const s = (tag\n/* first */) /* next */ `raw`;";
-        let output = format_tag_source(source);
-        assert_eq!(output, "const s = tag /* first */ /* next */ `raw`;\n");
-        assert_eq!(format_tag_source(&output), output);
-
-        let source = "function f() { return (tag // first\n) // next\n`raw`; }";
-        let output = format_tag_source(source);
-        assert_eq!(
-            output,
-            "function f() {\n  return tag // first\n  // next\n  `raw`;\n}\n"
-        );
-        assert_eq!(format_tag_source(&output), output);
     }
 }

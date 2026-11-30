@@ -454,7 +454,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use crate::formatter::assert_output_after_claims;
+    use crate::formatter::test_support::assert_output_after_claims;
 
     #[test]
     fn released_initializer_directives() {
@@ -471,7 +471,7 @@ mod tests {
     #[test]
     fn initializer_head_placement() {
         use super::{ContentMode, Span, TailBoundary, VariableContext};
-        use crate::formatter::with_statement_claims;
+        use crate::formatter::test_support::with_statement_claims;
         use swc_next_ecma_ast::{DeclData, GetSpan, StmtData};
 
         let source = "const value = /* prettier-ignore */ (// note\nread(  key  ));";

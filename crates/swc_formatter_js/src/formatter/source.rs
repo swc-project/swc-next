@@ -259,7 +259,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::Span;
-    use crate::formatter::with_first_statement;
+    use crate::formatter::test_support::with_first_statement;
 
     #[test]
     fn punctuation_outside_comments() {

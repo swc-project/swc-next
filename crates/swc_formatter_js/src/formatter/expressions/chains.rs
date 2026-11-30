@@ -1973,7 +1973,7 @@ fn write_breakable_tail<'ast>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_expression;
+    use crate::formatter::test_support::with_first_expression;
 
     fn arguments_expand_object(source: &str) -> bool {
         with_first_expression(source, |formatter, expression| {

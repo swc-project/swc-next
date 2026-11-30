@@ -1314,7 +1314,7 @@ fn jsx_attribute_lines_match(raw: &str, ending: LineEnding) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_statement_in;
+    use crate::formatter::test_support::with_first_statement_in;
     use swc_next_ecma_ast::{Lang, StmtData};
 
     #[test]

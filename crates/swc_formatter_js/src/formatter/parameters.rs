@@ -855,7 +855,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 mod tests {
     use swc_next_ecma_ast::Lang;
 
-    use crate::formatter::assert_output_after_claims_in;
+    use crate::formatter::test_support::assert_output_after_claims_in;
 
     #[test]
     fn private_method_key_boundaries() {

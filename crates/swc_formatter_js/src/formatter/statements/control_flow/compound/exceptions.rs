@@ -656,7 +656,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::{assert_output_after_claims, with_statement_claims};
+    use crate::formatter::test_support::{assert_output_after_claims, with_statement_claims};
 
     fn assert_binding_owner(source: &str, annotated: bool) {
         with_statement_claims(source, |f, stmt| {

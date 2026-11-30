@@ -2240,30 +2240,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 }
 
 #[cfg(test)]
-fn assert_statement_head(source: &str, expected: &str) {
-    super::with_first_expression(source, |formatter, expression| {
+fn assert_statement_head(source: &str, expected_guard: bool, expected_token: &str) {
+    use super::test_support::{check_each_claim, with_first_expression};
+
+    with_first_expression(source, |formatter, expression| {
         let context = ExpressionContext::at(ExpressionPosition::Statement(
             StringStatement::Parenthesized,
         ));
-        let guard = expected.starts_with(';');
-        assert_eq!(
+        let guard = check_each_claim(formatter, |formatter| {
             formatter
                 .expression_needs_asi_guard(expression, context)
-                .unwrap(),
-            guard
-        );
-        for comment in formatter.ast.comments() {
-            formatter
-                .comments
-                .claim(std::slice::from_ref(comment))
-                .unwrap();
-            assert_eq!(
-                formatter
-                    .expression_needs_asi_guard(expression, context)
-                    .unwrap(),
-                guard
-            );
-        }
+                .unwrap()
+        });
+        assert_eq!(guard, expected_guard);
 
         let mut options = formatter.options;
         options.semicolons = crate::Semicolons::AsNeeded;
@@ -2271,6 +2260,17 @@ fn assert_statement_head(source: &str, expected: &str) {
         Formatter::new(formatter.ast, options, formatter.allocator)
             .format_program(&mut writer)
             .unwrap();
-        assert_eq!(writer.finish().print(options.into()), expected);
+        let output = writer.finish().print(options.into());
+        let mut tokens =
+            TokenReader::new(formatter.allocator, &output, formatter.ast.source_type());
+        let first = tokens.read(0).unwrap();
+        let printed_guard = first.tag() == TokenTag::Semicolon;
+        assert_eq!(printed_guard, expected_guard);
+        let head = if printed_guard {
+            tokens.read(first.end()).unwrap()
+        } else {
+            first
+        };
+        assert_eq!(head.text(&output), expected_token);
     });
 }

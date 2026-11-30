@@ -992,12 +992,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{check_each_claim, with_asserted_type};
     use super::{
         ContentMode, GetSpan, MappedBoundaryLayout, MappedClosing, MappedSeparator, Span,
         TsTypeData,
     };
-    use crate::formatter::{assert_output_after_claims, with_first_statement};
+    use crate::formatter::test_support::{
+        assert_output_after_claims, check_each_claim, with_asserted_type, with_first_statement,
+    };
 
     #[test]
     fn mapped_key_ownership() {

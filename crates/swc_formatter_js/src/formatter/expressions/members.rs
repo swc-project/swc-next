@@ -1143,7 +1143,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_expression;
+    use crate::formatter::test_support::with_first_expression;
 
     fn check_member(source: &str, owners: &[&str]) {
         with_first_expression(source, |formatter, expression| {
@@ -1225,26 +1225,18 @@ mod tests {
     fn member_statement_heads() {
         use super::super::assert_statement_head;
 
-        assert_statement_head(
-            "(client) /* prettier-ignore */ .field;",
-            ";(client) /* prettier-ignore */.field\n",
-        );
+        assert_statement_head("(client) /* prettier-ignore */ .field;", true, "(");
 
-        assert_statement_head(
-            "(client) /* prettier-ignore */ [key];",
-            ";(client) /* prettier-ignore */[key]\n",
-        );
+        assert_statement_head("(client) /* prettier-ignore */ [key];", true, "(");
 
-        assert_statement_head(
-            "(client) /* prettier-ignore */ ?.field();",
-            ";(client) /* prettier-ignore */?.field()\n",
-        );
+        assert_statement_head("(client) /* prettier-ignore */ ?.field();", true, "(");
 
-        assert_statement_head("(client).field;", "client.field\n");
+        assert_statement_head("(client).field;", false, "client");
 
         assert_statement_head(
             "(client /* @__PURE__ */) /* prettier-ignore */ .field;",
-            "client /* @__PURE__ */ /* prettier-ignore */.field\n",
+            false,
+            "client",
         );
     }
 

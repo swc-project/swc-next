@@ -1988,48 +1988,31 @@ mod tests {
 
     #[test]
     fn binary_statement_heads() {
-        assert_statement_head("first & second & third;", "first & second & third\n");
+        assert_statement_head("first & second & third;", false, "first");
 
-        assert_statement_head(
-            "/*#__PURE__*/ read() | mask | limit;",
-            "/*#__PURE__*/ read() | mask | limit\n",
-        );
+        assert_statement_head("/*#__PURE__*/ read() | mask | limit;", false, "read");
 
-        assert_statement_head(
-            "/*#__PURE__*/ [slot].at(0) | mask | limit;",
-            ";\n/*#__PURE__*/ [slot].at(0) | mask | limit\n",
-        );
+        assert_statement_head("/*#__PURE__*/ [slot].at(0) | mask | limit;", true, "[");
 
-        assert_statement_head("x << y << z;", ";(x << y) << z\n");
+        assert_statement_head("x << y << z;", true, "(");
 
-        assert_statement_head("(fn<T>) < limit;", ";(fn<T>) < limit\n");
+        assert_statement_head("(fn<T>) < limit;", true, "(");
     }
 
     #[test]
     fn ignored_binary_statement_heads() {
-        assert_statement_head(
-            "(value) /* prettier-ignore */ + end;",
-            ";(value) /* prettier-ignore */ + end\n",
-        );
+        assert_statement_head("(value) /* prettier-ignore */ + end;", true, "(");
 
-        assert_statement_head(
-            "(left + right) /* prettier-ignore */ + end;",
-            "left + right /* prettier-ignore */ + end\n",
-        );
+        assert_statement_head("(left + right) /* prettier-ignore */ + end;", false, "left");
 
-        assert_statement_head(
-            "(<T>v + i) /* prettier-ignore */ + end;",
-            ";<T>v + i /* prettier-ignore */ + end\n",
-        );
+        assert_statement_head("(<T>v + i) /* prettier-ignore */ + end;", true, "<");
 
-        assert_statement_head(
-            "(++v + i) /* prettier-ignore */ + end;",
-            "++v + i /* prettier-ignore */ + end\n",
-        );
+        assert_statement_head("(++v + i) /* prettier-ignore */ + end;", false, "++");
 
         assert_statement_head(
             "(function(){}.x + i) /* prettier-ignore */ + end;",
-            ";(function(){}.x + i) /* prettier-ignore */ + end\n",
+            true,
+            "(",
         );
     }
 }

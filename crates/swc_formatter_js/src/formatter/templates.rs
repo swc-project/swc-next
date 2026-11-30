@@ -376,7 +376,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_statement;
+    use crate::formatter::test_support::with_first_statement;
 
     fn check_slot_comments(source: &str, operand: &str) {
         with_first_statement(source, |formatter, _| {

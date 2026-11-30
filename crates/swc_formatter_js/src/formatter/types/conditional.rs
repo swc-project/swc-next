@@ -766,7 +766,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::types::tests::with_asserted_type;
+    use crate::formatter::test_support::with_asserted_type;
 
     fn check(source: &str, owners: &[&str]) {
         with_asserted_type(source, |formatter, node| {

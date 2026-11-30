@@ -1772,9 +1772,10 @@ impl<'a> RecordedArrowChain<'a> {
 mod tests {
     use super::{Expr, ExpressionContext, ExpressionPosition};
     use crate::ArrowParentheses;
-    use crate::formatter::assert_output_after_claims;
     use crate::formatter::expressions::StringStatement;
-    use crate::formatter::with_first_expression;
+    use crate::formatter::test_support::{
+        assert_output_after_claims, with_first_expression, with_first_statement_in,
+    };
 
     fn check_body_mode(source: &str, mode: super::ContentMode) {
         with_first_expression(source, |f, expr| {
@@ -1935,7 +1936,7 @@ mod tests {
 
     fn check_jsx_comments(source: &str, enclosed: bool) {
         use swc_next_ecma_ast::{ExprData, Lang, StmtData};
-        crate::formatter::with_first_statement_in(source, Lang::Tsx, |formatter, stmt| {
+        with_first_statement_in(source, Lang::Tsx, |formatter, stmt| {
             let ast = formatter.ast;
             let StmtData::ExpressionStatement(stmt) = ast.stmt_data(stmt) else {
                 panic!("expected an expression");

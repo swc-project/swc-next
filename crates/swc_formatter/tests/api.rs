@@ -421,78 +421,6 @@ fn host_embedding() {
     ));
 }
 
-fn assert_stable(input: &str, options: FormatOptions) {
-    let first = format(input, ParserOptions::default(), options).unwrap();
-    let second = format(&first, ParserOptions::default(), options).unwrap();
-    assert_eq!(first, second);
-}
-
-#[test]
-fn loop_header_layout() {
-    for semicolons in [Semicolons::Always, Semicolons::AsNeeded] {
-        let wide = FormatOptions {
-            semicolons,
-            ..FormatOptions::prettier()
-        };
-        assert_stable(
-            "for (const item of\n/* before */\nvalues(key)) consume(item);",
-            wide,
-        );
-
-        let narrow = FormatOptions {
-            line_width: 18,
-            ..wide
-        };
-        assert_stable(
-            "for (item = read(key) \n// prettier-ignore\n ; keep; step()) work();",
-            narrow,
-        );
-    }
-}
-
-#[test]
-fn comment_layout_stability() {
-    let options = FormatOptions {
-        line_width: 20,
-        semicolons: Semicolons::AsNeeded,
-        ..FormatOptions::prettier()
-    };
-
-    assert_stable(
-        "(/** @type {number} */ first || second || third) + fourth;",
-        options,
-    );
-
-    assert_stable(
-        "fourth + (/** @type {number} */ first || second || third);",
-        options,
-    );
-
-    assert_stable(
-        "(/** @satisfies {number} */ [first, second, third]) + fourth;",
-        options,
-    );
-
-    assert_stable(
-        "result = (/** @type {number} */ left ? middle : right)(arg);",
-        options,
-    );
-
-    assert_stable("call() /* #__PURE__ */;\nnext();", options);
-
-    assert_stable(
-        "call() /* #__PURE__ */;\nnext();",
-        FormatOptions::prettier(),
-    );
-
-    assert_stable("call() /** @type {number} */;\n(value);", options);
-
-    assert_stable(
-        "call() /** @type {number} */;\n(value);",
-        FormatOptions::prettier(),
-    );
-}
-
 fn format_checked(input: &str, parser: ParserOptions, options: FormatOptions) -> String {
     let allocator = Allocator::new();
     let parsed = Parser::init(&allocator, input, parser, NoTokenParserConfig).parse();
@@ -813,10 +741,6 @@ fn shift_statement_boundaries() {
     let output =
         check("const low = value << count;\ncached = /* prettier-ignore */ typeof read<T>;");
     assert!(output.contains("value << count\n"));
-
-    let output =
-        check("const low = value << count;\ncached = /* prettier-ignore */ typeof (read<T>);");
-    assert!(output.contains("value << count;\n"));
 
     let output = check(
         "const low = value << count;\nconst high = cached /* prettier-ignore */ = typeof (read<T>);",

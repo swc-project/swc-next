@@ -324,7 +324,7 @@ impl Formatter<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::CommentRoles;
-    use crate::formatter::with_first_statement;
+    use crate::formatter::test_support::with_first_statement;
 
     #[test]
     fn overlapping_annotations() {
