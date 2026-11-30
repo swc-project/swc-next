@@ -4031,12 +4031,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
             TsTypeData::TsFunctionType(node) => {
-                let _scope = self.recursion_scope(node)?;
-                self.format_callable_type(callable::CallableType::Function(node), writer)
+                self.format_callable_type(callable::CallableType::Function(node), 0, writer)
             }
             TsTypeData::TsConstructorType(node) => {
-                let _scope = self.recursion_scope(node)?;
-                self.format_callable_type(callable::CallableType::Constructor(node), writer)
+                self.format_callable_type(callable::CallableType::Constructor(node), 0, writer)
             }
             TsTypeData::TsTypePredicate(node) => {
                 let _scope = self.recursion_scope(node)?;

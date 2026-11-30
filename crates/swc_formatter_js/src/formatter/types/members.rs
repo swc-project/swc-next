@@ -9,7 +9,7 @@ use swc_next_ecma_ast::{
 };
 
 use super::callable::{
-    AnnotationContent, SignatureGenerics, SignatureIncoming, SignatureResultLayout,
+    AnnotationContent, CallableType, SignatureGenerics, SignatureIncoming, SignatureResultLayout,
     SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget,
 };
 use super::{Formatter, PreparedType, TypeContext, TypeGap, TypeLayout, TypeOutput};
@@ -1908,8 +1908,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     )?;
                     writer.text(":");
                     if let Some(packet) = property.riding {
-                        self.comments
-                            .claim(self.comments.pending_suffix(packet.comments))?;
+                        self.comments.claim_pending(packet.comments)?;
                     }
                     if let Some(opening) =
                         self.union_opening_line(node, after.gap(), after.comments())
@@ -1924,25 +1923,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             )
                             .map(|output| output.pending);
                     }
-                    let previous = self.callable_type_continuation;
-                    if continuation_width != 0
-                        && matches!(
-                            node.data,
-                            TsTypeData::TsFunctionType(_) | TsTypeData::TsConstructorType(_)
-                        )
-                    {
-                        self.callable_type_continuation =
-                            Some((node.node.span(self.ast), continuation_width));
+                    let after = after.pending(&self.comments);
+                    if let Some(callable) = CallableType::from_data(node.data) {
+                        self.format_type_comment_gap(&after, FlatSeparator::Space, writer)?;
+                        return self
+                            .format_callable_type(callable, continuation_width, writer)
+                            .map(|output| output.pending);
                     }
-                    let output = self.format_prepared_type_after_comments(
+                    self.format_prepared_type_after_comments(
                         node,
                         TypeContext::Root,
-                        &after.pending(&self.comments),
+                        &after,
                         TypeLayout::Root,
                         writer,
-                    );
-                    self.callable_type_continuation = previous;
-                    output
+                    )
                 }
             }
         } else {

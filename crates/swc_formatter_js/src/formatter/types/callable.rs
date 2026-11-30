@@ -2,8 +2,8 @@
 
 use swc_next_ecma_ast::{
     Ast, CommentKind, FormalParameters, GetSpan, Span, TsConstructorType, TsFunctionType,
-    TsThisParameter, TsTypeAnnotation, TsTypeData, TsTypeParameterDeclaration, TsTypePredicate,
-    TsTypePredicateNameData,
+    TsThisParameter, TsType, TsTypeAnnotation, TsTypeData, TsTypeParameterDeclaration,
+    TsTypePredicate, TsTypePredicateNameData,
 };
 
 use super::generics::TypeParameterContext;
@@ -34,10 +34,18 @@ struct CallableParts {
 }
 
 impl CallableType {
-    fn span(self, ast: &Ast<'_>) -> Span {
+    pub(super) fn from_data(data: TsTypeData) -> Option<Self> {
+        match data {
+            TsTypeData::TsFunctionType(node) => Some(Self::Function(node)),
+            TsTypeData::TsConstructorType(node) => Some(Self::Constructor(node)),
+            _ => None,
+        }
+    }
+
+    fn node(self) -> TsType {
         match self {
-            Self::Function(node) => node.span(ast),
-            Self::Constructor(node) => node.span(ast),
+            Self::Function(node) => TsType::TsFunctionType(node),
+            Self::Constructor(node) => TsType::TsConstructorType(node),
         }
     }
 
@@ -206,10 +214,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn format_callable_type(
         &mut self,
         node: CallableType,
+        continuation_width: usize,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
+        let owner = node.node();
+        let _scope = self.recursion_scope(owner)?;
         let ast = self.ast;
-        let span = node.span(ast);
+        let span = owner.span(ast);
         let parts = node.parts(ast);
         let parameters_span = parts.parameters.span(ast);
         let mut parameters = self.callable_parameters(parts.parameters, parts.this_parameter);
@@ -330,10 +341,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             mode: generic_mode,
             following,
         });
-        let continuation_width = self
-            .callable_type_continuation
-            .filter(|&(owner, _)| owner == span)
-            .map_or(0, |(_, width)| width);
         writer.group(false, |writer| {
             if let CallableHead::Constructor { abstract_gap } = head {
                 if let Some(gap) = abstract_gap {
