@@ -108,7 +108,12 @@ function cargoVersion() {
       encoding: "utf8",
     })
   );
-  const versions = new Set(metadata.packages.map(({ version }) => version));
+  const versions = new Set(
+    metadata.packages
+      .filter(({ name }) => name === "swc_next" || name.startsWith("swc_next_"))
+      .filter(({ publish }) => publish === null || publish.includes("crates-io"))
+      .map(({ version }) => version)
+  );
   if (versions.size !== 1) fail("Rust workspace versions are not synchronized");
   return versions.values().next().value;
 }

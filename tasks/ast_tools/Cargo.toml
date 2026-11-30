@@ -2,7 +2,7 @@
 edition = "2024"
 name    = "ast_tools"
 publish = false
-version = "0.8.1"
+version = "0.0.0"
 
 [features]
 debug_drop = []
