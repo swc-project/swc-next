@@ -6,6 +6,7 @@ use core::{
     ptr::null_mut,
     sync::atomic::{AtomicPtr, Ordering},
 };
+use std::cell::RefCell;
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, ffi2};
@@ -188,11 +189,41 @@ pub unsafe fn run_native<P: TransformPlugin>(
     0
 }
 
-/// Allocate an 8-byte aligned buffer in Wasm linear memory for host input.
+/// Maximum retained buffer words (4 MiB) per reusable guest I/O buffer before shrinking.
+const MAX_RETAINED_WORDS: usize = 512 * 1024;
+
+struct WasmBuffers {
+    input: Vec<u64>,
+    output: Vec<u64>,
+}
+
+impl WasmBuffers {
+    const fn new() -> Self {
+        Self {
+            input: Vec::new(),
+            output: Vec::new(),
+        }
+    }
+}
+
+thread_local! {
+    static WASM_BUFFERS: RefCell<WasmBuffers> = const { RefCell::new(WasmBuffers::new()) };
+}
+
+fn ensure_words(buf: &mut Vec<u64>, words: usize) -> *mut u8 {
+    if buf.len() < words {
+        buf.resize(words, 0);
+    } else if buf.len() > MAX_RETAINED_WORDS && words <= MAX_RETAINED_WORDS {
+        buf.truncate(words);
+        buf.shrink_to_fit();
+    }
+    buf.as_mut_ptr().cast::<u8>()
+}
+
+/// Allocate (or reuse) an 8-byte aligned buffer in Wasm linear memory for host input.
 pub fn wasm_alloc(length: u32) -> *mut u8 {
     let words = (length as usize).div_ceil(8).max(1);
-    let buffer = vec![0_u64; words].into_boxed_slice();
-    Box::into_raw(buffer).cast::<u8>()
+    WASM_BUFFERS.with(|buffers| ensure_words(&mut buffers.borrow_mut().input, words))
 }
 
 /// Execute `plugin` inside a Wasm guest pass.
@@ -265,28 +296,39 @@ pub unsafe fn run_wasm<P: TransformPlugin>(
         return 0;
     };
 
-    match ffi2::serialize_ast(unsafe { modified.ast() }) {
-        Ok(output) => pack_wasm_output(output, false),
-        Err(error) => pack_wasm_error(&error.to_string()),
+    let tree = unsafe { modified.ast() };
+    let out_len = match ffi2::serialized_ast_len(tree) {
+        Ok(len) => len,
+        Err(error) => return pack_wasm_error(&error.to_string()),
+    };
+    if out_len == 0 {
+        return 0;
     }
+
+    let words = out_len.div_ceil(8).max(1);
+    WASM_BUFFERS.with(|buffers| {
+        let mut guard = buffers.borrow_mut();
+        let ptr = ensure_words(&mut guard.output, words);
+        let dst = unsafe { core::slice::from_raw_parts_mut(ptr, out_len) };
+        match ffi2::serialize_ast_into(tree, dst) {
+            Ok(written) => (u64::from(written as u32) << 32) | u64::from(ptr as usize as u32),
+            Err(error) => {
+                drop(guard);
+                pack_wasm_error(&error.to_string())
+            }
+        }
+    })
 }
 
 fn pack_wasm_error(message: &str) -> u64 {
-    pack_wasm_output(message.as_bytes().to_vec(), true)
-}
-
-fn pack_wasm_output(bytes: Vec<u8>, is_error: bool) -> u64 {
+    let bytes = message.as_bytes();
     let len = bytes.len() as u32;
-    if len == 0 && !is_error {
-        return 0;
-    }
     let words = bytes.len().div_ceil(8).max(1);
-    let mut aligned = vec![0_u64; words].into_boxed_slice();
-    let dst = unsafe {
-        core::slice::from_raw_parts_mut(aligned.as_mut_ptr().cast::<u8>(), bytes.len())
-    };
-    dst.copy_from_slice(&bytes);
-    let ptr = Box::into_raw(aligned).cast::<u8>() as usize as u32;
-    let flagged_len = if is_error { len | WASM_ERROR_FLAG } else { len };
-    (u64::from(flagged_len) << 32) | u64::from(ptr)
+    WASM_BUFFERS.with(|buffers| {
+        let mut guard = buffers.borrow_mut();
+        let ptr = ensure_words(&mut guard.output, words);
+        let dst = unsafe { core::slice::from_raw_parts_mut(ptr, bytes.len()) };
+        dst.copy_from_slice(bytes);
+        (u64::from(len | WASM_ERROR_FLAG) << 32) | u64::from(ptr as usize as u32)
+    })
 }

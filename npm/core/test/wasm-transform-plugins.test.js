@@ -82,7 +82,10 @@ for (const [name, transformSync] of [["core", core], ["transformer", standalone]
       );
 
       assert.deepEqual(transformSync(source, { ...options, wasmPlugins: [[plugin, "empty"]] }), transformSync(source, options));
-      assert.equal(transformSync("1;", { wasmPlugins: [[plugin, "fresh"], [plugin, "fresh"]] }).code, "3;\n");
+      // Thread-local instance reuse across sequential passes
+      const firstCount = Number(transformSync("0;", { wasmPlugins: [[plugin, "count"]] }).code.replace(/;\s*$/, ""));
+      const secondCount = Number(transformSync("0;", { wasmPlugins: [[plugin, "count"]] }).code.replace(/;\s*$/, ""));
+      assert.equal(secondCount, firstCount + 1);
     });
 
     test("reports traps, fuel exhaustion, ABI mismatches and missing modules", { skip: isWasm }, () => {
@@ -95,6 +98,8 @@ for (const [name, transformSync] of [["core", core], ["transformer", standalone]
           () => transformSync("1;", { wasmPlugins: [[plugin, "add"], [plugin, config], ["/not-reached", ""]] }),
           failure => /plugin #1/.test(failure.message) && error.test(failure.message),
         );
+        // After a trap/error, the discarded instance is replaced with a fresh one on the next call.
+        assert.equal(transformSync("0;", { wasmPlugins: [[plugin, "count"]] }).code, "1;\n");
       }
       assert.throws(() => transformSync("1;", { wasmPlugins: [[incompatibleAbi, "add"]] }), /unsupported Wasm transform plugin ABI/);
       assert.throws(() => transformSync("1;", { wasmPlugins: [[incompatibleFingerprint, "add"]] }), /incompatible Wasm transform plugin AST layout/);

@@ -375,9 +375,174 @@ fn validate_raw_parts_header(parts: &RawAstParts<'_>) -> Result<(), DeserializeE
     Ok(())
 }
 
+struct AstBufferLayout {
+    count: usize,
+    root: u32,
+    spans: usize,
+    kinds: usize,
+    payloads: usize,
+    extra_count_offset: usize,
+    extra: usize,
+    strings_info: usize,
+    strings: usize,
+    string_len: usize,
+    comments_info: usize,
+    comments: usize,
+    diagnostics_info: usize,
+    positions_info: usize,
+    metadata: usize,
+    total: usize,
+}
+
+fn ast_buffer_layout(tree: &Ast<'_>) -> Result<AstBufferLayout, SerializeError> {
+    let count = tree.node_count();
+    let root = tree.root.ok_or(SerializeError::InvalidTree)?;
+    if root.index() >= count {
+        return Err(SerializeError::InvalidTree);
+    }
+    let spans = 8;
+    let kinds = add(spans, multiply(count, SPAN_SIZE)?)?;
+    let payloads = add(add(kinds, count)?, 7)? & !7;
+    let extra_count_offset = add(payloads, multiply(count, PAYLOAD_SIZE)?)?;
+    let extra = add(extra_count_offset, 4)?;
+    let strings_info = add(extra, multiply(tree.extra_data.len(), 4)?)?;
+    let strings = add(strings_info, 8)?;
+    let string_len = add(tree.source().len(), tree.strings.extra_bytes().len())?;
+    let comments_info = add(add(strings, string_len)?, 3)? & !3;
+    let comments = add(comments_info, 4)?;
+    let diagnostics_info = add(comments, multiply(tree.comments().len(), 8)?)?;
+    let diagnostic_offset = add(diagnostics_info, 8)?;
+    let positions_info = add(diagnostic_offset, 3)? & !3;
+    let positions = add(positions_info, 8)?;
+    let metadata = positions;
+    let total = add(metadata, 8)?;
+    Ok(AstBufferLayout {
+        count,
+        root: checked(root.index())?,
+        spans,
+        kinds,
+        payloads,
+        extra_count_offset,
+        extra,
+        strings_info,
+        strings,
+        string_len,
+        comments_info,
+        comments,
+        diagnostics_info,
+        positions_info,
+        metadata,
+        total,
+    })
+}
+
+/// Compute the exact byte length produced by [`serialize_ast`] without allocating.
+pub fn serialized_ast_len(tree: &Ast<'_>) -> Result<usize, SerializeError> {
+    Ok(ast_buffer_layout(tree)?.total)
+}
+
+/// Serialize an AST without UTF-16 position runs directly into a caller-provided buffer.
+///
+/// Produces byte-for-byte identical output to [`serialize_ast`]. Returns the number of
+/// bytes written.
+pub fn serialize_ast_into(tree: &Ast<'_>, out: &mut [u8]) -> Result<usize, SerializeError> {
+    let layout = ast_buffer_layout(tree)?;
+    if out.len() < layout.total {
+        return Err(SerializeError::TooLarge);
+    }
+    let count = layout.count;
+    put(out, 0, checked(count)?);
+    put(out, 4, 0);
+
+    #[cfg(target_endian = "little")]
+    // SAFETY: All native table entries, including payload padding, are initialized.
+    unsafe {
+        out[layout.spans..layout.kinds].copy_from_slice(slice::from_raw_parts(
+            tree.nodes.span.as_ptr().cast::<u8>(),
+            count * SPAN_SIZE,
+        ));
+    }
+    #[cfg(target_endian = "big")]
+    for index in 0..count {
+        let span = tree.span(crate::NodeId::from_usize(index));
+        let offset = layout.spans + index * SPAN_SIZE;
+        put(out, offset, span.start);
+        put(out, offset + 4, span.end);
+    }
+
+    // SAFETY: NodeKind is a byte-sized enum with initialized entries.
+    unsafe {
+        out[layout.kinds..layout.kinds + count].copy_from_slice(slice::from_raw_parts(
+            tree.nodes.kind.as_ptr().cast::<u8>(),
+            count,
+        ));
+    }
+    out[layout.kinds + count..layout.payloads].fill(0);
+
+    #[cfg(target_endian = "little")]
+    // SAFETY: Payload and extra-data tables are initialized and little-endian.
+    unsafe {
+        out[layout.payloads..layout.extra_count_offset].copy_from_slice(slice::from_raw_parts(
+            tree.nodes.data.as_ptr().cast::<u8>(),
+            count * PAYLOAD_SIZE,
+        ));
+        put(out, layout.extra_count_offset, checked(tree.extra_data.len())?);
+        out[layout.extra..layout.strings_info].copy_from_slice(slice::from_raw_parts(
+            tree.extra_data.as_raw_slice().as_ptr().cast::<u8>(),
+            tree.extra_data.len() * 4,
+        ));
+    }
+    #[cfg(target_endian = "big")]
+    {
+        for index in 0..count {
+            let id = crate::NodeId::from_usize(index);
+            let kind = tree.node_kind(id);
+            let mut raw = unsafe { (*tree.nodes.data.as_ptr().add(index)).raw };
+            crate::generated::ast_payload::swap_payload_endian(&mut raw, kind);
+            let offset = layout.payloads + index * PAYLOAD_SIZE;
+            out[offset..offset + PAYLOAD_SIZE].copy_from_slice(&raw);
+        }
+        put(out, layout.extra_count_offset, checked(tree.extra_data.len())?);
+        for (index, value) in tree.extra_data.as_raw_slice().iter().enumerate() {
+            put(out, layout.extra + index * 4, value.raw());
+        }
+    }
+
+    let source_bytes = tree.source().as_bytes();
+    let extra_bytes = tree.strings.extra_bytes();
+    put(out, layout.strings_info, checked(source_bytes.len())?);
+    put(out, layout.strings_info + 4, checked(layout.string_len)?);
+    out[layout.strings..layout.strings + source_bytes.len()].copy_from_slice(source_bytes);
+    out[layout.strings + source_bytes.len()..layout.strings + layout.string_len]
+        .copy_from_slice(extra_bytes);
+    out[layout.strings + layout.string_len..layout.comments_info].fill(0);
+
+    put(out, layout.comments_info, checked(tree.comments().len())?);
+    for (index, comment) in tree.comments().iter().enumerate() {
+        let offset = layout.comments + index * 8;
+        put(out, offset, comment.span.start);
+        put(out, offset + 4, comment.span.end);
+    }
+
+    // Zero diagnostics header (count=0, len=0), alignment padding, and positions header (count=0, excess=0).
+    out[layout.diagnostics_info..layout.metadata].fill(0);
+    debug_assert_eq!(layout.positions_info + 8, layout.metadata);
+    put(out, layout.metadata, layout.root);
+    put(
+        out,
+        layout.metadata + 4,
+        (tree.source_type() as u32) | ((tree.lang() as u32) << 2),
+    );
+    Ok(layout.total)
+}
+
 /// Serialize an AST into a self-contained native-layout buffer without UTF-16 position runs.
 pub fn serialize_ast(tree: &Ast<'_>) -> Result<Vec<u8>, SerializeError> {
-    serialize(tree, &[], tree.source().len())
+    let total = serialized_ast_len(tree)?;
+    let mut buffer = vec![0; total];
+    let written = serialize_ast_into(tree, &mut buffer)?;
+    debug_assert_eq!(written, total);
+    Ok(buffer)
 }
 
 /// Give each shorthand export name its own node before encoding a tree.
@@ -1175,5 +1340,17 @@ mod tests {
         let payload = payloads(&bytes);
         put(&mut bytes, payload, 1);
         assert!(decoded(&bytes, &[], &allocator).is_err());
+    }
+    #[test]
+    fn serialize_ast_into_matches_serialize() {
+        let allocator = Allocator::new();
+        let ast = program(&allocator, "/* café */ ;");
+        let expected = serialize(&ast, &[], ast.source().len()).unwrap();
+        let len = serialized_ast_len(&ast).unwrap();
+        assert_eq!(len, expected.len());
+        let mut out = vec![0xaa; len];
+        assert_eq!(serialize_ast_into(&ast, &mut out).unwrap(), len);
+        assert_eq!(out, expected);
+        assert_eq!(serialize_ast_into(&ast, &mut out[..len - 1]), Err(SerializeError::TooLarge));
     }
 }

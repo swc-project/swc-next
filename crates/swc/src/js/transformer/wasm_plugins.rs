@@ -2,6 +2,7 @@
 //! See `include/wasm-transform-plugins.md` and `crates/swc_plugin`.
 
 use std::{
+    cell::RefCell,
     collections::HashMap,
     fs::File,
     io::Read,
@@ -13,8 +14,8 @@ use swc_next_allocator::{Allocator, vec::ArenaVec};
 use swc_next_ecma_ast::{AstCtx, ffi2};
 use swc_next_plugin::abi::{ABI_VERSION, AST_LAYOUT_FINGERPRINT, WASM_ERROR_FLAG};
 use wasmtime::{
-    Config, Engine, InstanceAllocationStrategy, InstancePre, Linker, Module,
-    PoolingAllocationConfig, Store, StoreLimits, StoreLimitsBuilder,
+    Config, Engine, InstancePre, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder,
+    TypedFunc,
 };
 
 pub use swc_next_plugin::Stage as PluginStage;
@@ -25,34 +26,63 @@ use crate::js::{JsOutput, JsTransformApiOptions};
 const MAX_MODULE: usize = 16 * 1024 * 1024;
 const MAX_MESSAGE: usize = 32 * 1024 * 1024;
 const MAX_MEMORY_BYTES: usize = 128 * 1024 * 1024;
+const REUSE_MEMORY_LIMIT: usize = 16 * 1024 * 1024;
+const MAX_IDLE_INSTANCES: usize = 64;
 const MAX_TABLE_ELEMENTS: usize = 10_000;
 const FUEL: u64 = 100_000_000;
 
 static ENGINE: LazyLock<Result<Engine, String>> = LazyLock::new(|| {
-    let mut pooling = PoolingAllocationConfig::default();
-    pooling
-        .total_core_instances(16)
-        .total_memories(16)
-        .max_memories_per_module(1)
-        .max_memory_size(MAX_MEMORY_BYTES)
-        .total_tables(16)
-        .max_tables_per_module(1)
-        .table_elements(MAX_TABLE_ELEMENTS);
-
     let mut config = Config::new();
-    config
-        .consume_fuel(true)
-        .max_wasm_stack(512 * 1024)
-        .allocation_strategy(InstanceAllocationStrategy::Pooling(pooling));
+    config.consume_fuel(true).max_wasm_stack(512 * 1024);
+    // Keep Wasmtime's default OnDemand allocator and 4 GiB static guard-page
+    // reservation: instances are reused across files via THREAD_CACHE + idle pool,
+    // avoiding per-pass mmap/madvise overhead and fixed pool slot ceilings.
     Engine::new(&config).map_err(|error| error.to_string())
 });
 
+struct ReusableInstance {
+    store: Store<StoreLimits>,
+    memory: Memory,
+    allocate: TypedFunc<u32, u32>,
+    transform: TypedFunc<(u32, u32, u32, u32, u32), u64>,
+}
+
 struct PreparedPlugin {
     instance_pre: InstancePre<StoreLimits>,
+    idle: Mutex<Vec<ReusableInstance>>,
 }
 
 static MODULES: LazyLock<Mutex<HashMap<PathBuf, Arc<PreparedPlugin>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+
+struct CachedEntry {
+    prepared: Arc<PreparedPlugin>,
+    instance: Option<ReusableInstance>,
+}
+
+struct ThreadCache {
+    plugins: HashMap<PathBuf, CachedEntry>,
+}
+
+impl Drop for ThreadCache {
+    fn drop(&mut self) {
+        for (_, entry) in self.plugins.drain() {
+            if let Some(instance) = entry.instance
+                && instance.memory.data_size(&instance.store) <= REUSE_MEMORY_LIMIT
+                && let Ok(mut idle) = entry.prepared.idle.lock()
+                && idle.len() < MAX_IDLE_INSTANCES
+            {
+                idle.push(instance);
+            }
+        }
+    }
+}
+
+thread_local! {
+    static THREAD_CACHE: RefCell<ThreadCache> = RefCell::new(ThreadCache {
+        plugins: HashMap::new(),
+    });
+}
 
 /// One Wasm transform plugin pass, addressed by an absolute `.wasm` module path.
 pub struct WasmPlugin<P> {
@@ -107,40 +137,17 @@ fn load(engine: &Engine, path: &Path) -> Result<Arc<PreparedPlugin>, String> {
     let instance_pre = linker
         .instantiate_pre(&module)
         .map_err(|error| format!("link failed: {error:#}"))?;
-    let prepared = Arc::new(PreparedPlugin { instance_pre });
+    let prepared = Arc::new(PreparedPlugin {
+        instance_pre,
+        idle: Mutex::new(Vec::new()),
+    });
     let mut modules = MODULES.lock().unwrap();
     Ok(Arc::clone(
         modules.entry(path.to_owned()).or_insert(prepared),
     ))
 }
 
-enum PassOutput {
-    Unchanged,
-    /// Validated AST buffer ready to feed into the next Wasm pass without re-serializing.
-    ModifiedBytes(Vec<u8>),
-    /// Validated and materialized directly into the host's AST arena (last pass in stage).
-    Applied,
-}
-
-#[allow(clippy::too_many_arguments)]
-fn invoke<'a>(
-    engine: &Engine,
-    prepared: &PreparedPlugin,
-    ast_bytes: &[u8],
-    ast: &mut AstCtx<'a>,
-    allocator: &'a Allocator,
-    filename: &[u8],
-    config: &[u8],
-    stage: u32,
-    has_next_pass: bool,
-) -> Result<PassOutput, String> {
-    let total = ast_bytes
-        .len()
-        .checked_add(filename.len())
-        .and_then(|size| size.checked_add(config.len()))
-        .filter(|&size| size <= MAX_MESSAGE)
-        .ok_or_else(|| "combined AST, filename, and config exceed the ABI limit".to_owned())?;
-
+fn instantiate_fresh(engine: &Engine, prepared: &PreparedPlugin) -> Result<ReusableInstance, String> {
     let limits = StoreLimitsBuilder::new()
         .memory_size(MAX_MEMORY_BYTES)
         .table_elements(MAX_TABLE_ELEMENTS)
@@ -191,39 +198,140 @@ fn invoke<'a>(
         .get_typed_func::<(u32, u32, u32, u32, u32), u64>(&mut store, "swc_next_plugin_transform")
         .map_err(|error| format!("{error:#}"))?;
 
-    let input = allocate
-        .call(&mut store, total as u32)
+    Ok(ReusableInstance {
+        store,
+        memory,
+        allocate,
+        transform,
+    })
+}
+
+fn acquire(path: &Path) -> Result<ReusableInstance, String> {
+    let mut prepared: Option<Arc<PreparedPlugin>> = None;
+    let cached = THREAD_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(entry) = cache.plugins.get_mut(path) {
+            if let Some(instance) = entry.instance.take() {
+                return Some(instance);
+            }
+            prepared = Some(Arc::clone(&entry.prepared));
+        }
+        None
+    });
+    if let Some(instance) = cached {
+        return Ok(instance);
+    }
+
+    let engine = ENGINE.as_ref().map_err(Clone::clone)?;
+    let prepared = match prepared {
+        Some(existing) => existing,
+        None => {
+            let loaded = load(engine, path)?;
+            THREAD_CACHE.with(|cache| {
+                cache
+                    .borrow_mut()
+                    .plugins
+                    .entry(path.to_owned())
+                    .or_insert_with(|| CachedEntry {
+                        prepared: Arc::clone(&loaded),
+                        instance: None,
+                    });
+            });
+            loaded
+        }
+    };
+
+    if let Some(reused) = prepared.idle.lock().unwrap().pop() {
+        return Ok(reused);
+    }
+    instantiate_fresh(engine, &prepared)
+}
+
+fn release(path: &Path, instance: ReusableInstance) {
+    if instance.memory.data_size(&instance.store) > REUSE_MEMORY_LIMIT {
+        return;
+    }
+    THREAD_CACHE.with(|cache| {
+        if let Some(entry) = cache.borrow_mut().plugins.get_mut(path) {
+            entry.instance = Some(instance);
+        }
+    });
+}
+
+enum PassOutput {
+    Unchanged,
+    /// Validated AST buffer ready to feed into the next Wasm pass without re-serializing.
+    ModifiedBytes(Vec<u8>),
+    /// Validated and materialized directly into the host's AST arena (last pass in stage).
+    Applied,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn invoke<'a>(
+    instance: &mut ReusableInstance,
+    cached_bytes: Option<&[u8]>,
+    ast: &mut AstCtx<'a>,
+    allocator: &'a Allocator,
+    filename: &[u8],
+    config: &[u8],
+    stage: u32,
+    has_next_pass: bool,
+) -> Result<PassOutput, String> {
+    let ast_len = match cached_bytes {
+        Some(bytes) => bytes.len(),
+        None => ffi2::serialized_ast_len(unsafe { ast.ast() }).map_err(|error| error.to_string())?,
+    };
+    let total = ast_len
+        .checked_add(filename.len())
+        .and_then(|size| size.checked_add(config.len()))
+        .filter(|&size| size <= MAX_MESSAGE)
+        .ok_or_else(|| "combined AST, filename, and config exceed the ABI limit".to_owned())?;
+
+    instance
+        .store
+        .set_fuel(FUEL)
+        .map_err(|error| format!("{error:#}"))?;
+
+    let input = instance
+        .allocate
+        .call(&mut instance.store, total as u32)
         .map_err(|error| format!("{error:#}"))?;
     if input == 0 {
         return Err("Wasm plugin could not allocate input".into());
     }
-    let filename_start = (input as usize)
-        .checked_add(ast_bytes.len())
-        .ok_or_else(|| "invalid Wasm plugin input pointer".to_owned())?;
-    let config_start = filename_start
-        .checked_add(filename.len())
+    let start = input as usize;
+    let end = start
+        .checked_add(total)
         .ok_or_else(|| "invalid Wasm plugin input pointer".to_owned())?;
 
-    memory
-        .write(&mut store, input as usize, ast_bytes)
-        .map_err(|error| format!("{error:#}"))?;
-    if !filename.is_empty() {
-        memory
-            .write(&mut store, filename_start, filename)
-            .map_err(|error| format!("{error:#}"))?;
-    }
-    if !config.is_empty() {
-        memory
-            .write(&mut store, config_start, config)
-            .map_err(|error| format!("{error:#}"))?;
+    {
+        let dst = instance
+            .memory
+            .data_mut(&mut instance.store)
+            .get_mut(start..end)
+            .ok_or_else(|| "Wasm plugin input buffer is outside memory".to_owned())?;
+        match cached_bytes {
+            Some(bytes) => dst[..ast_len].copy_from_slice(bytes),
+            None => {
+                ffi2::serialize_ast_into(unsafe { ast.ast() }, &mut dst[..ast_len])
+                    .map_err(|error| error.to_string())?;
+            }
+        }
+        if !filename.is_empty() {
+            dst[ast_len..ast_len + filename.len()].copy_from_slice(filename);
+        }
+        if !config.is_empty() {
+            dst[ast_len + filename.len()..total].copy_from_slice(config);
+        }
     }
 
-    let result = transform
+    let result = instance
+        .transform
         .call(
-            &mut store,
+            &mut instance.store,
             (
                 input,
-                ast_bytes.len() as u32,
+                ast_len as u32,
                 filename.len() as u32,
                 config.len() as u32,
                 stage,
@@ -238,11 +346,11 @@ fn invoke<'a>(
     let raw_length = (result >> 32) as u32;
     let is_error = (raw_length & WASM_ERROR_FLAG) != 0;
     let length = (raw_length & !WASM_ERROR_FLAG) as usize;
-    let start = (result as u32) as usize;
-    let end = start.checked_add(length);
-    let data = end
+    let out_start = (result as u32) as usize;
+    let out_end = out_start.checked_add(length);
+    let data = out_end
         .filter(|_| length <= MAX_MESSAGE)
-        .and_then(|end| memory.data(&store).get(start..end))
+        .and_then(|end| instance.memory.data(&instance.store).get(out_start..end))
         .ok_or_else(|| {
             "Wasm plugin output is outside memory or exceeds the ABI limit".to_owned()
         })?;
@@ -312,6 +420,7 @@ impl<P: AsRef<Path>> Hooks for WasmHooks<'_, P> {
         }
 
         let filename = self.filename.as_deref().unwrap_or("").as_bytes();
+        let mut split_done = false;
         let mut cached_bytes: Option<Vec<u8>> = None;
         let mut pending_apply = false;
         let mut changed = false;
@@ -320,20 +429,14 @@ impl<P: AsRef<Path>> Hooks for WasmHooks<'_, P> {
             let has_next = pos + 1 < matching.len();
             let path = plugin.path.as_ref();
             let run = || -> Result<PassOutput, String> {
-                let engine = ENGINE.as_ref().map_err(Clone::clone)?;
-                let prepared = load(engine, path)?;
-                if cached_bytes.is_none() {
+                let mut instance = acquire(path)?;
+                if !split_done {
                     ffi2::split_export_specifier_names(unsafe { ast.ast_mut() });
-                    cached_bytes = Some(
-                        ffi2::serialize_ast(unsafe { ast.ast() })
-                            .map_err(|error| error.to_string())?,
-                    );
+                    split_done = true;
                 }
-                let input_bytes = cached_bytes.as_deref().unwrap();
                 let outcome = invoke(
-                    engine,
-                    &prepared,
-                    input_bytes,
+                    &mut instance,
+                    cached_bytes.as_deref(),
                     ast,
                     allocator,
                     filename,
@@ -341,6 +444,7 @@ impl<P: AsRef<Path>> Hooks for WasmHooks<'_, P> {
                     target_stage as u32,
                     has_next,
                 )?;
+                release(path, instance);
                 if let PassOutput::ModifiedBytes(next_bytes) = outcome {
                     cached_bytes = Some(next_bytes);
                     pending_apply = true;
@@ -353,8 +457,9 @@ impl<P: AsRef<Path>> Hooks for WasmHooks<'_, P> {
                     let temporary = Allocator::default();
                     let final_bytes = cached_bytes.as_deref().unwrap();
                     // SAFETY: `final_bytes` was validated by `ffi2::deserialize` when produced.
-                    let borrowed = unsafe { ffi2::deserialize_unchecked(final_bytes, &[], &temporary) }
-                        .map_err(|error| format!("invalid AST output: {error}"))?;
+                    let borrowed =
+                        unsafe { ffi2::deserialize_unchecked(final_bytes, &[], &temporary) }
+                            .map_err(|error| format!("invalid AST output: {error}"))?;
                     replace_host_ast(ast, allocator, &borrowed)?;
                     pending_apply = false;
                 }

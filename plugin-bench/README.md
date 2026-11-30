@@ -8,7 +8,7 @@ Compare JavaScript, Native, and Wasm transform plugins through the same release 
 | --- | --- |
 | JS (`plugins`) | Converts the Rust AST to ESTree and back. Same-stage visitors can share one walk. |
 | Native (`nativePlugins`) | A Rust `cdylib` built with [`swc_next_plugin`](../crates/swc_plugin) mutates the host `AstCtx` directly in place with zero AST copies, forwarding allocations to the host allocator via the [v2 Native ABI](../crates/swc/include/README.md). |
-| Wasm (`wasmPlugins`) | A sandboxed [Wasm guest](../crates/swc/include/wasm-transform-plugins.md) runs the exact same `swc_next_plugin` + `swc_next_ecma_ast` logic as Native. Each pass runs in a fresh pooled Wasmtime instance (`InstancePre` + `PoolingAllocationConfig`) over a full `ffi2` AST buffer, with copy-on-write mutation, full host schema validation, and multi-pass buffer passthrough. Compiled modules are cached in memory only. |
+| Wasm (`wasmPlugins`) | A sandboxed [Wasm guest](../crates/swc/include/wasm-transform-plugins.md) runs the exact same `swc_next_plugin` + `swc_next_ecma_ast` logic as Native. Each thread reuses a warm Wasmtime `Store` + `Instance` per module (with a 16 MiB linear-memory reset threshold and instant discard on trap/error), writes the full `ffi2` AST directly into guest linear memory without an intermediate host buffer, and runs copy-on-write mutation, full host schema validation, and multi-pass buffer passthrough. Compiled modules are cached in memory only. |
 
 All three options are available on the native Node.js bindings for `@swc-next/core` and `@swc-next/transformer`, support `afterParse` / `beforeCodegen` stages, and operate on the full JS/TS/JSX AST. Select **one** plugin kind per transform; the benchmark does not mix them in a call. Native plugins run in-process with direct mutable access to the host AST and must be trusted.
 
@@ -17,13 +17,13 @@ Plugin sources are grouped by workload under [`plugins/`](plugins/): `styled`, `
 ## Benchmarks
 
 - **Warm plugin:** Measures the plugin's work on prepared input. JS walks and edits ESTree; Native traverses and mutates the host `Ast` directly in place; Wasm traverses the zero-copy borrowed full AST and (when edits occur) mutates a copy-on-write arena `Ast`.
-- **Warm plugin routine:** Measures the entire plugin hook, including **Warm plugin**. JS includes the Rust ↔ ESTree round trip. Native includes cache lookup and the direct in-place callback. Wasm includes cache lookup, full `ffi2` AST serialization, pooled Wasmtime instantiation, input write, guest execution, and (when modified) full host schema validation and arena materialization. Warm runs reuse the loaded Native library and compiled/pre-linked Wasm module; first load and compilation are not counted here.
+- **Warm plugin routine:** Measures the entire plugin hook, including **Warm plugin**. JS includes the Rust ↔ ESTree round trip. Native includes cache lookup and the direct in-place callback. Wasm includes thread-local instance lookup, direct `ffi2` AST write into guest linear memory, guest execution, and (when modified) full host schema validation and arena materialization. Warm runs reuse the loaded Native library, compiled/pre-linked Wasm module, and thread-local Wasmtime instance; first load, compilation, and instantiation are not counted here.
 - **Warm end-to-end:** Measures a full corpus pass after warmup, including parsing and code generation, with an uninstrumented build.
 - **Cold end-to-end:** Measures the first full corpus pass in a fresh Node process with the same uninstrumented build.
 
 <!-- benchmark-results:start -->
 
-Measured 2026-11-29 (UTC) on macOS 26.6.2 (arm64), Apple M5 Max, 18 logical CPUs, 64 GiB RAM; Node v24.20.0, rustc 1.100.0 (0ef1bc386 2026-11-09).
+Measured 2026-11-30 (UTC) on macOS 26.6.2 (arm64), Apple M5 Max, 18 logical CPUs, 64 GiB RAM; Node v24.20.0, rustc 1.100.0 (0ef1bc386 2026-11-09).
 
 6,480 samples. Values are arithmetic means in milliseconds per corpus. Cold end-to-end is the first full corpus pass in a fresh Node process; Warm end-to-end measures the same files after warmup. Both exclude process startup, binding import, and input loading. Lower is better. Each chart panel has its own scale.
 
@@ -35,10 +35,10 @@ Measured 2026-11-29 (UTC) on macOS 26.6.2 (arm64), Apple M5 Max, 18 logical CPUs
 
 | Path | Warm plugin | Warm plugin routine | Warm end-to-end | End-to-end vs. Native | Cold end-to-end |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| No plugin | — | — | 0.325 | 0.80× | 1.248 |
-| JS | 0.160 | 0.911 | 1.484 | 3.67× | 8.325 |
-| Native | 0.009 | 0.021 | 0.405 | 1.00× | 1.825 |
-| Wasm | 0.028 | 0.954 | 1.402 | 3.47× | 31.138 |
+| No plugin | — | — | 0.319 | 0.79× | 1.236 |
+| JS | 0.182 | 1.012 | 1.441 | 3.58× | 8.359 |
+| Native | 0.010 | 0.025 | 0.402 | 1.00× | 1.813 |
+| Wasm | 0.026 | 0.097 | 0.458 | 1.14× | 30.444 |
 
 ### Styled-components (controlled)
 
@@ -48,10 +48,10 @@ Measured 2026-11-29 (UTC) on macOS 26.6.2 (arm64), Apple M5 Max, 18 logical CPUs
 
 | Path | Warm plugin | Warm plugin routine | Warm end-to-end | End-to-end vs. Native | Cold end-to-end |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| No plugin | — | — | 0.211 | 0.85× | 0.808 |
-| JS | 0.179 | 0.729 | 0.998 | 4.02× | 7.623 |
-| Native | 0.014 | 0.015 | 0.248 | 1.00× | 1.302 |
-| Wasm | 0.079 | 0.446 | 0.689 | 2.77× | 30.315 |
+| No plugin | — | — | 0.211 | 0.86× | 0.841 |
+| JS | 0.192 | 0.772 | 0.967 | 3.93× | 7.596 |
+| Native | 0.015 | 0.017 | 0.246 | 1.00× | 1.326 |
+| Wasm | 0.053 | 0.247 | 0.457 | 1.86× | 30.281 |
 
 ### React JSX attribute removal
 
@@ -61,10 +61,10 @@ Measured 2026-11-29 (UTC) on macOS 26.6.2 (arm64), Apple M5 Max, 18 logical CPUs
 
 | Path | Warm plugin | Warm plugin routine | Warm end-to-end | End-to-end vs. Native | Cold end-to-end |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| No plugin | — | — | 0.555 | 0.84× | 1.535 |
-| JS | 0.297 | 1.524 | 2.309 | 3.49× | 11.109 |
-| Native | 0.034 | 0.047 | 0.662 | 1.00× | 2.169 |
-| Wasm | 0.240 | 1.444 | 2.144 | 3.24× | 39.540 |
+| No plugin | — | — | 0.533 | 0.83× | 1.556 |
+| JS | 0.318 | 1.625 | 2.254 | 3.51× | 11.427 |
+| Native | 0.035 | 0.050 | 0.641 | 1.00× | 2.229 |
+| Wasm | 0.225 | 0.438 | 0.992 | 1.55× | 38.756 |
 
 ### `import.meta.env` replacement
 
@@ -74,10 +74,10 @@ Measured 2026-11-29 (UTC) on macOS 26.6.2 (arm64), Apple M5 Max, 18 logical CPUs
 
 | Path | Warm plugin | Warm plugin routine | Warm end-to-end | End-to-end vs. Native | Cold end-to-end |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| No plugin | — | — | 0.211 | 0.89× | 0.825 |
-| JS | 0.237 | 0.740 | 0.995 | 4.21× | 7.536 |
-| Native | 0.018 | 0.019 | 0.236 | 1.00× | 1.336 |
-| Wasm | 0.185 | 0.533 | 0.752 | 3.18× | 40.776 |
+| No plugin | — | — | 0.208 | 0.89× | 0.845 |
+| JS | 0.253 | 0.795 | 0.967 | 4.14× | 7.741 |
+| Native | 0.018 | 0.020 | 0.234 | 1.00× | 1.345 |
+| Wasm | 0.165 | 0.348 | 0.542 | 2.32× | 40.829 |
 
 ### Three-plugin chain
 
@@ -87,10 +87,10 @@ Measured 2026-11-29 (UTC) on macOS 26.6.2 (arm64), Apple M5 Max, 18 logical CPUs
 
 | Path | Warm plugin | Warm plugin routine | Warm end-to-end | End-to-end vs. Native | Cold end-to-end |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| No plugin | — | — | 0.210 | 0.77× | 0.812 |
-| JS | 0.283 | 0.779 | 1.068 | 3.89× | 8.510 |
-| Native | 0.049 | 0.052 | 0.274 | 1.00× | 1.901 |
-| Wasm | 0.438 | 1.464 | 1.695 | 6.18× | 103.150 |
+| No plugin | — | — | 0.209 | 0.76× | 0.824 |
+| JS | 0.310 | 0.848 | 1.069 | 3.91× | 8.592 |
+| Native | 0.055 | 0.059 | 0.274 | 1.00× | 1.987 |
+| Wasm | 0.401 | 0.982 | 1.145 | 4.19× | 105.109 |
 
 ### Empty plugin
 
@@ -100,10 +100,10 @@ Measured 2026-11-29 (UTC) on macOS 26.6.2 (arm64), Apple M5 Max, 18 logical CPUs
 
 | Path | Warm plugin | Warm plugin routine | Warm end-to-end | End-to-end vs. Native | Cold end-to-end |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| No plugin | — | — | 0.208 | 0.96× | 0.800 |
-| JS | 0.144 | 0.643 | 0.903 | 4.18× | 6.527 |
-| Native | 0.000 | 0.002 | 0.216 | 1.00× | 1.171 |
-| Wasm | 0.000 | 0.125 | 0.345 | 1.59× | 15.055 |
+| No plugin | — | — | 0.206 | 0.96× | 0.809 |
+| JS | 0.158 | 0.712 | 0.881 | 4.12× | 6.677 |
+| Native | 0.000 | 0.002 | 0.214 | 1.00× | 1.152 |
+| Wasm | 0.000 | 0.010 | 0.218 | 1.02× | 15.148 |
 
 <!-- benchmark-results:end -->
 

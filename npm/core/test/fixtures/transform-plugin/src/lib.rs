@@ -64,6 +64,25 @@ impl TransformPlugin for TestPlugin {
                     return Err("instance was reused".into());
                 }
             }
+            "count" => {
+                let n = CALLS.fetch_add(1, Ordering::Relaxed) + 1;
+                let numbers = {
+                    let ast = ctx.ast();
+                    let mut finder = NumberFinder {
+                        ast,
+                        nodes: Vec::new(),
+                    };
+                    finder.visit_program(ast.root_program());
+                    finder.nodes
+                };
+                if !numbers.is_empty() {
+                    let ast = ctx.ast_mut();
+                    for node in numbers {
+                        node.set_value(ast, n as f64);
+                    }
+                }
+                return Ok(());
+            }
             "filename-tag" => {
                 let label = ctx.filename().unwrap_or("<none>").to_owned();
                 let matches = {

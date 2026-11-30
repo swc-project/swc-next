@@ -30,13 +30,19 @@ swc_next_plugin::export_wasm_plugin!(MyPlugin);
 
 ## Runtime model
 
-- Each pass executes in a fresh, isolated Wasmtime instance backed by a pooled
-  allocator (`PoolingAllocationConfig`) and pre-linked `InstancePre` cached per
-  absolute module path.
-- Compiled modules are cached in memory by absolute path (load failures are not
-  cached). Instances, ASTs, and guest memory are isolated per pass.
-- Resource limits: 100M Wasmtime fuel, 512 KiB Wasm stack, 128 MiB guest linear
-  memory, 10,000 table elements, 16 MiB module size, and 32 MiB message size.
+- Compiled modules and pre-linked `InstancePre` handles are cached in memory by
+  absolute path (load failures are not cached).
+- Each worker thread reuses one warm Wasmtime `Store` + `Instance` per module path
+  (verifying ABI version, AST layout fingerprint, memory, and exports once on
+  instantiation) and returns healthy instances to a per-module idle pool on thread
+  exit. Any trap, fuel exhaustion, diagnostic error, or linear memory growth past
+  the 16 MiB reuse threshold discards the instance so the next pass starts fresh.
+- The host serializes the native-layout `ffi2` AST directly into guest linear memory
+  without an intermediate host buffer; the guest reuses aligned I/O buffers across
+  calls and performs zero-copy reads with copy-on-write mutation.
+- Resource limits: 100M Wasmtime fuel per pass, 512 KiB Wasm stack, 128 MiB guest
+  linear memory hard cap (16 MiB reuse threshold), 10,000 table elements, 16 MiB
+  module size, and 32 MiB message size.
 - Comments and source maps remain host-owned and are preserved across passes.
 
 ## ABI v2

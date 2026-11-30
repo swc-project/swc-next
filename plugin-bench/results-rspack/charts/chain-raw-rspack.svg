@@ -4,31 +4,31 @@
   <g transform="translate(0 0)">
     <text class="heading" x="8" y="14">Warm end-to-end (8T Rspack) · ms / corpus</text>
     <text x="84" y="38" text-anchor="end">No plugin</text>
-    <rect x="92" y="30" width="6" height="16" rx="4" fill="#848D97"/>
-    <text x="104" y="38">18.19</text>
+    <rect x="92" y="30" width="10" height="16" rx="4" fill="#848D97"/>
+    <text x="108" y="38">15.99</text>
     <text x="84" y="62" text-anchor="end">JS (1T V8)</text>
-    <rect x="92" y="54" width="89" height="16" rx="4" fill="#3A86FF"/>
-    <text x="187" y="62">288.39</text>
+    <rect x="92" y="54" width="168" height="16" rx="4" fill="#3A86FF"/>
+    <text x="266" y="62">265.36</text>
     <text x="84" y="86" text-anchor="end">Native (8T)</text>
-    <rect x="92" y="78" width="13" height="16" rx="4" fill="#2DBD85"/>
-    <text x="111" y="86">41.15</text>
+    <rect x="92" y="78" width="12" height="16" rx="4" fill="#2DBD85"/>
+    <text x="110" y="86">19.46</text>
     <text x="84" y="110" text-anchor="end">Wasm (8T)</text>
-    <rect x="92" y="102" width="168" height="16" rx="4" fill="#AC72E3"/>
-    <text x="266" y="110">546.43</text>
+    <rect x="92" y="102" width="18" height="16" rx="4" fill="#AC72E3"/>
+    <text x="116" y="110">28.52</text>
   </g>
   <g transform="translate(340 0)">
     <text class="heading" x="8" y="14">Cold end-to-end (8T Rspack) · ms / corpus</text>
     <text x="84" y="38" text-anchor="end">No plugin</text>
-    <rect x="92" y="30" width="4" height="16" rx="4" fill="#848D97"/>
-    <text x="102" y="38">18.55</text>
+    <rect x="92" y="30" width="9" height="16" rx="4" fill="#848D97"/>
+    <text x="107" y="38">16.62</text>
     <text x="84" y="62" text-anchor="end">JS (1T V8)</text>
-    <rect x="92" y="54" width="87" height="16" rx="4" fill="#3A86FF"/>
-    <text x="185" y="62">366.05</text>
+    <rect x="92" y="54" width="168" height="16" rx="4" fill="#3A86FF"/>
+    <text x="266" y="62">319.64</text>
     <text x="84" y="86" text-anchor="end">Native (8T)</text>
-    <rect x="92" y="78" width="11" height="16" rx="4" fill="#2DBD85"/>
-    <text x="109" y="86">45.46</text>
+    <rect x="92" y="78" width="12" height="16" rx="4" fill="#2DBD85"/>
+    <text x="110" y="86">22.59</text>
     <text x="84" y="110" text-anchor="end">Wasm (8T)</text>
-    <rect x="92" y="102" width="168" height="16" rx="4" fill="#AC72E3"/>
-    <text x="266" y="110">708.08</text>
+    <rect x="92" y="102" width="73" height="16" rx="4" fill="#AC72E3"/>
+    <text x="171" y="110">139.73</text>
   </g>
 </svg>

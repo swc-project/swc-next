@@ -5,30 +5,30 @@
     <text class="heading" x="8" y="14">Warm end-to-end (8T Rspack) · ms / corpus</text>
     <text x="84" y="38" text-anchor="end">No plugin</text>
     <rect x="92" y="30" width="11" height="16" rx="4" fill="#848D97"/>
-    <text x="109" y="38">17.51</text>
+    <text x="109" y="38">15.85</text>
     <text x="84" y="62" text-anchor="end">JS (1T V8)</text>
     <rect x="92" y="54" width="168" height="16" rx="4" fill="#3A86FF"/>
-    <text x="266" y="62">277.29</text>
+    <text x="266" y="62">247.86</text>
     <text x="84" y="86" text-anchor="end">Native (8T)</text>
-    <rect x="92" y="78" width="13" height="16" rx="4" fill="#2DBD85"/>
-    <text x="111" y="86">21.74</text>
+    <rect x="92" y="78" width="11" height="16" rx="4" fill="#2DBD85"/>
+    <text x="109" y="86">16.50</text>
     <text x="84" y="110" text-anchor="end">Wasm (8T)</text>
-    <rect x="92" y="102" width="110" height="16" rx="4" fill="#AC72E3"/>
-    <text x="208" y="110">182.28</text>
+    <rect x="92" y="102" width="12" height="16" rx="4" fill="#AC72E3"/>
+    <text x="110" y="110">17.19</text>
   </g>
   <g transform="translate(340 0)">
     <text class="heading" x="8" y="14">Cold end-to-end (8T Rspack) · ms / corpus</text>
     <text x="84" y="38" text-anchor="end">No plugin</text>
     <rect x="92" y="30" width="9" height="16" rx="4" fill="#848D97"/>
-    <text x="107" y="38">18.22</text>
+    <text x="107" y="38">16.64</text>
     <text x="84" y="62" text-anchor="end">JS (1T V8)</text>
     <rect x="92" y="54" width="168" height="16" rx="4" fill="#3A86FF"/>
-    <text x="266" y="62">336.42</text>
+    <text x="266" y="62">300.32</text>
     <text x="84" y="86" text-anchor="end">Native (8T)</text>
-    <rect x="92" y="78" width="12" height="16" rx="4" fill="#2DBD85"/>
-    <text x="110" y="86">24.06</text>
+    <rect x="92" y="78" width="10" height="16" rx="4" fill="#2DBD85"/>
+    <text x="108" y="86">18.00</text>
     <text x="84" y="110" text-anchor="end">Wasm (8T)</text>
-    <rect x="92" y="102" width="102" height="16" rx="4" fill="#AC72E3"/>
-    <text x="200" y="110">204.46</text>
+    <rect x="92" y="102" width="20" height="16" rx="4" fill="#AC72E3"/>
+    <text x="118" y="110">35.01</text>
   </g>
 </svg>

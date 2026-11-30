@@ -7,6 +7,7 @@
 
 use std::{
     alloc::{Layout, alloc, alloc_zeroed, dealloc, realloc},
+    cell::RefCell,
     collections::HashMap,
     ffi::c_void,
     path::{Path, PathBuf},
@@ -27,6 +28,10 @@ use crate::js::{JsOutput, JsTransformApiOptions};
 
 static PLUGINS: LazyLock<Mutex<HashMap<PathBuf, TransformFn>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+
+thread_local! {
+    static THREAD_PLUGINS: RefCell<HashMap<PathBuf, TransformFn>> = RefCell::new(HashMap::new());
+}
 
 /// One native transform plugin pass, addressed by an absolute shared library path.
 pub struct NativePlugin<P> {
@@ -160,7 +165,13 @@ fn load(path: &Path) -> Result<TransformFn, String> {
     if !path.is_absolute() {
         return Err("expected an absolute library path".into());
     }
+    if let Some(transform) = THREAD_PLUGINS.with(|cache| cache.borrow().get(path).copied()) {
+        return Ok(transform);
+    }
     if let Some(&transform) = PLUGINS.lock().unwrap().get(path) {
+        THREAD_PLUGINS.with(|cache| {
+            cache.borrow_mut().insert(path.to_owned(), transform);
+        });
         return Ok(transform);
     }
     let library = unsafe { Library::new(path) }.map_err(|error| error.to_string())?;
@@ -174,13 +185,19 @@ fn load(path: &Path) -> Result<TransformFn, String> {
     let transform =
         transform.ok_or_else(|| "initialization did not provide a transform callback".to_owned())?;
     let mut plugins = PLUGINS.lock().unwrap();
-    if let Some(&existing) = plugins.get(path) {
-        return Ok(existing);
-    }
-    // Keep the loaded shared library alive for the lifetime of the process.
-    let _ = Box::leak(Box::new(library));
-    plugins.insert(path.to_owned(), transform);
-    Ok(transform)
+    let final_transform = if let Some(&existing) = plugins.get(path) {
+        existing
+    } else {
+        // Keep the loaded shared library alive for the lifetime of the process.
+        let _ = Box::leak(Box::new(library));
+        plugins.insert(path.to_owned(), transform);
+        transform
+    };
+    drop(plugins);
+    THREAD_PLUGINS.with(|cache| {
+        cache.borrow_mut().insert(path.to_owned(), final_transform);
+    });
+    Ok(final_transform)
 }
 
 fn run_plugin(

@@ -9,55 +9,55 @@
   <g transform="translate(0 0)">
     <text class="heading" x="8" y="14">Warm end-to-end · ms / corpus</text>
     <text x="66" y="34" text-anchor="end">No plugin</text>
-    <rect x="74" y="26" width="22" height="16" rx="4" fill="#848D97"/>
-    <text x="102" y="34">0.210</text>
+    <rect x="74" y="26" width="32" height="16" rx="4" fill="#848D97"/>
+    <text x="112" y="34">0.209</text>
     <text x="66" y="56" text-anchor="end">JS</text>
-    <rect x="74" y="48" width="110" height="16" rx="4" fill="#3A86FF"/>
-    <text x="190" y="56">1.068</text>
+    <rect x="74" y="48" width="162" height="16" rx="4" fill="#3A86FF"/>
+    <text x="242" y="56">1.069</text>
     <text x="66" y="78" text-anchor="end">Native</text>
-    <rect x="74" y="70" width="28" height="16" rx="4" fill="#2DBD85"/>
-    <text x="108" y="78">0.274</text>
+    <rect x="74" y="70" width="42" height="16" rx="4" fill="#2DBD85"/>
+    <text x="122" y="78">0.274</text>
     <text x="66" y="100" text-anchor="end">Wasm</text>
     <rect x="74" y="92" width="174" height="16" rx="4" fill="#AC72E3"/>
-    <text x="254" y="100">1.695</text>
+    <text x="254" y="100">1.145</text>
   </g>
   <g transform="translate(320 0)">
     <text class="heading" x="8" y="14">Warm plugin routine · ms / corpus</text>
     <text x="66" y="34" text-anchor="end">JS</text>
-    <rect x="74" y="26" width="93" height="16" rx="4" fill="#3A86FF"/>
-    <text x="173" y="34">0.779</text>
+    <rect x="74" y="26" width="150" height="16" rx="4" fill="#3A86FF"/>
+    <text x="230" y="34">0.848</text>
     <text x="66" y="56" text-anchor="end">Native</text>
-    <rect x="74" y="48" width="6" height="16" rx="4" fill="#2DBD85"/>
-    <text x="86" y="56">0.052</text>
+    <rect x="74" y="48" width="10" height="16" rx="4" fill="#2DBD85"/>
+    <text x="90" y="56">0.059</text>
     <text x="66" y="78" text-anchor="end">Wasm</text>
     <rect x="74" y="70" width="174" height="16" rx="4" fill="#AC72E3"/>
-    <text x="254" y="78">1.464</text>
+    <text x="254" y="78">0.982</text>
   </g>
   <g transform="translate(0 138)">
     <text class="heading" x="8" y="14">Warm plugin · ms / corpus</text>
     <text x="66" y="34" text-anchor="end">JS</text>
-    <rect x="74" y="26" width="112" height="16" rx="4" fill="#3A86FF"/>
-    <text x="192" y="34">0.283</text>
+    <rect x="74" y="26" width="134" height="16" rx="4" fill="#3A86FF"/>
+    <text x="214" y="34">0.310</text>
     <text x="66" y="56" text-anchor="end">Native</text>
-    <rect x="74" y="48" width="19" height="16" rx="4" fill="#2DBD85"/>
-    <text x="99" y="56">0.049</text>
+    <rect x="74" y="48" width="24" height="16" rx="4" fill="#2DBD85"/>
+    <text x="104" y="56">0.055</text>
     <text x="66" y="78" text-anchor="end">Wasm</text>
     <rect x="74" y="70" width="174" height="16" rx="4" fill="#AC72E3"/>
-    <text x="254" y="78">0.438</text>
+    <text x="254" y="78">0.401</text>
   </g>
   <g transform="translate(320 138)">
     <text class="heading" x="8" y="14">Cold end-to-end · ms / corpus</text>
     <text x="66" y="34" text-anchor="end">No plugin</text>
     <rect x="74" y="26" width="1" height="16" rx="4" fill="#848D97"/>
-    <text x="81" y="34">0.812</text>
+    <text x="81" y="34">0.824</text>
     <text x="66" y="56" text-anchor="end">JS</text>
     <rect x="74" y="48" width="14" height="16" rx="4" fill="#3A86FF"/>
-    <text x="94" y="56">8.510</text>
+    <text x="94" y="56">8.592</text>
     <text x="66" y="78" text-anchor="end">Native</text>
     <rect x="74" y="70" width="3" height="16" rx="4" fill="#2DBD85"/>
-    <text x="83" y="78">1.901</text>
+    <text x="83" y="78">1.987</text>
     <text x="66" y="100" text-anchor="end">Wasm</text>
     <rect x="74" y="92" width="174" height="16" rx="4" fill="#AC72E3"/>
-    <text x="254" y="100">103.150</text>
+    <text x="254" y="100">105.109</text>
   </g>
 </svg>
