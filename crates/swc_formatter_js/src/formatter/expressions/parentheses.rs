@@ -114,6 +114,7 @@ pub(super) enum PreparedExpressionPlan<'plan, 'ast> {
         following_unary: Option<&'plan super::unary::PreparedUnaryOperand<'ast>>,
     },
     Unary(&'plan super::unary::PreparedUnaryOperand<'ast>),
+    LintUnary(&'plan super::unary::PreparedLintUnaryOperand<'ast>),
     Annotation(&'plan PreparedAnnotationParentheses),
 }
 
@@ -472,6 +473,7 @@ enum RetainedParentheses {
     Annotation,
     Operand,
     FunctionReceiver,
+    Lint(Span),
 }
 
 struct RetainedSourceParentheses<'ast> {
@@ -4954,14 +4956,43 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             array_comments,
             writer,
             |formatter, context, array_comments, writer| {
-                formatter.format_expression_with_array_comments(
-                    inner,
-                    context,
-                    array_comments,
-                    writer,
-                )
+                let format = |writer: &mut Writer<'ast>| {
+                    formatter.format_expression_with_array_comments(
+                        inner,
+                        context,
+                        array_comments,
+                        writer,
+                    )
+                };
+                if matches!(kind, RetainedParentheses::Lint(line)
+                    if line.start <= boundary.inner.start && boundary.inner.end <= line.end)
+                {
+                    writer.flat(format)
+                } else {
+                    format(writer)
+                }
             },
         )
+    }
+
+    pub(super) fn format_lint_operand_parentheses(
+        &mut self,
+        parenthesized: ParenthesizedExpression,
+        context: ExpressionContext<'ast>,
+        line: Span,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        if context.content_mode == ContentMode::Verbatim {
+            return self.format_remaining_verbatim(parenthesized.span(self.ast), writer);
+        }
+        self.format_retained_parentheses(
+            parenthesized,
+            context,
+            RetainedParentheses::Lint(line),
+            None,
+            writer,
+        )?;
+        Ok(())
     }
 
     pub(super) fn format_retained_target_parentheses(
@@ -5121,9 +5152,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             });
         let opening = if let Some(opening) = self.lint_opening_constraint(span.start + 1, first) {
             opening
-        } else if !matches!(kind, RetainedParentheses::FunctionReceiver)
-            && (leading_mode.is_some()
-                || matches!(binding, CommentBinding::SourceBound) && !break_before_optimizer_head)
+        } else if matches!(kind, RetainedParentheses::Lint(_))
+            || !matches!(kind, RetainedParentheses::FunctionReceiver)
+                && (leading_mode.is_some()
+                    || matches!(binding, CommentBinding::SourceBound) && !break_before_optimizer_head)
         {
             self.source_line_constraint(span.start + 1, first)
         } else {
@@ -5132,9 +5164,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let last = trailing
             .last()
             .map_or(inner_span.end, |comment| comment.span.end);
-        let closing = if context
-            .ignored_parentheses_closing
-            .is_some_and(|owner| owner.start <= last && span.end <= owner.end)
+        let closing = if matches!(kind, RetainedParentheses::Lint(_))
+            || context
+                .ignored_parentheses_closing
+                .is_some_and(|owner| owner.start <= last && span.end <= owner.end)
         {
             // The retained delimiter separates an ignored operand from exterior
             // packets. Its physical line must not change their attachment.
@@ -5150,7 +5183,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 || trailing.first().is_some_and(|comment| {
                     self.line_breaks(inner_span.end, comment.span.start) != 0
                 }));
-        let leading_layout = if matches!(kind, RetainedParentheses::Annotation) {
+        let annotation = matches!(
+            kind,
+            RetainedParentheses::Annotation | RetainedParentheses::Lint(_)
+        );
+        let leading_layout = if annotation {
             head_destination.layout(head_end)
         } else {
             CommentRunLayout::GroupedLeading(head_end)

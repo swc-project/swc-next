@@ -56750,6 +56750,138 @@
         "prettierNative": "const values = [-90 /* eslint-disable-next-line array-bracket-newline */!];\n"
       }
     ],
+    "ts/unary-operand-head/typed-lint-line/runtime-as.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline */\n  (read(input) as number)]\n",
+        "prettierNative": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline */ read(input) as number)\n]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline */\n  (read(input) as number)];\n",
+        "prettierNative": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline */ read(input) as number),\n];\n"
+      }
+    ],
+    "ts/unary-operand-head/typed-lint-line/runtime-comma.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline, comma-dangle */\n    read(input) as number), /* suffix */]\n",
+        "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line array-bracket-newline, comma-dangle */\n    read(input) as number\n  ) /* suffix */\n]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline, comma-dangle */\n    read(input) as number), /* suffix */];\n",
+        "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line array-bracket-newline, comma-dangle */\n    read(input) as number\n  ) /* suffix */,\n];\n"
+      }
+    ],
+    "ts/unary-operand-head/typed-lint-line/runtime-non-null.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const values = [\n  -(read(input) // eslint-disable-next-line array-bracket-newline\n  )!]\n",
+        "prettierNative": "const values = [\n  -read(input)! // eslint-disable-next-line array-bracket-newline\n]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [\n  -(read(input) // eslint-disable-next-line array-bracket-newline\n  )!];\n",
+        "prettierNative": "const values = [\n  -read(input)!, // eslint-disable-next-line array-bracket-newline\n];\n"
+      }
+    ],
+    "ts/unary-operand-head/typed-lint-line/runtime-satisfies.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const values = [\n  + /* eslint-disable-next-line array-bracket-newline */\n  (read(input) satisfies number) /* suffix */]\n",
+        "prettierNative": "const values = [\n  +(\n    /* eslint-disable-next-line array-bracket-newline */\n    read(input) satisfies number\n  ) /* suffix */\n]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [\n  + /* eslint-disable-next-line array-bracket-newline */\n  (read(input) satisfies number) /* suffix */];\n",
+        "prettierNative": "const values = [\n  +(\n    /* eslint-disable-next-line array-bracket-newline */\n    read(input) satisfies number\n  ) /* suffix */,\n];\n"
+      }
+    ],
+    "ts/unary-operand-head/typed-lint-line/runtime-uncovered-bracket.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const values = [\n  -(\n    /* eslint-disable-next-line array-bracket-newline */\n    (read(input) as number)\n  ) /* suffix\n  continues */\n]\n",
+        "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line array-bracket-newline */\n    read(input) as number\n  ) /* suffix\n  continues */\n]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [\n  -(\n    /* eslint-disable-next-line array-bracket-newline */\n    (read(input) as number)\n  ) /* suffix\n  continues */,\n];\n",
+        "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line array-bracket-newline */\n    read(input) as number\n  ) /* suffix\n  continues */,\n];\n"
+      }
+    ],
+    "ts/unary-operand-head/typed-lint-line/runtime-unparenthesized-call.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline */\n  read(input)]\n",
+        "prettierNative": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline */ read(input))\n]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always",
+          "trailingCommas": "all"
+        },
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline */\n  read(input)];\n",
+        "prettierNative": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline */ read(input)),\n];\n"
+      }
+    ],
     "ts/unary-operand-head/typed-lint-line/satisfies.ts": [
       {
         "options": {

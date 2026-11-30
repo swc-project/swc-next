@@ -100,7 +100,7 @@ impl StatementSourceTail {
     pub(in crate::formatter) fn expression(edge: &ExpressionRightEdge) -> Option<Self> {
         match *edge {
             ExpressionRightEdge::SourceFenceCandidate(raw) => Some(Self::Expression(raw)),
-            ExpressionRightEdge::Closed => None,
+            ExpressionRightEdge::Closed | ExpressionRightEdge::CoveredClosing(_) => None,
         }
     }
 
