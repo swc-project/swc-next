@@ -1966,7 +1966,7 @@ mod tests {
     use super::*;
     use crate::formatter::with_first_statement;
 
-    fn check_prefix(source: &str, kind: TypeListKind, left: bool, right: bool) {
+    fn check(source: &str, (kind, left, right): (TypeListKind, bool, bool)) {
         with_first_statement(source, |formatter, _| {
             let ast = formatter.ast;
             let gap = Span::new(
@@ -1996,28 +1996,21 @@ mod tests {
 
     #[test]
     fn type_list_prefixes() {
-        let parameters = TypeListKind::Parameters {
-            has_left_owner: true,
-        };
-        check_prefix(
-            "class Box // prettier-ignore\n<T> {}",
-            parameters,
+        let parameters = (
+            TypeListKind::Parameters {
+                has_left_owner: true,
+            },
             true,
             false,
         );
+        let arguments = TypeListKind::Arguments;
+        let ignored = (arguments, false, true);
+        let ordinary = (arguments, false, false);
 
-        check_prefix(
-            "type Result = Box /* note */ /* prettier-ignore */ <T>;",
-            TypeListKind::Arguments,
-            false,
-            true,
-        );
+        check("class Box // prettier-ignore\n<T>{}", parameters);
 
-        check_prefix(
-            "type Result = Box /* first */ /* second */ <T>;",
-            TypeListKind::Arguments,
-            false,
-            false,
-        );
+        check("type R=Box/**//* prettier-ignore */<T>;", ignored);
+
+        check("type R=Box/* a *//* b */<T>;", ordinary);
     }
 }

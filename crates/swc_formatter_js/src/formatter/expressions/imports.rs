@@ -467,14 +467,8 @@ mod tests {
 
     #[test]
     fn import_opening_comments() {
-        check(
-            "import /* fake ( */ (/* prettier-ignore */ path  .  name);",
-            "path  .  name",
-        );
+        check("import /* ( */ (/* prettier-ignore */ a  .  b);", "a  .  b");
 
-        check(
-            "value as import /* prettier-ignore */ ('pkg').Name;",
-            "'pkg'",
-        );
+        check("x as import /* prettier-ignore */ ('p').T;", "'p'");
     }
 }
