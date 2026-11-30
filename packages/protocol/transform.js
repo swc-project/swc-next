@@ -62,7 +62,19 @@ const refreshKeys = new Set([
   "emitFullSignatures",
 ]);
 const decoratorKeys = new Set(["version", "metadata"]);
-const moduleKeys = new Set(["type", "interop", "dynamicImport"]);
+const preserveModuleKeys = new Set(["type"]);
+const commonJsModuleKeys = new Set(["type", "interop", "dynamicImport"]);
+const amdModuleKeys = new Set(["type", "interop", "dynamicImport"]);
+const umdModuleKeys = new Set(["type", "interop"]);
+const systemJsModuleKeys = new Set(["type"]);
+const moduleKeysByType = [
+  preserveModuleKeys,
+  preserveModuleKeys,
+  commonJsModuleKeys,
+  amdModuleKeys,
+  umdModuleKeys,
+  systemJsModuleKeys,
+];
 const featureList = [
   "exponentiation-operator",
   "async-to-generator",
@@ -206,11 +218,17 @@ function writeTransformerConfig(transformer) {
   const decMode = boolOrObject(transformer.decorators, "transformer.decorators");
 
   let moduleCode = 0;
+  let moduleTypeCode = 0;
   if (transformer.module != null) {
     if (typeof transformer.module === "string") {
       moduleCode = enumeration(transformer.module, moduleTypes, "transformer.module");
     } else if (isPlainObject(transformer.module)) {
-      assertKnownKeys(transformer.module, moduleKeys, "transformer.module");
+      moduleTypeCode = enumeration(transformer.module.type, moduleTypes, "transformer.module.type");
+      assertKnownKeys(
+        transformer.module,
+        moduleKeysByType[moduleTypeCode],
+        "transformer.module",
+      );
       moduleCode = 6;
     } else {
       throw new TypeError("transformer.module must be a string or an object");
@@ -318,7 +336,7 @@ function writeTransformerConfig(transformer) {
   if (moduleCode === 6) {
     const mod = transformer.module;
     writeU8(
-      enumeration(mod.type, moduleTypes, "transformer.module.type") |
+      moduleTypeCode |
         (enumeration(mod.interop, moduleInterops, "transformer.module.interop") << 3) |
         (enumeration(mod.dynamicImport, dynamicImports, "transformer.module.dynamicImport") << 5),
     );

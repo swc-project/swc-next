@@ -1,8 +1,14 @@
-import type { TransformApiOptions, JsOutput } from "./binding.js";
+import type {
+  TransformApiOptions,
+  TransformerConfig,
+  JsOutput,
+} from "./binding.js";
 
 export type {
+  AmdModuleConfig,
   Assumptions,
   CommentMode,
+  CommonJsModuleConfig,
   DecoratorConfig,
   Diagnostic,
   DiagnosticLabel,
@@ -10,14 +16,18 @@ export type {
   JsOutput,
   JsxConfig,
   Lang,
-  ModuleConfig,
   ParserConfig,
+  PreserveModuleConfig,
   ReactRefreshConfig,
   SourceType,
+  SystemJsModuleConfig,
   TransformApiOptions,
   TransformerConfig,
   TypeScriptConfig,
+  UmdModuleConfig,
 } from "./binding.js";
+
+export type ModuleConfig = NonNullable<TransformerConfig["module"]>;
 
 /** Transform JavaScript or TypeScript source synchronously.
  * Syntax and transform diagnostics are returned in `diagnostics`.

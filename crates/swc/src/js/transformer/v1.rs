@@ -126,11 +126,7 @@ pub(super) fn to_options(
     apply_assumptions(&mut env, assumptions);
 
     let jsx: Option<JsxOptions> = enabled_options(config.jsx);
-    let module = config
-        .module
-        .map(to_module_options)
-        .transpose()?
-        .unwrap_or_default();
+    let module = config.module.map(to_module_options).unwrap_or_default();
 
     let set_public_fields = assumptions.set_public_class_fields.unwrap_or(false);
     let native_class_properties = !set_public_fields && env.es2022.class_properties.is_none();
@@ -227,50 +223,44 @@ fn to_module_type(module_type: JsModuleType) -> ModuleType {
     }
 }
 
-fn to_module_options(options: JsModule) -> Result<ModuleOptions, Diagnostic> {
-    let config = match options {
-        JsModule::Type(r#type) => JsModuleConfig {
-            r#type: Some(r#type),
+fn to_import_interop(interop: Option<JsModuleInterop>) -> ImportInterop {
+    match interop.unwrap_or_default() {
+        JsModuleInterop::Babel => ImportInterop::Swc,
+        JsModuleInterop::Node => ImportInterop::Node,
+        JsModuleInterop::None => ImportInterop::None,
+    }
+}
+
+fn to_module_options(options: JsModule) -> ModuleOptions {
+    match options {
+        JsModule::Type(r#type) => ModuleOptions {
+            r#type: to_module_type(r#type),
             ..Default::default()
         },
-        JsModule::Config(config) => config,
-    };
-    let module_type = to_module_type(config.r#type.unwrap_or_default());
-
-    if config.interop.is_some()
-        && !matches!(
-            module_type,
-            ModuleType::CommonJs | ModuleType::Amd | ModuleType::Umd
-        )
-    {
-        let mut diagnostic = Diagnostic::error("Invalid module configuration", DUMMY_SP);
-        diagnostic.help = Some(
-            "`module.interop` is only supported when `module.type` is \"commonjs\", \"amd\", or \"umd\""
-                .into(),
-        );
-        return Err(diagnostic);
-    }
-
-    if config.dynamic_import.is_some()
-        && !matches!(module_type, ModuleType::CommonJs | ModuleType::Amd)
-    {
-        let mut diagnostic = Diagnostic::error("Invalid module configuration", DUMMY_SP);
-        diagnostic.help = Some(
-            "`module.dynamicImport` is only supported when `module.type` is \"commonjs\" or \"amd\""
-                .into(),
-        );
-        return Err(diagnostic);
-    }
-
-    Ok(ModuleOptions {
-        r#type: module_type,
-        import_interop: match config.interop.unwrap_or_default() {
-            JsModuleInterop::Babel => ImportInterop::Swc,
-            JsModuleInterop::Node => ImportInterop::Node,
-            JsModuleInterop::None => ImportInterop::None,
+        JsModule::Config(JsModuleConfig::Preserve(_)) => ModuleOptions {
+            r#type: ModuleType::Preserve,
+            ..Default::default()
         },
-        ignore_dynamic: matches!(config.dynamic_import, Some(JsDynamicImport::Preserve)),
-    })
+        JsModule::Config(JsModuleConfig::CommonJs(config)) => ModuleOptions {
+            r#type: ModuleType::CommonJs,
+            import_interop: to_import_interop(config.interop),
+            ignore_dynamic: matches!(config.dynamic_import, Some(JsDynamicImport::Preserve)),
+        },
+        JsModule::Config(JsModuleConfig::Amd(config)) => ModuleOptions {
+            r#type: ModuleType::Amd,
+            import_interop: to_import_interop(config.interop),
+            ignore_dynamic: matches!(config.dynamic_import, Some(JsDynamicImport::Preserve)),
+        },
+        JsModule::Config(JsModuleConfig::Umd(config)) => ModuleOptions {
+            r#type: ModuleType::Umd,
+            import_interop: to_import_interop(config.interop),
+            ..Default::default()
+        },
+        JsModule::Config(JsModuleConfig::SystemJs(_)) => ModuleOptions {
+            r#type: ModuleType::SystemJs,
+            ..Default::default()
+        },
+    }
 }
 
 impl From<JsxRuntime> for V1JsxRuntime {

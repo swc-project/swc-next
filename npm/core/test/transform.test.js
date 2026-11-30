@@ -121,11 +121,13 @@ test("transform forwards transformer v1 options", () => {
     assert.doesNotMatch(moduleOptions.code, /__esModule/);
     assert.match(moduleOptions.code, /import\("bar"\)/);
 
-    const invalidModule = transform("export const x = 1;", {
-      transformer: { module: { type: "preserve", interop: "none" } },
-    });
-    assert.equal(invalidModule.code, "");
-    assert.equal(invalidModule.diagnostics[0].severity, "error");
+    assert.throws(
+      () =>
+        transform("export const x = 1;", {
+          transformer: { module: { type: "preserve", interop: "none" } },
+        }),
+      TypeError,
+    );
 
     const invalidTarget = transform("const x = 1;", {
       transformer: { target: "not-a-browser 1" },

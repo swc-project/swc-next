@@ -21,9 +21,10 @@ use swc_next::{
         generator::JsGeneratorConfig,
         parser::JsParserConfig,
         transformer::{
-            JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule,
-            JsModuleConfig, JsModuleInterop, JsModuleType, JsReactRefreshConfig, JsTarget,
-            JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime,
+            JsAmdModuleConfig, JsCommonJsModuleConfig, JsDecoratorConfig, JsDecoratorVersion,
+            JsDynamicImport, JsFeature, JsModule, JsModuleConfig, JsModuleInterop, JsModuleType,
+            JsReactRefreshConfig, JsTarget, JsTransformerConfig, JsTypeScriptConfig,
+            JsUmdModuleConfig, JsxConfig, JsxRuntime,
         },
     },
 };
@@ -259,11 +260,19 @@ fn map_module(config: &Config) -> Option<Option<JsModule>> {
     if interop.is_none() && dynamic_import.is_none() {
         Some(Some(JsModule::Type(kind)))
     } else {
-        Some(Some(JsModule::Config(JsModuleConfig {
-            r#type: Some(kind),
-            interop,
-            dynamic_import,
-        })))
+        let config = match kind {
+            JsModuleType::CommonJs => JsModuleConfig::CommonJs(JsCommonJsModuleConfig {
+                interop,
+                dynamic_import,
+            }),
+            JsModuleType::Amd => JsModuleConfig::Amd(JsAmdModuleConfig {
+                interop,
+                dynamic_import,
+            }),
+            JsModuleType::Umd => JsModuleConfig::Umd(JsUmdModuleConfig { interop }),
+            JsModuleType::Preserve | JsModuleType::SystemJs => return None,
+        };
+        Some(Some(JsModule::Config(config)))
     }
 }
 

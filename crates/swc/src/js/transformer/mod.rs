@@ -66,7 +66,7 @@ pub struct JsTransformerConfig {
     #[cfg_attr(
         feature = "bridge",
         bridge(
-            ts_type = "\"preserve\" | \"commonjs\" | \"amd\" | \"umd\" | \"systemjs\" | ModuleConfig"
+            ts_type = "\"preserve\" | \"commonjs\" | \"amd\" | \"umd\" | \"systemjs\" | ({ type: \"preserve\" } & PreserveModuleConfig) | ({ type: \"commonjs\" } & CommonJsModuleConfig) | ({ type: \"amd\" } & AmdModuleConfig) | ({ type: \"umd\" } & UmdModuleConfig) | ({ type: \"systemjs\" } & SystemJsModuleConfig)"
         )
     )]
     pub module: Option<JsModule>,
@@ -142,7 +142,7 @@ impl JsModule {
     pub fn module_type(self) -> JsModuleType {
         match self {
             Self::Type(r#type) => r#type,
-            Self::Config(config) => config.r#type.unwrap_or_default(),
+            Self::Config(config) => config.module_type(),
         }
     }
 }
@@ -159,25 +159,50 @@ impl From<JsModuleConfig> for JsModule {
     }
 }
 
-/// Module output configuration.
-#[cfg_attr(feature = "bridge", bridge(object, js_name = "ModuleConfig"))]
+/// Module output configuration discriminated by `type`.
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "lowercase"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum JsModuleConfig {
+    Preserve(JsPreserveModuleConfig),
+    CommonJs(JsCommonJsModuleConfig),
+    Amd(JsAmdModuleConfig),
+    Umd(JsUmdModuleConfig),
+    SystemJs(JsSystemJsModuleConfig),
+}
+
+impl JsModuleConfig {
+    pub fn module_type(self) -> JsModuleType {
+        match self {
+            Self::Preserve(_) => JsModuleType::Preserve,
+            Self::CommonJs(_) => JsModuleType::CommonJs,
+            Self::Amd(_) => JsModuleType::Amd,
+            Self::Umd(_) => JsModuleType::Umd,
+            Self::SystemJs(_) => JsModuleType::SystemJs,
+        }
+    }
+}
+
+/// Preserve ECMAScript module syntax.
+#[cfg_attr(feature = "bridge", bridge(object, js_name = "PreserveModuleConfig"))]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct JsModuleConfig {
-    /// Output module format.
-    ///
-    /// @default "preserve"
-    #[cfg_attr(
-        feature = "bridge",
-        bridge(ts_type = "\"preserve\" | \"commonjs\" | \"amd\" | \"umd\" | \"systemjs\"")
-    )]
-    pub r#type: Option<JsModuleType>,
+pub struct JsPreserveModuleConfig {}
+
+/// CommonJS module output configuration.
+#[cfg_attr(feature = "bridge", bridge(object, js_name = "CommonJsModuleConfig"))]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(default, rename_all = "camelCase", deny_unknown_fields)
+)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct JsCommonJsModuleConfig {
     /// Interoperability strategy for lowered default and namespace imports.
-    /// Applies to `"commonjs"`, `"amd"`, and `"umd"`.
     ///
     /// @default "babel"
     #[cfg_attr(
@@ -185,11 +210,137 @@ pub struct JsModuleConfig {
         bridge(ts_type = "\"babel\" | \"node\" | \"none\"")
     )]
     pub interop: Option<JsModuleInterop>,
-    /// Dynamic `import()` handling. Applies to `"commonjs"` and `"amd"`.
+    /// Dynamic `import()` handling.
     ///
     /// @default "transform"
     #[cfg_attr(feature = "bridge", bridge(ts_type = "\"transform\" | \"preserve\""))]
     pub dynamic_import: Option<JsDynamicImport>,
+    // /// Emit `Object.defineProperty(exports, "__esModule", { value: true })`.
+    // ///
+    // /// @default true
+    // pub es_module_marker: Option<bool>,
+    // /// Emit `"use strict"` in lowered modules.
+    // ///
+    // /// @default true
+    // pub strict_mode: Option<bool>,
+    // /// Keep top-level `this` instead of rewriting it to `undefined`.
+    // ///
+    // /// @default false
+    // pub allow_top_level_this: Option<bool>,
+    // /// `import.meta` handling.
+    // ///
+    // /// @default "transform"
+    // #[cfg_attr(feature = "bridge", bridge(ts_type = "\"transform\" | \"preserve\""))]
+    // pub import_meta: Option<JsImportMeta>,
+    // /// Emit `cjs-module-lexer` annotations for static named-export detection in Node.js.
+    // /// Defaults to `true` when `interop` is `"node"`, else `false`.
+    // pub export_interop_annotation: Option<bool>,
+    // /// Lazily evaluate static `require()` calls on first binding access.
+    // ///
+    // /// @default false
+    // #[cfg_attr(feature = "bridge", bridge(ts_type = "boolean | Array<string>"))]
+    // pub lazy: Option<JsModuleLazy>,
+}
+
+/// AMD module output configuration.
+#[cfg_attr(feature = "bridge", bridge(object, js_name = "AmdModuleConfig"))]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(default, rename_all = "camelCase", deny_unknown_fields)
+)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct JsAmdModuleConfig {
+    /// Interoperability strategy for lowered default and namespace imports.
+    ///
+    /// @default "babel"
+    #[cfg_attr(
+        feature = "bridge",
+        bridge(ts_type = "\"babel\" | \"node\" | \"none\"")
+    )]
+    pub interop: Option<JsModuleInterop>,
+    /// Dynamic `import()` handling.
+    ///
+    /// @default "transform"
+    #[cfg_attr(feature = "bridge", bridge(ts_type = "\"transform\" | \"preserve\""))]
+    pub dynamic_import: Option<JsDynamicImport>,
+    // /// Emit `Object.defineProperty(exports, "__esModule", { value: true })`.
+    // ///
+    // /// @default true
+    // pub es_module_marker: Option<bool>,
+    // /// Emit `"use strict"` in lowered modules.
+    // ///
+    // /// @default true
+    // pub strict_mode: Option<bool>,
+    // /// Keep top-level `this` instead of rewriting it to `undefined`.
+    // ///
+    // /// @default false
+    // pub allow_top_level_this: Option<bool>,
+    // /// `import.meta` handling.
+    // ///
+    // /// @default "transform"
+    // #[cfg_attr(feature = "bridge", bridge(ts_type = "\"transform\" | \"preserve\""))]
+    // pub import_meta: Option<JsImportMeta>,
+    // /// Explicit AMD module ID.
+    // pub module_id: Option<String>,
+}
+
+/// UMD module output configuration.
+#[cfg_attr(feature = "bridge", bridge(object, js_name = "UmdModuleConfig"))]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(default, rename_all = "camelCase", deny_unknown_fields)
+)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct JsUmdModuleConfig {
+    /// Interoperability strategy for lowered default and namespace imports.
+    ///
+    /// @default "babel"
+    #[cfg_attr(
+        feature = "bridge",
+        bridge(ts_type = "\"babel\" | \"node\" | \"none\"")
+    )]
+    pub interop: Option<JsModuleInterop>,
+    // /// Emit `Object.defineProperty(exports, "__esModule", { value: true })`.
+    // ///
+    // /// @default true
+    // pub es_module_marker: Option<bool>,
+    // /// Emit `"use strict"` in lowered modules.
+    // ///
+    // /// @default true
+    // pub strict_mode: Option<bool>,
+    // /// Keep top-level `this` instead of rewriting it to `undefined`.
+    // ///
+    // /// @default false
+    // pub allow_top_level_this: Option<bool>,
+    // /// External specifier to browser global mappings.
+    // pub globals: Option<BTreeMap<String, String>>,
+    // /// Treat `globals` entries as exact dotted property paths without name normalization.
+    // ///
+    // /// @default false
+    // pub exact_globals: Option<bool>,
+    // /// Browser global name for this module's exports.
+    // pub global_name: Option<String>,
+}
+
+/// SystemJS module output configuration.
+#[cfg_attr(feature = "bridge", bridge(object, js_name = "SystemJsModuleConfig"))]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(default, rename_all = "camelCase", deny_unknown_fields)
+)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct JsSystemJsModuleConfig {
+    // /// Emit `"use strict"` in lowered modules.
+    // ///
+    // /// @default true
+    // pub strict_mode: Option<bool>,
+    // /// Keep top-level `this` instead of rewriting it to `undefined`.
+    // ///
+    // /// @default false
+    // pub allow_top_level_this: Option<bool>,
 }
 
 /// Output module format.
@@ -225,6 +376,25 @@ pub enum JsDynamicImport {
     Transform,
     Preserve,
 }
+
+// /// `import.meta` handling for lowered modules.
+// #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+// #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+// #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+// pub enum JsImportMeta {
+//     #[default]
+//     Transform,
+//     Preserve,
+// }
+//
+// /// Lazy `require()` selection for CommonJS modules.
+// #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+// #[cfg_attr(feature = "serde", serde(untagged))]
+// #[derive(Clone, Debug, Eq, PartialEq)]
+// pub enum JsModuleLazy {
+//     Bool(bool),
+//     Sources(Vec<String>),
+// }
 
 /// Names of individually controllable lowering transforms.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]

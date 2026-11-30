@@ -15,9 +15,10 @@ use swc_next_bridge::{BridgeDecode, bridge};
 use swc_next_ecma_ast::ffi::ast::{diagnostics_buffer_size, serialize_diagnostics};
 
 use super::{
-    JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule,
-    JsModuleConfig, JsModuleInterop, JsModuleType, JsReactRefreshConfig, JsTarget,
-    JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime,
+    JsAmdModuleConfig, JsAssumptions, JsCommonJsModuleConfig, JsDecoratorConfig,
+    JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule, JsModuleConfig, JsModuleInterop,
+    JsModuleType, JsPreserveModuleConfig, JsReactRefreshConfig, JsSystemJsModuleConfig, JsTarget,
+    JsTransformerConfig, JsTypeScriptConfig, JsUmdModuleConfig, JsxConfig, JsxRuntime,
     transform_js_v1 as transform_js,
 };
 
@@ -323,7 +324,7 @@ fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
             if mod_flags & !0x7f != 0 {
                 return None;
             }
-            let r#type = decode_module_type(mod_flags)?;
+            let r#type = decode_module_type(mod_flags)?.unwrap_or_default();
             let interop = match (mod_flags >> 3) & 3 {
                 0 => None,
                 1 => Some(JsModuleInterop::Babel),
@@ -337,11 +338,35 @@ fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
                 2 => Some(JsDynamicImport::Preserve),
                 _ => return None,
             };
-            Some(JsModule::Config(JsModuleConfig {
-                r#type,
-                interop,
-                dynamic_import,
-            }))
+            let config = match r#type {
+                JsModuleType::Preserve => {
+                    if interop.is_some() || dynamic_import.is_some() {
+                        return None;
+                    }
+                    JsModuleConfig::Preserve(JsPreserveModuleConfig {})
+                }
+                JsModuleType::CommonJs => JsModuleConfig::CommonJs(JsCommonJsModuleConfig {
+                    interop,
+                    dynamic_import,
+                }),
+                JsModuleType::Amd => JsModuleConfig::Amd(JsAmdModuleConfig {
+                    interop,
+                    dynamic_import,
+                }),
+                JsModuleType::Umd => {
+                    if dynamic_import.is_some() {
+                        return None;
+                    }
+                    JsModuleConfig::Umd(JsUmdModuleConfig { interop })
+                }
+                JsModuleType::SystemJs => {
+                    if interop.is_some() || dynamic_import.is_some() {
+                        return None;
+                    }
+                    JsModuleConfig::SystemJs(JsSystemJsModuleConfig {})
+                }
+            };
+            Some(JsModule::Config(config))
         }
         _ => return None,
     };
