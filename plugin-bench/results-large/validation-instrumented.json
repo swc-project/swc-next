@@ -1,0 +1,106 @@
+{
+  "reports": [
+    {
+      "name": "styled-dashboard",
+      "bytes": 13805027,
+      "files": 24148,
+      "sha256": "4276e965c3c60f9b6be98af98f52bca9f393217bafe1220bfbe5bdf38dda9c67",
+      "edits": {
+        "js": 3000,
+        "native": 3000,
+        "wasm": 3000
+      },
+      "outputSha": {
+        "js": "afa3ea999ceb31bdf193990bb70aafbe18f9d3f70cc42673efaa825a9c024c03",
+        "native": "afa3ea999ceb31bdf193990bb70aafbe18f9d3f70cc42673efaa825a9c024c03",
+        "wasm": "afa3ea999ceb31bdf193990bb70aafbe18f9d3f70cc42673efaa825a9c024c03"
+      },
+      "diffFiles": 0
+    },
+    {
+      "name": "react-dashboard",
+      "bytes": 13903390,
+      "files": 24148,
+      "sha256": "ed74c6490d8fe0442308ec96bfeab32d8e49aee3d01c1f6a6f68f1cae7123b1f",
+      "edits": {
+        "js": 6060,
+        "native": 6060,
+        "wasm": 6060
+      },
+      "outputSha": {
+        "js": "f385b3326997370df9635f0c34f23388777abecc46c3ed5b0dc1bd3b740dcbfb",
+        "native": "f385b3326997370df9635f0c34f23388777abecc46c3ed5b0dc1bd3b740dcbfb",
+        "wasm": "f385b3326997370df9635f0c34f23388777abecc46c3ed5b0dc1bd3b740dcbfb"
+      },
+      "diffFiles": 0
+    },
+    {
+      "name": "env-dashboard",
+      "bytes": 13821047,
+      "files": 24148,
+      "sha256": "525d4d59428d285b8d21f4eac376a9fc8422e49b13ae73386097132f725e6080",
+      "edits": {
+        "js": 6120,
+        "native": 6120,
+        "wasm": 6120
+      },
+      "outputSha": {
+        "js": "9935d9b8cb9f939f127dd373d929bfa4d1b3985cc46d64c9b449cfe7fc0f930d",
+        "native": "9935d9b8cb9f939f127dd373d929bfa4d1b3985cc46d64c9b449cfe7fc0f930d",
+        "wasm": "9935d9b8cb9f939f127dd373d929bfa4d1b3985cc46d64c9b449cfe7fc0f930d"
+      },
+      "diffFiles": 0
+    },
+    {
+      "name": "chain-dashboard",
+      "bytes": 14450410,
+      "files": 24148,
+      "sha256": "e0c363f2d0f299b7b1a5de9b97955ac9162d9123b3e772bb7befa81df2d60478",
+      "edits": {
+        "js": 15180,
+        "native": 15180,
+        "wasm": 15180
+      },
+      "outputSha": {
+        "js": "62c889179bbf3682b7d6474ec66b3d0dede91d7da481f6c7175cedd280af7e97",
+        "native": "62c889179bbf3682b7d6474ec66b3d0dede91d7da481f6c7175cedd280af7e97",
+        "wasm": "62c889179bbf3682b7d6474ec66b3d0dede91d7da481f6c7175cedd280af7e97"
+      },
+      "diffFiles": 0
+    },
+    {
+      "name": "chain-raw-dashboard",
+      "bytes": 13539527,
+      "files": 24148,
+      "sha256": "5f8c34b16e824b827fb4a289f4c00ff2f7a9adc1086bfd5cdceceb762c9c9b6f",
+      "edits": {
+        "js": 0,
+        "native": 0,
+        "wasm": 0
+      },
+      "outputSha": {
+        "js": "f385b3326997370df9635f0c34f23388777abecc46c3ed5b0dc1bd3b740dcbfb",
+        "native": "f385b3326997370df9635f0c34f23388777abecc46c3ed5b0dc1bd3b740dcbfb",
+        "wasm": "f385b3326997370df9635f0c34f23388777abecc46c3ed5b0dc1bd3b740dcbfb"
+      },
+      "diffFiles": 0
+    },
+    {
+      "name": "empty-dashboard",
+      "bytes": 13539527,
+      "files": 24148,
+      "sha256": "5f8c34b16e824b827fb4a289f4c00ff2f7a9adc1086bfd5cdceceb762c9c9b6f",
+      "edits": {
+        "js": 0,
+        "native": 0,
+        "wasm": 0
+      },
+      "outputSha": {
+        "js": "f385b3326997370df9635f0c34f23388777abecc46c3ed5b0dc1bd3b740dcbfb",
+        "native": "f385b3326997370df9635f0c34f23388777abecc46c3ed5b0dc1bd3b740dcbfb",
+        "wasm": "f385b3326997370df9635f0c34f23388777abecc46c3ed5b0dc1bd3b740dcbfb"
+      },
+      "diffFiles": 0
+    }
+  ]
+}

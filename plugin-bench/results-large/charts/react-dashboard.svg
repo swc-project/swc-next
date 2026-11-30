@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="262" viewBox="0 0 640 262" role="img" aria-labelledby="title description">
+  <title id="title">React JSX attribute removal (react-dashboard 24k)</title>
+  <desc id="description">Mean latency; shorter is better. Each panel has its own linear scale.</desc>
+  <style>
+    text { font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #727b85; dominant-baseline: central; font-variant-numeric: tabular-nums }
+    .heading { font-weight: 600 }
+    @media (prefers-color-scheme: dark) { text { fill: #a7b1bd } }
+  </style>
+  <g transform="translate(0 0)">
+    <text class="heading" x="8" y="14">Warm end-to-end · ms / corpus</text>
+    <text x="66" y="34" text-anchor="end">No plugin</text>
+    <rect x="74" y="26" width="50" height="16" rx="4" fill="#848D97"/>
+    <text x="130" y="34">126.151</text>
+    <text x="66" y="56" text-anchor="end">JS</text>
+    <rect x="74" y="48" width="165" height="16" rx="4" fill="#3A86FF"/>
+    <text x="245" y="56">416.161</text>
+    <text x="66" y="78" text-anchor="end">Native</text>
+    <rect x="74" y="70" width="59" height="16" rx="4" fill="#2DBD85"/>
+    <text x="139" y="78">148.105</text>
+    <text x="66" y="100" text-anchor="end">Wasm</text>
+    <rect x="74" y="92" width="174" height="16" rx="4" fill="#AC72E3"/>
+    <text x="254" y="100">439.526</text>
+  </g>
+  <g transform="translate(320 0)">
+    <text class="heading" x="8" y="14">Warm plugin routine · ms / corpus</text>
+    <text x="66" y="34" text-anchor="end">JS</text>
+    <rect x="74" y="26" width="161" height="16" rx="4" fill="#3A86FF"/>
+    <text x="241" y="34">245.600</text>
+    <text x="66" y="56" text-anchor="end">Native</text>
+    <rect x="74" y="48" width="6" height="16" rx="4" fill="#2DBD85"/>
+    <text x="86" y="56">9.114</text>
+    <text x="66" y="78" text-anchor="end">Wasm</text>
+    <rect x="74" y="70" width="174" height="16" rx="4" fill="#AC72E3"/>
+    <text x="254" y="78">265.873</text>
+  </g>
+  <g transform="translate(0 138)">
+    <text class="heading" x="8" y="14">Warm plugin · ms / corpus</text>
+    <text x="66" y="34" text-anchor="end">JS</text>
+    <rect x="74" y="26" width="174" height="16" rx="4" fill="#3A86FF"/>
+    <text x="254" y="34">48.757</text>
+    <text x="66" y="56" text-anchor="end">Native</text>
+    <rect x="74" y="48" width="21" height="16" rx="4" fill="#2DBD85"/>
+    <text x="101" y="56">5.798</text>
+    <text x="66" y="78" text-anchor="end">Wasm</text>
+    <rect x="74" y="70" width="120" height="16" rx="4" fill="#AC72E3"/>
+    <text x="200" y="78">33.641</text>
+  </g>
+  <g transform="translate(320 138)">
+    <text class="heading" x="8" y="14">Cold end-to-end · ms / corpus</text>
+    <text x="66" y="34" text-anchor="end">No plugin</text>
+    <rect x="74" y="26" width="48" height="16" rx="4" fill="#848D97"/>
+    <text x="128" y="34">129.724</text>
+    <text x="66" y="56" text-anchor="end">JS</text>
+    <rect x="74" y="48" width="174" height="16" rx="4" fill="#3A86FF"/>
+    <text x="254" y="56">467.570</text>
+    <text x="66" y="78" text-anchor="end">Native</text>
+    <rect x="74" y="70" width="57" height="16" rx="4" fill="#2DBD85"/>
+    <text x="137" y="78">153.795</text>
+    <text x="66" y="100" text-anchor="end">Wasm</text>
+    <rect x="74" y="92" width="172" height="16" rx="4" fill="#AC72E3"/>
+    <text x="252" y="100">463.276</text>
+  </g>
+</svg>

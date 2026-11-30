@@ -70,7 +70,7 @@ for (const row of summaries) for (const [engine, result] of Object.entries(row.m
 }
 lines.push("", "## Warm: Plugin Timings vs. Native", "", "Each cell compares arithmetic means with Native as `Δms per corpus / ratio`.", "", "| Workload | JS Warm plugin | Wasm Warm plugin | JS Warm plugin routine | Wasm Warm plugin routine |", "| --- | ---: | ---: | ---: | ---: |");
 for (const { name, measurements: { js, wasm } } of summaries) {
-  lines.push(`| ${workloads[name]} | ${name === "empty" ? "—" : diff(js.comparison.business)} | ${name === "empty" ? "—" : diff(wasm.comparison.business)} | ${diff(js.comparison.stage)} | ${diff(wasm.comparison.stage)} |`);
+  lines.push(`| ${workloads[name]} | ${name.startsWith("empty") ? "—" : diff(js.comparison.business)} | ${name.startsWith("empty") ? "—" : diff(wasm.comparison.business)} | ${diff(js.comparison.stage)} | ${diff(wasm.comparison.stage)} |`);
 }
 lines.push("", "The Native empty plugin's Warm plugin timing is near the measurement floor, so the table omits comparisons for that metric. Empty plugins do different amounts of work: JS still traverses ESTree, while Native/Wasm do not scan the projection. Raw timings remain in the JSON results.");
 const instrumented = clocks.filter(clock => clock.kind === "instrumented");

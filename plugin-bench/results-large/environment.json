@@ -1,0 +1,172 @@
+{
+  "node": "v24.20.0",
+  "v8": "13.6.233.17-node.53",
+  "arch": "arm64",
+  "os": "25.6.0",
+  "cpus": "Apple M5 Max",
+  "macOS": "26.6.2",
+  "logicalCpuCount": 18,
+  "ram": 68719476736,
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: aarch64-apple-darwin\nrelease: 1.100.0\nLLVM version: 23.1.5",
+  "git": "2fbd79eae845eb2d04c3ba4fbb9c343dff1fe89e",
+  "gitDirty": true,
+  "binaries": [
+    {
+      "path": "npm/core/dist/swc-next-core.darwin-arm64.node",
+      "sha256": "eed8db41189a586a4d5e532e39cd437ae078a868db5ed5b819c6c74f437123b0"
+    },
+    {
+      "path": "target/transform-plugin-bench/plain/empty.dylib",
+      "sha256": "c60f3e5224da73eb127caa635ac6fa41df0069540d7ab3eb2f6db2584610779c"
+    },
+    {
+      "path": "target/transform-plugin-bench/plain/empty.wasm",
+      "sha256": "7609252a810d9d8989b84ce5dc49d996fe577a9a2323d3de90e00a271c5f7eb4"
+    },
+    {
+      "path": "target/transform-plugin-bench/plain/env.dylib",
+      "sha256": "edc91b4c7864e8bfb0e0a38a9cdcb7ba93ae8fdd540a277ed70335c01e5ad907"
+    },
+    {
+      "path": "target/transform-plugin-bench/plain/env.wasm",
+      "sha256": "f4c2d0cc87b23a730f374be25895c0968c3793da6e24196f47f3041dbf594a69"
+    },
+    {
+      "path": "target/transform-plugin-bench/plain/react.dylib",
+      "sha256": "3aa1be7b998937a677bc2115438b7ad02f277a78d810370c2ccc8d7ac3bf6bf7"
+    },
+    {
+      "path": "target/transform-plugin-bench/plain/react.wasm",
+      "sha256": "115536af164d439b9827db015fa4092fe9d6dfa1d408e231d39fc23111c05b7e"
+    },
+    {
+      "path": "target/transform-plugin-bench/plain/styled.dylib",
+      "sha256": "4e6166a2e3053395aaacc90bf59e045c58bba231c1089bef05f43dcbd5c2cb92"
+    },
+    {
+      "path": "target/transform-plugin-bench/plain/styled.wasm",
+      "sha256": "1f50b6a82590be13fed1beed996b98ec97eb93e016bb3e0b0e56f4ee08ca46d8"
+    },
+    {
+      "path": "target/transform-plugin-bench/instrumented/core.node",
+      "sha256": "134b6e054207645fa0b0eadd8cee6f1ea390472d8c796372c75d48a0849f333d"
+    },
+    {
+      "path": "target/transform-plugin-bench/instrumented/empty.dylib",
+      "sha256": "c542c016f09c5f15e78e42bcaeceb3b83ddde4a6e2f7ff6abc6ea500c3e7780e"
+    },
+    {
+      "path": "target/transform-plugin-bench/instrumented/empty.wasm",
+      "sha256": "c3345606f103d2f9c13f35f842b7ffd09c24fb335625edb6f9283ab035c320bd"
+    },
+    {
+      "path": "target/transform-plugin-bench/instrumented/env.dylib",
+      "sha256": "9a7d387c0ec552a7da7c372619bccba07c1ee345fdb72427eafc4047c89ce9e9"
+    },
+    {
+      "path": "target/transform-plugin-bench/instrumented/env.wasm",
+      "sha256": "e6c317b550e742ee1f18f9f0cfb90dac3fceb2ea8acb29c394d09fd4370d04e5"
+    },
+    {
+      "path": "target/transform-plugin-bench/instrumented/react.dylib",
+      "sha256": "7a1a162a1627f7b7d45d94a8ead6dcc188612186da18b86429e78bec894682be"
+    },
+    {
+      "path": "target/transform-plugin-bench/instrumented/react.wasm",
+      "sha256": "0796ba5a4c1049da52d3cee75965b04454684cb2833976e5f4c9633d20305c15"
+    },
+    {
+      "path": "target/transform-plugin-bench/instrumented/styled.dylib",
+      "sha256": "0619930a7383906405e99b7dd6e3545e2877f0d52f21bf071facf0a28a10e97a"
+    },
+    {
+      "path": "target/transform-plugin-bench/instrumented/styled.wasm",
+      "sha256": "6c615423f77e310ce4ffcf29a21b8e96d23e8e20e7455b409f2f51982221add3"
+    }
+  ],
+  "nodeOptions": null,
+  "corpus": {
+    "name": "build-tools-performance/cases/react-dashboard",
+    "head": "0bac130ba7640d6e4923b822477bfce767980fe1",
+    "upstream": "https://github.com/rstackjs/build-tools-performance"
+  },
+  "date": "2026-11-30T10:10:30.485Z",
+  "warmProcesses": 3,
+  "coldProcesses": 5,
+  "rounds": 4,
+  "batch": 1,
+  "clocks": [
+    {
+      "kind": "plain",
+      "seed": 0,
+      "minNs": 0,
+      "p50Ns": 41.00000001017179,
+      "p90Ns": 42.00000012133387
+    },
+    {
+      "kind": "instrumented",
+      "seed": 0,
+      "minNs": 0,
+      "p50Ns": 41.000000237545464,
+      "p90Ns": 42.00000012133387,
+      "emptyBusinessNsPerFile": {
+        "native": {
+          "p50Ns": 18.35824913036276,
+          "p90Ns": 19.2772900447242
+        },
+        "wasm": {
+          "p50Ns": 21.480081166142124,
+          "p90Ns": 22.261512340566508
+        }
+      }
+    },
+    {
+      "kind": "instrumented",
+      "seed": 1,
+      "minNs": 0,
+      "p50Ns": 41.000000237545464,
+      "p90Ns": 42.00000012133387,
+      "emptyBusinessNsPerFile": {
+        "native": {
+          "p50Ns": 18.633924134503893,
+          "p90Ns": 18.838951465959912
+        },
+        "wasm": {
+          "p50Ns": 21.50546629120424,
+          "p90Ns": 21.76292032466457
+        }
+      }
+    },
+    {
+      "kind": "plain",
+      "seed": 1,
+      "minNs": 0,
+      "p50Ns": 41.000000237545464,
+      "p90Ns": 42.00000012133387
+    },
+    {
+      "kind": "plain",
+      "seed": 2,
+      "minNs": 0,
+      "p50Ns": 41.000000237545464,
+      "p90Ns": 42.00000012133387
+    },
+    {
+      "kind": "instrumented",
+      "seed": 2,
+      "minNs": 0,
+      "p50Ns": 41.000000237545464,
+      "p90Ns": 42.00000012133387,
+      "emptyBusinessNsPerFile": {
+        "native": {
+          "p50Ns": 18.809839324167633,
+          "p90Ns": 19.01685439787974
+        },
+        "wasm": {
+          "p50Ns": 23.10568162994865,
+          "p90Ns": 23.40657611396389
+        }
+      }
+    }
+  ]
+}

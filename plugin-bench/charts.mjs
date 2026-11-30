@@ -12,6 +12,12 @@ export const workloads = {
   env: "`import.meta.env` replacement",
   chain: "Three-plugin chain",
   empty: "Empty plugin",
+  "styled-dashboard": "Styled-components (react-dashboard 24k)",
+  "react-dashboard": "React JSX attribute removal (react-dashboard 24k)",
+  "env-dashboard": "`import.meta.env` replacement (react-dashboard 24k)",
+  "chain-dashboard": "Three-plugin chain (react-dashboard 24k)",
+  "chain-raw-dashboard": "Three-plugin chain raw 0-edit (react-dashboard 24k)",
+  "empty-dashboard": "Empty plugin (react-dashboard 24k)",
 };
 
 const metrics = {
