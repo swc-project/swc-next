@@ -14,7 +14,7 @@ mod for_initializer;
 pub(super) mod imports;
 mod jsx_boundaries;
 mod members;
-pub(super) mod objects;
+mod objects;
 pub(super) mod parentheses;
 pub(super) mod raw_tail;
 mod sequence;
@@ -745,18 +745,6 @@ pub(super) struct ExpressionOutput<'ast> {
 }
 
 impl<'ast> ExpressionOutput<'ast> {
-    /// A type-only bridge has no JavaScript operator-suffix destination.
-    pub(super) fn local(
-        pending: Option<ExpressionTail<'ast>>,
-        right_edge: ExpressionRightEdge,
-    ) -> Self {
-        Self {
-            pending,
-            right_edge,
-            operator_tail: None,
-        }
-    }
-
     pub(super) fn copied(
         pending: Option<ExpressionTail<'ast>>,
         raw: Option<CopiedRawExpression>,

@@ -9,7 +9,7 @@ use super::{CallableParameter, Formatter, SignatureParameterHug};
 use crate::formatter::comments::CommentRunLayout;
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::{
-    DelimitedClose, FollowingItem, ListLayout, Separator, TrailingCommaPolicy,
+    DelimitedClose, FollowingItem, ListLayout, ListPosition, TrailingCommaPolicy,
 };
 use crate::formatter::suppression::{ContentMode, DelimitedSuppression};
 use crate::formatter::types::TypeGap;
@@ -389,26 +389,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )?;
             }
             let mut members = members.peekable();
-            let mut end = content.start;
-            let mut following_mode = None;
-            let mut transition = None;
-            let mut separator = Separator::Line;
-            let mut has_previous = false;
-            let mut terminal_close = None;
+            let mut position = ListPosition::new(content.start, ContentMode::Formatted);
             while let Some(member) = members.next() {
                 let member = member?;
                 let member_span = member.span(ast);
-                if has_previous {
-                    let next = self
-                        .comments
-                        .between(Span::new(end, member_span.start))?
-                        .first()
-                        .map_or(member_span.start, |comment| comment.span.start);
-                    ListLayout::Lines.separator(
-                        separator,
-                        self.source_separator_constraint(end, next, transition.as_ref()),
-                        writer,
-                    );
+                if let Some(separator) = position.separator {
+                    let (_, constraint) = position.separator_constraint(self, member_span.start)?;
+                    ListLayout::Lines.separator(separator, constraint, writer);
                 }
                 let following = match members.peek() {
                     Some(Ok(node)) => FollowingItem::Node(node.span(ast)),
@@ -427,18 +414,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let mut item = self.prepare_delimited_item(
                     member_span,
                     following,
-                    Span::new(end, content.end),
+                    Span::new(position.end, content.end),
                     TrailingCommaPolicy::optional(
                         hug.is_none()
                             && !matches!(member, CallableParameter::Rest(_))
                             && self.options.trailing_commas == TrailingCommas::All,
                     ),
-                    transition,
+                    position.transition,
                     writer,
                 )?;
-                if let Some(mode) = following_mode {
-                    item.set_leading_mode(mode);
-                }
+                position.apply_leading_mode(&mut item);
                 if parameters.source_head == Some(member)
                     || parameters.suppressed_tail == Some(member)
                 {
@@ -453,13 +438,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let tail = self.format_prepared_parameter_item(prepared, writer)?;
                 let boundary =
                     self.finish_delimited_item_with_closing(item, tail, closing, writer)?;
-                end = boundary.end;
-                following_mode = Some(boundary.following_mode);
-                separator = boundary.separator;
-                transition = boundary.transition;
-                has_previous = true;
-                terminal_close = boundary.terminal_close;
+                position.advance(boundary);
             }
+            let end = position.end;
             let dangling = self.comments.between(Span::new(end, content.end))?;
             let boundary = self.prepare_comment_boundary(dangling, end, content.end);
             self.comments.claim(dangling)?;
@@ -467,7 +448,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Ok::<_, FormatError>((
                 dangling.last().map_or(end, |comment| comment.span.end),
                 boundary.gap(),
-                terminal_close,
+                position.terminal_close,
             ))
         };
         let (end, gap, terminal_close) = if hug.is_some() {

@@ -10,13 +10,13 @@ use super::declarations::AmbientDeclarationHead;
 use crate::formatter::bindings::{InitializerLayout, InitializerLeft, PreparedInitializer};
 use crate::formatter::comments::{CommentBoundary, CommentRunLayout, ExpressionTail};
 use crate::formatter::expressions::assignment::RhsLayout;
-use crate::formatter::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
 use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::lists::{
     DelimitedClose, FollowingItem, ItemBoundary, ListLayout, PreparedItem, TrailingCommaPolicy,
 };
 use crate::formatter::literals::StringContext;
+use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::TypeGap;
 use crate::{FormatError, TrailingCommas, document::Writer};
@@ -187,7 +187,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let span = body.span(ast);
         let content = Span::new(span.start + 1, span.end - 1);
-        let quoting = self.property_key_quoting(|| {
+        let quoting = self.property_group_quoting(|| {
             body.members(ast).iter().any(|id| {
                 let member = ast.get_node_in_sub_range(id);
                 let TsEnumMemberNameData::StringLiteral(literal) =

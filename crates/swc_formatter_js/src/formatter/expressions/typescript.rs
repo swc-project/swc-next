@@ -29,7 +29,7 @@ use crate::formatter::types::{
     BinaryTypeHead, PreparedDelimitedType, PreparedDelimitedTypeHead, PreparedPrecedingTypePacket,
     PreparedType, RecordedTypeHead, ResolvedTypeSuppressionRun, SourceTypeOperator,
     SuppressedTypeHead, SuppressedTypeHeadRole, TypeArgumentOwner, TypeAttachmentHead, TypeContext,
-    TypeLayout, TypeOperatorSlot, TypeSuppressionContext, TypeSuppressionTarget,
+    TypeLayout, TypeOperatorSlot, TypeOutput, TypeSuppressionContext, TypeSuppressionTarget,
 };
 use crate::{
     FormatError,
@@ -642,13 +642,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         self.format_expression_tail(tail, writer)?;
-        self.format_binary_type_right_output(
-            source.boundary,
-            source.annotation,
-            source.type_context,
-            source.tail_owner == TailOwner::ParentOperation,
-            writer,
-        )
+        let output = self.format_binary_type_rhs(source, writer)?;
+        Ok(ExpressionOutput {
+            pending: output.pending,
+            right_edge: output.right_edge,
+            operator_tail: None,
+        })
     }
 
     fn type_operator_comments(
@@ -1022,15 +1021,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.ast.get_utf8(name.name(self.ast)) == "const"
     }
 
-    fn format_binary_type_right_output(
+    fn format_binary_type_rhs(
         &mut self,
-        boundary: BinaryTypeBoundary<'ast>,
-        node: PreparedType,
-        context: TypeContext,
-        continuation: bool,
+        source: PreparedBinaryTypeExpression<'ast>,
         writer: &mut Writer<'ast>,
-    ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        match boundary.layout {
+    ) -> Result<TypeOutput<'ast>, FormatError> {
+        let PreparedBinaryTypeExpression {
+            boundary,
+            annotation: node,
+            type_context: context,
+            tail_owner,
+        } = source;
+        let (after, head) = match boundary.layout {
             BinaryTypeLayout::Preceding {
                 packet,
                 after,
@@ -1040,17 +1042,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.space();
                 writer.text(boundary.operator.token());
                 writer.space();
-                let after = after.pending(&self.comments);
-                if continuation {
-                    self.format_binary_type_rhs_before_continuation(
-                        node, context, &after, head, writer,
-                    )
-                } else {
-                    self.format_binary_type_rhs_head_output(node, context, &after, head, writer)
-                }
+                (after, head)
             }
             BinaryTypeLayout::Source { source, spacing } => {
-                self.format_source_type_operator_rhs_output(source, spacing, node, context, writer)
+                spacing.write(writer, |writer| {
+                    self.format_source_gap(source.prefix, writer)
+                })?;
+                return self.format_source_type_rhs(source.after, node, context, writer);
             }
             BinaryTypeLayout::SourceRhs {
                 prefix,
@@ -1061,14 +1059,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 spacing.write_before(writer);
                 self.format_source_gap(prefix, writer)?;
                 writer.space();
-                let after = after.pending(&self.comments);
-                if continuation {
-                    self.format_binary_type_rhs_before_continuation(
-                        node, context, &after, head, writer,
-                    )
-                } else {
-                    self.format_binary_type_rhs_head_output(node, context, &after, head, writer)
-                }
+                (after, head)
             }
             BinaryTypeLayout::Suppressed { before, head } => {
                 let before = before.pending(&self.comments);
@@ -1076,13 +1067,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 before.gap().write_separator(writer);
                 writer.text(boundary.operator.token());
                 writer.space();
-                self.format_suppressed_type_content_output(
+                return self.format_suppressed_type_content(
                     node,
                     &head,
                     context,
                     TypeLayout::OpeningProvided,
                     writer,
-                )
+                );
             }
             BinaryTypeLayout::ConstMarker {
                 before,
@@ -1100,15 +1091,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 before.gap().write_separator(writer);
                 writer.text(boundary.operator.token());
                 writer.text(" ");
-                let after = after.pending(&self.comments);
-                if continuation {
-                    self.format_binary_type_rhs_before_continuation(
-                        node, context, &after, head, writer,
-                    )
-                } else {
-                    self.format_binary_type_rhs_head_output(node, context, &after, head, writer)
-                }
+                (after, head)
             }
+        };
+        let after = after.pending(&self.comments);
+        if tail_owner == TailOwner::ParentOperation {
+            self.format_binary_type_rhs_before_continuation(node, context, &after, head, writer)
+        } else {
+            self.format_binary_type_rhs_head(node, context, &after, head, writer)
         }
     }
 
@@ -1740,6 +1730,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         TypeLayout::CallerIndented,
                         writer,
                     )?
+                    .pending
                 }
             };
             self.format_expression_tail(tail, writer)?;

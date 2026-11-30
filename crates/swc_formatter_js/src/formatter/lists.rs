@@ -3,7 +3,7 @@
 mod separator;
 mod sequence;
 
-pub(super) use sequence::DelimitedSequence;
+pub(super) use sequence::{DelimitedSequence, ListPosition};
 
 use super::Formatter;
 use super::comments::{

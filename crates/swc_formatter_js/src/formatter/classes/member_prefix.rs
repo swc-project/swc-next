@@ -6,7 +6,7 @@ use swc_next_ecma_ast::{
 };
 
 use crate::formatter::comments::CommentRunLayout;
-use crate::formatter::expressions::objects::{ConstructorKeyGrammar, PropertyKeyContext};
+use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::{Formatter, suppression::SuppressionPosition};
 use crate::{FormatError, document::Writer};
@@ -60,17 +60,14 @@ impl ClassMemberPrefixOwner {
                 )
             }
         };
-        // TS consumes static/async modifiers before the key. Accessors and `*`
-        // take different parser branches and retain identifier-only diagnostics.
-        let constructor =
-            if generator || matches!(kind, MethodDefinitionKind::Get | MethodDefinitionKind::Set) {
-                ConstructorKeyGrammar::DistinctDiagnostics
-            } else if optional || generics {
-                ConstructorKeyGrammar::DistinctClassification
-            } else {
-                ConstructorKeyGrammar::Equivalent
-            };
-        PropertyKeyContext::ClassMethod(constructor)
+        // Quoting `constructor` can change TypeScript's classification of an optional
+        // or generic method and the diagnostics on an accessor or generator.
+        PropertyKeyContext::ClassMethod {
+            preserve_constructor_spelling: optional
+                || generics
+                || generator
+                || matches!(kind, MethodDefinitionKind::Get | MethodDefinitionKind::Set),
+        }
     }
 }
 
@@ -506,9 +503,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && matches!(
                     self.property_key_identifier(
                         key,
-                        crate::formatter::expressions::objects::PropertyKeyContext::Ordinary,
+                        PropertyKeyContext::Ordinary,
                         crate::formatter::suppression::ContentMode::Verbatim,
-                        crate::formatter::expressions::objects::PropertyKeyQuoting::Preserve
+                        PropertyKeyQuoting::Preserve
                     ),
                     Some("in" | "instanceof")
                 )

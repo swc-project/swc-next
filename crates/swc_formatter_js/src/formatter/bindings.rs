@@ -5,11 +5,11 @@ use super::comments::{
     CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, SourceSeparatorTransition,
 };
 use super::expressions::assignment::{AssignmentBoundary, InitializerSource, RhsLayout};
-use super::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
 use super::expressions::targets::{PreparedTarget, SimpleTarget};
 use super::expressions::{ExpressionContext, ExpressionOutput, ExpressionPosition};
 use super::line_layout::{FlatSeparator, LineConstraint};
 use super::lists::{DelimitedClose, FollowingItem, ListLayout, Separator, TrailingCommaPolicy};
+use super::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use super::suppression::{ContentMode, SuppressionPosition};
 use super::types::PreparedBindingAnnotation;
 use super::types::generics::TypeArgumentOwner;
@@ -1244,7 +1244,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let span = object.span(ast);
         let content = Span::new(span.start + 1, span.end - 1);
-        let quoting = self.property_key_quoting(|| {
+        let quoting = self.property_group_quoting(|| {
             object.properties(ast).iter().any(|id| {
                 let property = ast.get_node_in_sub_range(id);
                 self.property_key_requires_quotes(
@@ -1472,7 +1472,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .then_some(Span::new(property_span.start, key_end));
         writer.group(false, |writer| {
             let clean_width = writer.write_with_clean_text_width(|writer| {
-                self.format_property_key(key, computed, suppression.key, quoting, writer)?;
+                self.format_property_key(
+                    key,
+                    computed,
+                    suppression.key,
+                    PropertyKeyContext::Ordinary,
+                    quoting,
+                    writer,
+                )?;
                 let pending = self.comments.claim_pending(before)?;
                 self.format_comment_run(pending, CommentRunLayout::SourceAfter(key_end), writer)?;
                 let end = before.last().map_or(key_end, |comment| comment.span.end);

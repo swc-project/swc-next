@@ -21,7 +21,6 @@ use super::decorators::{DecoratorLayout, DecoratorPrefix, RemovedDecoratorHead};
 use super::expressions::assignment::{
     DeferredOperatorTail, InitializerSource, OperatorTailDestination, RhsLayout,
 };
-use super::expressions::objects::{ComputedKeySource, PropertyKeyContext, PropertyKeyQuoting};
 use super::expressions::{
     ExpressionContext, ExpressionPosition, ExpressionRightEdge, ExpressionStart,
     ExpressionTypeArguments, OperandIndent, TailOwner,
@@ -31,6 +30,7 @@ use super::functions::{MethodOwner, SignaturePreceding, SourceMethodHeader, Sour
 use super::heritage::{HeritageItem, HeritageLayout, HeritageOwners, HeritagePrefix};
 use super::line_layout::{FlatSeparator, LineConstraint};
 use super::member_separator::{MemberBody, MemberSeparator, ts_member_modifier_needs_separator};
+use super::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use super::source::{is_source_horizontal_whitespace, is_source_whitespace};
 use super::statements::IncomingStatement;
 use super::suppression::{
@@ -1164,7 +1164,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return self.format_remaining_verbatim(span, writer);
         }
         let content = Span::new(span.start + 1, span.end - 1);
-        let quoting = self.property_key_quoting(|| {
+        let quoting = self.property_group_quoting(|| {
             body.body(ast).iter().any(|id| {
                 let member = ast.get_node_in_sub_range(id);
                 let (key, computed, context) = match ast.class_element_data(member) {
@@ -2383,14 +2383,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 accessor.is_some() || prefix.has_modifiers() && !prefix.is_formatted(),
                 writer,
             )?;
-            self.format_property_key_context_with_leading(
-                key,
-                computed.map(|span| ComputedKeySource { span, leading }),
-                key_mode,
-                key_context,
-                quoting,
-                writer,
-            )?;
+            if let Some(span) = computed {
+                self.format_computed_property_key(
+                    key,
+                    span,
+                    leading,
+                    key_mode,
+                    key_context,
+                    writer,
+                )?;
+            } else {
+                self.format_static_property_key(key, key_mode, key_context, quoting, writer)?;
+            }
             tail = if let Some(suffix) = suffix {
                 self.format_field_suffix(suffix, initializer.is_some(), writer)?
             } else {

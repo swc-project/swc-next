@@ -13,13 +13,13 @@ use crate::formatter::bindings::InitializerLayout;
 use crate::formatter::comments::{CommentRoles, CommentRunLayout, NodeHead};
 use crate::formatter::decorators::{DecoratorLayout, DecoratorPrefix};
 use crate::formatter::expressions::assignment::{AssignmentBoundary, RhsLayout};
-use crate::formatter::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::{
     DelimitedClose, FollowingItem, ListLayout, Separator, TrailingCommaPolicy,
 };
 use crate::formatter::literals::StringContext;
+use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::suppression::{ContentMode, DelimitedSuppression, SuppressionPosition};
 use crate::{FormatError, TrailingCommas, document::Writer};
 
@@ -1201,7 +1201,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             })
             .transpose()?;
         if let Some(list) = attribute_list.as_mut() {
-            list.key_quoting = self.property_key_quoting(|| {
+            list.key_quoting = self.property_group_quoting(|| {
                 attributes.iter().any(|id| {
                     let attribute = ast.get_node_in_sub_range(id);
                     let key = match ast.module_export_name_data(attribute.key(ast)) {
@@ -2106,10 +2106,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 boundary,
             } => {
                 match self.ast.module_export_name_data(key) {
-                    ModuleExportNameData::IdentifierName(name) => self.format_property_key(
+                    ModuleExportNameData::IdentifierName(name) => self.format_static_property_key(
                         PropertyKey::IdentifierName(name),
-                        None,
                         modes.left,
+                        PropertyKeyContext::ModuleAttribute,
                         quoting,
                         writer,
                     )?,

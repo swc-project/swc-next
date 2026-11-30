@@ -24,6 +24,7 @@ mod lists;
 mod literals;
 mod member_separator;
 mod parameters;
+mod property_keys;
 mod restricted;
 mod source;
 mod statements;
@@ -52,7 +53,7 @@ pub(crate) struct Formatter<'ast, 'source> {
     comments: CommentCursor<'ast>,
     diagnostic_lines: diagnostics::DiagnosticLines,
     lint_lines: lint_lines::LintLineCoverage,
-    external_opening_owners: Vec<Option<expressions::parentheses::PreparedSourceOpening>>,
+    external_opening_owners: expressions::parentheses::SourceOpenings,
     jsx_verbatim_attributes: std::cell::OnceCell<Vec<Span>>,
     has_suppression: bool,
     has_target_annotations: bool,
@@ -172,7 +173,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             comments: CommentCursor::new(ast.comments()),
             diagnostic_lines,
             lint_lines,
-            external_opening_owners: Vec::new(),
+            external_opening_owners: Default::default(),
             jsx_verbatim_attributes: std::cell::OnceCell::new(),
             has_suppression,
             has_target_annotations,

@@ -17,13 +17,13 @@ use crate::formatter::comments::{
     CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, PreparedCommentAdjacency,
     SourceCommentText,
 };
-use crate::formatter::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::{FollowingItem, ListLayout, Separator, TrailingCommaPolicy};
 use crate::formatter::member_separator::{
     MemberBody, MemberSeparator, ts_member_modifier, ts_member_modifier_needs_separator,
 };
 use crate::formatter::parameters::list::CallableParameters;
+use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::suppression::{
     ContentMode, DelimitedFollowing, DelimitedSuppression, SuppressionPosition,
 };
@@ -353,7 +353,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             opening,
         } = incoming;
         let content = Span::new(span.start + 1, span.end - 1);
-        let quoting = self.property_key_quoting(|| {
+        let quoting = self.property_group_quoting(|| {
             members.iter().any(|id| {
                 let member = ast.get_node_in_sub_range(id);
                 let (key, computed, context) = match ast.ts_type_element_data(member) {
@@ -1716,7 +1716,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text(keyword);
             self.format_type_gap(gap, FlatSeparator::Space, writer)?;
         }
-        self.format_property_key_context(key.node, key.computed, key.mode, context, quoting, writer)
+        self.format_property_key(key.node, key.computed, key.mode, context, quoting, writer)
     }
 
     fn format_type_member(

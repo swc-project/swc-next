@@ -10,7 +10,9 @@ use super::Formatter;
 use super::comments::CommentRunLayout;
 use super::decorators::DecoratorPrefix;
 use super::line_layout::{FlatSeparator, LineConstraint};
-use super::lists::{DelimitedClose, FollowingItem, ListLayout, Separator, TrailingCommaPolicy};
+use super::lists::{
+    DelimitedClose, FollowingItem, ListLayout, ListPosition, Separator, TrailingCommaPolicy,
+};
 use super::suppression::{ContentMode, DelimitedSuppression, SuppressionPosition};
 mod items;
 pub(super) mod list;
@@ -671,36 +673,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .map(Ok),
                 );
                 let mut next = parameters.next().transpose()?;
-                let mut end = content.start;
-                let mut transition = None;
-                let mut separator = Separator::Line;
-                let mut has_previous = false;
-                let mut terminal_close = None;
-                let mut following_mode =
-                    (leading_mode == ContentMode::Verbatim).then_some(leading_mode);
+                let mut position = ListPosition::new(content.start, leading_mode);
                 while let Some(parameter) = next {
                     if let Some(shape) = callback_shape.as_deref_mut() {
                         shape.include(parameter.node, ast);
                     }
                     next = parameters.next().transpose()?;
                     let span = parameter.span;
-                    if has_previous {
+                    if let Some(separator) = position.separator {
                         if frame == ParameterFrame::Ordinary
                             && matches!(separator, Separator::EmptyLine)
                         {
                             writer.break_parent();
                         }
-                        let next = self
-                            .comments
-                            .between(Span::new(end, span.start))?
-                            .first()
-                            .map_or(span.start, |comment| comment.span.start);
-                        let mut constraint =
-                            self.source_separator_constraint(end, next, transition.as_ref());
+                        let (gap, mut constraint) =
+                            position.separator_constraint(self, span.start)?;
                         if covered_line_start.is_some()
                             && constraint == LineConstraint::Unconstrained
                         {
-                            constraint = self.lint_gap_constraint(end, next).unwrap_or(constraint);
+                            constraint = self
+                                .lint_gap_constraint(gap.start, gap.end)
+                                .unwrap_or(constraint);
                         }
                         match (frame, separator) {
                             (ParameterFrame::Fixed, Separator::Line | Separator::EmptyLine) => {
@@ -723,7 +716,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let mut item = self.prepare_delimited_item(
                         span,
                         following,
-                        Span::new(end, content.end),
+                        Span::new(position.end, content.end),
                         TrailingCommaPolicy::optional(
                             !matches!(
                                 parameter.node,
@@ -732,22 +725,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 && frame == ParameterFrame::Ordinary
                                 && self.options.trailing_commas == TrailingCommas::All,
                         ),
-                        transition,
+                        position.transition,
                         writer,
                     )?;
                     if self.options.trailing_commas != TrailingCommas::All {
                         item.omit_source_terminal_comma();
                     }
-                    if let Some(mode) = following_mode {
-                        item.set_leading_mode(mode);
-                    }
+                    position.apply_leading_mode(&mut item);
                     if suppressed_tail == Some(parameter.node) {
                         item.set_leading_mode(ContentMode::Verbatim);
                     }
                     if protect_runtime_items {
                         self.protect_runtime_item(&mut item);
                     }
-                    let tail = if (has_previous || !hug)
+                    let tail = if (position.separator.is_some() || !hug)
                         && let Some(start) = covered_line_start
                         && span.start < start
                         && start < span.end
@@ -756,17 +747,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         item.set_leading_mode(ContentMode::Verbatim);
                         None
                     } else {
-                        let hug = if has_previous { None } else { hugged_parameter };
-                        let prepared = if has_previous {
-                            None
+                        let (hug, prepared) = if position.separator.is_none() {
+                            (hugged_parameter, first_parameter.take())
                         } else {
-                            first_parameter.take()
+                            (None, None)
                         };
                         self.format_runtime_parameter(parameter, item.mode, hug, prepared, writer)?
                     };
                     if next.is_none() && private_boundary.is_none() {
                         let source_closing = DelimitedClose::Terminal(
-                            self.terminal_close_boundary(content, || Some((span, end))),
+                            self.terminal_close_boundary(content, || Some((span, position.end))),
                         );
                         closing = if covered_line_start.is_some() {
                             let end = tail.as_ref().map_or(span.end, |tail| tail.source_end);
@@ -794,15 +784,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     let boundary =
                         self.finish_delimited_item_with_closing(item, tail, closing, writer)?;
-                    terminal_close = boundary.terminal_close;
-                    end = boundary.end;
-                    separator = boundary.separator;
-                    transition = boundary.transition;
-                    following_mode = Some(boundary.following_mode);
-                    has_previous = true;
+                    position.advance(boundary);
                 }
-                let dangling = self.comments.between(Span::new(end, content.end))?;
-                self.comments.claim(dangling)?;
+                let end = position.end;
+                let dangling = self.comments.claim_between(Span::new(end, content.end))?;
                 self.format_comment_run(dangling, CommentRunLayout::Lines, writer)?;
                 if dangling
                     .iter()
@@ -821,7 +806,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 Ok::<_, FormatError>((
                     dangling.last().map_or(end, |comment| comment.span.end),
-                    terminal_close,
+                    position.terminal_close,
                 ))
             };
             let (end, terminal_close) = if hug || frame == ParameterFrame::Fixed {

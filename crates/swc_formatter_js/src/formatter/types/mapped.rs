@@ -845,13 +845,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.space();
                 writer.text(separator.text());
                 writer.space();
-                return self.format_suppressed_type_content(
-                    node,
-                    head,
-                    context,
-                    boundary.following_layout(),
-                    writer,
-                );
+                return self
+                    .format_suppressed_type_content(
+                        node,
+                        head,
+                        context,
+                        boundary.following_layout(),
+                        writer,
+                    )
+                    .map(|output| output.pending);
             }
             MappedBoundaryLayout::Preceding(preceding) => {
                 self.format_preceding_type_packet(&preceding.packet, writer)?;

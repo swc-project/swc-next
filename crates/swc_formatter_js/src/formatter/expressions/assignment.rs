@@ -2135,11 +2135,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .or_else(|| self.enclosed_expression_head_binding(content, leading));
             }
             if !leading.is_empty()
-                && self.has_type_casts
-                && !self.external_opening_owners.is_empty()
-                && let ExprData::ParenthesizedExpression(pair) = content.data
                 && matches!(
-                    self.exterior_cast_head_gap(pair, head_context, boundary.mode),
+                    self.exterior_cast_head_gap(content.data, head_context, boundary.mode),
                     Some(LineConstraint::NewLine(_))
                 )
             {

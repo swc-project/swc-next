@@ -14,7 +14,7 @@ use super::{
 use crate::formatter::comments::{
     CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
 };
-use crate::formatter::diagnostics::DiagnosticCoverage;
+use crate::formatter::diagnostics::{DiagnosticCoverage, DiagnosticLines};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::literals::StringContext;
 use crate::formatter::source::is_source_whitespace;
@@ -395,13 +395,30 @@ struct PreparedExteriorCast<'ast> {
 
 /// One source opening has one certificate, prepared by its topmost wrapper.
 #[derive(Clone, Copy)]
-pub(in crate::formatter) enum PreparedSourceOpening {
+enum PreparedSourceOpening {
     Transparent(ExternalOpeningOwner),
     Cast(ExteriorCastOwner),
 }
 
+#[derive(Default)]
+pub(in crate::formatter) struct SourceOpenings {
+    by_line: Vec<Option<PreparedSourceOpening>>,
+}
+
+impl SourceOpenings {
+    fn for_span(&self, lines: &DiagnosticLines, outer: Span) -> Option<&PreparedSourceOpening> {
+        let (line, _) = lines.external_opening_tokens(outer.start)?;
+        let opening = self.by_line.get(line)?.as_ref()?;
+        let source = match opening {
+            PreparedSourceOpening::Transparent(owner) => owner.source,
+            PreparedSourceOpening::Cast(owner) => owner.source,
+        };
+        (source.outer == outer).then_some(opening)
+    }
+}
+
 #[derive(Clone, Copy)]
-pub(in crate::formatter) struct ExteriorCastOwner {
+struct ExteriorCastOwner {
     cast: ResolvedSourceCast,
     source: SourceParentheses,
     binding: CommentBinding,
@@ -860,11 +877,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         content
     }
 
-    pub(in crate::formatter) fn prepare_external_opening_owners(
-        &self,
-    ) -> Vec<Option<PreparedSourceOpening>> {
+    pub(in crate::formatter) fn prepare_external_opening_owners(&self) -> SourceOpenings {
         if self.diagnostic_lines.is_empty() {
-            return Vec::new();
+            return SourceOpenings::default();
         }
         // Mark direct wrapper children in the flat AST. A retained chain cannot
         // later reclassify one of its interior packets as an exterior owner.
@@ -939,7 +954,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     });
             }
         }
-        owners
+        SourceOpenings { by_line: owners }
     }
 
     fn external_expression_opening_owner(&self, expression: Expr) -> Option<ExternalOpeningOwner> {
@@ -952,18 +967,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     /// Coverage geometry alone does not release a head's foreign packet fence.
     fn source_expression_opening_owner(&self, expression: Expr) -> Option<ExternalOpeningOwner> {
         let outer = expression.span(self.ast);
-        let (index, _) = self.diagnostic_lines.external_opening_tokens(outer.start)?;
-        let PreparedSourceOpening::Transparent(owner) =
-            self.external_opening_owners.get(index).copied().flatten()?
+        let PreparedSourceOpening::Transparent(owner) = self
+            .external_opening_owners
+            .for_span(&self.diagnostic_lines, outer)?
         else {
             return None;
         };
-        (owner.source.outer == outer
-            && matches!(
-                self.ast.expr_data(expression),
-                ExprData::ParenthesizedExpression(_)
-            ))
-        .then_some(owner)
+        matches!(
+            self.ast.expr_data(expression),
+            ExprData::ParenthesizedExpression(_)
+        )
+        .then_some(*owner)
     }
 
     /// Immutable coverage geometry for this actual source envelope. The caller
@@ -973,22 +987,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|owner| owner.packet)
     }
 
+    fn may_have_exterior_casts(&self) -> bool {
+        self.has_type_casts && !self.external_opening_owners.by_line.is_empty()
+    }
+
     /// Both expression and recovered target chains provide their actual owner.
     fn source_exterior_cast_owner(
         &self,
         parenthesized: ParenthesizedExpression,
     ) -> Option<ExteriorCastOwner> {
-        if self.external_opening_owners.is_empty() || !self.has_type_casts {
+        if !self.may_have_exterior_casts() {
             return None;
         }
         let outer = parenthesized.span(self.ast);
-        let (index, _) = self.diagnostic_lines.external_opening_tokens(outer.start)?;
-        let PreparedSourceOpening::Cast(owner) =
-            self.external_opening_owners.get(index).copied().flatten()?
+        let PreparedSourceOpening::Cast(owner) = self
+            .external_opening_owners
+            .for_span(&self.diagnostic_lines, outer)?
         else {
             return None;
         };
-        (owner.source.outer == outer).then_some(owner)
+        Some(*owner)
     }
 
     fn exterior_cast_owner_for_context(
@@ -1001,8 +1019,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         }
         let owner = self.source_exterior_cast_owner(parenthesized)?;
-        // Only a genuine source cast needs the adjusted formatting context.
-        let context = (*context).with_content_mode(mode);
+        self.retained_exterior_cast(owner, context)
+    }
+
+    #[cold]
+    fn retained_exterior_cast(
+        &self,
+        owner: ExteriorCastOwner,
+        context: &ExpressionContext<'ast>,
+    ) -> Option<ExteriorCastOwner> {
+        let context = (*context).with_content_mode(ContentMode::Formatted);
         matches!(
             self.source_parentheses_choice(owner.cast.pair, context),
             SourceParenthesesChoice::Retained {
@@ -1013,13 +1039,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         .then_some(owner)
     }
 
-    #[cold]
     pub(super) fn exterior_cast_head_gap(
         &self,
-        pair: ParenthesizedExpression,
+        data: ExprData,
         context: &ExpressionContext<'ast>,
         mode: ContentMode,
     ) -> Option<LineConstraint> {
+        let ExprData::ParenthesizedExpression(pair) = data else {
+            return None;
+        };
         self.exterior_cast_owner_for_context(pair, context, mode)
             .map(|owner| owner.opening)
     }
@@ -1094,8 +1122,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         expression: Expr,
         diagnostic_owner: DiagnosticParenthesesOwner,
     ) -> ExpressionContent {
-        if !self.external_opening_owners.is_empty()
-            && self.has_type_casts
+        if self.may_have_exterior_casts()
             && let data @ ExprData::ParenthesizedExpression(pair) = self.ast.expr_data(expression)
             && self.source_exterior_cast_owner(pair).is_some()
         {
@@ -3170,9 +3197,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let frame = self.prepare_diagnostic_head_frame(content, context)?;
             Some(self.prepare_diagnostic_head_placement(frame, &resolved.head))
         });
-        let exterior = if !self.external_opening_owners.is_empty()
-            && frame.is_none()
-            && self.has_type_casts
+        let exterior = if frame.is_none()
+            && self.may_have_exterior_casts()
             && let ExprData::ParenthesizedExpression(pair) = self.ast.expr_data(expression)
         {
             self.prepare_exterior_cast(pair, context)

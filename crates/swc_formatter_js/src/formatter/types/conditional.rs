@@ -708,7 +708,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     span,
                     writer,
                     |formatter, writer| {
-                        formatter.format_binary_type_rhs_head_body(
+                        formatter.format_binary_type_rhs_head(
                             node,
                             TypeContext::ConditionalExtends,
                             &after,

@@ -10,10 +10,8 @@ use super::{
 };
 use crate::formatter::classes::member_prefix::{ClassMemberPrefix, ClassMemberPrefixOwner};
 use crate::formatter::comments::{CommentBinding, CommentBoundary};
-use crate::formatter::expressions::objects::{
-    ComputedKeySource, PropertyKeyContext, PropertyKeyQuoting,
-};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
+use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::{
     Formatter,
     suppression::{ContentMode, DelimitedFollowing, SuppressionPosition},
@@ -426,7 +424,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let key_context = class.map_or(PropertyKeyContext::ObjectMethod, |owner| {
             owner.key_context(ast)
         });
-        let quoting = self.property_key_quoting_context(key, computed, key_context, quoting);
+        let quoting = self.property_key_quoting(key, computed, key_context, quoting);
         let class = match class {
             Some(owner) => self.source_class_member_prefix_at(owner, start)?,
             None => None,
@@ -684,19 +682,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             &member,
             head_end,
             key_start,
-            computed.is_some() && matches!(key_context, PropertyKeyContext::ClassMethod(_)),
+            computed.is_some() && matches!(key_context, PropertyKeyContext::ClassMethod { .. }),
             keyword.is_some() && star.is_none()
                 || !formatted_prefix && head_end == member.end() && member.has_modifiers(),
             writer,
         )?;
-        self.format_property_key_context_with_leading(
-            key,
-            computed.map(|span| ComputedKeySource { span, leading }),
-            key_mode,
-            key_context,
-            quoting,
-            writer,
-        )?;
+        if let Some(span) = computed {
+            self.format_computed_property_key(key, span, leading, key_mode, key_context, writer)?;
+        } else {
+            self.format_static_property_key(key, key_mode, key_context, quoting, writer)?;
+        }
         if let Some(question) = question {
             let key_end = computed.map_or(key_span.end, |span| span.end);
             self.format_source_token_gap(key_end, question.start, false, writer)?;

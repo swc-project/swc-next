@@ -1532,8 +1532,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 layout: super::TypeOperatorLayout::Source(source),
                 ..
             } => {
-                if let Some(after) = self.prepare_type_rhs_boundary(source, bound.node) {
-                    self.format_source_gap(source.prefix, writer)?;
+                let after = self.prepare_type_rhs_boundary(source, bound.node);
+                self.format_source_gap(source.prefix, writer)?;
+                if let Some(after) = after {
                     let comments =
                         self.prepare_bound_comments(&after, bound.node.node.span(self.ast));
                     return self.format_parameter_bound_after_operator(
@@ -1546,7 +1547,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     );
                 }
                 let output =
-                    self.format_source_type_operator_rhs_body(source, bound.node, context, writer)?;
+                    self.format_source_type_rhs(source.after, bound.node, context, writer)?;
                 if let BoundContinuation::SyntaxWithTail(tail) = continuation {
                     self.format_expression_tail(output.pending, writer)?;
                     self.format_type_boundary_tail(tail, writer)?;
@@ -1568,7 +1569,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let opening =
                     self.format_parameter_bound_separator(None, CommentGap::Source(gap), writer)?;
                 let output = writer.indent_if_break(opening.group, |writer| {
-                    self.format_suppressed_type_content_body(
+                    self.format_suppressed_type_content(
                         bound.node,
                         &head,
                         context,

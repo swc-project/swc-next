@@ -1,5 +1,7 @@
 //! Variable declarations and their real keyword, binding and initializer owners.
 
+mod typed;
+
 use std::ops::ControlFlow;
 
 use swc_next_ecma_ast::{
@@ -36,20 +38,20 @@ pub(super) struct VariableDeclarationOutput<'ast> {
     pub(super) operator_tail: Option<&'ast DeferredOperatorTail<'ast>>,
 }
 
-pub(super) struct VariableDeclaratorOutput<'ast> {
+struct VariableDeclaratorOutput<'ast> {
     tail: Option<ExpressionTail<'ast>>,
     source_tail: Option<StatementSourceTail>,
     operator_tail: Option<&'ast DeferredOperatorTail<'ast>>,
 }
 
-pub(super) struct PreparedVariableDeclarator<'item> {
-    pub(super) node: VariableDeclarator,
+struct PreparedVariableDeclarator<'item> {
+    node: VariableDeclarator,
     kind: VariableKind,
-    pub(super) item: &'item PreparedItem,
+    item: &'item PreparedItem,
 }
 
 impl<'ast> VariableDeclaratorOutput<'ast> {
-    pub(super) fn formatted(tail: Option<ExpressionTail<'ast>>) -> Self {
+    fn formatted(tail: Option<ExpressionTail<'ast>>) -> Self {
         Self {
             tail,
             source_tail: None,
@@ -57,7 +59,7 @@ impl<'ast> VariableDeclaratorOutput<'ast> {
         }
     }
 
-    pub(super) fn initializer(output: ExpressionOutput<'ast>) -> Self {
+    fn initializer(output: ExpressionOutput<'ast>) -> Self {
         Self {
             tail: output.pending,
             source_tail: StatementSourceTail::expression(&output.right_edge),
@@ -67,7 +69,7 @@ impl<'ast> VariableDeclaratorOutput<'ast> {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
-    pub(super) fn variable_initializer_context(
+    fn variable_initializer_context(
         &self,
         expression: Expr,
         context: VariableContext,
