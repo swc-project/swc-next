@@ -1,26 +1,55 @@
 //! Actual runtime parameter boundaries and receiver/formal/rest ownership.
 
 use swc_next_ecma_ast::{
-    Ast, BindingPattern, Comment, Decorator, ExprData, FormalParameter, FormalParameterItemData,
-    FormalParameterPatternData, FormalParameterRest, FormalParameters, FunctionBody, GetSpan,
-    MethodDefinition, Span, SubRange, TsParameterProperty, TsThisParameter,
+    Ast, Decorator, FormalParameter, FormalParameterItemData, FormalParameterPatternData,
+    FormalParameterRest, FormalParameters, FunctionBody, GetSpan, MethodDefinition, Span, SubRange,
+    TsParameterProperty, TsThisParameter,
 };
 
 use super::Formatter;
-use super::bindings::BindingGroup;
-use super::comments::{CommentRunLayout, ExpressionTail};
-use super::decorators::{DecoratorLayout, DecoratorPrefix};
+use super::comments::CommentRunLayout;
+use super::decorators::DecoratorPrefix;
 use super::line_layout::{FlatSeparator, LineConstraint};
 use super::lists::{DelimitedClose, FollowingItem, ListLayout, Separator, TrailingCommaPolicy};
 use super::suppression::{ContentMode, DelimitedSuppression, SuppressionPosition};
-use super::types::TypeGap;
-use super::types::callable::{
-    CallableParameter, PreparedParameterItem, SignatureParameterHug, SignatureParameterLayout,
-};
-use crate::{
-    ArrowParentheses, FormatError, TrailingCommas,
-    document::{Fragment, Writer},
-};
+mod items;
+pub(super) mod list;
+
+use self::items::PreparedParameterItem;
+use crate::{ArrowParentheses, FormatError, TrailingCommas, document::Writer};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CallableParameter {
+    This(TsThisParameter),
+    Formal(FormalParameter),
+    Rest(FormalParameterRest),
+}
+
+impl CallableParameter {
+    pub(super) fn span(self, ast: &Ast<'_>) -> Span {
+        match self {
+            Self::This(node) => node.span(ast),
+            Self::Formal(node) => node.span(ast),
+            Self::Rest(node) => node.span(ast),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum SignatureParameterLayout {
+    Shared,
+    Independent,
+    Forced,
+    /// An exterior lint suffix covers the end of a multiline signature.
+    CoveredLine(u32),
+}
+
+#[derive(Clone, Copy)]
+enum SignatureParameterHug {
+    Pattern,
+    Object,
+    Type,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ArrowParameterParentheses {
@@ -79,19 +108,6 @@ impl RuntimeParameter {
     }
 }
 
-/// The argument owns comments after the ellipsis, separately from its annotation.
-pub(super) struct RestParameterHead<'ast> {
-    argument: BindingPattern,
-    comments: &'ast [Comment],
-    mode: ContentMode,
-}
-
-impl RestParameterHead<'_> {
-    pub(super) fn argument_end(&self, ast: &Ast<'_>) -> u32 {
-        self.argument.span(ast).end
-    }
-}
-
 #[derive(Clone, Copy)]
 struct RuntimeParameterHead {
     node: RuntimeParameter,
@@ -131,46 +147,6 @@ impl RuntimeParameterEntry {
             decorators,
         }
     }
-}
-
-#[derive(Clone, Copy)]
-enum ParameterModifierKind {
-    Accessibility(&'static str),
-    Override,
-    Readonly,
-}
-
-impl ParameterModifierKind {
-    fn keyword(self) -> &'static str {
-        match self {
-            Self::Accessibility(keyword) => keyword,
-            Self::Override => "override",
-            Self::Readonly => "readonly",
-        }
-    }
-
-    fn canonical_index(self) -> usize {
-        match self {
-            Self::Accessibility(_) => 0,
-            Self::Override => 1,
-            Self::Readonly => 2,
-        }
-    }
-}
-
-struct ParameterModifier<'ast> {
-    kind: ParameterModifierKind,
-    after: super::comments::CommentBoundary<'ast>,
-}
-
-enum ParameterModifierGap<'ast> {
-    Space,
-    Layout(Fragment<'ast>),
-}
-
-struct ParameterPropertyPrefix<'ast> {
-    leading: super::comments::CommentBoundary<'ast>,
-    modifiers: [Option<ParameterModifier<'ast>>; 3],
 }
 
 struct PrivateParameterBoundary {
@@ -872,419 +848,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             SignatureParameterLayout::Forced => writer.group(true, write),
         }
-    }
-
-    #[cold]
-    fn format_covered_parameter(
-        &mut self,
-        entry: RuntimeParameterEntry,
-        line_start: u32,
-        mode: ContentMode,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        let span = entry.span;
-        if mode == ContentMode::Formatted
-            && let Some(gap) = self.covered_parameter_opening(entry, line_start)
-        {
-            self.format_remaining_verbatim(Span::new(span.start, gap.start), writer)?;
-            return writer.indent(|writer| {
-                writer.hard_line();
-                self.format_remaining_verbatim(Span::new(gap.end, span.end), writer)
-            });
-        }
-        self.format_remaining_verbatim(span, writer)
-    }
-
-    fn covered_parameter_opening(
-        &self,
-        entry: RuntimeParameterEntry,
-        line_start: u32,
-    ) -> Option<Span> {
-        let ast = self.ast;
-        let RuntimeParameter::Callable(CallableParameter::Formal(parameter)) = entry.node else {
-            return None;
-        };
-        let ExprData::ObjectExpression(object) = ast.expr_data(parameter.initializer(ast)?) else {
-            return None;
-        };
-        if self.has_suppression_in(entry.span) {
-            return None;
-        }
-        self.covered_first_property_gap(object, line_start)
-    }
-
-    fn format_runtime_parameter(
-        &mut self,
-        entry: RuntimeParameterEntry,
-        mode: ContentMode,
-        signature_hug: Option<SignatureParameterHug>,
-        prepared: Option<PreparedParameterItem<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        if mode == ContentMode::Verbatim {
-            self.format_remaining_verbatim(entry.span, writer)?;
-            return Ok(None);
-        }
-        if let Some(prepared) = prepared {
-            let prepared = match signature_hug {
-                Some(hug) => prepared.share_signature_group(hug),
-                None => prepared,
-            };
-            return writer.group(false, |writer| {
-                self.format_prepared_parameter_item(prepared, writer)
-            });
-        }
-        let displaced = entry.decorators.is_none() && self.source_starts_decorator(entry.span);
-        if entry.decorators.is_none() && !displaced {
-            return match entry.node {
-                RuntimeParameter::Callable(CallableParameter::Formal(node)) => {
-                    self.format_formal_parameter(node, mode, signature_hug, writer)
-                }
-                RuntimeParameter::Callable(CallableParameter::Rest(node)) => {
-                    self.format_rest_parameter(node, mode, writer)
-                }
-                RuntimeParameter::Property(node) => {
-                    self.format_constructor_parameter_property(node, mode, writer)
-                }
-                RuntimeParameter::Callable(CallableParameter::This(node)) => {
-                    let prepared = self.prepare_runtime_this_parameter(node, mode)?;
-                    let prepared = if let Some(hug) = signature_hug {
-                        prepared.share_signature_group(hug)
-                    } else {
-                        prepared
-                    };
-                    self.format_prepared_parameter_item(prepared, writer)
-                }
-            };
-        }
-        let ast = self.ast;
-        let native = entry.node.span(ast);
-        let (prepared, limit) = match entry.node {
-            RuntimeParameter::Callable(CallableParameter::Formal(node)) => (
-                self.prepare_typed_formal_parameter(
-                    node,
-                    mode,
-                    node.type_annotation(ast),
-                    node.optional(ast),
-                )?,
-                node.pattern(ast).span(ast).start,
-            ),
-            RuntimeParameter::Callable(CallableParameter::Rest(node)) => {
-                (self.prepare_decorated_rest_parameter(node)?, native.start)
-            }
-            RuntimeParameter::Property(node) => (
-                self.prepare_constructor_parameter_item(node)?,
-                node.parameter(ast).span(ast).start,
-            ),
-            RuntimeParameter::Callable(CallableParameter::This(_)) => {
-                return Err(FormatError::unsupported(
-                    "receiver decorator boundary",
-                    None,
-                    native,
-                ));
-            }
-        };
-        let prepared = if let Some(hug) = signature_hug {
-            prepared.share_signature_group(hug)
-        } else {
-            prepared
-        };
-        // Whole-item Source wins before optional decorator/core geometry.
-        if prepared.is_source() {
-            self.format_verbatim(entry.span, writer)?;
-            return Ok(None);
-        }
-        let plain_property = matches!(entry.node, RuntimeParameter::Property(node)
-            if node.accessibility(ast) == swc_next_ecma_ast::Accessibility::None && !node.r#override(ast) && !node.readonly(ast));
-        let core_start = if plain_property {
-            limit
-        } else if let Some(prefix) = entry.decorators {
-            self.decorator_core_start(prefix, native, limit)?
-        } else {
-            match entry.node {
-                RuntimeParameter::Property(_) => self.removed_member_core_start(native, limit),
-                _ => limit,
-            }
-        };
-        let removed = if displaced {
-            self.removed_decorator_head(native, core_start)?
-        } else {
-            None
-        };
-        let fixed_decorator_group = entry.decorators.is_some_and(|prefix| {
-            self.diagnostic_range_is_sensitive(entry.span)
-                || self.lint_line_intersects(entry.span)
-                || self.has_suppression
-                    && (prefix.physical.start > core_start
-                        || self.has_suppression_in(Span::new(prefix.physical.start, core_start)))
-        });
-        writer.group(false, |writer| {
-            if let Some(head) = removed {
-                self.format_removed_decorator_head(head, writer)?;
-            }
-            if let Some(prefix) = entry.decorators {
-                let layout = match (
-                    matches!(entry.node, RuntimeParameter::Property(_)),
-                    fixed_decorator_group,
-                ) {
-                    (true, true) => DecoratorLayout::ParameterProperty,
-                    (true, false) => DecoratorLayout::ParameterPropertyShared,
-                    (false, true) => DecoratorLayout::Parameter,
-                    (false, false) => DecoratorLayout::ParameterShared,
-                };
-                self.format_decorators(prefix, layout, core_start, writer)?;
-            }
-            match entry.node {
-                RuntimeParameter::Property(property) => {
-                    self.format_parameter_property_core(property, core_start, prepared, writer)
-                }
-                RuntimeParameter::Callable(_) => {
-                    self.format_prepared_parameter_item(prepared, writer)
-                }
-            }
-        })
-    }
-
-    fn format_constructor_parameter_property(
-        &mut self,
-        property: TsParameterProperty,
-        mode: ContentMode,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        if mode == ContentMode::Verbatim {
-            self.format_verbatim(property.span(self.ast), writer)?;
-            return Ok(None);
-        }
-        let prepared = self.prepare_constructor_parameter_item(property)?;
-        if prepared.is_source() {
-            return self.format_prepared_parameter_item(prepared, writer);
-        }
-        let start = property.span(self.ast).start;
-        writer.group(false, |writer| {
-            self.format_parameter_property_core(property, start, prepared, writer)
-        })
-    }
-
-    fn format_parameter_property_core(
-        &mut self,
-        property: TsParameterProperty,
-        start: u32,
-        prepared: PreparedParameterItem<'ast>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        let modifiers = Span::new(start, property.parameter(self.ast).span(self.ast).start);
-        let comments = self.comments.in_range(modifiers);
-        if self.content_mode(comments) == ContentMode::Verbatim {
-            self.format_verbatim(Span::new(start, property.span(self.ast).end), writer)?;
-            return Ok(None);
-        }
-        let prefix = self.prepare_parameter_property_prefix(property, modifiers, comments)?;
-        self.format_parameter_property_prefix(prefix, writer)?;
-        self.format_prepared_parameter_item(prepared, writer)
-    }
-
-    fn format_parameter_property_prefix(
-        &mut self,
-        prefix: ParameterPropertyPrefix<'ast>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        self.format_type_gap(
-            TypeGap::Formatted(prefix.leading),
-            FlatSeparator::Empty,
-            writer,
-        )?;
-        let mut modifiers = std::array::from_fn::<_, 3, _>(|_| None);
-        // Claim each source boundary once before replaying the AST's modifier order.
-        for modifier in prefix.modifiers.into_iter().flatten() {
-            let after = if modifier.after.is_empty() && !modifier.after.gap().requires_line() {
-                ParameterModifierGap::Space
-            } else {
-                let (fragment, ()) = writer.record_with_value(|writer| {
-                    self.format_type_gap(
-                        TypeGap::Formatted(modifier.after),
-                        FlatSeparator::Space,
-                        writer,
-                    )
-                })?;
-                ParameterModifierGap::Layout(fragment)
-            };
-            modifiers[modifier.kind.canonical_index()] = Some((modifier.kind, after));
-        }
-        for (kind, after) in modifiers.into_iter().flatten() {
-            writer.text(kind.keyword());
-            match after {
-                ParameterModifierGap::Space => writer.space(),
-                ParameterModifierGap::Layout(fragment) => writer.write_fragment(fragment),
-            }
-        }
-        Ok(())
-    }
-
-    fn prepare_parameter_property_prefix(
-        &self,
-        property: TsParameterProperty,
-        span: Span,
-        mut comments: &'ast [Comment],
-    ) -> Result<ParameterPropertyPrefix<'ast>, FormatError> {
-        let ast = self.ast;
-        let accessibility = match property.accessibility(ast) {
-            swc_next_ecma_ast::Accessibility::None => None,
-            swc_next_ecma_ast::Accessibility::Public => Some("public"),
-            swc_next_ecma_ast::Accessibility::Protected => Some("protected"),
-            swc_next_ecma_ast::Accessibility::Private => Some("private"),
-        };
-        let kinds = [
-            accessibility.map(ParameterModifierKind::Accessibility),
-            property
-                .r#override(ast)
-                .then_some(ParameterModifierKind::Override),
-            property
-                .readonly(ast)
-                .then_some(ParameterModifierKind::Readonly),
-        ];
-        let mut tokens = [None; 3];
-        for (slot, kind) in tokens.iter_mut().zip(kinds) {
-            let Some(kind) = kind else {
-                continue;
-            };
-            let keyword = kind.keyword();
-            let position = self.find_token(span, comments, keyword).ok_or_else(|| {
-                self.unsupported("constructor parameter modifier boundary", property)
-            })?;
-            *slot = Some((position, kind));
-        }
-        tokens.sort_unstable_by_key(|token| token.map(|(position, _)| position));
-        let mut tokens = tokens.into_iter().flatten().peekable();
-        let leading_end = tokens.peek().map_or(span.end, |(position, _)| *position);
-        let split = comments.partition_point(|comment| comment.span.end <= leading_end);
-        let (leading, following) = comments.split_at(split);
-        let leading = self.prepare_comment_boundary(leading, span.start, leading_end);
-        comments = following;
-        let mut modifiers = std::array::from_fn(|_| None);
-        for modifier in &mut modifiers {
-            let Some((position, kind)) = tokens.next() else {
-                break;
-            };
-            let end = position + kind.keyword().len() as u32;
-            let next = tokens.peek().map_or(span.end, |(position, _)| *position);
-            let split = comments.partition_point(|comment| comment.span.end <= next);
-            let (after, following) = comments.split_at(split);
-            *modifier = Some(ParameterModifier {
-                kind,
-                after: self.prepare_comment_boundary(after, end, next),
-            });
-            comments = following;
-        }
-        Ok(ParameterPropertyPrefix { leading, modifiers })
-    }
-
-    fn format_formal_parameter(
-        &mut self,
-        parameter: FormalParameter,
-        mode: ContentMode,
-        signature_hug: Option<SignatureParameterHug>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        if mode == ContentMode::Verbatim {
-            self.format_verbatim(parameter.span(self.ast), writer)?;
-            return Ok(None);
-        }
-        if self.ast.is_ts() {
-            let annotation = parameter.type_annotation(self.ast);
-            let optional = parameter.optional(self.ast);
-            if annotation.is_some() || optional {
-                let prepared =
-                    self.prepare_typed_formal_parameter(parameter, mode, annotation, optional)?;
-                if let Some(hug) = signature_hug
-                    && !prepared.is_source()
-                {
-                    return self.format_prepared_parameter_item(
-                        prepared.share_signature_group(hug),
-                        writer,
-                    );
-                }
-                return self.format_prepared_parameter_item(prepared, writer);
-            }
-        }
-        let pattern = parameter.pattern(self.ast);
-        if matches!(signature_hug, Some(SignatureParameterHug::Object))
-            && let FormalParameterPatternData::ObjectPattern(object) =
-                self.ast.formal_parameter_pattern_data(pattern)
-        {
-            return self
-                .format_object_binding_contents(object, writer)
-                .map(|()| None);
-        }
-        let pattern = BindingPattern::from(pattern);
-        let default = parameter
-            .initializer(self.ast)
-            .map(|initializer| {
-                self.prepare_binding_default(pattern, initializer, parameter.span(self.ast))
-            })
-            .transpose()?;
-        let default = match default {
-            Some(default) if default.is_verbatim() => {
-                return self.format_binding_default(default, writer);
-            }
-            default => default,
-        };
-        writer.group(false, |writer| match default {
-            Some(default) => self.format_binding_default(default, writer),
-            None => self.format_binding_pattern(pattern, BindingGroup::Auto, mode, writer),
-        })
-    }
-
-    fn format_rest_parameter(
-        &mut self,
-        rest: FormalParameterRest,
-        mode: ContentMode,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        if mode == ContentMode::Verbatim {
-            self.format_verbatim(rest.span(self.ast), writer)?;
-            return Ok(None);
-        }
-        if self.ast.is_ts()
-            && let Some(annotation) = rest.type_annotation(self.ast)
-        {
-            let prepared = self.prepare_typed_rest_parameter(rest, mode, annotation)?;
-            return self.format_prepared_parameter_item(prepared, writer);
-        }
-        let head = self.prepare_rest_parameter_head(rest);
-        self.format_rest_parameter_head(head, writer)
-    }
-
-    pub(super) fn prepare_rest_parameter_head(
-        &self,
-        rest: FormalParameterRest,
-    ) -> RestParameterHead<'ast> {
-        let argument = BindingPattern::from(rest.argument(self.ast));
-        let comments = self.source_comments_in_range(Span::new(
-            rest.span(self.ast).start + 3,
-            argument.span(self.ast).start,
-        ));
-        RestParameterHead {
-            argument,
-            comments,
-            mode: self.content_mode(comments),
-        }
-    }
-
-    pub(super) fn format_rest_parameter_head(
-        &mut self,
-        head: RestParameterHead<'ast>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        writer.text("...");
-        if !head.comments.is_empty() {
-            let comments = self.comments.claim_pending(head.comments)?;
-            self.format_comment_run(
-                comments,
-                CommentRunLayout::FlatLeading(head.argument.span(self.ast).start),
-                writer,
-            )?;
-        }
-        self.format_binding_pattern(head.argument, BindingGroup::Auto, head.mode, writer)
     }
 }
 

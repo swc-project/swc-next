@@ -496,6 +496,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_annotation_content_with_layout(content, TypeLayout::Root, true, writer)
     }
 
+    pub(super) fn format_parameter_annotation(
+        &mut self,
+        content: PreparedAnnotation<'ast>,
+        optional: bool,
+        in_parameter_group: bool,
+        writer: &mut Writer<'ast>,
+    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+        if optional && matches!(&content.prefix, TypeBoundaryLayout::Formatted { .. }) {
+            writer.text("?");
+        }
+        let layout =
+            if in_parameter_group && matches!(&content.content, AnnotationContent::Formatted(_)) {
+                TypeLayout::SignatureParameter
+            } else {
+                TypeLayout::Root
+            };
+        self.format_annotation_content_with_layout(content, layout, true, writer)
+    }
+
     fn prepare_annotation_content(
         &self,
         preceding_end: u32,
@@ -5960,7 +5979,7 @@ fn arrow_return_pair_needs_source_syntax(mut node: TsType, ast: &Ast<'_>) -> boo
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::formatter::with_first_expression;
 
@@ -6081,7 +6100,7 @@ mod tests {
         assert_output_after_claims("type Label = /* prettier-ignore */ N . Label;", "N . Label");
     }
 
-    pub(super) fn with_asserted_type<T>(
+    pub(in crate::formatter) fn with_asserted_type<T>(
         source: &str,
         check: impl FnOnce(&mut Formatter<'_, '_>, TsType) -> T,
     ) -> T {
@@ -6130,7 +6149,7 @@ mod tests {
         });
     }
 
-    pub(super) fn check_each_claim<T: PartialEq + std::fmt::Debug>(
+    pub(in crate::formatter) fn check_each_claim<T: PartialEq + std::fmt::Debug>(
         formatter: &mut Formatter<'_, '_>,
         decision: impl Fn(&Formatter<'_, '_>) -> T,
     ) -> T {

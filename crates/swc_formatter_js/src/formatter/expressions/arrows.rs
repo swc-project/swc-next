@@ -19,12 +19,14 @@ use crate::formatter::functions::{
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::TrailingCommaPolicy;
-use crate::formatter::parameters::{ArrowParameterParentheses, ParameterFrame, SourceParameters};
+use crate::formatter::parameters::{
+    ArrowParameterParentheses, ParameterFrame, SignatureParameterLayout, SourceParameters,
+};
 use crate::formatter::statements::{FunctionBodyLayout, IncomingStatement, StatementBodyLeading};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::types::TypeGap;
 use crate::formatter::types::callable::{
-    SignatureParameterLayout, SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget,
+    SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget,
 };
 use crate::formatter::types::generics::TypeParameterContext;
 use crate::{

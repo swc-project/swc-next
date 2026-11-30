@@ -9,8 +9,8 @@ use swc_next_ecma_ast::{
 };
 
 use super::callable::{
-    AnnotationContent, CallableParameters, SignatureGenerics, SignatureIncoming,
-    SignatureResultLayout, SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget,
+    AnnotationContent, SignatureGenerics, SignatureIncoming, SignatureResultLayout,
+    SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget,
 };
 use super::{Formatter, PreparedType, TypeContext, TypeGap, TypeLayout, TypeOutput};
 use crate::formatter::comments::{
@@ -23,6 +23,7 @@ use crate::formatter::lists::{FollowingItem, ListLayout, Separator, TrailingComm
 use crate::formatter::member_separator::{
     MemberBody, MemberSeparator, ts_member_modifier, ts_member_modifier_needs_separator,
 };
+use crate::formatter::parameters::list::CallableParameters;
 use crate::formatter::suppression::{
     ContentMode, DelimitedFollowing, DelimitedSuppression, SuppressionPosition,
 };
@@ -1385,7 +1386,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     generic_mode = ContentMode::Verbatim;
                 } else {
                     match self.signature_incoming(&parameters, parts.result, &mut incoming)? {
-                        SignatureIncoming::Parameter(first) => parameters.source_head = Some(first),
+                        SignatureIncoming::Parameter(first) => parameters.suppress_head(first),
                         SignatureIncoming::Return(annotation) => source_return = Some(annotation),
                         SignatureIncoming::Empty => {
                             if let Some(key) = &mut key {
@@ -1449,7 +1450,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 &mut incoming,
                             )? {
                                 SignatureIncoming::Parameter(first) => {
-                                    parameters.source_head = Some(first)
+                                    parameters.suppress_head(first)
                                 }
                                 SignatureIncoming::Return(annotation) => {
                                     source_return = Some(annotation)
@@ -2105,6 +2106,7 @@ mod tests {
     fn check_member(
         source: &str,
         mode: ContentMode,
+        expected_output: Option<&str>,
         check: impl Fn(&Formatter<'_, '_>, &MemberContent<'_>),
     ) {
         with_asserted_type(source, |formatter, node| {
@@ -2125,25 +2127,42 @@ mod tests {
                 f.comments.claim(&comments[..claimed]).unwrap();
                 let after = f.prepare_type_member(member, None, body_end, mode).unwrap();
                 check(&f, &after.content);
-                let mut writer = Writer::new(f.allocator);
-                let tail = f
-                    .format_type_member(prepared, PropertyKeyQuoting::AsNeeded, 0, &mut writer)
-                    .unwrap();
-                f.format_expression_tail(tail, &mut writer).unwrap();
-                assert!(f.comments.first().is_none());
-                let printed = writer.finish().print(f.options.into());
-                for (index, comment) in comments.iter().enumerate() {
-                    assert_eq!(
-                        printed.matches(f.source(comment.span)).count(),
-                        usize::from(index >= claimed)
-                    );
+                let printed = print_member(&mut f, prepared, claimed);
+                if let Some(expected) = expected_output {
+                    assert!(printed.contains(expected), "{printed}");
+
+                    let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                    f.comments.claim(&comments[..claimed]).unwrap();
+                    let printed = print_member(&mut f, after, claimed);
+                    assert!(printed.contains(expected), "{printed}");
                 }
             }
         });
     }
 
+    fn print_member<'ast>(
+        formatter: &mut Formatter<'ast, '_>,
+        member: PreparedMember<'ast>,
+        claimed: usize,
+    ) -> String {
+        let mut writer = Writer::new(formatter.allocator);
+        let tail = formatter
+            .format_type_member(member, PropertyKeyQuoting::AsNeeded, 0, &mut writer)
+            .unwrap();
+        formatter.format_expression_tail(tail, &mut writer).unwrap();
+        assert!(formatter.comments.first().is_none());
+        let output = writer.finish().print(formatter.options.into());
+        for (index, comment) in formatter.ast.comments().iter().enumerate() {
+            assert_eq!(
+                output.matches(formatter.source(comment.span)).count(),
+                usize::from(index >= claimed),
+            );
+        }
+        output
+    }
+
     fn check_property(source: &str, source_key: bool, value: Option<&str>) {
-        check_member(source, ContentMode::Formatted, |f, content| {
+        check_member(source, ContentMode::Formatted, None, |f, content| {
             let MemberContent::Property(property) = content else {
                 panic!("expected property")
             };
@@ -2187,77 +2206,87 @@ mod tests {
         check_member(
             "value as { name /* inside */ ?: N . T };",
             ContentMode::Verbatim,
+            None,
             |_, content| assert!(matches!(content, MemberContent::Source(_))),
         );
     }
 
-    fn check_signature(source: &str, target: Option<&str>) {
-        check_member(source, ContentMode::Formatted, |f, content| {
-            let ast = f.ast;
-            let mut selected = Vec::new();
-            match content {
-                MemberContent::Source(span) => selected.push(f.source(*span)),
-                MemberContent::Signature(signature) => {
-                    if let Some(key) = &signature.key
-                        && key.mode == ContentMode::Verbatim
-                    {
-                        selected.push(f.source(key.computed.unwrap_or_else(|| key.node.span(ast))));
-                    }
-                    if let Some((generic, ContentMode::Verbatim, _)) = &signature.generics {
-                        selected.push(f.source(generic.span(ast)));
-                    }
-                    if let Some(parameter) = signature.parameters.source_head {
-                        selected.push(f.source(parameter.span(ast)));
-                    }
-                    if let Some(result) = &signature.result {
-                        match result.content {
-                            AnnotationContent::Wrapper(node) => {
-                                selected.push(f.source(node.span(ast)))
-                            }
-                            AnnotationContent::Type(node) => {
-                                if let Some(owner) = node.source_owner {
-                                    selected.push(f.source(owner.span(ast)));
+    fn check_signature(source: &str, target: Option<&str>, parameter_output: Option<&str>) {
+        check_member(
+            source,
+            ContentMode::Formatted,
+            parameter_output,
+            |f, content| {
+                let ast = f.ast;
+                let mut selected = Vec::new();
+                match content {
+                    MemberContent::Source(span) => selected.push(f.source(*span)),
+                    MemberContent::Signature(signature) => {
+                        if let Some(key) = &signature.key
+                            && key.mode == ContentMode::Verbatim
+                        {
+                            selected
+                                .push(f.source(key.computed.unwrap_or_else(|| key.node.span(ast))));
+                        }
+                        if let Some((generic, ContentMode::Verbatim, _)) = &signature.generics {
+                            selected.push(f.source(generic.span(ast)));
+                        }
+                        if let Some(result) = &signature.result {
+                            match result.content {
+                                AnnotationContent::Wrapper(node) => {
+                                    selected.push(f.source(node.span(ast)))
+                                }
+                                AnnotationContent::Type(node) => {
+                                    if let Some(owner) = node.source_owner {
+                                        selected.push(f.source(owner.span(ast)));
+                                    }
                                 }
                             }
                         }
                     }
+                    _ => panic!("expected a signature"),
                 }
-                _ => panic!("expected a signature"),
-            }
-            assert_eq!(selected, target.as_slice());
-        });
+                assert_eq!(selected, target.as_slice());
+            },
+        );
     }
 
     #[test]
     fn member_signatures() {
         check_signature(
-            "value as { run? /* prettier-ignore */ (v /* nested */: T): R };",
-            Some("v /* nested */: T"),
+            "value as { run? /* prettier-ignore */ (v /* nested */:  T): R };",
+            None,
+            Some(":  T"),
         );
 
         check_signature(
-            "value as { [run] /* prettier-ignore */\n?(v: T): R };",
+            "value as { [run] /* prettier-ignore */\n?(v:  T): R };",
             Some("[run]"),
+            Some(": T"),
         );
 
         check_signature(
-            "value as { new /* prettier-ignore */ <X>(v: T): R };",
+            "value as { new /* prettier-ignore */ <X>(v:  T): R };",
             Some("<X>"),
+            Some(": T"),
         );
 
         check_signature(
             "value as { <X>\n/* prettier-ignore */\n(): R };",
             Some(": R"),
+            None,
         );
 
         check_signature(
             "value as { new /* prettier-ignore */ () };",
             Some("new /* prettier-ignore */ ()"),
+            None,
         );
 
         check_signature(
-            "value as { run /* fake ? */ ? /* note */ (v: T): R };",
+            "value as { run /* fake ? */ ? /* note */ (v:  T): R };",
             None,
+            Some(": T"),
         );
     }
 
@@ -2266,6 +2295,7 @@ mod tests {
         check_member(
             "value as { readonly /* [ */ [key: string]: number };",
             ContentMode::Formatted,
+            None,
             |formatter, member| {
                 let MemberContent::Index(index) = member else {
                     panic!("expected an index signature");

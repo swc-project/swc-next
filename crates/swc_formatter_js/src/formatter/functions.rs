@@ -5,16 +5,16 @@ use super::Formatter;
 use super::comments::{CommentBinding, CommentRunLayout};
 use super::line_layout::{FlatSeparator, LineConstraint};
 use super::lint_lines::{CommentDirective, LintLineDirective};
-use super::parameters::{CallbackParameterShape, FunctionParameters, ParameterFrame};
+use super::parameters::{
+    CallbackParameterShape, FunctionParameters, ParameterFrame, SignatureParameterLayout,
+};
 use super::source::is_source_horizontal_whitespace;
 use super::statements::{
     BracedBodyLayout, FunctionBodyLayout, IncomingStatement, StatementBodyLeading,
 };
 use super::suppression::{ContentMode, SuppressionPosition};
 use super::types::TypeGap;
-use super::types::callable::{
-    SignatureParameterLayout, SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget,
-};
+use super::types::callable::{SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget};
 use super::types::generics::{TypeListKind, TypeListPrefix, TypeParameterContext};
 use crate::{FormatError, document::Writer};
 pub(super) use methods::{MethodOwner, SourceMethodHeader, SourceMethodPrefix};
