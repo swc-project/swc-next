@@ -89,7 +89,7 @@ export type WalkHooks<State = unknown, Node extends AstNode = AstNode> = {
   enter?: WalkHandler<Node, State>;
   leave?: WalkHandler<Node, State>;
 } & {
-  [Alias in keyof typeof aliases]?: WalkHook<
+  -readonly [Alias in keyof typeof aliases]?: WalkHook<
     NodeOfType<Node, (typeof aliases)[Alias][number]>,
     State
   >;
