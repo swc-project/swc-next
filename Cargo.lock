@@ -3932,7 +3932,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_ecma_transformer_v1"
-version = "0.0.0"
+version = "0.8.1"
 dependencies = [
  "base64 0.22.1",
  "browserslist-rs",
