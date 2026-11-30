@@ -1,9 +1,9 @@
 transform_v2 * babel
 ========================
-Positive Passed: 639/4379 (14.59%)
+Positive Passed: 639/4392 (14.55%)
 Negative Passed: 0/0 (0.00%)
-Panicked: 0/4379 (0.00%)
-Skipped: 3651/4379 (83.38%)
+Panicked: 0/4392 (0.00%)
+Skipped: 3664/4392 (83.42%)
 Failed: tasks/testsuite/fixtures/babel/packages/babel-core/test/fixtures/transformation/source-maps/input-source-map-external/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-core/test/fixtures/transformation/source-maps/input-source-map-same-location/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-core/test/fixtures/transformation/source-maps/input-source-map/input.js - transformed output differs from expected output
