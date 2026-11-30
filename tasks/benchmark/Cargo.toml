@@ -2,7 +2,7 @@
 edition = "2024"
 name    = "benchmark"
 publish = false
-version = "0.1.0"
+version = "0.8.1"
 
 [features]
 tracy = []

@@ -139,7 +139,7 @@ dependencies = [
 
 [[package]]
 name = "ast_tools"
-version = "0.1.0"
+version = "0.8.1"
 dependencies = [
  "convert_case",
  "indexmap",
@@ -181,7 +181,7 @@ dependencies = [
 
 [[package]]
 name = "benchmark"
-version = "0.1.0"
+version = "0.8.1"
 dependencies = [
  "codspeed-criterion-compat",
  "gungraun",
@@ -254,7 +254,7 @@ dependencies = [
 
 [[package]]
 name = "bridge_cli"
-version = "0.1.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "cargo_metadata",
@@ -2326,7 +2326,7 @@ checksum = "3b3cff922bd51709b605d9ead9aa71031d81447142d828eb4a6eba76fe619f9b"
 
 [[package]]
 name = "playground"
-version = "0.0.0"
+version = "0.8.1"
 dependencies = [
  "swc_next",
  "swc_next_bridge",
@@ -3932,7 +3932,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_ecma_transformer_v1"
-version = "0.7.0"
+version = "0.8.1"
 dependencies = [
  "base64 0.22.1",
  "browserslist-rs",
@@ -4015,7 +4015,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_formatter_markdown"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "memchr",
  "swc_next_formatter_core",
@@ -4067,7 +4067,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_markdown_parser"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "html-escape",
  "memchr",
@@ -4218,7 +4218,7 @@ dependencies = [
 
 [[package]]
 name = "testsuite"
-version = "0.1.0"
+version = "0.8.1"
 dependencies = [
  "base64 0.23.1",
  "clap",
