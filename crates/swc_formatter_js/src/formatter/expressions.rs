@@ -5,7 +5,6 @@ mod arrays;
 pub(super) mod arrows;
 pub(super) mod assignment;
 mod binary;
-mod callbacks;
 mod calls;
 pub(super) mod chains;
 pub(super) mod comparisons;

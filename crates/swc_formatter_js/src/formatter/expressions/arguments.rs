@@ -1,6 +1,8 @@
 //! Call argument selection, grouping, and recording for call chains.
 
-use super::callbacks::{SelectedArgument, TestCallback};
+mod callback;
+mod layout;
+
 use super::calls::CallCallee;
 use super::typescript::ExpressionTypeArguments;
 use super::{
@@ -21,12 +23,26 @@ use crate::{
     FormatError, TrailingCommas,
     document::{FlatFragment, Fragment, Writer},
 };
+use callback::TestCallback;
+use layout::SelectedArgument;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, CallExpression, Comment, CommentKind, Expr,
     ExprData, GetSpan, Span, SubRange,
 };
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    // A comment on the parentheses keeps the argument's source boundary observable.
+    fn unwrapped_argument_data(&self, argument: Argument) -> Option<ExprData> {
+        let ArgumentData::Expr(expression) = self.ast.argument_data(argument) else {
+            return None;
+        };
+        let content = self.expression_content(expression);
+        if content.has_parentheses_comments() {
+            return None;
+        }
+        Some(content.data)
+    }
+
     pub(super) fn prepare_call_argument_item(
         &mut self,
         item_span: Span,
@@ -120,33 +136,33 @@ struct CallArgumentSlot {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct CallArgumentPolicy {
-    pub(super) trailing_comma: bool,
-    pub(super) protect_runtime_items: bool,
+struct CallArgumentPolicy {
+    trailing_comma: bool,
+    protect_runtime_items: bool,
 }
 
-pub(super) struct SelectedArgumentSequence {
-    pub(super) protect_runtime_items: bool,
-    pub(super) arguments: SubRange<Argument>,
-    pub(super) content: Span,
+struct SelectedArgumentSequence {
+    protect_runtime_items: bool,
+    arguments: SubRange<Argument>,
+    content: Span,
 }
 
-pub(super) struct ArgumentHead {
-    pub(super) first_mode: ContentMode,
-    pub(super) source_opening: Option<SourceArgumentOpening>,
-    pub(super) ordinary_group: ArgumentGroup,
+struct ArgumentHead {
+    first_mode: ContentMode,
+    source_opening: Option<SourceArgumentOpening>,
+    ordinary_group: ArgumentGroup,
     /// Ordinary and selected layouts consume the same prepared list closer.
-    pub(super) closing: DelimitedClose,
-    pub(super) jsx_call: Option<CallExpression>,
-    pub(super) independent_callback: Option<ArrowFunctionExpression>,
-    pub(super) constructor: bool,
-    pub(super) binary_indent: OperandIndent,
+    closing: DelimitedClose,
+    jsx_call: Option<CallExpression>,
+    independent_callback: Option<ArrowFunctionExpression>,
+    constructor: bool,
+    binary_indent: OperandIndent,
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct SourceArgumentOpening {
-    pub(super) span: Span,
-    pub(super) following: LineConstraint,
+struct SourceArgumentOpening {
+    span: Span,
+    following: LineConstraint,
 }
 
 #[derive(Clone, Copy)]
@@ -400,7 +416,7 @@ pub(super) struct ChainArgumentFacts {
 }
 
 impl ChainArgumentFacts {
-    pub(super) fn observe_object_expansion(&mut self, expanded: bool, intrinsic_lines: bool) {
+    fn observe_object_expansion(&mut self, expanded: bool, intrinsic_lines: bool) {
         // Required body and comment breaks govern the argument on later passes too.
         self.source_expanded_object |= expanded && !intrinsic_lines;
     }
@@ -737,7 +753,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Some(list)
     }
 
-    pub(super) fn format_argument_with_chain_facts(
+    fn format_argument_with_chain_facts(
         &mut self,
         argument: Argument,
         mode: ContentMode,
@@ -997,7 +1013,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// Only the list boundaries belong to the call frame. Comments inside an
     /// argument (including a callback body) remain that expression's concern.
-    pub(super) fn argument_boundaries_are_clear(&self, list: &SourceArguments<'ast>) -> bool {
+    fn argument_boundaries_are_clear(&self, list: &SourceArguments<'ast>) -> bool {
         if list.source_opening.is_some()
             || list.callee_mode != ContentMode::Formatted
             || list
@@ -1461,7 +1477,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let tail = if let Some(callback) = frame.test_callback()
                         && callback.argument == argument && item.mode == ContentMode::Formatted
                     {
-                        self.format_test_callback(callback, jsx_call, &mut chain_facts, writer)?
+                        if let Some(facts) = chain_facts.as_deref_mut() {
+                            facts.has_function = true;
+                        }
+                        self.format_test_callback(callback, jsx_call, writer)?
                     } else if let Some((wrapper_expression, wrapper)) = frame.angular_wrapper()
                         && matches!(ast.argument_data(argument), ArgumentData::Expr(expression) if expression == wrapper_expression)
                     {
@@ -1521,7 +1540,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             has_outside_prefix,
         })
     }
-    pub(super) fn prepare_argument_slot(
+    fn prepare_argument_slot(
         &mut self,
         argument: Argument,
         following: Option<Argument>,
@@ -1638,7 +1657,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     /// Inline blocks after the comma may stay with the following argument.
     /// Effective trailing ignore targets are already excluded by the item's mode;
     /// mandatory line breaks are checked on the recorded fragments.
-    pub(super) fn first_callback_has_boundary_comments(&self, item: &PreparedItem) -> bool {
+    fn first_callback_has_boundary_comments(&self, item: &PreparedItem) -> bool {
         if self.source_has_comment_in_range(item.leading_gap()) {
             return true;
         }
