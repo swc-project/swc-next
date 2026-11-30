@@ -6,7 +6,11 @@ require otherwise. These are requirements, not a claim that all inputs satisfy t
 ## Program meaning
 
 Preserve evaluation order, statement and optional-chain boundaries, type meaning,
-significant JSX whitespace, and tagged-template raw contents.
+and tagged-template raw contents.
+
+Normalize JSX child whitespace with the pinned Prettier version. Collapsible JSX
+text and adjacent single-space JSX string expressions may become one separator.
+Preserve the value of explicit multi-space string expressions.
 
 Preserve JavaScript directive prologues in both directions: neither disable nor
 activate directives. Keep the scope, barriers, and quote/escape spelling that affect

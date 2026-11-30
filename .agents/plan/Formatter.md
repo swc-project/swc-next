@@ -126,9 +126,10 @@ does not widen a child's source interval or change its syntax domain.
 Required token separation and statement guards are decided by syntax formatting
 before printing chooses line breaks or removes optional punctuation.
 
-JSX formatting preserves significant runs made solely of ASCII spaces, including
-adjacent string-expression children. It may emit explicit JSX string expressions
-to preserve those spaces.
+JSX child whitespace follows the pinned Prettier version. Collapsible JSX text
+whitespace and adjacent JSX space expressions such as `{" "}{" "}` normalize to one
+separator. Use an explicit string expression such as `{"  "}` to carry multiple
+spaces as a string value.
 
 ## Embedded languages
 
