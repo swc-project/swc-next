@@ -5,21 +5,17 @@ mod children;
 use std::borrow::Cow;
 
 use swc_next_ecma_ast::{
-    Comment, CommentKind, Expr, ExprData, GetSpan, JsxAttribute, JsxAttributeItemData,
-    JsxAttributeName, JsxAttributeNameData, JsxAttributeValueData, JsxChild, JsxClosingElement,
-    JsxElement, JsxElementName, JsxElementNameData, JsxExpressionContainer, JsxExpressionData,
-    JsxFragment, JsxMemberExpression, JsxMemberExpressionObjectData, JsxNamespacedName,
-    JsxOpeningElement, NodeId, NodeKindData, Span, StringLiteral, SubRange,
+    CallExpression, Comment, CommentKind, Expr, ExprData, GetSpan, JsxAttribute,
+    JsxAttributeItemData, JsxAttributeName, JsxAttributeNameData, JsxAttributeValueData, JsxChild,
+    JsxClosingElement, JsxElement, JsxElementName, JsxElementNameData, JsxExpressionContainer,
+    JsxExpressionData, JsxFragment, JsxMemberExpression, JsxMemberExpressionObjectData,
+    JsxNamespacedName, JsxOpeningElement, NodeId, NodeKindData, Span, StringLiteral, SubRange,
 };
 
-use super::arrows::ArrowLayout;
-use super::binary::{BinaryOperatorKind, OperandSide};
-use super::parentheses::ExpressionContent;
-use super::{
-    ExpressionContext, ExpressionPosition, Formatter, JsxCallbackContext, OperandIndent,
-    ParenthesesOwner, TailOwner,
-};
-use crate::formatter::comments::{CommentBinding, CommentRunLayout, NodeHead};
+use super::Formatter;
+use super::expressions::parentheses::ExpressionContent;
+use super::expressions::{ExpressionContext, ExpressionPosition, OperandIndent, TailOwner};
+use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::generics::TypeListKind;
@@ -45,15 +41,37 @@ struct JsxBraceEnd {
     parent_tail: bool,
 }
 
-impl<'ast, 'source> Formatter<'ast, 'source> {
-    pub(in crate::formatter) fn write_verbatim_source(
-        &self,
-        span: Span,
-        writer: &mut Writer<'ast>,
+impl JsxBraceEnd {
+    fn write_closing(
+        self,
+        formatter: &Formatter<'_, '_>,
+        gap: Span,
+        constraint: LineConstraint,
+        hug: bool,
+        writer: &mut Writer<'_>,
     ) {
+        let constraint = if self.position == gap.start {
+            constraint
+        } else {
+            formatter.line_constraint(self.position, gap.end)
+        };
+        constraint.write(writer, FlatSeparator::Empty, |writer| {
+            if self.line_comment {
+                writer.hard_line();
+            } else if !hug {
+                writer.soft_line();
+            }
+        });
+        writer.line_suffix_boundary();
+        writer.text("}");
+    }
+}
+
+impl<'ast, 'source> Formatter<'ast, 'source> {
+    pub(super) fn write_verbatim_jsx_source(&self, span: Span, writer: &mut Writer<'ast>) {
         let source = self.source(span);
         let ending = self.options.line_ending;
-        if !self.ast.is_jsx() || jsx_attribute_lines_match(source, ending) {
+        if jsx_attribute_lines_match(source, ending) {
             writer.literal_text(source);
             return;
         }
@@ -100,100 +118,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             start = end;
         }
         writer.literal_text(self.source(Span::new(start, span.end)));
-    }
-
-    pub(super) fn jsx_expression_needs_parentheses(position: ExpressionPosition) -> bool {
-        matches!(
-            position,
-            ExpressionPosition::UnaryArgument(_)
-                | ExpressionPosition::AwaitArgument
-                | ExpressionPosition::SpreadArgument
-                | ExpressionPosition::JsxSpreadAttribute
-                | ExpressionPosition::JsxSpreadChild
-                | ExpressionPosition::SequenceMember
-                | ExpressionPosition::ForSequenceMember
-                | ExpressionPosition::TemplateInterpolation
-                | ExpressionPosition::TypeBinaryOperand
-                | ExpressionPosition::TypeAssertionOperand
-                | ExpressionPosition::NonNullOperand
-                | ExpressionPosition::InstantiationOperand { .. }
-                | ExpressionPosition::MemberObject(_)
-                | ExpressionPosition::MemberAssignmentObject
-                | ExpressionPosition::CallCallee { .. }
-                | ExpressionPosition::TemplateTag
-                | ExpressionPosition::NewCallee
-                | ExpressionPosition::Superclass
-                | ExpressionPosition::UpdateArgument
-                | ExpressionPosition::AssignmentTarget
-                | ExpressionPosition::ForInitializer {
-                    parentheses: true,
-                    ..
-                }
-                | ExpressionPosition::BinaryOperand {
-                    operator: BinaryOperatorKind::Binary(
-                        swc_next_ecma_ast::BinaryOperator::LessThan
-                    ),
-                    side: OperandSide::Left,
-                }
-        )
-    }
-
-    pub(super) fn jsx_grammar_pair_is_enclosed(position: ExpressionPosition) -> bool {
-        Self::jsx_expression_needs_parentheses(position)
-            && !matches!(
-                position,
-                ExpressionPosition::CallCallee { .. } | ExpressionPosition::NewCallee
-            )
-    }
-
-    pub(super) fn jsx_expression_has_optional_frame(context: ExpressionContext<'ast>) -> bool {
-        context.parentheses_owner == ParenthesesOwner::Expression
-            && matches!(
-                context.position,
-                ExpressionPosition::AssignmentRight(_)
-                    | ExpressionPosition::Initializer(_)
-                    | ExpressionPosition::ArrowBody
-                    | ExpressionPosition::RestrictedArgument
-                    | ExpressionPosition::YieldArgument
-                    | ExpressionPosition::PropertyValue
-                    | ExpressionPosition::ExportDefault
-            )
-    }
-
-    pub(super) fn format_jsx_expression<T>(
-        &mut self,
-        span: Span,
-        context: ExpressionContext<'ast>,
-        writer: &mut Writer<'ast>,
-        content: impl FnOnce(&mut Self, &mut Writer<'ast>) -> Result<T, FormatError>,
-    ) -> Result<T, FormatError> {
-        let required = context.jsx_field_initializer;
-        if !Self::jsx_expression_has_optional_frame(context)
-            || !required && self.line_constraint(span.start, span.end) == LineConstraint::SameLine
-        {
-            return content(self, writer);
-        }
-        let callback_body = matches!(context.jsx_callback, JsxCallbackContext::Body);
-        let opening = self.line_constraint(span.start, span.start);
-        let closing = self.line_constraint(span.end, span.end);
-        writer.group(callback_body, |writer| {
-            if required {
-                writer.text("(");
-            } else {
-                writer.if_break("(");
-            }
-            let result = writer.indent(|writer| {
-                opening.write_breakable(writer, FlatSeparator::Empty);
-                content(self, writer)
-            })?;
-            closing.write_breakable(writer, FlatSeparator::Empty);
-            if required {
-                writer.text(")");
-            } else {
-                writer.if_break(")");
-            }
-            Ok(result)
-        })
     }
 
     pub(super) fn format_jsx_element(
@@ -980,7 +904,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mode = self.jsx_braced_operand_mode(leading, Span::new(expression_span.end, closing));
         let closing_constraint = self.line_constraint(expression_span.end, closing);
         let mut content = content;
-        let (hug, arrow_layout, jsx_callback) = if mode == ContentMode::Formatted {
+        let (hug, hug_arrow, callback) = if mode == ContentMode::Formatted {
             let data = content
                 .as_ref()
                 .map_or_else(|| ast.expr_data(expression), |content| content.data);
@@ -993,7 +917,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 data
             };
-            let jsx_callback = self.jsx_container_callback(data);
+            let callback = self.jsx_container_call(data);
             let core_span = content
                 .as_ref()
                 .map_or(expression_span, |content| content.expression.span(ast));
@@ -1005,24 +929,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .is_empty()
                 && self.jsx_expression_hugs(data, role);
             // A source-constrained closing gap belongs to the container alone.
-            let arrow_layout = if hug
+            let hug_arrow = hug
                 && matches!(data, ExprData::ArrowFunctionExpression(_))
-                && closing_constraint == LineConstraint::Unconstrained
-            {
-                if content.is_none() {
-                    content = Some(ExpressionContent {
-                        expression,
-                        data,
-                        parentheses: None,
-                    });
-                }
-                ArrowLayout::JsxExpression
-            } else {
-                ArrowLayout::Ordinary
-            };
-            (hug, arrow_layout, jsx_callback)
+                && closing_constraint == LineConstraint::Unconstrained;
+            if hug_arrow && content.is_none() {
+                content = Some(ExpressionContent::bare(expression, data));
+            }
+            (hug, hug_arrow, callback)
         } else {
-            (false, ArrowLayout::Ordinary, JsxCallbackContext::Ordinary)
+            (false, false, None)
         };
         // Attribute braces own the indent only on this actual non-hug path.
         let operand_indent =
@@ -1046,31 +961,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     layout: CommentRunLayout::GroupedLeading(expression_span.start),
                     gap_end: None,
                 };
-                let context = ExpressionContext::at(ExpressionPosition::JsxExpression)
-                    .with_content_mode(mode)
-                    .with_arrow_layout(arrow_layout)
-                    .with_jsx_callback(jsx_callback)
-                    .with_operand_indent(operand_indent)
-                    .with_tail_owner(TailOwner::ParentOperation);
-                let tail = match content {
-                    Some(content) => self.format_prepared_expression_with_leading_comments(
-                        expression, content, head, context, writer,
-                    ),
-                    None => self.format_expression_with_leading_comments(
-                        expression, head, context, None, writer,
-                    ),
-                }?;
-                let parent_tail = tail.as_ref().is_some_and(|tail| !tail.comments.is_empty());
-                let tail =
-                    self.capture_expression_tail(Span::new(expression_span.end, closing), tail)?;
-                let last = tail.as_ref().and_then(|tail| tail.comments.last());
-                let end = last.map_or(expression_span.end, |comment| comment.span.end);
-                self.format_expression_tail(tail, writer)?;
-                Ok::<_, FormatError>(JsxBraceEnd {
-                    position: end,
-                    line_comment: last.is_some_and(|comment| comment.kind == CommentKind::Line),
-                    parent_tail,
-                })
+                let context =
+                    ExpressionContext::jsx_container(mode, operand_indent, hug_arrow, callback);
+                let tail = self.format_jsx_operand(expression, content, head, context, writer)?;
+                self.format_jsx_operand_tail(tail, Span::new(expression_span.end, closing), writer)
             };
             let (end, hug) = Self::format_jsx_brace_content(
                 opening_constraint,
@@ -1079,22 +973,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
                 format_content,
             )?;
-            let line_comment = end.line_comment;
-            let end = end.position;
-            let closing_constraint = if end == expression_span.end {
-                closing_constraint
-            } else {
-                self.line_constraint(end, closing)
-            };
-            closing_constraint.write(writer, FlatSeparator::Empty, |writer| {
-                if line_comment {
-                    writer.hard_line();
-                } else if !hug {
-                    writer.soft_line();
-                }
-            });
-            writer.line_suffix_boundary();
-            writer.text("}");
+            end.write_closing(
+                self,
+                Span::new(expression_span.end, closing),
+                closing_constraint,
+                hug,
+                writer,
+            );
             Ok(())
         })
     }
@@ -1121,7 +1006,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let opening = envelope.start + 1;
         let closing = envelope.end - 1;
         let gap = Span::new(opening, span.start);
-        let mut leading = self.source_comments_in_range(gap);
+        let leading = self.source_comments_in_range(gap);
         let marker = self
             .find_token(gap, leading, "...")
             .ok_or_else(|| self.unsupported("JSX spread boundary", expression))?;
@@ -1129,127 +1014,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Err(self.unsupported("JSX spread containment", expression));
         }
         let before_count = leading.partition_point(|comment| comment.span.end <= marker);
-        let exterior_head = &leading[before_count..];
         let mode = self.jsx_braced_operand_mode(leading, Span::new(span.end, closing));
         let position = match role {
             JsxBraceRole::Attribute => ExpressionPosition::JsxSpreadAttribute,
             JsxBraceRole::Child => ExpressionPosition::JsxSpreadChild,
         };
-        let mut context = ExpressionContext::at(position)
+        let context = ExpressionContext::at(position)
             .with_content_mode(mode)
             .with_tail_owner(TailOwner::ParentOperation);
-        let mut content = if mode == ContentMode::Verbatim {
-            None
-        } else {
-            content.or_else(|| {
-                expression
-                    .as_parenthesized_expression(self.ast)
-                    .is_some()
-                    .then(|| self.expression_content(expression))
-            })
-        };
-        let source_head = content.as_ref().and_then(|content| {
-            (self.has_suppression && matches!(content.data, ExprData::ParenthesizedExpression(_)))
-                .then(|| self.source_parentheses_head_content(content.data, context))
-        });
-        let exterior_binding = self.expression_head_binding(exterior_head, expression);
-        let source_binding = content
-            .as_ref()
-            .and_then(|content| content.parentheses)
-            .map_or(exterior_binding, |removed| {
-                exterior_binding.combine(removed.head.binding)
-            });
-        let ignored = source_head
-            .as_ref()
-            .and_then(|head| head.ignored.as_ref())
-            .filter(|_| {
-                matches!(source_binding, CommentBinding::Unbound)
-                    && !self.diagnostic_range_is_sensitive(envelope)
-            });
-        let mut body = ignored.map_or(expression, |ignored| ignored.expression);
-        let mut body_span = body.span(self.ast);
-        if ignored.is_some() {
-            leading = self.source_comments_in_range(Span::new(opening, body_span.start));
-            context = context.with_content_mode(ContentMode::Verbatim);
-            content = None;
-        }
-        // Resolve the emitted ignored operand before relocating its complete head.
-        // A retained source pair remains opaque; an exposed child keeps its raw body.
-        let retained_target = (context.content_mode == ContentMode::Verbatim).then_some(body_span);
-        let exterior_head = &leading[before_count..];
-        let mut binding = if retained_target.is_some() {
-            let binding = self.comment_binding(leading, envelope, retained_target);
-            let ordinary = CommentBinding::combine_all(
-                exterior_head
-                    .iter()
-                    .filter(|&&comment| self.comment_roles(comment).is_empty())
-                    .map(|comment| {
-                        self.expression_head_binding(std::slice::from_ref(comment), body)
-                    }),
-            );
-            if matches!(ordinary, CommentBinding::Unbound) {
-                binding
-            } else {
-                CommentBinding::SourceBound
-            }
-        } else {
-            exterior_binding
-        };
-        if let Some(parenthesized) = expression.as_parenthesized_expression(self.ast)
-            && let Some(prepared) = content.as_ref()
-            && self.source_parentheses_head_is_removable(parenthesized, prepared, context)
-            && let Some(removed) = prepared.parentheses
-        {
-            binding = binding.combine(removed.head.binding);
-            if matches!(binding, CommentBinding::Unbound) {
-                // Select the complete emitted operand before relocating its head.
-                // Tail comments stay fenced by the spread's actual closing brace.
-                body = prepared.expression;
-                body_span = body.span(self.ast);
-                leading = self.source_comments_in_range(Span::new(opening, body_span.start));
-                content = Some(ExpressionContent {
-                    expression: body,
-                    data: prepared.data,
-                    parentheses: None,
-                });
-            }
-        }
+        let operand = self.prepare_jsx_spread_operand(
+            expression,
+            content,
+            context,
+            envelope,
+            leading,
+            before_count,
+        );
+        let body_span = operand.span;
+        let leading = operand.leading;
         let (before, after) = leading.split_at(before_count);
         // A bound head moves only with the complete source operand it still targets.
-        let relocate = !after.is_empty() && binding.allows_relocation(retained_target);
-        let (prefix, head, prefix_end) = if relocate {
+        let (prefix, head, prefix_end) = if operand.move_head_before_spread {
             (leading, &[][..], body_span.start)
         } else {
             (before, after, marker)
         };
-        let removed_comments = content.as_ref().is_some_and(|content| {
-            if self.jsx_source_pair_is_enclosed(body, content, context) {
-                return false;
-            }
-            if content.parentheses.is_some_and(|removed| {
-                removed.head.has_comments
-                    || !self
-                        .source_comments_in_range(Span::new(
-                            removed.source.inner.end,
-                            removed.source.outer.end,
-                        ))
-                        .is_empty()
-            }) {
-                return true;
-            }
-            // An ignored child can emerge from a source pair that the pure
-            // removable-content view correctly keeps opaque.
-            if self.has_suppression && matches!(content.data, ExprData::ParenthesizedExpression(_))
-            {
-                return source_head
-                    .as_ref()
-                    .and_then(|head| head.leading())
-                    .is_some_and(|span| !self.source_comments_in_range(span).is_empty());
-            }
-            false
-        });
         let has_comments = !leading.is_empty()
-            || removed_comments
+            || operand.has_inner_comments
             || !self
                 .source_comments_in_range(Span::new(body_span.end, closing))
                 .is_empty();
@@ -1280,30 +1071,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     layout: CommentRunLayout::GroupedLeading(body_span.start),
                     gap_end: None,
                 };
-                let tail = if retained_target.is_some() {
-                    self.format_comment_run(head.comments, head.layout, writer)?;
-                    self.format_verbatim_expression(body, context, writer)?;
-                    None
-                } else {
-                    match content {
-                        Some(content) => self.format_prepared_expression_with_leading_comments(
-                            body, content, head, context, writer,
-                        ),
-                        None => self.format_expression_with_leading_comments(
-                            body, head, context, None, writer,
-                        ),
-                    }?
-                };
-                let parent_tail = tail.as_ref().is_some_and(|tail| !tail.comments.is_empty());
-                let tail = self.capture_expression_tail(Span::new(body_span.end, closing), tail)?;
-                let last = tail.as_ref().and_then(|tail| tail.comments.last());
-                let end = last.map_or(body_span.end, |comment| comment.span.end);
-                self.format_expression_tail(tail, writer)?;
-                Ok::<_, FormatError>(JsxBraceEnd {
-                    position: end,
-                    line_comment: last.is_some_and(|comment| comment.kind == CommentKind::Line),
-                    parent_tail,
-                })
+                let tail = operand.write(self, head, writer)?;
+                self.format_jsx_operand_tail(tail, Span::new(body_span.end, closing), writer)
             };
             let (end, hug) = Self::format_jsx_brace_content(
                 opening_constraint,
@@ -1312,23 +1081,31 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
                 format_inner,
             )?;
-            let line_comment = end.line_comment;
-            let end = end.position;
-            let closing_constraint = if end == body_span.end {
-                closing_constraint
-            } else {
-                self.line_constraint(end, closing)
-            };
-            closing_constraint.write(writer, FlatSeparator::Empty, |writer| {
-                if line_comment {
-                    writer.hard_line();
-                } else if !hug {
-                    writer.soft_line();
-                }
-            });
-            writer.line_suffix_boundary();
-            writer.text("}");
+            end.write_closing(
+                self,
+                Span::new(body_span.end, closing),
+                closing_constraint,
+                hug,
+                writer,
+            );
             Ok(())
+        })
+    }
+
+    fn format_jsx_operand_tail(
+        &mut self,
+        tail: Option<ExpressionTail<'ast>>,
+        gap: Span,
+        writer: &mut Writer<'ast>,
+    ) -> Result<JsxBraceEnd, FormatError> {
+        let parent_tail = tail.as_ref().is_some_and(|tail| !tail.comments.is_empty());
+        let tail = self.capture_expression_tail(gap, tail)?;
+        let last = tail.as_ref().and_then(|tail| tail.comments.last());
+        self.format_expression_tail(tail, writer)?;
+        Ok(JsxBraceEnd {
+            position: last.map_or(gap.start, |comment| comment.span.end),
+            line_comment: last.is_some_and(|comment| comment.kind == CommentKind::Line),
+            parent_tail,
         })
     }
 
@@ -1430,13 +1207,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn jsx_container_callback(&self, mut data: ExprData) -> JsxCallbackContext {
+    fn jsx_container_call(&self, mut data: ExprData) -> Option<CallExpression> {
         while let ExprData::ChainExpression(chain) = data {
             data = self.expression_data(chain.expression(self.ast));
         }
         match data {
-            ExprData::CallExpression(call) => JsxCallbackContext::ContainerCall(call),
-            _ => JsxCallbackContext::Ordinary,
+            ExprData::CallExpression(call) => Some(call),
+            _ => None,
         }
     }
 }

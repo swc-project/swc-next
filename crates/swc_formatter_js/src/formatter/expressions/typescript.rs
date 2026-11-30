@@ -317,7 +317,7 @@ enum BinaryTypeLayout<'ast> {
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
     /// Postfix chain wrappers retain their source owners while sharing the operand's shape.
-    pub(super) fn chain_element_data(&self, mut data: ExprData) -> ExprData {
+    pub(in crate::formatter) fn chain_element_data(&self, mut data: ExprData) -> ExprData {
         loop {
             let expression = match data {
                 ExprData::ChainExpression(chain) => chain.expression(self.ast),

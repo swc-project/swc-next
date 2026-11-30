@@ -91,6 +91,14 @@ impl ExpressionPosition {
 }
 
 impl ExpressionContent {
+    pub(in crate::formatter) fn bare(expression: Expr, data: ExprData) -> Self {
+        Self {
+            expression,
+            data,
+            parentheses: None,
+        }
+    }
+
     /// An exterior directive can cover just the opening; an interior one can cover just the value.
     fn checked_operand_needs_opener(&self, exterior: Option<ExternalOpeningOwner>) -> bool {
         exterior.is_some()
@@ -807,11 +815,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExprData::ParenthesizedExpression(pair) => {
                 self.parenthesized_content_for_position(pair, position)
             }
-            data => ExpressionContent {
-                expression,
-                data,
-                parentheses: None,
-            },
+            data => ExpressionContent::bare(expression, data),
         }
     }
 
@@ -1096,11 +1100,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             // This complete source envelope has one authentic cast owner.
             // Do not peel a same-line prefix before that owner releases it.
-            return ExpressionContent {
-                expression,
-                data,
-                parentheses: None,
-            };
+            return ExpressionContent::bare(expression, data);
         }
         let mut inner = expression;
         let mut head = SourceParenthesesHead {

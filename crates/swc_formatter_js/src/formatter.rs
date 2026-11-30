@@ -11,6 +11,7 @@ mod es5_identifier;
 mod expressions;
 mod functions;
 mod heritage;
+mod jsx;
 mod line_layout;
 mod lint_lines;
 mod lists;

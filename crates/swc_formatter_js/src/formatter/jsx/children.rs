@@ -8,8 +8,8 @@ use swc_next_ecma_ast::{
     Span, SubRange,
 };
 
-use super::super::parentheses::ExpressionContent;
 use super::{Formatter, JsxBraceRole};
+use crate::formatter::expressions::parentheses::ExpressionContent;
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::ContentMode;
 use crate::{

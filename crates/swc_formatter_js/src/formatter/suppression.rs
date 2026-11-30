@@ -460,6 +460,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.write_verbatim_source(span, writer);
         Ok(())
     }
+
+    fn write_verbatim_source(&self, span: Span, writer: &mut Writer<'ast>) {
+        if self.ast.is_jsx() {
+            self.write_verbatim_jsx_source(span, writer);
+        } else {
+            writer.literal_text(self.source(span));
+        }
+    }
 }
 
 #[cfg(test)]

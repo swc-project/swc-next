@@ -13,7 +13,7 @@ mod conditional;
 mod constructors;
 mod for_initializer;
 pub(super) mod imports;
-mod jsx;
+mod jsx_boundaries;
 mod members;
 pub(super) mod objects;
 pub(super) mod parentheses;
