@@ -260,9 +260,7 @@ pub(crate) fn parse_with_original_lines(
         if text.is_empty() {
             return InlineNodes::default();
         }
-        // All literal autolinks need a dot in their domain. A line with no
-        // inline markers or dot has just one source-backed text node.
-        if INLINE_MARKERS_AND_DOT.find(text.as_bytes()).is_none() {
+        if INLINE_MARKERS_OR_AUTOLINK.find(text.as_bytes()).is_none() {
             return options.store.append(&[Inline {
                 span: line.content,
                 kind: InlineKind::Text,
@@ -274,7 +272,7 @@ pub(crate) fn parse_with_original_lines(
         && options.parse.max_inline_steps.is_none()
         && lines.iter().all(|line| {
             line.virtual_spaces == 0
-                && INLINE_MARKERS_AND_DOT
+                && INLINE_MARKERS_OR_AUTOLINK
                     .find(line.content.bytes(source))
                     .is_none()
         })
@@ -315,13 +313,10 @@ pub(crate) fn parse_with_original_lines(
         return InlineNodes::default();
     }
     let bytes = input.text.as_bytes();
-    let has_email = memchr::memchr(b'@', bytes).is_some();
-    let starts = if has_email {
-        &INLINE_STARTS_WITH_EMAIL
-    } else if memchr::memchr2(b':', b'.', bytes).is_some() {
-        &INLINE_STARTS
-    } else {
-        &INLINE_MARKERS
+    let emails = memchr::memchr(b'@', bytes).is_some();
+    let autolinks = LiteralAutolinks {
+        urls: emails || memchr::memchr2(b':', b'.', bytes).is_some(),
+        emails,
     };
     let budget = bytes
         .len()
@@ -334,8 +329,6 @@ pub(crate) fn parse_with_original_lines(
         source,
         original_lines,
         ticks: TickClosers::default(),
-        has_email,
-        starts,
         ascii: input.text.is_ascii(),
         label_angles: HashMap::new(),
         link_openers: SmallVec::new(),
@@ -347,7 +340,7 @@ pub(crate) fn parse_with_original_lines(
     };
     let nodes = options.scratch;
     let checkpoint = parser.store.checkpoint();
-    parser.nodes(0, bytes.len(), 0, None, nodes);
+    parser.nodes(0, bytes.len(), 0, None, autolinks, nodes);
     if !parser.reference_emphasis.closers.is_empty() {
         // Replay only ambiguous paragraphs, now that actual delimiter pairs are known.
         parser.store.rewind(checkpoint);
@@ -355,7 +348,7 @@ pub(crate) fn parse_with_original_lines(
         parser.label_angles.clear();
         parser.work = budget;
         parser.reference_emphasis.replay = true;
-        parser.nodes(0, bytes.len(), 0, None, nodes);
+        parser.nodes(0, bytes.len(), 0, None, autolinks, nodes);
     }
     parser.store.append(merged_text(nodes))
 }
@@ -444,8 +437,6 @@ struct Parser<'a> {
     source: &'a str,
     original_lines: &'a [SourceLine],
     ticks: TickClosers,
-    has_email: bool,
-    starts: &'static AsciiByteSet,
     ascii: bool,
     /// Complete tokens found during label lookahead are reused when parsing its children.
     label_angles: HashMap<usize, (usize, AngleKind)>,
@@ -459,7 +450,8 @@ struct Parser<'a> {
     references: References<'a>,
 }
 const INLINE_MARKERS: AsciiByteSet = AsciiByteSet::new(b"\\\n\x60*_~&[$!<{");
-const INLINE_MARKERS_AND_DOT: AsciiByteSet = INLINE_MARKERS.with_range(b'.', b'.');
+// A scheme needs a colon, while a www link or an email needs a dot.
+const INLINE_MARKERS_OR_AUTOLINK: AsciiByteSet = INLINE_MARKERS.with_bytes(b":.");
 
 // Bare URL schemes start with H, W or F. Email local parts may start with a letter or digit.
 const INLINE_STARTS: AsciiByteSet = INLINE_MARKERS.with_bytes(b"HhWwFf");
@@ -469,6 +461,24 @@ const INLINE_STARTS_WITH_EMAIL: AsciiByteSet = INLINE_MARKERS
     .with_range(b'A', b'Z')
     .with_range(b'0', b'9');
 
+#[derive(Clone, Copy)]
+struct LiteralAutolinks {
+    urls: bool,
+    emails: bool,
+}
+
+impl LiteralAutolinks {
+    fn starts(self) -> &'static AsciiByteSet {
+        if self.emails {
+            &INLINE_STARTS_WITH_EMAIL
+        } else if self.urls {
+            &INLINE_STARTS
+        } else {
+            &INLINE_MARKERS
+        }
+    }
+}
+
 impl<'a> Parser<'a> {
     fn nodes(
         &mut self,
@@ -476,6 +486,7 @@ impl<'a> Parser<'a> {
         end: usize,
         depth: usize,
         link_opener: Option<usize>,
+        autolinks: LiteralAutolinks,
         nodes: &mut PendingNodes,
     ) -> SmallVec<[Opening; 2]> {
         nodes.clear();
@@ -494,7 +505,7 @@ impl<'a> Parser<'a> {
             return SmallVec::new();
         }
         let bytes = self.input.text.as_bytes();
-        let starts = self.starts;
+        let starts = autolinks.starts();
         let mut openings = SmallVec::new();
         let mut text_start = start;
         let mut p = start;
@@ -616,12 +627,12 @@ impl<'a> Parser<'a> {
                     matched
                 }
                 b'!' if p + 1 < end && bytes[p + 1] == b'[' => {
-                    self.link(p, end, depth, true, &openings)
+                    self.link(p, end, depth, true, &openings, autolinks)
                 }
                 b'[' if bytes.get(p + 1) == Some(&b'[') => self
                     .wiki_link(p, end)
-                    .or_else(|| self.link(p, end, depth, false, &openings)),
-                b'[' => self.link(p, end, depth, false, &openings),
+                    .or_else(|| self.link(p, end, depth, false, &openings, autolinks)),
+                b'[' => self.link(p, end, depth, false, &openings, autolinks),
                 b'<' => self.angle(p, end).map(|(next, kind)| {
                     let kind = match kind {
                         AngleKind::Html => InlineKind::Html,
@@ -641,14 +652,14 @@ impl<'a> Parser<'a> {
                 b'$' if bytes.get(p + 1) == Some(&b'$') => {
                     self.delimited(p, end, "$$", InlineKind::Raw)
                 }
-                b if (b.is_ascii_alphanumeric()
-                    || self.options.dialect == Dialect::Extended && b == b'+')
-                    && (p == start || !email_character(bytes[p - 1])) =>
+                b if b.is_ascii_alphanumeric()
+                    || self.options.dialect == Dialect::Extended && b == b'+' =>
                 {
                     bare_autolink(
                         &self.input.text[p..end],
+                        (p > start).then(|| bytes[p - 1]),
                         self.options.dialect,
-                        self.has_email,
+                        autolinks,
                         &mut self.work,
                     )
                     .map(|size| (p, p + size, InlineKind::Autolink))
@@ -998,6 +1009,7 @@ impl<'a> Parser<'a> {
         depth: usize,
         image: bool,
         openings: &[Opening],
+        autolinks: LiteralAutolinks,
     ) -> Option<(usize, usize, InlineKind)> {
         let inactive = self.inactive_links.get(&p).copied();
         if matches!(inactive, Some(InactiveLink::All)) {
@@ -1093,10 +1105,18 @@ impl<'a> Parser<'a> {
         }
         let mut children = PendingNodes::new();
         let raw = &self.input.text[open + 1..pos];
+        // GFM skips bare URLs in bracketed labels. Emails can still become links
+        // in ordinary text when a reference fails, or in an image description.
+        let label_autolinks = LiteralAutolinks {
+            urls: false,
+            emails: autolinks.emails
+                && raw.contains('@')
+                && (image || !self.link_may_resolve(&target)),
+        };
         let label_openers = if !raw.is_empty()
             && depth + 1 < self.options.max_nesting
             && self.work >= raw.len()
-            && self.starts.find(raw.as_bytes()).is_none()
+            && label_autolinks.starts().find(raw.as_bytes()).is_none()
         {
             // The label scan already mapped the source span. Plain text charges
             // the same scalar budget as the ordinary inline traversal.
@@ -1111,7 +1131,14 @@ impl<'a> Parser<'a> {
             });
             SmallVec::new()
         } else {
-            self.nodes(open + 1, pos, depth + 1, opener, &mut children)
+            self.nodes(
+                open + 1,
+                pos,
+                depth + 1,
+                opener,
+                label_autolinks,
+                &mut children,
+            )
         };
         if let Some(open) = opener {
             if self.link_openers.last() != Some(&open) {
@@ -1142,20 +1169,12 @@ impl<'a> Parser<'a> {
             self.store.rewind(checkpoint);
             return None;
         }
-        if !image && !self.link_openers.is_empty() {
-            let resolved = match &target {
-                LinkTarget::Inline { .. } => true,
-                LinkTarget::Reference { identifier, .. } => {
-                    self.references.may_resolve(self.store.text(*identifier))
-                }
-            };
-            if resolved {
-                self.inactive_links.extend(
-                    self.link_openers
-                        .drain(..)
-                        .map(|open| (open, InactiveLink::All)),
-                );
-            }
+        if !image && !self.link_openers.is_empty() && self.link_may_resolve(&target) {
+            self.inactive_links.extend(
+                self.link_openers
+                    .drain(..)
+                    .map(|open| (open, InactiveLink::All)),
+            );
         }
         let children = self.store.append(merged_text(&mut children));
         let link = self.store.push_link(Link {
@@ -1182,6 +1201,15 @@ impl<'a> Parser<'a> {
                 InlineKind::Link(link)
             },
         ))
+    }
+
+    fn link_may_resolve(&self, target: &LinkTarget) -> bool {
+        match target {
+            LinkTarget::Inline { .. } => true,
+            LinkTarget::Reference { identifier, .. } => {
+                self.references.may_resolve(self.store.text(*identifier))
+            }
+        }
     }
 
     fn link_target(
@@ -1561,6 +1589,14 @@ fn email_character(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'-')
 }
 
+fn autolink_host_start(ch: char) -> bool {
+    if ch.is_ascii() {
+        ch.is_ascii_alphanumeric()
+    } else {
+        !ch.is_whitespace() && ch.general_category_group() != GeneralCategoryGroup::Punctuation
+    }
+}
+
 /// A budget boundary is not a token boundary: never accept a partial link.
 fn scan_link_part(text: &str, work: &mut usize, stop: impl Fn(char) -> bool) -> Option<usize> {
     let limit = text.floor_char_boundary((*work).min(text.len()));
@@ -1577,7 +1613,29 @@ fn scan_link_part(text: &str, work: &mut usize, stop: impl Fn(char) -> bool) -> 
 }
 
 /// GFM literal links consume a single word; punctuation outside a balanced URL stays ordinary text.
-fn bare_autolink(text: &str, dialect: Dialect, has_email: bool, work: &mut usize) -> Option<usize> {
+fn bare_autolink(
+    text: &str,
+    previous: Option<u8>,
+    dialect: Dialect,
+    autolinks: LiteralAutolinks,
+    work: &mut usize,
+) -> Option<usize> {
+    // An ASCII letter would extend the scheme, www prefix, or email name.
+    if previous.is_some_and(|byte| byte.is_ascii_alphabetic()) {
+        return None;
+    }
+    if autolinks.urls
+        && let Some(size) = bare_url(text, previous, dialect, work)
+    {
+        return Some(size);
+    }
+    if autolinks.emails && !previous.is_some_and(email_character) {
+        return bare_email(text, work);
+    }
+    None
+}
+
+fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize) -> Option<usize> {
     let lower_prefix = |prefix: &str| {
         text.get(..prefix.len())
             .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
@@ -1589,39 +1647,43 @@ fn bare_autolink(text: &str, dialect: Dialect, has_email: bool, work: &mut usize
     } else if dialect == Dialect::Extended && lower_prefix("ftp://") {
         6
     } else if lower_prefix("www.") {
-        0
-    } else if has_email {
-        let bytes = text.as_bytes();
-        let at = scan_link_part(text, work, |ch| {
-            !ch.is_ascii() || !email_character(ch as u8)
-        })?;
-        if bytes.get(at) != Some(&b'@') {
+        if previous.is_some_and(|byte| {
+            !byte.is_ascii_whitespace() && !matches!(byte, b'*' | b'_' | b'~' | b'(')
+        }) {
             return None;
         }
-        let domain = &text[at + 1..];
-        let count = scan_link_part(domain, work, |ch| {
-            !ch.is_ascii_alphanumeric() && !matches!(ch, '-' | '.')
-        })?;
-        let domain = domain[..count].trim_end_matches('.');
-        return (domain.contains('.')
-            && domain.split('.').all(|segment| {
-                !segment.is_empty() && !segment.starts_with('-') && !segment.ends_with('-')
-            }))
-        .then_some(at + 1 + domain.len());
+        0
     } else {
         return None;
     };
+    let after_scheme = &text[scheme..];
+    if !after_scheme.starts_with(autolink_host_start) {
+        return None;
+    }
     let terminates = |ch: char| {
         ch.is_whitespace() || ch == '<' || dialect != Dialect::Extended && matches!(ch, '>' | '"')
     };
     *work = work.saturating_sub(scheme);
     let host_end = scheme
-        + scan_link_part(&text[scheme..], work, |ch| {
+        + scan_link_part(after_scheme, work, |ch| {
             matches!(ch, '/' | ':' | '?' | '#') || terminates(ch)
         })?;
     let authority = &text[scheme..host_end];
-    if !authority.contains('.') || authority.starts_with('.') {
-        return None;
+    if authority.contains('_') {
+        // cmark-gfm checks underscores in the initial ASCII hostname labels.
+        let host = authority
+            .split(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_')))
+            .next()?;
+        // cmark-gfm leaves the final byte of the inline input for punctuation
+        // trimming. Earlier underscores in the last two domain labels count.
+        let host = if scheme + host.len() == text.len() {
+            host.strip_suffix('_').unwrap_or(host)
+        } else {
+            host
+        };
+        if host.rsplit('.').take(2).any(|label| label.contains('_')) {
+            return None;
+        }
     }
     let rest = &text[host_end..];
     let end = if let Some(path) = rest.strip_prefix(['/', ':', '?', '#']) {
@@ -1630,6 +1692,9 @@ fn bare_autolink(text: &str, dialect: Dialect, has_email: bool, work: &mut usize
         host_end
     };
     let url = &text[..end];
+    let mut extra_closes = memchr::memchr_iter(b')', url.as_bytes())
+        .count()
+        .saturating_sub(memchr::memchr_iter(b'(', url.as_bytes()).count());
     // GFM excludes a trailing entity-shaped suffix from a literal URL, even
     // when the name itself is unknown.
     let mut adjusted = url;
@@ -1642,22 +1707,40 @@ fn bare_autolink(text: &str, dialect: Dialect, has_email: bool, work: &mut usize
             && before.len() + 2 < adjusted.len()
         {
             adjusted = before;
+        } else if *last == b')' && extra_closes > 0 {
+            extra_closes -= 1;
+            adjusted = &adjusted[..adjusted.len() - 1];
         } else if matches!(
             last,
-            b'.' | b',' | b'!' | b'?' | b':' | b';' | b'*' | b'_' | b'~'
+            b'.' | b',' | b'!' | b'?' | b':' | b';' | b'*' | b'_' | b'~' | b'\'' | b'"'
         ) {
             adjusted = &adjusted[..adjusted.len() - 1];
         } else {
             break;
         }
     }
-    let opening = adjusted.bytes().filter(|&b| b == b'(').count();
-    let closing = adjusted.bytes().filter(|&b| b == b')').count();
-    for _ in 0..closing.saturating_sub(opening) {
-        let Some(cut) = adjusted.strip_suffix(')') else {
-            break;
-        };
-        adjusted = cut;
-    }
     Some(adjusted.len())
+}
+
+fn bare_email(text: &str, work: &mut usize) -> Option<usize> {
+    let at = scan_link_part(text, work, |ch| {
+        !ch.is_ascii() || !email_character(ch as u8)
+    })?;
+    if text.as_bytes().get(at) != Some(&b'@') {
+        return None;
+    }
+    let domain = &text[at + 1..];
+    let count = scan_link_part(domain, work, |ch| {
+        !ch.is_ascii_alphanumeric() && !matches!(ch, '-' | '.')
+    })?;
+    let domain = domain[..count].trim_end_matches('.');
+    (domain
+        .as_bytes()
+        .last()
+        .is_some_and(u8::is_ascii_alphabetic)
+        && domain.contains('.')
+        && domain.split('.').all(|segment| {
+            !segment.is_empty() && !segment.starts_with('-') && !segment.ends_with('-')
+        }))
+    .then_some(at + 1 + domain.len())
 }

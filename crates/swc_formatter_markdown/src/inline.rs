@@ -563,7 +563,8 @@ impl<'a> Formatter<'a, '_, '_> {
         context: Emphasis,
         prose: &mut Prose<'_>,
     ) {
-        let emphasis = EmphasisScope::new(self.document, nodes);
+        let inline_end = prose.source.nodes.last().map_or(0, |node| node.span.end);
+        let emphasis = EmphasisScope::new(self.document, nodes, inline_end);
         for (index, node) in nodes.iter().enumerate() {
             match &node.kind {
                 InlineKind::Text => prose.text(self.text(node.span)),
