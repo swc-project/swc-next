@@ -25250,6 +25250,84 @@
         "prettierNative": "function value() {}\nexport {\n  /* @ts-ignore */ /* eslint-disable-next-line semi */ // prettier-ignore\n  value,\n}\n"
       }
     ],
+    "js/nested-lint-parameters/object-arrow.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const callbacks = {\n  onSelectionChange:\n    (event, selectedValue, previousValue, options, extra) => {}, // eslint-disable-line no-unused-vars\n};\n",
+        "prettierNative": "const callbacks = {\n  onSelectionChange: (\n    event,\n    selectedValue,\n    previousValue,\n    options,\n    extra,\n  ) => {}, // eslint-disable-line no-unused-vars\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const callbacks = {\n  onSelectionChange:\n    (event, selectedValue, previousValue, options, extra) => {}, // eslint-disable-line no-unused-vars\n}\n",
+        "prettierNative": "const callbacks = {\n  onSelectionChange: (\n    event,\n    selectedValue,\n    previousValue,\n    options,\n    extra,\n  ) => {}, // eslint-disable-line no-unused-vars\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const callbacks = {\n  onSelectionChange:\n    (event, selectedValue, previousValue, options, extra) => {}, // eslint-disable-line no-unused-vars\n};\n",
+        "prettierNative": "const callbacks = {\n  onSelectionChange: (\n    event,\n    selectedValue,\n    previousValue,\n    options,\n    extra,\n  ) => {}, // eslint-disable-line no-unused-vars\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const callbacks = {\n  onSelectionChange:\n    (event, selectedValue, previousValue, options, extra) => {}, // eslint-disable-line no-unused-vars\n}\n",
+        "prettierNative": "const callbacks = {\n  onSelectionChange: (\n    event,\n    selectedValue,\n    previousValue,\n    options,\n    extra,\n  ) => {}, // eslint-disable-line no-unused-vars\n}\n"
+      }
+    ],
+    "js/nested-lint-parameters/object-function.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "consume({\n  method:\n    function (firstParameter, secondParameter, thirdParameter) {}, // eslint-disable-line no-unused-vars\n});\n",
+        "prettierNative": "consume({\n  method: function (\n    firstParameter,\n    secondParameter,\n    thirdParameter,\n  ) {}, // eslint-disable-line no-unused-vars\n});\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "consume({\n  method:\n    function (firstParameter, secondParameter, thirdParameter) {}, // eslint-disable-line no-unused-vars\n})\n",
+        "prettierNative": "consume({\n  method: function (\n    firstParameter,\n    secondParameter,\n    thirdParameter,\n  ) {}, // eslint-disable-line no-unused-vars\n})\n"
+      }
+    ],
+    "js/nested-lint-parameters/object-method.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const callbacks = {\n  method(firstParameter, secondParameter, thirdParameter) {}, // eslint-disable-line no-unused-vars\n};\n",
+        "prettierNative": "const callbacks = {\n  method(\n    firstParameter,\n    secondParameter,\n    thirdParameter,\n  ) {}, // eslint-disable-line no-unused-vars\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const callbacks = {\n  method(firstParameter, secondParameter, thirdParameter) {}, // eslint-disable-line no-unused-vars\n}\n",
+        "prettierNative": "const callbacks = {\n  method(\n    firstParameter,\n    secondParameter,\n    thirdParameter,\n  ) {}, // eslint-disable-line no-unused-vars\n}\n"
+      }
+    ],
     "js/nested-lint-statements/async-iteration.js": [
       {
         "options": {

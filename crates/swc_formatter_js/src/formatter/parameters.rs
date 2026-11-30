@@ -593,7 +593,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_expression_tail(tail, writer)?;
             return Ok(());
         }
-        let protect_runtime_items = has_parameters && self.lint_list_owns_line(node.span(ast));
+        let lint = if has_parameters {
+            self.runtime_list_lint(node.span(ast), content)
+        } else {
+            Default::default()
+        };
+        let protect_runtime_items = lint.protect_items;
         let opening = first
             .map(|entry| entry.span.start)
             .or_else(|| {
@@ -607,7 +612,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 })
             })
             .filter(|_| protect_runtime_items)
-            .and_then(|first| self.lint_list_opening_constraint(Span::new(content.start, first)))
+            .and_then(|first| {
+                if lint.owns_marker {
+                    self.lint_list_opening_constraint(Span::new(content.start, first))
+                } else {
+                    self.lint_opening_constraint(content.start, first)
+                }
+            })
             .unwrap_or_else(|| self.opening_line_constraint(content));
         let mut closing = private_boundary
             .as_ref()
