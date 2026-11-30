@@ -2,7 +2,7 @@
 
 use swc_next_ecma_ast::{
     CommentKind, GetSpan, Span, TsNamedTupleMember, TsOptionalType, TsRestType, TsTupleElementData,
-    TsTupleType,
+    TsTupleType, TsTypeData,
 };
 
 use super::context::TypeContext;
@@ -92,8 +92,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let mut terminal_close = None;
                 while let Some(element) = elements.next() {
                     let element_span = element.span(ast);
+                    let leading_gap = Span::new(source_end, element_span.start);
                     let leading = if self.has_suppression {
-                        self.source_comments_in_range(Span::new(source_end, element_span.start))
+                        self.source_comments_in_range(leading_gap)
                     } else {
                         &[]
                     };
@@ -106,30 +107,49 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     let selected_child = matches!(&element_content,
                         PreparedTupleElement::Type(node) if node.source_owner.is_some_and(|owner| owner != node.node));
+                    let ignored_union = selected_child && matches!(&element_content,
+                        PreparedTupleElement::Type(node) if node.source_owner.is_some_and(|owner| {
+                            matches!(ast.ts_type_data(owner), TsTypeData::TsUnionType(_))
+                        }));
                     let leading_mode = if selected_child { ContentMode::Formatted } else { mode };
-                    // A whole Source target retains its leading placement so a break
-                    // cannot change an Inline ignore into an OwnLine type-head ignore.
-                    let keep_placement = leading_mode == ContentMode::Verbatim || selected_child
-                        && matches!(&element_content, PreparedTupleElement::Type(node)
-                            if node.source_owner.is_some_and(|owner| {
-                                matches!(ast.ts_type_data(owner), swc_next_ecma_ast::TsTypeData::TsUnionType(_))
-                            }));
+                    // The source separator has its own line relationship with
+                    // the next element, even when the previous item ended above it.
+                    let keep_placement = leading_mode == ContentMode::Verbatim || ignored_union;
+                    let head_start = if keep_placement && following_mode.is_some() {
+                        self.find_comma(leading_gap, leading)
+                            .map_or(source_end, |comma| comma + 1)
+                    } else {
+                        source_end
+                    };
+                    let head = &leading[leading.partition_point(|comment| comment.span.end <= head_start)..];
+                    if ignored_union
+                        && matches!(self.suppression_position(head, element_span.start), Some(SuppressionPosition::Inline))
+                        && let PreparedTupleElement::Type(node) = &mut element_content
+                        && let Some(owner) = node.source_owner
+                        && matches!(node.data, TsTypeData::TsParenthesizedType(_))
+                        && self.source_comments_in_range(Span::new(element_span.start + 1, owner.span(ast).start))
+                            .iter().any(|comment| comment.kind == CommentKind::Line)
+                    {
+                        // Exposing the interior line comment can turn the
+                        // inline ignore into a trailing marker of the previous item.
+                        node.source_head = Some(node.node);
+                    }
+                    let head_position = head.first().map_or(element_span.start, |comment| comment.span.start);
                     if following_mode.is_some() {
-                        let next_start = self
-                            .comments
-                            .between(Span::new(end, element_span.start))?
-                            .first()
-                            .map_or(element_span.start, |comment| comment.span.start);
                         let constraint = if keep_placement {
-                            self.source_line_constraint(end, next_start)
+                            self.source_line_constraint(head_start, head_position)
                         } else {
+                            let next_start = self
+                                .comments
+                                .between(Span::new(end, element_span.start))?
+                                .first()
+                                .map_or(element_span.start, |comment| comment.span.start);
                             self.source_separator_constraint(end, next_start, transition.as_ref())
                         };
                         ArgumentLayout::Lines.separator(separator, constraint, writer);
                     } else {
                         let opening = if keep_placement {
-                            let start = leading.first().map_or(element_span.start, |comment| comment.span.start);
-                            self.source_line_constraint(content.start, start)
+                            self.source_line_constraint(content.start, head_position)
                         } else {
                             self.opening_line_constraint(content)
                         };
