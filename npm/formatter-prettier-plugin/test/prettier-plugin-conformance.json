@@ -45081,6 +45081,86 @@
         "prettierNative": "a()\ny as /* prettier-ignore */ T?\nb\n"
       }
     ],
+    "ts/released-initializer-directives/control-operands/for-in-source.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(key: number): number;\nfor (const value in // @ts-ignore\n(\n  read(\"bad\")\n)) {\n}\n",
+        "prettierNative": "declare function read(key: number): number;\nfor (const value in // @ts-ignore\nread(\"bad\")) {\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(key: number): number\nfor (const value in // @ts-ignore\n(\n  read(\"bad\")\n)) {\n}\n",
+        "prettierNative": "declare function read(key: number): number\nfor (const value in // @ts-ignore\nread(\"bad\")) {\n}\n"
+      }
+    ],
+    "ts/released-initializer-directives/control-operands/for-of-source.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(key: number): number;\nfor (const value of // @ts-ignore\n(\n  read(\"bad\")\n)) {\n}\n",
+        "prettierNative": "declare function read(key: number): number;\nfor (const value of // @ts-ignore\nread(\"bad\")) {\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(key: number): number\nfor (const value of // @ts-ignore\n(\n  read(\"bad\")\n)) {\n}\n",
+        "prettierNative": "declare function read(key: number): number\nfor (const value of // @ts-ignore\nread(\"bad\")) {\n}\n"
+      }
+    ],
+    "ts/released-initializer-directives/control-operands/if-condition.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "if (\n  // @ts-ignore\n  (\n    () => missing()\n  )\n) {\n}\n",
+        "prettierNative": "if (\n  // @ts-ignore\n  () => missing()\n) {\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "if (\n  // @ts-ignore\n  (\n    () => missing()\n  )\n) {\n}\n",
+        "prettierNative": "if (\n  // @ts-ignore\n  () => missing()\n) {\n}\n"
+      }
+    ],
+    "ts/released-initializer-directives/control-operands/while-condition.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "while (\n  // @ts-ignore\n  (\n    () => missing()\n  )\n) {}\n",
+        "prettierNative": "while (\n  // @ts-ignore\n  () => missing()\n) {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "while (\n  // @ts-ignore\n  (\n    () => missing()\n  )\n) {}\n",
+        "prettierNative": "while (\n  // @ts-ignore\n  () => missing()\n) {}\n"
+      }
+    ],
     "ts/released-initializer-directives/enum-diagnostic-opening.ts": [
       {
         "options": {

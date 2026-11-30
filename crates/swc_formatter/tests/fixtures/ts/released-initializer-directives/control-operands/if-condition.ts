@@ -1,0 +1,6 @@
+if (
+  // @ts-ignore
+  (
+    () => missing()
+  )
+) {}
