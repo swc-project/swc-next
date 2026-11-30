@@ -14,7 +14,7 @@ use super::{
     Formatter, HeadComments, TailOwner,
 };
 use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_horizontal_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{

@@ -20,11 +20,11 @@ use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
     StatementCommentBoundary,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::{
     ControlCondition, ExpressionContext, ExpressionPosition, ExpressionStart, StringStatement,
     TailOwner,
 };
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::ContentMode;
 use crate::{
@@ -634,7 +634,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer.group(suffix.is_some(), |writer| {
             let mut write_contents = |writer: &mut Writer<'ast>| {
                 if !inline {
-                    opening_constraint.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    opening_constraint.write_breakable(writer, FlatSeparator::Empty);
                 }
                 write_operand(self, writer)
             };
@@ -1274,13 +1274,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             keyword.following
         };
-        following.write(writer, FlatSeparator::Space, |writer| {
-            if keyword.line {
-                writer.hard_line();
-            } else {
-                writer.space();
-            }
-        });
+        following
+            .constraint()
+            .write(writer, FlatSeparator::Space, |writer| {
+                if keyword.line {
+                    writer.hard_line();
+                } else {
+                    writer.space();
+                }
+            });
         writer.text(text);
         Ok(())
     }

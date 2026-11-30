@@ -4,7 +4,7 @@ use swc_next_ecma_ast::{GetSpan, Span, TsInferType};
 
 use super::generics::TypeParameterContext;
 use super::{Formatter, TypeOutput};
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 

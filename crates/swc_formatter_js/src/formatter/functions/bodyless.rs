@@ -5,7 +5,7 @@ use swc_next_ecma_ast::{GetSpan, Span, TsFunction, TsTypeAnnotation, TsTypeParam
 use super::SignaturePreceding;
 use crate::formatter::Formatter;
 use crate::formatter::comments::ExpressionTail;
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::types::TypeGap;
 use crate::formatter::types::callable::{

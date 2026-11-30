@@ -9,7 +9,7 @@ pub(super) use cursor::{CommentCursor, comments_in_range};
 use swc_next_ecma_ast::{Comment, CommentKind, Span};
 
 use super::Formatter;
-use super::diagnostics::{FlatSeparator, LineConstraint};
+use super::line_layout::{FlatSeparator, LineConstraint};
 use super::source::{is_source_whitespace, lines, split_line};
 use crate::{FormatError, document::Writer};
 
@@ -411,6 +411,10 @@ impl<'ast> CommentBoundary<'ast> {
         self.comments.is_empty()
     }
 
+    pub(super) fn line_constraint(&self) -> LineConstraint {
+        self.gap.constraint()
+    }
+
     pub(super) fn gap(&self) -> CommentGap {
         self.gap
     }
@@ -424,21 +428,14 @@ pub(super) enum CommentGap {
 
 impl CommentGap {
     pub(super) fn requires_line(self) -> bool {
-        matches!(
-            self,
-            Self::LineComment | Self::Source(LineConstraint::NewLine(_))
-        )
+        matches!(self.constraint(), LineConstraint::NewLine(_))
     }
 
-    pub(super) fn write<'a>(
-        self,
-        writer: &mut Writer<'a>,
-        flat: FlatSeparator,
-        default: impl FnOnce(&mut Writer<'a>),
-    ) {
+    /// A following token must start on a new line after a line comment.
+    pub(super) fn constraint(self) -> LineConstraint {
         match self {
-            Self::LineComment => writer.hard_line(),
-            Self::Source(constraint) => constraint.write(writer, flat, default),
+            Self::LineComment => LineConstraint::NewLine(1),
+            Self::Source(constraint) => constraint,
         }
     }
 
@@ -448,7 +445,9 @@ impl CommentGap {
             Self::Source(LineConstraint::Unconstrained | LineConstraint::SameLine) => {
                 writer.text(" ");
             }
-            _ => self.write(writer, FlatSeparator::Empty, |_| {}),
+            _ => self
+                .constraint()
+                .write(writer, FlatSeparator::Empty, |_| {}),
         }
     }
 }
@@ -1659,6 +1658,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let inline = matches!(placement, Some(HeadGapPlacement::Inline));
             self.prepare_leading_comment_gap(comment.span, comment.kind, next_start, inline)
                 .gap
+                .constraint()
                 .write(writer, FlatSeparator::Space, |writer| {
                     if grouped {
                         writer.line();

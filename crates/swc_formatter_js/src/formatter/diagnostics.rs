@@ -3,8 +3,9 @@
 use swc_next_ecma_ast::{Comment, CommentKind, Span};
 
 use super::Formatter;
+use super::line_layout::LineConstraint;
 use super::source::{is_directive_whitespace, is_source_whitespace};
-use crate::{FormatError, document::Writer};
+use crate::FormatError;
 
 pub(super) struct DiagnosticLines {
     lines: Vec<DiagnosticLine>,
@@ -51,43 +52,6 @@ pub(super) struct DiagnosticCoverage {
 impl DiagnosticCoverage {
     pub(super) fn contains(self, span: Span) -> bool {
         self.span.start <= span.start && span.end <= self.span.end
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum LineConstraint {
-    Unconstrained,
-    SameLine,
-    NewLine(u8),
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum FlatSeparator {
-    Empty,
-    Space,
-}
-
-impl LineConstraint {
-    pub(super) fn write<'a>(
-        self,
-        writer: &mut Writer<'a>,
-        flat: FlatSeparator,
-        default: impl FnOnce(&mut Writer<'a>),
-    ) {
-        match self {
-            Self::Unconstrained => default(writer),
-            Self::SameLine => {
-                if matches!(flat, FlatSeparator::Space) {
-                    writer.space();
-                }
-            }
-            Self::NewLine(count) => {
-                writer.hard_line();
-                if count == 2 {
-                    writer.hard_line();
-                }
-            }
-        }
     }
 }
 

@@ -17,9 +17,9 @@ use crate::formatter::comments::{
     CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, PreparedCommentAdjacency,
     SourceCommentText,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::arguments::{ArgumentLayout, FollowingItem, Separator};
 use crate::formatter::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::member_separator::{
     MemberBody, MemberSeparator, ts_member_modifier, ts_member_modifier_needs_separator,
 };
@@ -419,7 +419,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.format_comment_boundary_with_layout(&boundary, comment_layout, writer)
                 })?;
                 boundary
-                    .gap()
+                    .line_constraint()
                     .write(writer, FlatSeparator::Empty, |writer| {
                         if expanded {
                             writer.hard_line();
@@ -569,7 +569,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             )?,
                             TypeGap::Formatted(boundary) => {
                                 self.format_comment_boundary_after(&boundary.pending(&self.comments), adjacency, writer)?;
-                                boundary.gap().write(writer, FlatSeparator::Empty, |_| {});
+                                boundary.line_constraint().write(writer, FlatSeparator::Empty, |_| {});
                             }
                         }
                     }
@@ -611,20 +611,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.source_comments_in_range(span),
                     writer,
                 )?,
-                MemberClosing::Formatted(gap) => gap.write(
+                MemberClosing::Formatted(gap) => gap.constraint().write(
                     writer,
-                    if self.options.bracket_spacing {
-                        FlatSeparator::Space
-                    } else {
-                        FlatSeparator::Empty
-                    },
+                    FlatSeparator::space_if(self.options.bracket_spacing),
                     |writer| {
                         if matches!(kind, TypeMemberBodyKind::Interface) {
                             writer.hard_line();
-                        } else if self.options.bracket_spacing {
-                            writer.line();
                         } else {
-                            writer.soft_line();
+                            FlatSeparator::space_if(self.options.bracket_spacing)
+                                .write_breakable(writer);
                         }
                     },
                 ),
@@ -651,19 +646,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let leading_start = comments
             .first()
             .map_or(next_start, |comment| comment.span.start);
-        let flat = if spaced {
-            FlatSeparator::Space
-        } else {
-            FlatSeparator::Empty
-        };
+        let flat = FlatSeparator::space_if(spaced);
         self.line_constraint(start, leading_start)
             .write(writer, flat, |writer| {
                 if matches!(kind, TypeMemberBodyKind::Interface) {
                     writer.hard_line();
-                } else if spaced {
-                    writer.line();
                 } else {
-                    writer.soft_line();
+                    flat.write_breakable(writer);
                 }
             });
         if let Some(last) = comments.last() {
@@ -750,11 +739,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let spaced = self.options.bracket_spacing || matches!(role, MemberGapRole::Between(_));
-        let flat = if spaced {
-            FlatSeparator::Space
-        } else {
-            FlatSeparator::Empty
-        };
+        let flat = FlatSeparator::space_if(spaced);
         match gap {
             MemberGap::Source(gap) => {
                 let span = gap.following;
@@ -793,13 +778,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         },
                     );
                 } else {
-                    trailing.gap().write(writer, flat, |writer| {
+                    trailing.line_constraint().write(writer, flat, |writer| {
                         if matches!(kind, TypeMemberBodyKind::Interface) {
                             writer.hard_line();
-                        } else if spaced {
-                            writer.line();
                         } else {
-                            writer.soft_line();
+                            flat.write_breakable(writer);
                         }
                     });
                 }
@@ -1715,7 +1698,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let comments = self.comments.pending_suffix(comments);
                 self.comments.claim(comments)?;
                 self.format_comment_run(comments, CommentRunLayout::Source, writer)?;
-                gap.write(writer, FlatSeparator::Space, Writer::line);
+                gap.constraint()
+                    .write_breakable(writer, FlatSeparator::Space);
                 Ok(())
             }
         }
@@ -2024,7 +2008,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         } else {
                             self.opening_line_constraint(content)
                         };
-                        opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                        opening.write_breakable(writer, FlatSeparator::Empty);
                     }
                     let following = members.peek().map_or(
                         FollowingItem::ResolvedTerminal(DelimitedSuppression {
@@ -2093,7 +2077,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             })?;
             if let Some(closing) = closing {
-                closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                closing
+                    .constraint()
+                    .write_breakable(writer, FlatSeparator::Empty);
             }
             writer.text("]");
             Ok(())

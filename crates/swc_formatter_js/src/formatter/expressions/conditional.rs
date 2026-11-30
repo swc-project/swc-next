@@ -1,6 +1,5 @@
 //! Conditional positions, aligned branches, and prepared operator boundaries.
 
-use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     Comment, CommentKind, ConditionalExpression, Expr, ExprData, GetSpan, Span,
 };
@@ -14,10 +13,10 @@ use super::{
     IterationSourceKind, OperandIndent, ParenthesesOwner, TailOwner,
 };
 use crate::formatter::comments::{
-    CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
+    CommentBinding, CommentGap, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
     PreparedCommentAdjacency,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{FormatError, IndentStyle, document::Writer};
@@ -290,7 +289,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.hard_line();
             } else if closing_line {
                 self.expression_closing_constraint(conditional.span(self.ast).end)
-                    .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    .write_breakable(writer, FlatSeparator::Empty);
             }
             writer.text(")");
             Ok(None)
@@ -1343,7 +1342,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } => {
                 self.format_comment_run(inner, CommentRunLayout::SourceAfter(*source_end), writer)?;
                 let layout = if let Some(gap) = gap {
-                    gap.write(writer, FlatSeparator::Empty, |_| {});
+                    gap.constraint().write(writer, FlatSeparator::Empty, |_| {});
                     CommentRunLayout::Source
                 } else {
                     CommentRunLayout::SourceAfter(*boundary_start)
@@ -1563,7 +1562,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } = branch;
         boundary
             .before_operator
-            .write(writer, FlatSeparator::Space, Writer::line);
+            .write_breakable(writer, FlatSeparator::Space);
         writer.text(boundary.operator);
         writer.space();
         let mut content = boundary.content;
@@ -1716,10 +1715,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some((opening, closing)) = pair_lines {
             writer.if_break("(");
             let result = writer.indent(|writer| {
-                opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                opening.write_breakable(writer, FlatSeparator::Empty);
                 write(writer)
             })?;
-            closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+            closing.write_breakable(writer, FlatSeparator::Empty);
             writer.if_break(")");
             return Ok(result);
         }

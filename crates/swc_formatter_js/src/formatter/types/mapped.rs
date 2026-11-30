@@ -10,7 +10,7 @@ use super::{
 use crate::formatter::comments::{
     CommentBinding, CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::member_separator::{MemberBody, MemberSeparator};
 use crate::formatter::source::SourceKeywordSpacing;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
@@ -200,7 +200,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("{");
             let closing_gap = writer.indent(|writer| {
                 if let Some(head) = head {
-                    self.mapped_body_line(writer);
+                    FlatSeparator::space_if(self.options.bracket_spacing).write_breakable(writer);
                     self.format_mapped_head(head, writer)?;
                     if let Some(readonly) = readonly {
                         if let Some(sign) = readonly.sign {
@@ -214,16 +214,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.format_mapped_modifier(readonly, true, writer)?;
                     }
                     self.format_comment_boundary(&opening.leading.pending(&self.comments), writer)?;
-                    opening
-                        .leading
-                        .gap()
-                        .write(writer, FlatSeparator::Space, |writer| {
+                    opening.leading.line_constraint().write(
+                        writer,
+                        FlatSeparator::Space,
+                        |writer| {
                             if node.readonly(ast) == TsMappedTypeModifier::None {
-                                self.mapped_body_line(writer);
+                                FlatSeparator::space_if(self.options.bracket_spacing)
+                                    .write_breakable(writer);
                             } else {
                                 writer.space();
                             }
-                        });
+                        },
+                    );
                 }
                 writer.group(false, |writer| {
                     writer.text("[");
@@ -241,8 +243,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 writer,
                             )?;
                             after_open
-                                .gap()
-                                .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                                .line_constraint()
+                                .write_breakable(writer, FlatSeparator::Empty);
                         }
                         if key_mode == ContentMode::Verbatim {
                             self.format_verbatim(key_span, writer)?;
@@ -284,11 +286,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             self.format_remaining_verbatim(*span, writer)
                         }
                         MappedClosing::Formatted(closing) => {
-                            closing.leading.gap().write(
-                                writer,
-                                FlatSeparator::Empty,
-                                Writer::soft_line,
-                            );
+                            closing
+                                .leading
+                                .line_constraint()
+                                .write_breakable(writer, FlatSeparator::Empty);
                             writer.text("]");
                             Ok(())
                         }
@@ -360,9 +361,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             })?;
             if let Some(gap) = closing_gap {
-                gap.write(writer, FlatSeparator::Space, |writer| {
-                    self.mapped_body_line(writer)
-                });
+                gap.constraint()
+                    .write(writer, FlatSeparator::Space, |writer| {
+                        FlatSeparator::space_if(self.options.bracket_spacing)
+                            .write_breakable(writer)
+                    });
             }
             writer.text("}");
             Ok(TypeOutput::closed())
@@ -919,10 +922,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_comment_boundary(&first.leading.pending(&self.comments), writer)?;
         first
             .leading
-            .gap()
+            .line_constraint()
             .write(writer, FlatSeparator::Empty, |writer| {
                 if body_start {
-                    self.mapped_body_line(writer);
+                    FlatSeparator::space_if(self.options.bracket_spacing).write_breakable(writer);
                 }
             });
         if let Some(sign) = modifier.sign {
@@ -961,19 +964,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         self.format_comment_boundary(&before.pending(&self.comments), writer)?;
         if let Some(after) = after {
-            before.gap().write(writer, FlatSeparator::Empty, |_| {});
+            before
+                .line_constraint()
+                .write(writer, FlatSeparator::Empty, |_| {});
             separator.write(writer);
             self.format_comment_boundary(&after.pending(&self.comments), writer)?;
         }
         Ok(Some(closing))
-    }
-
-    fn mapped_body_line(&self, writer: &mut Writer<'ast>) {
-        if self.options.bracket_spacing {
-            writer.line();
-        } else {
-            writer.soft_line();
-        }
     }
 
     pub(super) fn mapped_type_requires_break(&self, node: TsMappedType) -> bool {

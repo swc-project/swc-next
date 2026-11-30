@@ -14,7 +14,7 @@ use super::{
 use crate::formatter::comments::{
     CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::{is_source_horizontal_whitespace, split_line};
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{
@@ -274,11 +274,12 @@ impl MemberLookupLayout {
     ) -> Result<Option<GroupId>, FormatError> {
         let write = |writer: &mut Writer<'ast>| {
             if let Some(gap) = gap {
-                gap.write(writer, FlatSeparator::Empty, |writer| {
-                    if matches!(self, Self::Grouped) {
-                        writer.soft_line();
-                    }
-                });
+                gap.constraint()
+                    .write(writer, FlatSeparator::Empty, |writer| {
+                        if matches!(self, Self::Grouped) {
+                            writer.soft_line();
+                        }
+                    });
             }
             access(writer)
         };
@@ -311,11 +312,12 @@ impl MemberLookupLayout {
             return self.write_contents(writer, access);
         }
         self.write_contents(writer, |writer| {
-            gap.write(writer, FlatSeparator::Empty, |writer| {
-                if matches!(self, Self::Grouped) {
-                    writer.soft_line();
-                }
-            });
+            gap.constraint()
+                .write(writer, FlatSeparator::Empty, |writer| {
+                    if matches!(self, Self::Grouped) {
+                        writer.soft_line();
+                    }
+                });
             access(writer)
         })
     }
@@ -434,7 +436,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_member_trailing(&boundary, writer)?;
                 boundary
                     .gap()
-                    .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    .constraint()
+                    .write_breakable(writer, FlatSeparator::Empty);
                 self.format_member_access(&member, boundary, writer)
             })?;
         } else {
@@ -479,7 +482,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_member_trailing(&boundary, writer)?;
                 boundary
                     .gap()
-                    .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    .constraint()
+                    .write_breakable(writer, FlatSeparator::Empty);
             }
             self.format_member_access(&member, boundary, writer)
         })?;
@@ -871,11 +875,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         FlatSeparator::Space
                     };
                     self.format_comment_boundary(&boundary.pending(&self.comments), writer)?;
-                    boundary.gap().write(writer, separator, |writer| {
-                        if !boundary.is_empty() {
-                            writer.space();
-                        }
-                    });
+                    boundary
+                        .gap()
+                        .constraint()
+                        .write(writer, separator, |writer| {
+                            if !boundary.is_empty() {
+                                writer.space();
+                            }
+                        });
                 }
                 self.format_member_key(
                     *expression,

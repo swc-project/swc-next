@@ -14,7 +14,7 @@ use crate::formatter::comments::{
     CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
     PreparedCommentAdjacency,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::templates::{TemplateSlot, TemplateSlotLayout};
@@ -412,7 +412,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             TemplateTagGap::Formatted(gap) => {
                 self.format_comment_boundary(&gap.pending(&self.comments), writer)?;
-                gap.gap().write(writer, FlatSeparator::Empty, |_| {});
+                gap.line_constraint()
+                    .write(writer, FlatSeparator::Empty, |_| {});
             }
         }
         let quasi = head.quasi;

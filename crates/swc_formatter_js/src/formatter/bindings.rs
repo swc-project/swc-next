@@ -4,12 +4,12 @@ use super::array_slots::{ArrayListLayout, ArraySlot, array_slots};
 use super::comments::{
     CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, SourceSeparatorTransition,
 };
-use super::diagnostics::{FlatSeparator, LineConstraint};
 use super::expressions::arguments::{ArgumentLayout, DelimitedClose, FollowingItem, Separator};
 use super::expressions::assignment::{AssignmentBoundary, InitializerSource, RhsLayout};
 use super::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
 use super::expressions::targets::{PreparedTarget, SimpleTarget};
 use super::expressions::{ExpressionContext, ExpressionOutput, ExpressionPosition};
+use super::line_layout::{FlatSeparator, LineConstraint};
 use super::suppression::{ContentMode, SuppressionPosition};
 use super::types::PreparedBindingAnnotation;
 use super::types::generics::TypeArgumentOwner;
@@ -1213,11 +1213,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("[");
             let end = writer.indent(|writer| {
                 if has_content {
-                    self.opening_line_constraint(content).write(
-                        writer,
-                        FlatSeparator::Empty,
-                        Writer::soft_line,
-                    );
+                    self.opening_line_constraint(content).write_breakable(writer, FlatSeparator::Empty);
                 }
                 let ending = self.format_array_slots(
                     content,
@@ -1264,11 +1260,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Ok::<_, FormatError>(dangling.last().map_or(end, |comment| comment.span.end))
             })?;
             if has_content {
-                self.line_constraint(end, content.end).write(
-                    writer,
-                    FlatSeparator::Empty,
-                    Writer::soft_line,
-                );
+                self.line_constraint(end, content.end).write_breakable(writer, FlatSeparator::Empty);
             }
             writer.text("]");
             Ok(())
@@ -1327,7 +1319,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }));
             let end = writer.indent(|writer| {
                 if has_items || has_comments {
-                    self.binding_brace_line(content, spaced, writer);
+                    self.opening_line_constraint(content)
+                        .write_breakable(writer, FlatSeparator::space_if(spaced));
                 }
                 let mut end = content.start;
                 let mut transition = None;
@@ -1418,21 +1411,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Ok::<_, FormatError>(dangling.last().map_or(end, |comment| comment.span.end))
             })?;
             if has_items || has_comments {
-                self.line_constraint(end, content.end).write(
-                    writer,
-                    if spaced {
-                        FlatSeparator::Space
-                    } else {
-                        FlatSeparator::Empty
-                    },
-                    |writer| {
-                        if spaced {
-                            writer.line();
-                        } else {
-                            writer.soft_line();
-                        }
-                    },
-                );
+                self.line_constraint(end, content.end)
+                    .write_breakable(writer, FlatSeparator::space_if(spaced));
             }
             writer.text("}");
             Ok(())
@@ -1459,24 +1439,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             separator,
             self.source_separator_constraint(start, head_start, transition),
             writer,
-        );
-    }
-
-    fn binding_brace_line(&self, content: Span, spaced: bool, writer: &mut Writer<'ast>) {
-        self.opening_line_constraint(content).write(
-            writer,
-            if spaced {
-                FlatSeparator::Space
-            } else {
-                FlatSeparator::Empty
-            },
-            |writer| {
-                if spaced {
-                    writer.line();
-                } else {
-                    writer.soft_line();
-                }
-            },
         );
     }
 

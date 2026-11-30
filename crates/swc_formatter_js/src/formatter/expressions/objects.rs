@@ -1,6 +1,5 @@
 //! Object literal properties and their source-ordered comment boundaries.
 
-use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     Comment, CommentKind, Expr, ExprData, GetSpan, ObjectExpression, ObjectProperty,
     ObjectPropertyKind, ObjectPropertyKindData, PropertyKey, PropertyKeyData, PropertyKind, Span,
@@ -14,10 +13,9 @@ use super::parentheses::{
 };
 use super::{ExpressionContext, ExpressionPosition, Formatter, OperandIndent};
 use crate::formatter::comments::{
-    CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
+    CommentBinding, CommentGap, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
-
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::literals::StringContext;
 use crate::formatter::source::{is_source_horizontal_whitespace, is_source_whitespace};
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
@@ -118,12 +116,10 @@ impl<'ast> PreparedComputedKey<'ast> {
             writer.group(false, |writer| {
                 writer.text("[");
                 writer.indent(|writer| {
-                    self.opening
-                        .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    self.opening.write_breakable(writer, FlatSeparator::Empty);
                     writer.write_fragment(self.inner);
                 });
-                self.closing
-                    .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                self.closing.write_breakable(writer, FlatSeparator::Empty);
                 writer.text("]");
             });
         } else {
@@ -398,11 +394,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.text("{");
                 if !comments.is_empty() {
                     writer.indent(|writer| {
-                        self.opening_line_constraint(content).write(
-                            writer,
-                            FlatSeparator::Empty,
-                            Writer::soft_line,
-                        );
+                        self.opening_line_constraint(content)
+                            .write_breakable(writer, FlatSeparator::Empty);
                         let layout = if self.diagnostic_range_is_sensitive(content) {
                             CommentRunLayout::Source
                         } else {
@@ -413,11 +406,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let end = comments
                         .last()
                         .map_or(content.start, |comment| comment.span.end);
-                    self.line_constraint(end, content.end).write(
-                        writer,
-                        FlatSeparator::Empty,
-                        Writer::soft_line,
-                    );
+                    self.line_constraint(end, content.end)
+                        .write_breakable(writer, FlatSeparator::Empty);
                     if comments
                         .iter()
                         .any(|comment| comment.kind == CommentKind::Line)
@@ -448,14 +438,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let opening = self
                         .lint_opening_constraint(content.start, first_start)
                         .unwrap_or_else(|| self.opening_line_constraint(content));
-                    opening.write(
+                    opening.write_breakable(
                         writer,
-                        if self.options.bracket_spacing {
-                            FlatSeparator::Space
-                        } else {
-                            FlatSeparator::Empty
-                        },
-                        |writer| self.object_brace_line(writer),
+                        FlatSeparator::space_if(self.options.bracket_spacing),
                     );
                     let mut leading = leading;
                     let mut following_mode = None;
@@ -550,7 +535,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             self.format_prepared_delimited_source_gap(source, writer)?;
                             source
                                 .following
-                                .write(writer, FlatSeparator::Space, Writer::line);
+                                .write_breakable(writer, FlatSeparator::Space);
                             (source.end, &[][..])
                         } else {
                             let comma_before_tail = tail.as_ref().is_some_and(|tail| {
@@ -604,7 +589,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 } else {
                                     self.line_constraint(source.start, source.end)
                                 };
-                                constraint.write(writer, FlatSeparator::Space, Writer::line);
+                                constraint.write_breakable(writer, FlatSeparator::Space);
                                 if constraint == LineConstraint::Unconstrained
                                     && self.next_line_is_empty(source.start, source.end)
                                 {
@@ -661,14 +646,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 })?;
                 self.lint_closing_constraint(end, content.end)
                     .unwrap_or_else(|| self.line_constraint(end, content.end))
-                    .write(
+                    .write_breakable(
                         writer,
-                        if self.options.bracket_spacing {
-                            FlatSeparator::Space
-                        } else {
-                            FlatSeparator::Empty
-                        },
-                        |writer| self.object_brace_line(writer),
+                        FlatSeparator::space_if(self.options.bracket_spacing),
                     );
                 writer.text("}");
                 Ok(())
@@ -716,14 +696,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             leading: if terminal { &[] } else { remaining },
             trailing_end,
             separator: Span::new(separator_start, next_start),
-        }
-    }
-
-    fn object_brace_line(&self, writer: &mut Writer<'ast>) {
-        if self.options.bracket_spacing {
-            writer.line();
-        } else {
-            writer.soft_line();
         }
     }
 
@@ -902,7 +874,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer,
                     )?;
                     if !boundary.before.value().is_empty() {
-                        boundary.value.moved_join.write(
+                        boundary.value.moved_join.constraint().write(
                             writer,
                             FlatSeparator::Space,
                             Writer::space,

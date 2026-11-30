@@ -18,7 +18,6 @@ use super::comments::{
     HeadGapPlacement, NodeHead, PreparedHeadGap, PreparedHeadGaps,
 };
 use super::decorators::{DecoratorLayout, DecoratorPrefix, RemovedDecoratorHead};
-use super::diagnostics::{FlatSeparator, LineConstraint};
 use super::expressions::assignment::{
     DeferredOperatorTail, InitializerSource, OperatorTailDestination, RhsLayout,
 };
@@ -30,6 +29,7 @@ use super::expressions::{
 use super::functions::bodyless::PreparedBodylessSignature;
 use super::functions::{MethodOwner, SignaturePreceding, SourceMethodHeader, SourceMethodPrefix};
 use super::heritage::{HeritageItem, HeritageLayout, HeritageOwners, HeritagePrefix};
+use super::line_layout::{FlatSeparator, LineConstraint};
 use super::member_separator::{MemberBody, MemberSeparator, ts_member_modifier_needs_separator};
 use super::source::{is_source_horizontal_whitespace, is_source_whitespace};
 use super::statements::IncomingStatement;
@@ -322,10 +322,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let closing = self.line_constraint(prepared.span.end, prepared.span.end);
             writer.group(false, |writer| {
                 writer.indent(|writer| {
-                    opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    opening.write_breakable(writer, FlatSeparator::Empty);
                     self.format_prepared_class(prepared, true, writer)
                 })?;
-                closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                closing.write_breakable(writer, FlatSeparator::Empty);
                 Ok(())
             })
         } else {
@@ -526,14 +526,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             self.format_operand_tail_on_source_lines(body_tail, None, writer)?;
             self.format_comment_boundary(&body_boundary.pending(&self.comments), writer)?;
-            body_gap.write(writer, FlatSeparator::Space, |writer| {
-                if layout.grouped() && body_boundary.is_empty() && !body.body(self.ast).is_empty() {
-                    writer.soft_line();
-                    writer.if_flat(" ");
-                } else {
-                    writer.space();
-                }
-            });
+            body_gap
+                .constraint()
+                .write(writer, FlatSeparator::Space, |writer| {
+                    if layout.grouped()
+                        && body_boundary.is_empty()
+                        && !body.body(self.ast).is_empty()
+                    {
+                        writer.soft_line();
+                        writer.if_flat(" ");
+                    } else {
+                        writer.space();
+                    }
+                });
             Ok(())
         };
         if layout.grouped() {
@@ -1470,7 +1475,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     if adjacency.ends_in_line_comment() && !separation.requires_line() {
                         writer.hard_line();
                     } else {
-                        separation.write(writer, FlatSeparator::Space, Writer::hard_line);
+                        separation.constraint().write(
+                            writer,
+                            FlatSeparator::Space,
+                            Writer::hard_line,
+                        );
                     }
                     if gap.blank_before {
                         writer.hard_line();
@@ -1501,9 +1510,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     return Ok((gap.trailing.end(), end));
                 };
                 if terminal != ClassMemberEnd::LineComment || !gap.trailing.is_empty() {
-                    gap.trailing
-                        .gap()
-                        .write(writer, FlatSeparator::Space, Writer::hard_line);
+                    gap.trailing.line_constraint().write(
+                        writer,
+                        FlatSeparator::Space,
+                        Writer::hard_line,
+                    );
                 }
                 if gap.blank_before {
                     writer.hard_line();
@@ -2693,7 +2704,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         writer.text("static");
         self.format_comment_boundary(&boundary.pending(&self.comments), writer)?;
-        gap.write(writer, FlatSeparator::Space, Writer::space);
+        gap.constraint()
+            .write(writer, FlatSeparator::Space, Writer::space);
         self.format_static_block_body(node, braces, incoming, writer)
     }
 }

@@ -1,6 +1,5 @@
 //! Typed comma-expression traversal and borrowed separator boundaries.
 
-use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     Argument, Comment, CommentKind, Expr, ExprData, GetSpan, SequenceExpression, Span,
 };
@@ -13,8 +12,10 @@ use super::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, Formatter, HeadComments,
     IterationSourceKind, TailOwner,
 };
-use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::comments::{
+    CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
+};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, DelimitedSuppression};
 use crate::{FormatError, document::Writer};
@@ -435,7 +436,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let tail = writer.group(false, |writer| {
             let write_items = |writer: &mut Writer<'ast>| {
                 if enclosed {
-                    opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    opening.write_breakable(writer, FlatSeparator::Empty);
                 }
                 let boundary = expressions
                     .next()
@@ -471,7 +472,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let mut write_rest = |writer: &mut Writer<'ast>| loop {
                     boundary
                         .separator
-                        .write(writer, FlatSeparator::Space, Writer::line);
+                        .write_breakable(writer, FlatSeparator::Space);
                     let following = expressions
                         .next()
                         .map(|next| self.sequence_boundary(boundary.next, next, item_position))
@@ -539,7 +540,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if close_on_next_line {
                     writer.hard_line();
                 } else if enclosed {
-                    closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    closing.write_breakable(writer, FlatSeparator::Empty);
                 }
                 ExpressionOutput::closed(pending)
             } else {

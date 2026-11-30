@@ -1,6 +1,5 @@
 //! Prefix and postfix operators with explicitly owned operand boundaries.
 
-use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     Comment, CommentKind, Expr, ExprData, GetSpan, Span, UnaryExpression, UnaryOperator,
     UpdateExpression,
@@ -15,8 +14,10 @@ use super::{
     EmittedHeadBinding, ExpressionContext, ExpressionOutput, ExpressionPosition,
     ExpressionRightEdge, Formatter, OperandIndent, ParenthesesOwner, ResolvedExpressionHead,
 };
-use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::comments::{
+    CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
+};
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::lint_lines::{CommentDirective, LintLineDirective};
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};

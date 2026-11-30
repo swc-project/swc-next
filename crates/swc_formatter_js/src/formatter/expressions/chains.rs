@@ -26,7 +26,7 @@ use super::{
 use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
 };
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError,
@@ -1529,13 +1529,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 }
                                 .write(true, writer);
                             } else {
-                                boundary
-                                    .gap()
-                                    .write(writer, FlatSeparator::Empty, |writer| {
+                                boundary.gap().constraint().write(
+                                    writer,
+                                    FlatSeparator::Empty,
+                                    |writer| {
                                         if matches!(lookup, MemberLookupLayout::Grouped) {
                                             writer.soft_line();
                                         }
-                                    });
+                                    },
+                                );
                             }
                             self.format_member_access(&member.source, boundary, writer)
                         })?;

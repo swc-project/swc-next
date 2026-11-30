@@ -10,7 +10,7 @@ use super::objects::RecordedObject;
 use super::parentheses::ExpressionContent;
 use super::{ExpressionContext, ExpressionPosition, Formatter};
 use crate::formatter::comments::{CommentBoundary, CommentRunLayout, ExpressionTail, NodeHead};
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError,
@@ -207,11 +207,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("(");
             let write_items = |writer: &mut Writer<'ast>| {
                 if !hugged {
-                    self.opening_line_constraint(content).write(
-                        writer,
-                        FlatSeparator::Empty,
-                        Writer::soft_line,
-                    );
+                    self.opening_line_constraint(content)
+                        .write_breakable(writer, FlatSeparator::Empty);
                 }
                 let mut expressions = [Some(source), options].into_iter().flatten().peekable();
                 let mut previous: Option<ItemBoundary> = None;
@@ -317,11 +314,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let (prefix, item) = writer.record_with_value(|writer| {
-            self.opening_line_constraint(content).write(
-                writer,
-                FlatSeparator::Empty,
-                Writer::soft_line,
-            );
+            self.opening_line_constraint(content)
+                .write_breakable(writer, FlatSeparator::Empty);
             let item = self.prepare_call_argument_item(
                 source.span,
                 FollowingItem::Node(options.span),
@@ -416,14 +410,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) {
         if let Some(trailing) = trailing {
             trailing
-                .gap()
-                .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                .line_constraint()
+                .write_breakable(writer, FlatSeparator::Empty);
         } else {
-            self.line_constraint(end, closing).write(
-                writer,
-                FlatSeparator::Empty,
-                Writer::soft_line,
-            );
+            self.line_constraint(end, closing)
+                .write_breakable(writer, FlatSeparator::Empty);
         }
     }
 }

@@ -5,7 +5,7 @@ use swc_next_ecma_ast::{Comment, CommentKind, Span};
 use super::{
     Formatter,
     comments::SourceCommentText,
-    diagnostics::LineConstraint,
+    line_layout::LineConstraint,
     source::{is_source_horizontal_whitespace, is_source_whitespace},
 };
 use crate::{FormatError, document::Writer};

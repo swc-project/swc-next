@@ -18,11 +18,11 @@ use crate::formatter::bindings::{
 use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::ExpressionContext;
 use crate::formatter::expressions::arguments::{
     ArgumentLayout, DelimitedClose, FollowingItem, Separator,
 };
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::parameters::RestParameterHead;
 use crate::formatter::suppression::{ContentMode, DelimitedSuppression, SuppressionPosition};
 use crate::{
@@ -1224,7 +1224,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     SignatureReturnDelimiter::Arrow => {
                         self.format_comment_boundary(&before, writer)?;
                         before
-                            .gap()
+                            .line_constraint()
                             .write(writer, FlatSeparator::Space, Writer::space);
                         writer.text("=>");
                     }
@@ -1291,9 +1291,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 CommentRunLayout::SourceAfter(after.source_end()),
                                 writer,
                             )?;
-                            after
-                                .gap()
-                                .write(writer, FlatSeparator::Space, Writer::space);
+                            after.line_constraint().write(
+                                writer,
+                                FlatSeparator::Space,
+                                Writer::space,
+                            );
                         }
                         writer.write_fragment(content);
                         return Ok(output);
@@ -1464,11 +1466,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer.text("(");
         let write_items = |writer: &mut Writer<'ast>| {
             if hug.is_none() && (has_parameters || !self.comments.in_range(content).is_empty()) {
-                self.opening_line_constraint(content).write(
-                    writer,
-                    FlatSeparator::Empty,
-                    Writer::soft_line,
-                );
+                self.opening_line_constraint(content)
+                    .write_breakable(writer, FlatSeparator::Empty);
             }
             if let Some(head) = parameters.incoming_head {
                 let comments = self.comments.in_range(head.packet);
@@ -1568,12 +1567,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if let Some(terminal) = &parameters.terminal {
                 terminal
                     .closing
-                    .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    .write_breakable(writer, FlatSeparator::Empty);
             } else {
                 if let Some(terminal_close) = terminal_close {
-                    terminal_close.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    terminal_close.write_breakable(writer, FlatSeparator::Empty);
                 } else {
-                    gap.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    gap.constraint()
+                        .write_breakable(writer, FlatSeparator::Empty);
                 }
             }
         }
@@ -1987,13 +1987,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let before = before.pending(&self.comments);
                     self.format_comment_boundary(&before, writer)?;
                     before
-                        .gap()
+                        .line_constraint()
                         .write(writer, FlatSeparator::Space, Writer::space);
                     writer.text("is");
                     let after = after.pending(&self.comments);
                     self.format_comment_boundary(&after, writer)?;
                     after
-                        .gap()
+                        .line_constraint()
                         .write(writer, FlatSeparator::Space, Writer::space);
                 }
             }

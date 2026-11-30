@@ -27,11 +27,11 @@ use super::comments::{
     StatementCommentBoundary, StatementTerminatorPlacement,
 };
 use super::decorators::StatementDecorators;
-use super::diagnostics::{FlatSeparator, LineConstraint};
 use super::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
 use super::expressions::{
     ExpressionContext, ExpressionPosition, ExpressionStart, StringStatement, TailBoundary,
 };
+use super::line_layout::{FlatSeparator, LineConstraint};
 use super::literals::StringContext;
 use super::source::is_source_whitespace;
 use super::suppression::ContentMode;

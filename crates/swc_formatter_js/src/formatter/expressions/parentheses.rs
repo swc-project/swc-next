@@ -1,6 +1,5 @@
 //! Source delimiter ownership and semantic boundaries.
 
-use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, Comment, CommentKind, Expr, ExprData, GetSpan, NodeId, NodeKindData,
     ParenthesizedExpression, Span, UnaryExpression,
@@ -12,9 +11,10 @@ use super::{
     Formatter, OperandIndent, ParenthesesOwner, SourceTailOwner, TailBoundary, TailOwner,
 };
 use crate::formatter::comments::{
-    ArrayCommentOwner, CommentBinding, CommentRunLayout, ExpressionTail, NodeHead,
+    ArrayCommentOwner, CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
 };
-use crate::formatter::diagnostics::{DiagnosticCoverage, FlatSeparator, LineConstraint};
+use crate::formatter::diagnostics::DiagnosticCoverage;
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::literals::StringContext;
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition, TrailingSuppression};
@@ -5332,7 +5332,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             let tail = if group_lint_opening {
                 writer.group(false, |writer| {
-                    opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    opening.write_breakable(writer, FlatSeparator::Empty);
                     write_body(self, writer)
                 })?
             } else {
@@ -5386,7 +5386,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 writer.indent(|writer| {
                     if !group_lint_opening {
-                        opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                        opening.write_breakable(writer, FlatSeparator::Empty);
                     }
                     write_contents(writer, operand_indent)
                 })?;
@@ -6219,7 +6219,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer.group(false, |writer| {
             writer.text("(");
             let (tail, close_on_next_line) = writer.indent(|writer| {
-                opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                opening.write_breakable(writer, FlatSeparator::Empty);
                 self.format_comment_run_with_array_comments(
                     head.comments,
                     if matches!(
@@ -6266,7 +6266,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if close_on_next_line {
                 writer.hard_line();
             } else {
-                closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                closing.write_breakable(writer, FlatSeparator::Empty);
             }
             writer.text(")");
             Ok(ExpressionOutput::closed(tail))
@@ -6394,7 +6394,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.soft_line();
                 self.comments.claim(head.comments)?;
                 self.format_expression_head(expression, head, binding, context, None, writer)?;
-                first_code.write(writer, FlatSeparator::Space, Writer::line);
+                first_code.write_breakable(writer, FlatSeparator::Space);
                 // This actual unary frame has consumed the complete source
                 // head. The child keeps its grammar pair, not the old head
                 // frontier; this frame retains the source envelope's tail.
@@ -6409,7 +6409,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.capture_expression_tail(Span::new(body.end, source.outer.end), tail)?;
                 self.format_expression_tail(tail, writer)
             })?;
-            closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+            closing.write_breakable(writer, FlatSeparator::Empty);
             writer.text(")");
             Ok(None)
         })

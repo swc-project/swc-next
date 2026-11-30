@@ -6,7 +6,6 @@ use swc_next_ecma_ast::{
 
 use super::Formatter;
 use super::comments::{CommentRunLayout, NodeHead};
-use super::diagnostics::{FlatSeparator, LineConstraint};
 use super::expressions::chains::PreparedChain;
 use super::expressions::parentheses::{
     ExpressionContent, ParenthesisInner, ResolvedExpressionHead, SourceParentheses,
@@ -15,6 +14,7 @@ use super::expressions::{
     ExpressionContext, ExpressionHeadStep, ExpressionOutput, ExpressionPosition, OperandIndent,
     SourceTailOwner, TailOwner,
 };
+use super::line_layout::{FlatSeparator, LineConstraint};
 use super::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 

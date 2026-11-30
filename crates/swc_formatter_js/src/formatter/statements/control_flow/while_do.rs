@@ -10,7 +10,7 @@ use super::{
     Condition, ConditionHeader, ConditionLineSuffix, ConditionPrefix, ControlCondition,
     ControlledBodyContent, ControlledBodyEnd, ControlledBodyRole, ControlledBodyShape,
 };
-use crate::formatter::diagnostics::LineConstraint;
+use crate::formatter::line_layout::LineConstraint;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{FormatError, Semicolons, document::Writer};
 

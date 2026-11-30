@@ -22,7 +22,7 @@ use crate::formatter::comments::{
     CommentBinding, CommentCursor, CommentOpening, CommentRunLayout, ExpressionTail,
     HeadGapPlacement, NodeHead, PreparedCommentAdjacency, PreparedHeadGap, PreparedHeadGaps,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::formatter::types::generics::CallTypeArgumentLayout;
 use crate::{
@@ -1112,7 +1112,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer.write_fragment(tail.text);
         self.prepare_leading_comment_gap(comment.span, comment.kind, next_start, true)
             .gap
-            .write(writer, FlatSeparator::Space, Writer::line);
+            .constraint()
+            .write_breakable(writer, FlatSeparator::Space);
     }
 
     pub(in crate::formatter) fn prepare_operator_tail_completion(

@@ -1,6 +1,5 @@
 //! TypeScript expression operators keep real operand owners apart from token gaps.
 
-use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     Ast, BinaryOperator, Comment, CommentKind, Expr, ExprData, GetSpan, Span, TsAsExpression,
     TsInstantiationExpression, TsNonNullExpression, TsSatisfiesExpression, TsType, TsTypeAssertion,
@@ -19,10 +18,10 @@ use super::{
 };
 use crate::formatter::Formatter;
 use crate::formatter::comments::{
-    CommentBinding, CommentBoundary, CommentRunLayout, ExpressionTail, NodeHead,
+    CommentBinding, CommentBoundary, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::es5_identifier::is_es5_identifier_name;
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::{SourceKeywordSpacing, is_source_whitespace};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::types::generics::TypeAnglePacket;
@@ -605,10 +604,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             if let Some((opening, closing)) = lines {
                 let tail = writer.indent(|writer| {
-                    opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    opening.write_breakable(writer, FlatSeparator::Empty);
                     write(writer)
                 })?;
-                closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                closing.write_breakable(writer, FlatSeparator::Empty);
                 Ok(tail)
             } else {
                 write(writer)
@@ -1144,7 +1143,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             let boundary = source.prefix.pending(&self.comments);
             self.format_comment_boundary(&boundary, writer)?;
-            boundary.gap().write(writer, FlatSeparator::Empty, |_| {});
+            boundary
+                .line_constraint()
+                .write(writer, FlatSeparator::Empty, |_| {});
         }
         writer.text("!");
         Ok(())
@@ -1713,7 +1714,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     if let Some(first) = boundary.comments().first() {
                         self.line_constraint(boundary.source_end(), first.span.start)
-                            .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                            .write_breakable(writer, FlatSeparator::Empty);
                         self.format_comment_boundary_with_layout(
                             &boundary,
                             CommentRunLayout::FlatLeading(body.source_start()),
@@ -1721,8 +1722,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         )?;
                     } else {
                         boundary
-                            .gap()
-                            .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                            .line_constraint()
+                            .write_breakable(writer, FlatSeparator::Empty);
                     }
                     self.format_prepared_delimited_type(
                         body,
@@ -1759,7 +1760,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         })?;
         if let Some(closing) = closing {
-            closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+            closing
+                .constraint()
+                .write_breakable(writer, FlatSeparator::Empty);
         }
         writer.text(">");
         Ok(())
@@ -1811,9 +1814,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }) =>
                     {
                         self.format_comment_boundary_after_separator(&boundary, writer)?;
-                        boundary
-                            .gap()
-                            .write(writer, FlatSeparator::Space, Writer::space);
+                        boundary.line_constraint().write(
+                            writer,
+                            FlatSeparator::Space,
+                            Writer::space,
+                        );
                     }
                     before => {
                         self.format_type_expression_gap(before, FlatSeparator::Empty, writer)?;
@@ -1858,7 +1863,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ),
             TypeExpressionGap::Formatted(boundary) => {
                 self.format_comment_boundary(&boundary, writer)?;
-                boundary.gap().write(writer, separator, |_| {});
+                boundary.line_constraint().write(writer, separator, |_| {});
                 Ok(())
             }
         }

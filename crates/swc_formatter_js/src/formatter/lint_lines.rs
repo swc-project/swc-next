@@ -5,7 +5,7 @@ use std::num::NonZeroU32;
 use swc_next_ecma_ast::{Comment, CommentKind, Span};
 
 use super::Formatter;
-use super::diagnostics::LineConstraint;
+use super::line_layout::LineConstraint;
 use super::source::{is_directive_whitespace, is_source_whitespace};
 
 const LINE_TERMINATORS: [char; 4] = ['\n', '\r', '\u{2028}', '\u{2029}'];

@@ -5,7 +5,7 @@ mod switch;
 
 use super::{ControlledBodyContent, ControlledBodyEnd, ControlledBodyRole};
 use crate::formatter::comments::CommentRunLayout;
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::statements::{
     BodySource, EmptyBlock, Formatter, IncomingStatement, PrintedStatement, StatementBodyLeading,
     StatementItem, StatementPunctuation, statement_gap_is_covered,

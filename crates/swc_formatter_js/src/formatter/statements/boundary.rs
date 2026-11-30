@@ -19,11 +19,11 @@ use super::{
     Formatter, PreparedStatement, StatementItem, StatementPunctuation, StatementRetention,
     StatementSequenceKind, StatementSourceLine, StatementSourceTerminator,
 };
-use crate::formatter::diagnostics::LineConstraint;
 use crate::formatter::expressions::{
     CopiedRawOwner, ExpressionContext, ExpressionOpening, ExpressionOutput, ExpressionPosition,
     ExpressionRightEdge, StringStatement,
 };
+use crate::formatter::line_layout::LineConstraint;
 use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::{RawTypeTerminal, type_tail_is_bare_abstract};
 use crate::{FormatError, Semicolons};

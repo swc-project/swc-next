@@ -9,8 +9,8 @@ use swc_next_ecma_ast::{
 use super::Formatter;
 use super::comments::{CommentRunLayout, ExpressionTail};
 use super::decorators::{DecoratorLayout, DecoratorPrefix};
-use super::diagnostics::{FlatSeparator, LineConstraint};
 use super::expressions::arguments::{ArgumentLayout, DelimitedClose, FollowingItem, Separator};
+use super::line_layout::{FlatSeparator, LineConstraint};
 use super::suppression::{ContentMode, DelimitedSuppression, SuppressionPosition};
 use super::types::TypeGap;
 use super::types::callable::{

@@ -1,0 +1,58 @@
+//! JavaScript syntax owners resolve source line constraints before building the document.
+
+use crate::document::Writer;
+
+/// A source boundary can constrain the line even when its enclosing group fits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum LineConstraint {
+    Unconstrained,
+    SameLine,
+    NewLine(u8),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum FlatSeparator {
+    Empty,
+    Space,
+}
+
+impl FlatSeparator {
+    pub(super) fn space_if(spaced: bool) -> Self {
+        if spaced { Self::Space } else { Self::Empty }
+    }
+
+    pub(super) fn write_breakable(self, writer: &mut Writer<'_>) {
+        match self {
+            Self::Empty => writer.soft_line(),
+            Self::Space => writer.line(),
+        }
+    }
+}
+
+impl LineConstraint {
+    pub(super) fn write_breakable(self, writer: &mut Writer<'_>, flat: FlatSeparator) {
+        self.write(writer, flat, |writer| flat.write_breakable(writer));
+    }
+
+    pub(super) fn write<'a>(
+        self,
+        writer: &mut Writer<'a>,
+        flat: FlatSeparator,
+        default: impl FnOnce(&mut Writer<'a>),
+    ) {
+        match self {
+            Self::Unconstrained => default(writer),
+            Self::SameLine => {
+                if matches!(flat, FlatSeparator::Space) {
+                    writer.space();
+                }
+            }
+            Self::NewLine(count) => {
+                writer.hard_line();
+                if count == 2 {
+                    writer.hard_line();
+                }
+            }
+        }
+    }
+}

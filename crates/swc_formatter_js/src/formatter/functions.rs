@@ -3,7 +3,7 @@ pub(super) mod bodyless;
 mod methods;
 use super::Formatter;
 use super::comments::{CommentBinding, CommentRunLayout};
-use super::diagnostics::{FlatSeparator, LineConstraint};
+use super::line_layout::{FlatSeparator, LineConstraint};
 use super::lint_lines::{CommentDirective, LintLineDirective};
 use super::parameters::{CallbackParameterShape, FunctionParameters, ParameterFrame};
 use super::source::is_source_horizontal_whitespace;

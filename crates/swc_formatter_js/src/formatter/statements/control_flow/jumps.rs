@@ -1,6 +1,5 @@
 //! Restricted jump labels and the real owner of a labeled statement's header.
 
-use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     BreakStatement, Comment, ContinueStatement, DeclData, Expr, ExprData, GetSpan, LabelIdentifier,
     LabeledStatement, Span, Stmt, StmtData,
@@ -11,11 +10,11 @@ use super::super::{
 };
 use super::{ControlledBodyEnd, ControlledBodyRole};
 use crate::formatter::LabelChainHead;
-use crate::formatter::comments::{CommentBinding, CommentRunLayout};
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::comments::{CommentBinding, CommentRoles, CommentRunLayout};
 use crate::formatter::expressions::{
     ExpressionContext, ExpressionHeadStep, ExpressionPosition, StringStatement,
 };
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::lint_lines::{CommentDirective, LintLineDirective};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{FormatError, document::Writer};
@@ -403,7 +402,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             self.format_comment_run(before, CommentRunLayout::SourceAfter(head.start), writer)?;
             before_boundary
-                .gap()
+                .line_constraint()
                 .write(writer, FlatSeparator::Empty, |_| {});
         }
         writer.text(":");

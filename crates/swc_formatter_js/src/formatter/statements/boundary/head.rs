@@ -1,17 +1,16 @@
 //! Guard placement at a statement's emitted head and its leading comments.
 
-use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{Comment, CommentKind, Expr, StmtData};
 
 use super::super::{
     PreparedStatement, StatementBoundary, StatementItem, StatementSequenceKind, StatementSourceLine,
 };
 use crate::formatter::Formatter;
-use crate::formatter::comments::{CommentBinding, HeadGapPlacement, NodeHead};
-use crate::formatter::diagnostics::LineConstraint;
+use crate::formatter::comments::{CommentBinding, CommentRoles, HeadGapPlacement, NodeHead};
 use crate::formatter::expressions::{
     ExpressionContext, ExpressionPosition, ExpressionStart, StringStatement,
 };
+use crate::formatter::line_layout::LineConstraint;
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, Semicolons, document::Writer};
 

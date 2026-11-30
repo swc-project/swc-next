@@ -1,6 +1,5 @@
 //! Variable declarations and their real keyword, binding and initializer owners.
 
-use crate::formatter::comments::CommentRoles;
 use std::ops::ControlFlow;
 
 use swc_next_ecma_ast::{
@@ -11,13 +10,13 @@ use super::Formatter;
 use super::bindings::{
     BindingGroup, BindingInitializerOwner, InitializerLayout, InitializerLeft, PreparedInitializer,
 };
-use super::comments::{CommentBinding, ExpressionTail};
-use super::diagnostics::FlatSeparator;
+use super::comments::{CommentBinding, CommentRoles, ExpressionTail};
 use super::expressions::arguments::{ArgumentLayout, FollowingItem, PreparedItem, Separator};
 use super::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
 use super::expressions::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, ForInitializerGrammar, TailBoundary,
 };
+use super::line_layout::FlatSeparator;
 use super::statements::{DeclarationKeyword, StatementSourceTail};
 use super::suppression::ContentMode;
 use crate::{FormatError, document::Writer};

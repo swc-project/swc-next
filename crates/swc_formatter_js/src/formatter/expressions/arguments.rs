@@ -9,14 +9,12 @@ use super::{
     JsxCallbackContext, OperandIndent,
 };
 use crate::formatter::array_slots::ArrayItem;
-use crate::formatter::comments::CommentRoles;
 use crate::formatter::comments::{
-    ArrayCommentOwner, CommentBinding, CommentRunLayout, ExpressionTail, NodeHead,
+    ArrayCommentOwner, CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
     PreparedSeparatorGap, PreparedTrailingRun, SourceSeparatorTransition,
 };
-use crate::formatter::diagnostics::{
-    FlatSeparator, LineConstraint, TerminalCloseBoundary, TerminalPacketClose,
-};
+use crate::formatter::diagnostics::{TerminalCloseBoundary, TerminalPacketClose};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lint_lines::RuntimeListLint;
 use crate::formatter::lint_lines::{CommentDirective, LintLineDirective};
 use crate::formatter::suppression::{
@@ -261,7 +259,7 @@ impl ArgumentLayout {
     ) {
         self.entry(writer, |writer| {
             if let Separator::Source(constraint) = separator {
-                constraint.write(writer, FlatSeparator::Space, Writer::line);
+                constraint.write_breakable(writer, FlatSeparator::Space);
                 return;
             }
             if matches!(separator, Separator::TrailingLine) {
@@ -1799,7 +1797,7 @@ impl CallArgumentFrame {
             }
             Self::Fixed { .. } => match separator {
                 Separator::Source(source) => {
-                    source.write(writer, FlatSeparator::Space, Writer::line);
+                    source.write_breakable(writer, FlatSeparator::Space);
                 }
                 Separator::OwnLineComment | Separator::TrailingLine => writer.hard_line(),
                 _ => constraint.write(writer, FlatSeparator::Space, Writer::space),
@@ -2789,7 +2787,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         // stay on a covered source line with the rest of the call.
                         writer.hard_line();
                     } else {
-                        boundary.gap().write(writer, FlatSeparator::Empty, |_| {});
+                        boundary
+                            .line_constraint()
+                            .write(writer, FlatSeparator::Empty, |_| {});
                     }
                     if inside.is_empty() {
                         opening + 1
@@ -2815,7 +2815,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let boundary =
                         formatter.prepare_comment_boundary(before, source_end, operator.start);
                     formatter.format_comment_boundary(&boundary, writer)?;
-                    boundary.gap().write(writer, FlatSeparator::Empty, |_| {});
+                    boundary
+                        .line_constraint()
+                        .write(writer, FlatSeparator::Empty, |_| {});
                     writer.text("?.");
                     if after.belongs_to_arguments() {
                         operator.end
@@ -2831,7 +2833,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         {
                             writer.hard_line();
                         } else {
-                            boundary.gap().write(writer, FlatSeparator::Empty, |_| {});
+                            boundary
+                                .line_constraint()
+                                .write(writer, FlatSeparator::Empty, |_| {});
                         }
                         opening + 1
                     }
@@ -2976,11 +2980,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     if let Some(opening) = source_opening {
                         opening
                             .following
-                            .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                            .write_breakable(writer, FlatSeparator::Empty);
                     } else {
                         let opening = covered_opening
                             .unwrap_or_else(|| self.opening_line_constraint(content));
-                        opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                        opening.write_breakable(writer, FlatSeparator::Empty);
                     }
                 }
                 let mut arguments = arguments
@@ -3047,7 +3051,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             if !hugged && (first.is_some() || end != content.start) {
                 terminal_close.unwrap_or_else(|| closing.constraint(self, end, content.end))
-                    .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    .write_breakable(writer, FlatSeparator::Empty);
             }
             if let CallArgumentFrame::Fixed { closing, .. } = frame {
                 closing.write(writer, FlatSeparator::Empty, |_| {});
@@ -3261,8 +3265,8 @@ mod tests {
 
     use super::{CallArgumentFrame, CallFrameRole, FollowingItem, SelectedArgument};
     use crate::document::Writer;
-    use crate::formatter::diagnostics::LineConstraint;
     use crate::formatter::expressions::{ExpressionContext, ExpressionPosition, StringStatement};
+    use crate::formatter::line_layout::LineConstraint;
     use crate::formatter::suppression::ContentMode;
     use crate::formatter::{with_call_claims, with_first_expression};
 

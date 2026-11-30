@@ -10,10 +10,10 @@ use super::{
     Formatter, PreparedType, TupleCheckOpening, TypeBoundaryLayout, TypeLayout, TypeOutput,
 };
 use crate::formatter::comments::CommentRunLayout;
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::arguments::{
     ArgumentLayout, DelimitedClose, FollowingItem, Separator,
 };
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
     FormatError, TrailingCommas,
@@ -76,11 +76,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer.text("[");
         let elements_result = writer.indent(|writer| {
             if empty_dangling.is_some() {
-                self.opening_line_constraint(content).write(
-                    writer,
-                    FlatSeparator::Empty,
-                    Writer::soft_line,
-                );
+                self.opening_line_constraint(content).write_breakable(writer, FlatSeparator::Empty);
             }
             let mut elements = elements
                 .iter()
@@ -168,7 +164,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     } else {
                         self.opening_line_constraint(content)
                     };
-                    opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    opening.write_breakable(writer, FlatSeparator::Empty);
                 }
                 let following = elements.peek().map_or(FollowingItem::End, |next| {
                     FollowingItem::Node(next.span(ast))
@@ -217,7 +213,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let output = elements_result.map(|(end, terminal_close)| {
             terminal_close
                 .unwrap_or_else(|| closing.constraint(self, end, content.end))
-                .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                .write_breakable(writer, FlatSeparator::Empty);
             writer.text("]");
             TypeOutput::closed()
         });

@@ -4,9 +4,9 @@ use swc_next_ecma_ast::{BindingIdentifier, GetSpan, Span, TsFunction};
 
 use super::declarations::AmbientDeclarationHead;
 use super::{Formatter, PrintedStatement, StatementBoundary, StatementPunctuation};
-use crate::formatter::diagnostics::FlatSeparator;
 use crate::formatter::functions::SignaturePreceding;
 use crate::formatter::functions::bodyless::{PreparedBodylessSignature, SourceBodylessSignature};
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::TypeGap;
 use crate::{FormatError, document::Writer};

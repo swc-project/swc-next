@@ -1,6 +1,5 @@
 //! Static module declarations, their typed names, and source-owned header gaps.
 
-use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     BindingIdentifier, Comment, CommentKind, Decl, DeclData, ExportAllDeclaration,
     ExportDefaultDeclaration, ExportDefaultDeclarationKindData, ExportNamedDeclaration,
@@ -11,15 +10,15 @@ use swc_next_ecma_ast::{
 
 use super::{Formatter, PrintedStatement, StatementBoundary, StatementPunctuation};
 use crate::formatter::bindings::InitializerLayout;
-use crate::formatter::comments::{CommentRunLayout, NodeHead};
+use crate::formatter::comments::{CommentRoles, CommentRunLayout, NodeHead};
 use crate::formatter::decorators::{DecoratorLayout, DecoratorPrefix};
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::arguments::{
     ArgumentLayout, DelimitedClose, FollowingItem, Separator,
 };
 use crate::formatter::expressions::assignment::{AssignmentBoundary, RhsLayout};
 use crate::formatter::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::literals::StringContext;
 use crate::formatter::suppression::{ContentMode, DelimitedSuppression, SuppressionPosition};
 use crate::{FormatError, TrailingCommas, document::Writer};
@@ -142,11 +141,7 @@ impl ModuleListLayout {
         writer: &mut Writer<'ast>,
         items: impl FnOnce(&mut Writer<'ast>) -> Result<LineConstraint, FormatError>,
     ) -> Result<(), FormatError> {
-        let flat = if spaced {
-            FlatSeparator::Space
-        } else {
-            FlatSeparator::Empty
-        };
+        let flat = FlatSeparator::space_if(spaced);
         let edge = |constraint: LineConstraint, writer: &mut Writer<'ast>| {
             constraint.write(writer, flat, |writer| match (self, spaced) {
                 (Self::Inline, true) => writer.space(),
@@ -2430,7 +2425,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let boundary = self.prepare_comment_boundary(comments, gap.start, start);
             self.format_comment_boundary(&boundary, writer)?;
             boundary
-                .gap()
+                .line_constraint()
                 .write(writer, FlatSeparator::Space, Writer::hard_line);
             self.format_decorators(prefix, DecoratorLayout::Class, core_start, writer)?;
         }

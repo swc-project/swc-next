@@ -7,7 +7,7 @@ use swc_next_ecma_ast::{
 
 use super::Formatter;
 use crate::formatter::comments::{CommentBinding, CommentBoundary};
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
@@ -222,7 +222,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let boundary = boundary.pending(&self.comments);
                 self.format_comment_boundary(&boundary, writer)?;
                 boundary
-                    .gap()
+                    .line_constraint()
                     .write(writer, FlatSeparator::Space, Writer::space);
                 Ok(())
             }

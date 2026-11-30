@@ -15,10 +15,10 @@ use super::{
 use crate::formatter::comments::{
     CommentBinding, CommentRunLayout, ExpressionTail, HeadGapPlacement, NodeHead,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::functions::{
     FunctionBodyAttachment, SignatureBoundaryRole, SignatureLintCoverage,
 };
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::parameters::{ArrowParameterParentheses, ParameterFrame, SourceParameters};
 use crate::formatter::statements::{FunctionBodyLayout, IncomingStatement, StatementBodyLeading};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
@@ -1656,7 +1656,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.if_flat("(");
                 let tail = writer.indent(|writer| {
                     if let Some(constraint) = leading_constraint {
-                        constraint.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                        constraint.write_breakable(writer, FlatSeparator::Empty);
                     }
                     write_body(writer)
                 })?;

@@ -20,7 +20,7 @@ use super::{
     ParenthesesOwner, TailOwner,
 };
 use crate::formatter::comments::{CommentBinding, CommentRunLayout, NodeHead};
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::generics::TypeListKind;
 use crate::{
@@ -183,10 +183,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.if_break("(");
             }
             let result = writer.indent(|writer| {
-                opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                opening.write_breakable(writer, FlatSeparator::Empty);
                 content(self, writer)
             })?;
-            closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+            closing.write_breakable(writer, FlatSeparator::Empty);
             if required {
                 writer.text(")");
             } else {
@@ -533,7 +533,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_comment_boundary(&boundary.pending(&self.comments), writer)?;
             if node.self_closing(ast) {
                 boundary
-                    .gap()
+                    .line_constraint()
                     .write(writer, FlatSeparator::Space, |writer| {
                         let head_blocks = name_head_is_unbound
                             && !name_head.is_empty()
@@ -549,7 +549,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_jsx_opening_end(closing, greater_than, writer)?;
             } else {
                 boundary
-                    .gap()
+                    .line_constraint()
                     .write(writer, FlatSeparator::Empty, |writer| {
                         if !comments.is_empty() || name_head_is_unbound && !name_head.is_empty() {
                             writer.soft_line();
@@ -663,17 +663,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             FlatSeparator::Empty
         };
-        closing_gap.write(writer, closing_flat, |writer| {
-            if single_string {
-                if node.self_closing(ast) {
-                    writer.space();
+        closing_gap
+            .constraint()
+            .write(writer, closing_flat, |writer| {
+                if single_string {
+                    if node.self_closing(ast) {
+                        writer.space();
+                    }
+                } else if node.self_closing(ast) {
+                    writer.line();
+                } else if !self.options.bracket_same_line {
+                    writer.soft_line();
                 }
-            } else if node.self_closing(ast) {
-                writer.line();
-            } else if !self.options.bracket_same_line {
-                writer.soft_line();
-            }
-        });
+            });
         self.format_jsx_opening_end(closing, greater_than, writer)?;
         Ok(JsxOpeningLayout {
             multiple_attributes: attributes.len() > 1,

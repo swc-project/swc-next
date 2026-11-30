@@ -21,7 +21,7 @@ use super::{
     ExpressionContext, ExpressionLayout, ExpressionPosition, Formatter, JsxCallbackContext,
 };
 use crate::formatter::comments::ExpressionTail;
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::parameters::{CallbackParameterShape, ParameterFrame};
 use crate::formatter::suppression::ContentMode;
 use crate::{
@@ -1125,13 +1125,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if let Some(opening) = head.source_opening {
                 opening
                     .following
-                    .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    .write_breakable(writer, FlatSeparator::Empty);
             } else {
-                self.opening_line_constraint(content).write(
-                    writer,
-                    FlatSeparator::Empty,
-                    Writer::soft_line,
-                );
+                self.opening_line_constraint(content)
+                    .write_breakable(writer, FlatSeparator::Empty);
             }
             Ok::<_, FormatError>(())
         })?;
@@ -1287,7 +1284,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             previous
                 .and_then(|boundary| boundary.terminal_close)
                 .unwrap_or_else(|| head.closing.constraint(self, end, content.end))
-                .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                .write_breakable(writer, FlatSeparator::Empty);
             Ok::<_, FormatError>(())
         })?;
         let fallback_group = match outcome {

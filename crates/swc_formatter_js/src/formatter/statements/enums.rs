@@ -9,13 +9,13 @@ use super::Formatter;
 use super::declarations::AmbientDeclarationHead;
 use crate::formatter::bindings::{InitializerLayout, InitializerLeft, PreparedInitializer};
 use crate::formatter::comments::{CommentBoundary, CommentRunLayout, ExpressionTail};
-use crate::formatter::diagnostics::FlatSeparator;
 use crate::formatter::expressions::arguments::{
     ArgumentLayout, DelimitedClose, FollowingItem, ItemBoundary, PreparedItem,
 };
 use crate::formatter::expressions::assignment::RhsLayout;
 use crate::formatter::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::literals::StringContext;
 use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::TypeGap;
@@ -215,11 +215,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let multiline = comments.len() > 1;
                 writer.group(multiline, |writer| {
                     writer.indent(|writer| {
-                        self.opening_line_constraint(content).write(
-                            writer,
-                            FlatSeparator::Empty,
-                            Writer::soft_line,
-                        );
+                        self.opening_line_constraint(content)
+                            .write_breakable(writer, FlatSeparator::Empty);
                         self.format_comment_run(
                             comments,
                             if multiline {
@@ -231,8 +228,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         )
                     })?;
                     boundary
-                        .gap()
-                        .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                        .line_constraint()
+                        .write_breakable(writer, FlatSeparator::Empty);
                     Ok::<_, FormatError>(())
                 })?;
             }

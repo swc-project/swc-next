@@ -10,7 +10,8 @@ use super::arguments::{ArgumentLayout, TrailingCommaPolicy};
 use super::parentheses::NumericContentView;
 use crate::formatter::array_slots::{ArrayListLayout, array_slots};
 use crate::formatter::comments::{ArrayCommentOwner, CommentRunLayout};
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint, TerminalCloseBoundary};
+use crate::formatter::diagnostics::TerminalCloseBoundary;
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lint_lines::RuntimeListLint;
 use crate::formatter::suppression::ContentMode;
 use crate::{
@@ -278,7 +279,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut numeric_comments = source.numeric_comments.take();
         writer.text("[");
         let closing = writer.indent(|writer| {
-            opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+            opening.write_breakable(writer, FlatSeparator::Empty);
             match source.layout {
                 ArgumentLayout::Lines => {
                     self.format_array_items(&source, group, lint, numeric_comments.as_mut(), writer)
@@ -288,7 +289,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }),
             }
         })?;
-        closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+        closing.write_breakable(writer, FlatSeparator::Empty);
         writer.text("]");
         if let Some(owner) = numeric_comments.as_mut() {
             owner.finish_source(self, source.content.end);

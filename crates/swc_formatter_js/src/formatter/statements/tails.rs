@@ -3,7 +3,7 @@
 use swc_next_ecma_ast::{Comment, Decl, DeclData, GetSpan, Span, StmtData};
 
 use super::{Formatter, StatementItem, StatementSourceTerminator};
-use crate::formatter::diagnostics::LineConstraint;
+use crate::formatter::line_layout::LineConstraint;
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 

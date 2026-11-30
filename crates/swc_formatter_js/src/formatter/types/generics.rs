@@ -1,6 +1,5 @@
 //! Real generic list owners share the item/comma protocol and retain child bindings.
 
-use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     Ast, BindingIdentifier, ClassBody, Comment, CommentKind, FunctionBody, GetSpan,
     ObjectExpression, Span, SubRange, TemplateElement, TsLiteralData, TsMappedType, TsType,
@@ -14,14 +13,14 @@ use super::{
     TypeBoundaryTarget, TypeContext, TypeLayout, TypeOutput,
 };
 use crate::formatter::comments::{
-    CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRunLayout, ExpressionTail,
-    PreparedBoundaryComments,
+    CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRoles, CommentRunLayout,
+    ExpressionTail, PreparedBoundaryComments,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::arguments::{
     ArgumentLayout, DelimitedClose, FollowingItem, ItemBoundary, PreparedItem, Separator,
     TrailingCommaPolicy,
 };
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::{is_source_horizontal_whitespace, is_source_whitespace};
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{
@@ -550,7 +549,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .unwrap_or_else(|| {
                         DelimitedClose::Source.constraint(self, end, frame.content.end)
                     })
-                    .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    .write_breakable(writer, FlatSeparator::Empty);
                 writer.text(">");
                 writer.end_group(frame.group);
                 continue;
@@ -1893,7 +1892,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.indent(|writer| self.format_comment_boundary(after, writer))?;
         }
         let group = writer.named_group(false, |writer| {
-            writer.indent(|writer| gap.write(writer, FlatSeparator::Space, Writer::line));
+            writer.indent(|writer| {
+                gap.constraint()
+                    .write_breakable(writer, FlatSeparator::Space)
+            });
         });
         // A preceding boundary tail cannot remain queued across this RHS head.
         writer.line_suffix_boundary();

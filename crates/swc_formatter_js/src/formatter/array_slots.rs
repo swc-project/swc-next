@@ -4,10 +4,10 @@ use swc_next_ecma_ast::{CommentKind, Span};
 
 use super::Formatter;
 use super::comments::{CommentRunLayout, SourceSeparatorTransition};
-use super::diagnostics::{FlatSeparator, LineConstraint};
 use super::expressions::arguments::{
     ArgumentLayout, ElisionLayout, FollowingItem, ItemBoundary, Separator,
 };
+use super::line_layout::{FlatSeparator, LineConstraint};
 use super::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
@@ -260,6 +260,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     last.span, last.kind, comma, false,
                                 )
                                 .gap
+                                .constraint()
                                 .write(
                                     writer,
                                     FlatSeparator::Empty,

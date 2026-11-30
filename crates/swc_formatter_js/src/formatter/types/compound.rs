@@ -1,6 +1,5 @@
 //! Source-ordered type members carry a prepared operator gap and actual ignore owner.
 
-use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     Ast, Comment, CommentKind, GetSpan, Span, SubRange, TsLiteralData, TsType, TsTypeData,
     TsTypeNameData,
@@ -12,10 +11,10 @@ use super::{
     TypeBoundaryLayout, TypeBoundaryTail, TypeLayout, TypeOutput, TypeSuppressionTarget,
 };
 use crate::formatter::comments::{
-    CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRunLayout,
+    CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRoles, CommentRunLayout,
     PreparedCommentAdjacency,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
     FormatError, FormatOptions, IndentStyle,
@@ -1145,14 +1144,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     continuation,
                 } => {
                     self.format_comment_boundary(&boundary, writer)?;
-                    boundary.gap().write(
-                        writer,
-                        FlatSeparator::Space,
-                        |writer| match continuation {
+                    boundary
+                        .line_constraint()
+                        .write(writer, FlatSeparator::Space, |writer| match continuation {
                             IntersectionContinuation::Line => writer.line(),
                             IntersectionContinuation::Inline { .. } => writer.space(),
-                        },
-                    );
+                        });
                 }
                 IntersectionPrefix::Member {
                     boundary,
@@ -1291,7 +1288,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             IntersectionBoundary::Bound { before, after, .. } => {
                 self.format_intersection_before(&before, tail_has_line, writer)?;
                 before
-                    .gap()
+                    .line_constraint()
                     .write(writer, FlatSeparator::Space, Writer::space);
                 writer.text("&");
                 return Ok(IntersectionPrefix::BoundMember {
@@ -1314,7 +1311,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if self.comment_run_has_own_line_tail(before.comments(), before.source_end()) {
             before
-                .gap()
+                .line_constraint()
                 .write(writer, FlatSeparator::Space, Writer::space);
         } else {
             writer.space();
@@ -1723,7 +1720,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 .expect("tuple check layout is scoped to its element");
                             Self::write_tuple_check_opening(opening, options, writer)?;
                         }
-                        _ => opening.write(writer, FlatSeparator::Empty, Writer::soft_line),
+                        _ => opening.write_breakable(writer, FlatSeparator::Empty),
                     }
                     content(writer)
                 })
@@ -1800,7 +1797,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 retain_operator,
             } => {
                 self.format_comment_boundary(&before.pending(&self.comments), writer)?;
-                before.gap().write(writer, FlatSeparator::Empty, |_| {});
+                before
+                    .line_constraint()
+                    .write(writer, FlatSeparator::Empty, |_| {});
                 // A leading packet starts at the member; its separator belongs to the operator.
                 let operator = match &after {
                     UnionMemberPrefix::Leading { .. } => "| ",
@@ -1817,7 +1816,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer.if_break(operator);
                 }
                 if after.boundary().is_empty() {
-                    after.boundary().gap().write(
+                    after.boundary().line_constraint().write(
                         writer,
                         if retain_operator {
                             FlatSeparator::Space
@@ -1857,9 +1856,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 match prefix {
                     UnionMemberPrefix::Boundary(boundary) => {
                         self.format_comment_boundary(&boundary, writer)?;
-                        boundary
-                            .gap()
-                            .write(writer, FlatSeparator::Space, Writer::space);
+                        boundary.line_constraint().write(
+                            writer,
+                            FlatSeparator::Space,
+                            Writer::space,
+                        );
                     }
                     UnionMemberPrefix::Leading {
                         boundary,
@@ -1981,13 +1982,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None
         };
         self.format_comment_boundary_after(&before, adjacency, writer)?;
-        before.gap().write(writer, FlatSeparator::Space, |writer| {
-            if hug {
-                writer.space();
-            } else {
-                writer.line();
-            }
-        });
+        before
+            .line_constraint()
+            .write(writer, FlatSeparator::Space, |writer| {
+                if hug {
+                    writer.space();
+                } else {
+                    writer.line();
+                }
+            });
         if let Some(head) = head
             && head.comments.iter().any(|comment| {
                 comment.kind == CommentKind::Line
@@ -2844,7 +2847,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         self.format_comment_boundary(&before, writer)?;
         before
-            .gap()
+            .line_constraint()
             .write(writer, FlatSeparator::Space, |writer| match kind {
                 CompoundTypeKind::Union => writer.line(),
                 CompoundTypeKind::Intersection => writer.space(),
@@ -2852,7 +2855,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer.text(kind.token());
         self.format_comment_boundary(&after, writer)?;
         after
-            .gap()
+            .line_constraint()
             .write(writer, FlatSeparator::Space, |writer| match kind {
                 CompoundTypeKind::Union => writer.space(),
                 CompoundTypeKind::Intersection => writer.line(),

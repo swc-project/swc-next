@@ -13,7 +13,7 @@ use super::{Formatter, PreparedType, TypeLayout, TypeOutput};
 use crate::formatter::comments::{
     CommentBinding, CommentBoundary, CommentRunLayout, HeadGapPlacement,
 };
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{FormatError, document::Writer};
 
@@ -583,11 +583,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         self.format_comment_boundary(boundary, writer)?;
-        boundary.gap().write(writer, separator, |writer| {
-            if matches!(separator, FlatSeparator::Space) {
-                writer.space();
-            }
-        });
+        boundary
+            .line_constraint()
+            .write(writer, separator, |writer| {
+                if matches!(separator, FlatSeparator::Space) {
+                    writer.space();
+                }
+            });
         Ok(())
     }
 }

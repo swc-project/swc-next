@@ -10,10 +10,10 @@ use super::{
 };
 use crate::formatter::classes::member_prefix::{ClassMemberPrefix, ClassMemberPrefixOwner};
 use crate::formatter::comments::{CommentBinding, CommentBoundary};
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::objects::{
     ComputedKeySource, PropertyKeyContext, PropertyKeyQuoting,
 };
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::{
     Formatter,
     suppression::{ContentMode, DelimitedFollowing, SuppressionPosition},
@@ -625,7 +625,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let boundary = prefix.boundary.pending(&self.comments);
                 self.format_comment_boundary(&boundary, writer)?;
                 if prefix.binding.allows_relocation(None) {
-                    boundary.gap().write(writer, FlatSeparator::Empty, |_| {});
+                    boundary
+                        .line_constraint()
+                        .write(writer, FlatSeparator::Empty, |_| {});
                 } else {
                     prefix.following.write(writer, FlatSeparator::Empty, |_| {});
                 }
