@@ -13,7 +13,7 @@ export function initializeSync(input) {
     return finalize(input);
   }
   const module = input instanceof WebAssembly.Module ? input : new WebAssembly.Module(input);
-  return finalize(new WebAssembly.Instance(module, {}));
+  return finalize(new WebAssembly.Instance(module, imports));
 }
 
 export function initializeAsync(initialize) {
@@ -37,6 +37,8 @@ function finalize(instance) {
   for (const name of ["memory", "__swc_alloc", "__swc_free"]) {
     if (!(name in exports)) throw new WebAssembly.LinkError(`Missing WebAssembly export: ${name}`);
   }
+  host.__wbg_set_wasm?.(exports);
+  exports.__wbindgen_start?.();
   wasm = exports;
   initialization = undefined;
   return wasm;

@@ -137,6 +137,18 @@ test("transform forwards transformer v1 options", () => {
   }
 });
 
+test("transform resolves date-dependent Browserslist targets", () => {
+  for (const transform of [transformSync, transformStandalone, transformProtocol]) {
+    for (const target of ["maintained node versions", "last 2 years", "baseline widely available"]) {
+      const output = transform("const value: number = 42;", {
+        filename: "input.ts",
+        transformer: { target },
+      });
+      assert.deepEqual(output, { code: "const value = 42;\n", diagnostics: [] });
+    }
+  }
+});
+
 test("transform transports source maps and diagnostics", () => {
   const source = "const value = 1;";
   const filename = "雪🌍.js";

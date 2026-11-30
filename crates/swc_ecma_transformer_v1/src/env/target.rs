@@ -1,5 +1,9 @@
 use std::{collections::BTreeMap, error::Error, fmt, str::FromStr};
 
+// The dependency enables chrono's JavaScript clock for Browserslist on bare Wasm.
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+use chrono as _;
+
 use super::compat::Feature;
 
 /// Environment input. Explicit transform configuration takes precedence over it.

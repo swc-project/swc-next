@@ -5,9 +5,11 @@ publish = false
 version = "0.0.0"
 
 [dependencies]
-anyhow         = { workspace = true }
-cargo_metadata = { workspace = true }
-clap           = { workspace = true }
-serde          = { workspace = true, features = ["derive"] }
-serde_json     = { workspace = true }
-wasmparser     = { workspace = true }
+anyhow                   = { workspace = true }
+cargo_metadata           = { workspace = true }
+clap                     = { workspace = true }
+serde                    = { workspace = true, features = ["derive"] }
+serde_json               = { workspace = true }
+# Match the Rust-side version through the shared wasm-bindgen ABI dependency.
+wasm-bindgen-cli-support = "=0.2.105"
+wasmparser               = { workspace = true }

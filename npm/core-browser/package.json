@@ -23,6 +23,7 @@
     "dist/index.js",
     "dist/swc-next-core.bridge.mjs",
     "dist/swc-next-core.browser.mjs",
+    "dist/swc-next-core.host.mjs",
     "dist/swc-next-core.runtime.mjs",
     "dist/swc-next-core.wasm"
   ],

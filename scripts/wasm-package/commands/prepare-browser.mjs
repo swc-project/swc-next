@@ -36,7 +36,13 @@ async function prepareBrowserPackage({
     throw new Error("browser and core package versions must match");
   }
 
-  for (const name of [names.wasm, names.bridge, names.browser, names.runtime]) {
+  for (const name of [
+    names.wasm,
+    names.bridge,
+    names.browser,
+    names.runtime,
+    names.host,
+  ]) {
     const source = path.resolve(sourceDirectory, name);
     const destination = path.join(directory, name);
     if (source !== destination) await copyFile(source, destination);

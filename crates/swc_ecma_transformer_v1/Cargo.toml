@@ -21,6 +21,8 @@ swc_next_allocator = { workspace = true }
 swc_next_ecma_ast  = { workspace = true }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+# Give Browserslist's chrono clock access to JavaScript Date on bare Wasm.
+chrono    = { version = "0.4", default-features = false, features = ["wasmbind"] }
 getrandom = { workspace = true }
 
 [dev-dependencies]

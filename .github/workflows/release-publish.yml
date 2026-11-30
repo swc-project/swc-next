@@ -291,6 +291,7 @@ jobs:
             npm/*/dist/*.browser.mjs
             npm/*/dist/*.module.mjs
             npm/*/dist/*.runtime.mjs
+            npm/*/dist/*.host.mjs
 
   release_npm:
     name: Release NPM packages

@@ -11,6 +11,7 @@ export function bindingFileNames(binaryName) {
     browser: `${binaryName}.browser.mjs`,
     module: `${binaryName}.module.mjs`,
     runtime: `${binaryName}.runtime.mjs`,
+    host: `${binaryName}.host.mjs`,
   };
 }
 
@@ -107,6 +108,7 @@ function bindingManifest(context) {
       context.names.browser,
       context.names.module,
       context.names.runtime,
+      context.names.host,
       context.names.wasm,
     ],
     keywords: packageJson.keywords,
