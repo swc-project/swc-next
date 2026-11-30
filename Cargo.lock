@@ -3935,6 +3935,7 @@ name = "swc_next_ecma_transformer_v1"
 version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
+ "browserslist-data",
  "browserslist-rs",
  "convert_case",
  "getrandom 0.3.4",
