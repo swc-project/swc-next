@@ -33,6 +33,7 @@ use swc_next_ecma_ast::{
     AssignmentExpression, AssignmentTarget, AssignmentTargetData, Comment, CommentKind, Expr,
     ExprData, GetSpan, PropertyKeyData, SimpleAssignmentTargetData, Span, UnaryExpression,
 };
+use swc_next_formatter_core::PrintOptions;
 
 /// Layout sees the prepared packet even when its source owner stops projection.
 struct AssignmentExpressionHead<'ast> {
@@ -103,7 +104,7 @@ pub(in crate::formatter) enum RhsLayout {
     Fluid,
     BreakAfterOperator,
     NeverBreakAfterOperator,
-    GenericCall { line_width: u16 },
+    GenericCall { print: PrintOptions },
 }
 
 impl RhsLayout {
@@ -156,9 +157,12 @@ impl RhsLayout {
         separator: impl FnOnce(&mut Writer<'ast>),
         right: impl FnOnce(&mut Writer<'ast>) -> Result<T, FormatError>,
     ) -> Result<T, FormatError> {
-        if let Self::GenericCall { line_width } = self {
+        if let Self::GenericCall { print } = self {
             let (call, result) = GenericCallLayout::record(writer, right)?;
-            let layout = if call.flat_fits(line_width) {
+            let layout = if call
+                .flat()
+                .is_some_and(|flat| writer.flat_fits_on_continuation(flat, print))
+            {
                 // Moving the call can make room for its flat layout.
                 Self::BreakAfterOperator
             } else {
@@ -2391,7 +2395,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return match layout {
                 CallTypeArgumentLayout::OwnBody => RhsLayout::Fluid,
                 CallTypeArgumentLayout::Candidates => RhsLayout::GenericCall {
-                    line_width: self.options.line_width,
+                    print: self.options.into(),
                 },
             };
         }

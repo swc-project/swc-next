@@ -122,6 +122,21 @@ impl ProbeKind for StandaloneFlatProbe {
 }
 
 pub(super) fn standalone_flat_fits(fragment: Fragment<'_>, line_width: u16) -> bool {
+    flat_fits_at_column(
+        fragment,
+        0,
+        PrintOptions {
+            line_width,
+            ..PrintOptions::default()
+        },
+    )
+}
+
+pub(super) fn flat_fits_at_column(
+    fragment: Fragment<'_>,
+    column: usize,
+    options: PrintOptions,
+) -> bool {
     Probe::<false, true>::default().fits(
         ProbeRequest {
             current: Frame {
@@ -137,13 +152,10 @@ pub(super) fn standalone_flat_fits(fragment: Fragment<'_>, line_width: u16) -> b
         },
         &[],
         &OutputView {
-            column: 0,
+            column,
             fit_state: FitState::Unmeasured,
         },
-        PrintOptions {
-            line_width,
-            ..PrintOptions::default()
-        },
+        options,
         Mode::Flat,
         &[],
     )

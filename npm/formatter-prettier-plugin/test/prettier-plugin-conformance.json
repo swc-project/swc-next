@@ -53897,6 +53897,46 @@
         "swcPlugin": "cb = vi.fn<\n  (data: { id: number; text: string }, variables: { text: string }) => void\n>()\n",
         "prettierNative": "cb =\n  vi.fn<\n    (data: { id: number; text: string }, variables: { text: string }) => void\n  >()\n"
       }
+    ],
+    "ts/call-type-arguments/rhs-layout/deep-continuation/mock/input.ts": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "if (allowed) {\n  if (allowed) {\n    if (allowed) {\n      if (allowed) {\n        if (allowed) {\n          if (allowed) {\n            const cb = vi.fn<\n              Array<{\n                a: A;\n                b: B;\n                c: C;\n              }>\n            >();\n          }\n        }\n      }\n    }\n  }\n}\n",
+        "prettierNative": "if (allowed) {\n  if (allowed) {\n    if (allowed) {\n      if (allowed) {\n        if (allowed) {\n          if (allowed) {\n            const cb =\n              vi.fn<\n                Array<{\n                  a: A;\n                  b: B;\n                  c: C;\n                }>\n              >();\n          }\n        }\n      }\n    }\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "if (allowed) {\n  if (allowed) {\n    if (allowed) {\n      if (allowed) {\n        if (allowed) {\n          if (allowed) {\n            const cb = vi.fn<\n              Array<{\n                a: A\n                b: B\n                c: C\n              }>\n            >()\n          }\n        }\n      }\n    }\n  }\n}\n",
+        "prettierNative": "if (allowed) {\n  if (allowed) {\n    if (allowed) {\n      if (allowed) {\n        if (allowed) {\n          if (allowed) {\n            const cb =\n              vi.fn<\n                Array<{\n                  a: A\n                  b: B\n                  c: C\n                }>\n              >()\n          }\n        }\n      }\n    }\n  }\n}\n"
+      }
+    ],
+    "ts/call-type-arguments/rhs-layout/deep-continuation/state/input.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "if (allowed) {\n  if (allowed) {\n    if (allowed) {\n      if (allowed) {\n        if (allowed) {\n          if (allowed) {\n            if (allowed) {\n              const cb = useState<\n                Array<{ id: number; text: string; xxxxxxxxxxxxxxxxx: boolean }>\n              >(null);\n            }\n          }\n        }\n      }\n    }\n  }\n}\n",
+        "prettierNative": "if (allowed) {\n  if (allowed) {\n    if (allowed) {\n      if (allowed) {\n        if (allowed) {\n          if (allowed) {\n            if (allowed) {\n              const cb =\n                useState<\n                  Array<{\n                    id: number;\n                    text: string;\n                    xxxxxxxxxxxxxxxxx: boolean;\n                  }>\n                >(null);\n            }\n          }\n        }\n      }\n    }\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "if (allowed) {\n  if (allowed) {\n    if (allowed) {\n      if (allowed) {\n        if (allowed) {\n          if (allowed) {\n            if (allowed) {\n              const cb = useState<\n                Array<{ id: number; text: string; xxxxxxxxxxxxxxxxx: boolean }>\n              >(null)\n            }\n          }\n        }\n      }\n    }\n  }\n}\n",
+        "prettierNative": "if (allowed) {\n  if (allowed) {\n    if (allowed) {\n      if (allowed) {\n        if (allowed) {\n          if (allowed) {\n            if (allowed) {\n              const cb =\n                useState<\n                  Array<{\n                    id: number\n                    text: string\n                    xxxxxxxxxxxxxxxxx: boolean\n                  }>\n                >(null)\n            }\n          }\n        }\n      }\n    }\n  }\n}\n"
+      }
     ]
   }
 }

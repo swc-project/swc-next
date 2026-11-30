@@ -63,9 +63,8 @@ impl<'ast> GenericCallLayout<'ast> {
         Ok((Self { document, flat }, result))
     }
 
-    pub(super) fn flat_fits(&self, width: u16) -> bool {
+    pub(super) fn flat(&self) -> Option<FlatFragment<'ast>> {
         self.flat
-            .is_some_and(|flat| !flat.exceeds_line_width(width))
     }
 
     pub(super) fn expanded(self, writer: &Writer<'ast>) -> Fragment<'ast> {
