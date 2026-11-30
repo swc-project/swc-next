@@ -399,6 +399,13 @@ pub(super) struct ChainArgumentFacts {
     pub(super) source_expanded_object: bool,
 }
 
+impl ChainArgumentFacts {
+    pub(super) fn observe_object_expansion(&mut self, expanded: bool, intrinsic_lines: bool) {
+        // Required body and comment breaks govern the argument on later passes too.
+        self.source_expanded_object |= expanded && !intrinsic_lines;
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum CallAlternatives {
     Omit,
@@ -736,11 +743,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mode: ContentMode,
         binary_indent: OperandIndent,
         jsx_call: Option<CallExpression>,
-        chain_facts: &mut Option<&mut ChainArgumentFacts>,
+        mut facts: Option<&mut ChainArgumentFacts>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         if binary_indent == OperandIndent::Expression
-            && chain_facts.is_none()
+            && facts.is_none()
             && (jsx_call.is_none() || mode == ContentMode::Verbatim)
         {
             return self.format_argument(argument, mode, writer);
@@ -750,12 +757,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ArgumentData::Expr(expression) => Some(self.expression_content(expression)),
             ArgumentData::SpreadElement(_) => None,
         };
-        let has_function = matches!(
-            content.as_ref().map(|content| content.data),
-            Some(ExprData::Function(_) | ExprData::ArrowFunctionExpression(_))
-        );
-        if let Some(facts) = chain_facts.as_deref_mut() {
-            facts.has_function |= has_function;
+        if let Some(facts) = facts.as_deref_mut() {
+            facts.has_function |= matches!(
+                content.as_ref().map(|content| content.data),
+                Some(ExprData::Function(_) | ExprData::ArrowFunctionExpression(_))
+            );
         }
         let jsx_callback = content
             .as_ref()
@@ -778,24 +784,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_content_mode(mode)
             .with_arrow_layout(super::arrows::ArrowLayout::Argument)
             .with_jsx_callback(jsx_callback);
-        let source_generation = self.source_object_layout.generation;
-        let write = |writer: &mut Writer<'ast>| match data {
-            ArgumentData::Expr(expression) => self.format_expression_prepared_with_array_comments(
-                expression, content, context, None, writer,
-            ),
+        let write = |formatter: &mut Self, writer: &mut Writer<'ast>| match data {
+            ArgumentData::Expr(expression) => formatter
+                .format_expression_prepared_with_array_comments(
+                    expression, content, context, None, writer,
+                ),
             ArgumentData::SpreadElement(_) => {
-                self.format_argument_data_with_array_comments(data, mode, None, writer)
+                formatter.format_argument_data_with_array_comments(data, mode, None, writer)
             }
         };
-        if let Some(facts) = chain_facts.as_deref_mut() {
-            let (tail, intrinsic_lines) = writer.write_with_intrinsic_lines(write)?;
-            // Required body/comment breaks must not become source-only facts
-            // when the formatted argument is parsed for a second pass.
-            facts.source_expanded_object |=
-                !intrinsic_lines && source_generation != self.source_object_layout.generation;
+        if let Some(facts) = facts
+            && !facts.source_expanded_object
+        {
+            let ((tail, intrinsic_lines), expanded) =
+                self.observe_source_object_expansion(|formatter| {
+                    writer.write_with_intrinsic_lines(|writer| write(formatter, writer))
+                })?;
+            facts.observe_object_expansion(expanded, intrinsic_lines);
             Ok(tail)
         } else {
-            write(writer)
+            write(self, writer)
         }
     }
 
@@ -1094,13 +1102,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             facts: ChainArgumentFacts::default(),
             candidate: None,
         };
-        let observing = self.source_object_layout.observing;
-        self.source_object_layout.observing = true;
-        let result =
-            self.format_observed_source_arguments(list, tail, Some(&mut recording), writer);
-        self.source_object_layout.observing = observing;
+        let arguments =
+            self.format_observed_source_arguments(list, tail, Some(&mut recording), writer)?;
         Ok(RecordedChainArguments {
-            arguments: result?,
+            arguments,
             facts: recording.facts,
             alternative: recording.candidate,
         })
@@ -1473,7 +1478,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             item.mode,
                             binary_indent,
                             jsx_call,
-                            &mut chain_facts,
+                            chain_facts.as_deref_mut(),
                             writer,
                         )?
                     };

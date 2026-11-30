@@ -615,14 +615,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some(contents) = covered_contents.filter(|_| suffix.is_none()) {
             // A line directive covers the complete test. Its optional breaks
             // cannot change which tokens share the source line.
-            let checkpoint = self.comments.clone();
-            let generation = self.source_object_layout.generation;
-            let (operand, _) = writer.record_with_value(|writer| write_operand(self, writer))?;
-            if let Some(flat) = operand.try_flat() {
-                writer.write_flat_fragment(flat);
-            } else {
-                self.comments = checkpoint;
-                self.source_object_layout.generation = generation;
+            let (_, written) = self.try_flat_candidate(writer, write_operand, |_| true)?;
+            if !written {
                 self.format_remaining_verbatim(contents, writer)?;
             }
             writer.text(")");

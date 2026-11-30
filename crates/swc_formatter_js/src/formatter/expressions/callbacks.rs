@@ -22,6 +22,7 @@ use super::{
 };
 use crate::formatter::comments::ExpressionTail;
 use crate::formatter::line_layout::FlatSeparator;
+use crate::formatter::lists::PreparedItem;
 use crate::formatter::parameters::{CallbackParameterShape, ParameterFrame};
 use crate::formatter::suppression::ContentMode;
 use crate::{
@@ -97,6 +98,17 @@ impl SelectedArgument {
             Self::TypeWrapped(selected) => selected.argument,
         }
     }
+
+    fn can_use_selected_layout(&self, formatter: &Formatter<'_, '_>, item: &PreparedItem) -> bool {
+        match self {
+            Self::Callback(callback) => match callback.role {
+                CallbackRole::First => !formatter.first_callback_has_boundary_comments(item),
+                CallbackRole::Last => !formatter.argument_has_boundary_comments(item),
+                CallbackRole::Test(_) => true,
+            },
+            _ => !formatter.argument_has_boundary_comments(item),
+        }
+    }
 }
 
 enum SelectionOutcome {
@@ -124,6 +136,18 @@ enum RecordedValue<'a> {
         normal: Fragment<'a>,
         layout: ExpressionLayout,
     },
+}
+
+impl<'a> RecordedValue<'a> {
+    fn normal(&self) -> Fragment<'a> {
+        match self {
+            Self::Ordinary(normal) | Self::TypeWrapped(normal) | Self::Callback { normal, .. } => {
+                *normal
+            }
+            Self::FinalObject(object) => object.normal,
+            Self::FinalArray(array) => array.normal,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1159,109 +1183,104 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if previous.is_none() && head.first_mode == ContentMode::Verbatim {
                 item.set_leading_mode(head.first_mode);
             }
-            let source_generation = self.source_object_layout.generation;
             let selection = selected
                 .take_if(|_| argument == selected_argument && item.mode == ContentMode::Formatted);
-            let (value, tail) = match selection {
-                Some(SelectedArgument::Callback(mut selected))
-                    if (selected.role != CallbackRole::First
-                        || !self.first_callback_has_boundary_comments(&item))
-                        && (selected.role != CallbackRole::Last
-                            || !self.argument_has_boundary_comments(&item)) =>
-                {
-                    if let Some(facts) = argument_facts.as_deref_mut() {
-                        facts.has_function = true;
-                    }
-                    let (mut value, tail) = self.record_callback(
-                        &mut selected,
-                        sole_argument,
-                        head.constructor,
-                        head.jsx_call,
-                        head.independent_callback,
-                        writer,
-                    )?;
-                    if tail.as_ref().is_some_and(|tail| !tail.comments.is_empty())
-                        && let RecordedValue::Callback { normal, .. } = value
-                    {
-                        value = RecordedValue::Ordinary(normal);
-                    }
-                    if matches!(value, RecordedValue::Callback { .. }) {
-                        outcome = SelectionOutcome::Callback;
-                    }
-                    (value, tail)
+            let (value, tail) = if let Some(selection) = selection
+                && selection.can_use_selected_layout(self, &item)
+            {
+                let mut facts = argument_facts.as_deref_mut();
+                if let Some(facts) = facts.as_deref_mut() {
+                    facts.has_function |= matches!(&selection, SelectedArgument::Callback(_));
                 }
-                Some(SelectedArgument::FinalObject(selected))
-                    if !self.argument_has_boundary_comments(&item) =>
-                {
-                    let object =
-                        self.record_object_argument(selected.expression, selected.object, writer)?;
-                    outcome = SelectionOutcome::FinalObject {
-                        has_forced: object.forced.is_some(),
-                    };
-                    (RecordedValue::FinalObject(object), None)
-                }
-                Some(SelectedArgument::FinalArray(selected))
-                    if !self.argument_has_boundary_comments(&item) =>
-                {
-                    match self.record_array_argument(
-                        selected.expression,
-                        selected.array,
-                        selected.arity,
-                        writer,
-                    )? {
-                        RecordedArrayArgument::Selected(array) => {
-                            outcome = SelectionOutcome::FinalArray {
-                                has_forced: array.forced.is_some(),
+                let record_value = |formatter: &mut Self| {
+                    Ok::<_, FormatError>(match selection {
+                        SelectedArgument::Callback(mut selected) => {
+                            let (mut value, tail) = formatter.record_callback(
+                                &mut selected,
+                                sole_argument,
+                                head.constructor,
+                                head.jsx_call,
+                                head.independent_callback,
+                                writer,
+                            )?;
+                            if tail.as_ref().is_some_and(|tail| !tail.comments.is_empty())
+                                && let RecordedValue::Callback { normal, .. } = value
+                            {
+                                value = RecordedValue::Ordinary(normal);
+                            }
+                            if matches!(value, RecordedValue::Callback { .. }) {
+                                outcome = SelectionOutcome::Callback;
+                            }
+                            (value, tail)
+                        }
+                        SelectedArgument::FinalObject(selected) => {
+                            let object = formatter.record_object_argument(
+                                selected.expression,
+                                selected.object,
+                                writer,
+                            )?;
+                            outcome = SelectionOutcome::FinalObject {
+                                has_forced: object.forced.is_some(),
                             };
-                            (RecordedValue::FinalArray(array), None)
+                            (RecordedValue::FinalObject(object), None)
                         }
-                        RecordedArrayArgument::Ordinary(value) => {
-                            (RecordedValue::Ordinary(value), None)
+                        SelectedArgument::FinalArray(selected) => {
+                            match formatter.record_array_argument(
+                                selected.expression,
+                                selected.array,
+                                selected.arity,
+                                writer,
+                            )? {
+                                RecordedArrayArgument::Selected(array) => {
+                                    outcome = SelectionOutcome::FinalArray {
+                                        has_forced: array.forced.is_some(),
+                                    };
+                                    (RecordedValue::FinalArray(array), None)
+                                }
+                                RecordedArrayArgument::Ordinary(value) => {
+                                    (RecordedValue::Ordinary(value), None)
+                                }
+                            }
                         }
-                    }
-                }
-                Some(SelectedArgument::TypeWrapped(selected))
-                    if !self.argument_has_boundary_comments(&item) =>
-                {
-                    let (value, tail) = writer.record_with_value(|writer| {
-                        self.format_expression_prepared(
-                            selected.expression,
-                            Some(selected.content),
-                            ExpressionContext::at(ExpressionPosition::Nested),
-                            writer,
-                        )
-                    })?;
-                    outcome = SelectionOutcome::TypeWrapped {
-                        has_forced: !value.preferred_breaks(),
-                    };
-                    (RecordedValue::TypeWrapped(value), tail)
-                }
-                _ => {
-                    let (value, tail) = writer.record_with_value(|writer| {
-                        self.format_argument_with_chain_facts(
-                            argument,
-                            item.mode,
-                            head.binary_indent,
-                            head.jsx_call,
-                            &mut argument_facts,
-                            writer,
-                        )
-                    })?;
-                    (RecordedValue::Ordinary(value), tail)
-                }
-            };
-            if let Some(facts) = argument_facts.as_deref_mut() {
-                let normal = match &value {
-                    RecordedValue::Ordinary(normal)
-                    | RecordedValue::TypeWrapped(normal)
-                    | RecordedValue::Callback { normal, .. } => *normal,
-                    RecordedValue::FinalObject(object) => object.normal,
-                    RecordedValue::FinalArray(array) => array.normal,
+                        SelectedArgument::TypeWrapped(selected) => {
+                            let (value, tail) = writer.record_with_value(|writer| {
+                                formatter.format_expression_prepared(
+                                    selected.expression,
+                                    Some(selected.content),
+                                    ExpressionContext::at(ExpressionPosition::Nested),
+                                    writer,
+                                )
+                            })?;
+                            outcome = SelectionOutcome::TypeWrapped {
+                                has_forced: !value.preferred_breaks(),
+                            };
+                            (RecordedValue::TypeWrapped(value), tail)
+                        }
+                    })
                 };
-                facts.source_expanded_object |= source_generation
-                    != self.source_object_layout.generation
-                    && !normal.has_intrinsic_lines();
-            }
+                if let Some(facts) = facts
+                    && !facts.source_expanded_object
+                {
+                    let ((value, tail), expanded) =
+                        self.observe_source_object_expansion(record_value)?;
+                    facts.observe_object_expansion(expanded, value.normal().has_intrinsic_lines());
+                    (value, tail)
+                } else {
+                    record_value(self)?
+                }
+            } else {
+                let (value, tail) = writer.record_with_value(|writer| {
+                    self.format_argument_with_chain_facts(
+                        argument,
+                        item.mode,
+                        head.binary_indent,
+                        head.jsx_call,
+                        argument_facts.as_deref_mut(),
+                        writer,
+                    )
+                })?;
+                (RecordedValue::Ordinary(value), tail)
+            };
             let (suffix, boundary) = writer.record_with_value(|writer| {
                 self.finish_runtime_argument(
                     item,
@@ -1323,16 +1342,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer.write_fragment(opening);
                     for item in &recorded {
                         writer.write_fragment(item.prefix);
-                        match item.value {
-                            RecordedValue::Ordinary(value) | RecordedValue::TypeWrapped(value) => {
-                                writer.write_fragment(value);
-                            }
-                            RecordedValue::FinalObject(object) => {
-                                writer.write_fragment(object.normal)
-                            }
-                            RecordedValue::FinalArray(array) => writer.write_fragment(array.normal),
-                            RecordedValue::Callback { normal, .. } => writer.write_fragment(normal),
-                        }
+                        writer.write_fragment(item.value.normal());
                         writer.write_fragment(item.suffix);
                     }
                 });

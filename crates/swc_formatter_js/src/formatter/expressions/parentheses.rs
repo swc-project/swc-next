@@ -4981,17 +4981,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if !matches!(lint_body, LintOperandBody::Flat) {
                     return format(formatter, writer);
                 }
-                let comments = formatter.comments.clone();
-                let generation = formatter.source_object_layout.generation;
-                let (candidate, tail) =
-                    writer.record_with_value(|writer| format(formatter, writer))?;
-                if let Some(flat) = candidate.try_flat() {
-                    writer.write_flat_fragment(flat);
+                let (tail, written) = formatter.try_flat_candidate(writer, format, |_| true)?;
+                if written {
                     return Ok(tail);
                 }
                 // Forced breaks inside a chain can outlive flat mode.
-                formatter.comments = comments;
-                formatter.source_object_layout.generation = generation;
                 formatter.format_remaining_verbatim(child_span, writer)?;
                 Ok(None)
             },

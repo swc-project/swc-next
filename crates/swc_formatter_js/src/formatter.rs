@@ -2,6 +2,7 @@
 
 mod array_slots;
 mod bindings;
+mod candidates;
 mod classes;
 mod comments;
 mod decorators;
@@ -28,6 +29,7 @@ use std::cell::Cell;
 
 use swc_next_ecma_ast::{Ast, AwaitExpression, GetSpan, NodeId, Program, Span, StmtData};
 
+use self::candidates::SourceObjectObservation;
 use self::comments::{CommentCursor, FileCommentAnalysis};
 use self::statements::{StatementItem, StatementSequenceKind};
 use crate::{FormatError, FormatOptions, document::Writer};
@@ -54,7 +56,7 @@ pub(crate) struct Formatter<'ast, 'source> {
     label_chain_head: Option<LabelChainHead>,
     /// Actual final delimiter in the current diagnostic formatting scope.
     terminal_close: Option<u32>,
-    source_object_layout: SourceObjectLayout,
+    source_object_observation: SourceObjectObservation,
     signature_return_body: types::callable::SignatureReturnBody<'ast>,
     callable_type_continuation: Option<(Span, usize)>,
     tuple_check_opening: Option<types::TupleCheckOpening>,
@@ -140,13 +142,6 @@ impl Drop for RecursionScope<'_> {
     }
 }
 
-/// Language construction facts for stable chain selection, never Doc fitting.
-#[derive(Default)]
-struct SourceObjectLayout {
-    observing: bool,
-    generation: usize,
-}
-
 impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(crate) fn new(
         ast: &'ast Ast<'source>,
@@ -181,7 +176,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             comparison_lists: Vec::new(),
             label_chain_head: None,
             terminal_close,
-            source_object_layout: SourceObjectLayout::default(),
+            source_object_observation: SourceObjectObservation::Inactive,
             signature_return_body: types::callable::SignatureReturnBody::Off,
             callable_type_continuation: None,
             tuple_check_opening: None,

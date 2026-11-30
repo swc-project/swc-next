@@ -1941,32 +1941,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             layout: head.layout,
             gap_end: head.gap_end,
         };
-        let checkpoint = self.comments.clone();
-        let generation = self.source_object_layout.generation;
-        let formatted = writer.record_with_value(|writer| {
-            self.format_prepared_statement(
-                statement,
-                span,
-                decorators,
-                layout,
-                StatementMode::Formatted,
-                head,
-                punctuation,
-                writer,
-            )
-        });
-        if let Ok((fragment, printed)) = formatted
-            && printed.pending.is_none()
-            && printed.operator_tail.is_none()
-            && let Some(flat) = fragment.try_flat()
-        {
-            writer.write_flat_fragment(flat);
+        let formatted = self.try_flat_candidate(
+            writer,
+            |formatter, writer| {
+                formatter.format_prepared_statement(
+                    statement,
+                    span,
+                    decorators,
+                    layout,
+                    StatementMode::Formatted,
+                    head,
+                    punctuation,
+                    writer,
+                )
+            },
+            |printed| printed.pending.is_none() && printed.operator_tail.is_none(),
+        );
+        if let Ok((printed, true)) = formatted {
             return Ok(printed);
         }
-        // Discarded documents may have claimed internal or trailing comments.
-        // Restore the immutable source frontier before emitting the raw owner.
-        self.comments = checkpoint;
-        self.source_object_layout.generation = generation;
         self.format_prepared_statement(
             statement,
             span,

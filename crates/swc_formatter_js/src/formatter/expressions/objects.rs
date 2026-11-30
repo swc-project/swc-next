@@ -288,14 +288,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else {
                     opening
                 };
-                if self.source_object_layout.observing && source.expand {
+                if self.observes_source_object_expansion() && source.expand {
                     let ((), intrinsic_lines) = writer.write_with_intrinsic_lines(|writer| {
                         opening.group(writer, true.into(), None, |writer| {
                             self.format_object_contents(source.contents, writer)
                         })
                     })?;
                     if !intrinsic_lines {
-                        self.source_object_layout.generation += 1;
+                        self.note_source_object_expansion();
                     }
                     return Ok(());
                 }
@@ -369,8 +369,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             SourceObject::Formatted(FormattedObject { expand, contents }) => {
                 let (content, ()) = writer
                     .record_with_value(|writer| self.format_object_contents(contents, writer))?;
-                if self.source_object_layout.observing && expand && !content.has_intrinsic_lines() {
-                    self.source_object_layout.generation += 1;
+                if self.observes_source_object_expansion()
+                    && expand
+                    && !content.has_intrinsic_lines()
+                {
+                    self.note_source_object_expansion();
                 }
                 let normal = writer.group_fragment(expand, content);
                 let forced = if normal.preferred_breaks() {

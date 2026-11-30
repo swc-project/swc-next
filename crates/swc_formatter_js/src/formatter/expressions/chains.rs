@@ -1975,6 +1975,32 @@ mod tests {
     use super::*;
     use crate::formatter::with_first_expression;
 
+    fn arguments_expand_object(source: &str) -> bool {
+        with_first_expression(source, |formatter, expression| {
+            let ExprData::CallExpression(call) = formatter.ast.expr_data(expression) else {
+                panic!("expected a call")
+            };
+            let context = ExpressionContext::at(ExpressionPosition::Nested);
+            let arguments = formatter.source_call(call, &context).unwrap();
+            let mut writer = Writer::new(formatter.allocator);
+            let recorded = formatter
+                .format_chain_arguments(arguments, None, CallAlternatives::Record, &mut writer)
+                .unwrap();
+            recorded.facts.source_expanded_object
+        })
+    }
+
+    #[test]
+    fn source_expansion_in_chain_arguments() {
+        assert!(!arguments_expand_object("run(make({ id: 1 }));"));
+        assert!(arguments_expand_object("run(make({\n  id: 1\n}));"));
+
+        assert!(arguments_expand_object("run(first, {\n  id: 1\n});"));
+        assert!(!arguments_expand_object(
+            "run(first, {\n  // required line\n  id: 1\n});"
+        ));
+    }
+
     #[test]
     fn assertion_chain_head_comments() {
         with_first_expression(

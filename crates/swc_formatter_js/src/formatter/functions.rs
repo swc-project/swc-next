@@ -758,12 +758,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
         format: impl FnOnce(&mut Self, &mut Writer<'ast>) -> Result<T, FormatError>,
     ) -> Result<T, FormatError> {
-        let checkpoint = self.comments.clone();
-        let (document, output) = writer.record_with_value(|writer| format(self, writer))?;
-        if let Some(flat) = document.try_flat() {
-            writer.write_flat_fragment(flat);
-        } else {
-            self.comments = checkpoint;
+        let (output, written) = self.try_flat_candidate(writer, format, |_| true)?;
+        if !written {
             self.format_remaining_verbatim(span, writer)?;
         }
         Ok(output)
