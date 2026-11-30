@@ -62,10 +62,46 @@ export function jsPackages() {
   );
 }
 
+function writeCargoWorkspaceDependencies(version) {
+  const releaseNames = new Set(releaseCrates().map(({ name }) => name));
+  const manifestPath = path.join(repositoryRoot, "Cargo.toml");
+  const manifest = fs.readFileSync(manifestPath, "utf8");
+  let isWorkspaceDependencies = false;
+  const updatedManifest = manifest
+    .split("\n")
+    .map((line) => {
+      const trimmedLine = line.trimStart();
+      if (trimmedLine.startsWith("[")) {
+        isWorkspaceDependencies = /^\[workspace\.dependencies\]\s*(?:#.*)?$/.test(
+          trimmedLine,
+        );
+      }
+      if (!isWorkspaceDependencies) return line;
+
+      const entry = line.match(/^\s*([\w-]+)\s*=\s*\{([^{}]*)\}/);
+      if (
+        !entry || !releaseNames.has(entry[1]) || !/(?:^|,)\s*path\s*=/.test(entry[2])
+      ) {
+        return line;
+      }
+      const updatedEntry = entry[0].replace(
+        /([,{]\s*version\s*=\s*"\^?)\d+\.\d+\.\d+(?=")/,
+        (_, prefix) => `${prefix}${version}`,
+      );
+      return updatedEntry + line.slice(entry[0].length);
+    })
+    .join("\n");
+  if (updatedManifest !== manifest) {
+    fs.writeFileSync(manifestPath, updatedManifest);
+  }
+}
+
 function writeVersion(version) {
   if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
     fail(`unsupported version: ${version}`);
   }
+
+  writeCargoWorkspaceDependencies(version);
 
   for (const manifestPath of npmManifestPaths()) {
     const manifest = readManifest(manifestPath);
@@ -101,18 +137,20 @@ function writeVersion(version) {
   }
 }
 
-function cargoVersion() {
+function releaseCrates() {
   const metadata = JSON.parse(
     execFileSync("cargo", ["metadata", "--no-deps", "--format-version", "1"], {
       cwd: repositoryRoot,
       encoding: "utf8",
     })
   );
-  const versions = new Set(
-    metadata.packages
-      .filter(({ name }) => name === "swc_next" || name.startsWith("swc_next_"))
-      .map(({ version }) => version)
-  );
+  return metadata.packages
+    .filter(({ name }) => name === "swc_next" || name.startsWith("swc_next_"))
+    .filter(({ publish }) => publish === null || publish.includes("crates-io"));
+}
+
+function cargoVersion() {
+  const versions = new Set(releaseCrates().map(({ version }) => version));
   if (versions.size !== 1) fail("Rust workspace versions are not synchronized");
   return versions.values().next().value;
 }

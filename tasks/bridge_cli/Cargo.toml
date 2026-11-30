@@ -2,7 +2,7 @@
 edition = "2024"
 name    = "bridge_cli"
 publish = false
-version = "0.1.0"
+version = "0.0.0"
 
 [dependencies]
 anyhow         = { workspace = true }
