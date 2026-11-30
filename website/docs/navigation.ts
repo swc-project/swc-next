@@ -34,6 +34,10 @@ const guide = [
       {
         "text": "Generator",
         "link": "/guide/generator"
+      },
+      {
+        "text": "Transformer",
+        "link": "/guide/transformer"
       }
     ]
   },
@@ -76,6 +80,10 @@ export const sidebar = {
           "link": "/api/javascript/generator"
         },
         {
+          "text": "Transformer",
+          "link": "/api/javascript/transformer"
+        },
+        {
           "text": "AST types",
           "link": "/api/javascript/types"
         }
@@ -91,10 +99,6 @@ export const sidebar = {
         {
           "text": "Semantic analysis",
           "link": "/api/components/semantic"
-        },
-        {
-          "text": "Transformer",
-          "link": "/api/components/transformer"
         },
         {
           "text": "Minifier",

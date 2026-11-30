@@ -5,7 +5,7 @@ description: Remove erasable TypeScript syntax while preserving source positions
 
 # Type strip
 
-Type stripping replaces erasable TypeScript syntax with spaces, preserving UTF-16 offsets and line breaks. Syntax that needs runtime code, such as enums, requires the [transformer](/api/components/transformer).
+Type stripping replaces erasable TypeScript syntax with spaces, preserving UTF-16 offsets and line breaks. 
 
 ## Example
 

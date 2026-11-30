@@ -11,20 +11,21 @@ SWC Next has its own JavaScript packages and API surface. Integrations built for
 
 ### JavaScript APIs
 
-`@swc-next/core` is a separate package from [`@swc/core`](https://swc.rs/docs/usage/core). Its public APIs cover parsing, AST traversal and editing, and code generation.
+`@swc-next/core` is a separate package from [`@swc/core`](https://swc.rs/docs/usage/core). Its public APIs cover parsing, AST traversal and editing, code generation, and source transformation.
 
 | Capability | SWC Next API |
 | --- | --- |
 | Parsing | [`parseSync`](/api/javascript/parser) parses JavaScript and TypeScript into an AST. |
 | AST traversal and editing | [`walk`](/api/javascript/walk) visits and modifies AST nodes. |
 | Code generation | [`generateSync`](/api/javascript/generator) prints an AST as source code. |
+| Transformation | [`transformSync`](/api/javascript/transformer) compiles TypeScript, JSX, decorators, modules, and modern JavaScript syntax with optional source maps. |
 | Minification | The JavaScript packages do not currently expose `minify` or `minifySync`. |
 
 ### Configuration
 
-SWC Next exposes parser and code generation options. It does not load [`.swcrc` files](https://swc.rs/docs/configuration/swcrc). Compatibility with selected SWC configuration options is planned.
+SWC Next exposes parser, code generation, and transformer options. It does not load [`.swcrc` files](https://swc.rs/docs/configuration/swcrc). Compatibility with selected SWC configuration options is planned.
 
-Available options are documented in the [Parser](/api/javascript/parser) and [Generator](/api/javascript/generator) references.
+Available options are documented in the [Parser](/api/javascript/parser), [Generator](/api/javascript/generator), and [Transformer](/api/javascript/transformer) references.
 
 ### Plugins
 

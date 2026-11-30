@@ -21,13 +21,18 @@ SWC Next is a fast JavaScript and TypeScript toolchain written in Rust, focused 
 npm install @swc-next/core
 ```
 
-Parse a program and print it back to source:
+Parse, transform, and print a program:
 
 ```js title="index.mjs"
-import { parseSync, generateSync } from "@swc-next/core";
+import { parseSync, generateSync, transformSync } from "@swc-next/core";
 
 const { program } = parseSync("const answer = 42;");
 console.log(generateSync(program).code); // const answer = 42;
+
+const { code } = transformSync("const answer: number = 42;", {
+  filename: "index.ts",
+});
+console.log(code); // const answer = 42;
 ```
 
 See [Install](/guide/install) for browser setup, or explore the [JavaScript API](/api/javascript/core).

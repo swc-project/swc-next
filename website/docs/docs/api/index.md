@@ -1,11 +1,11 @@
 ---
 title: API reference
-description: JavaScript interfaces for parsing, AST traversal, and code generation.
+description: JavaScript interfaces for parsing, AST traversal, code generation, and transformation.
 ---
 
 # API reference
 
-Parse source text into an AST compatible with [ESTree](https://github.com/estree/estree), inspect or edit its nodes, and generate code with SWC Next's JavaScript packages.
+Parse source text into an AST compatible with [ESTree](https://github.com/estree/estree), inspect or edit its nodes, generate code, or transform JavaScript and TypeScript directly with SWC Next's JavaScript packages.
 
 ## JavaScript
 
@@ -15,6 +15,7 @@ Parse source text into an AST compatible with [ESTree](https://github.com/estree
 | [Parser](/api/javascript/parser) | `parseSync`, parser options, results, and diagnostics |
 | [Walk](/api/javascript/walk) | `walk`, visitor hooks, traversal context, and `createWalker` |
 | [Generator](/api/javascript/generator) | `generateSync`, formatting options, and generated output |
+| [Transformer](/api/javascript/transformer) | `transformSync`, transform options, source maps, and diagnostics |
 | [AST types](/api/javascript/types) | Node declarations and source positions |
 
 ## Compiler components
