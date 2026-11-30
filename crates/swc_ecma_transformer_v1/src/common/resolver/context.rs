@@ -1,13 +1,13 @@
 //! Symbol and scope identities for the Next AST transforms.
 
-use std::{collections::HashMap, hash::BuildHasher};
+use std::hash::BuildHasher;
 
 use hashbrown::{HashTable, hash_table::Entry};
 use rustc_hash::FxBuildHasher;
 use swc_next_allocator::{Idx, IndexVec};
 use swc_next_ecma_ast::*;
 
-use super::super::{hygiene, rename};
+use super::super::hygiene;
 use super::resolver;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -65,39 +65,6 @@ impl Symbols {
                 let id = self.entries.push(Symbol { name, scope });
                 entry.insert(id);
                 id
-            }
-        }
-    }
-
-    fn rename(&mut self, ast: &Ast<'_>, renames: HashMap<SymbolId, AstUtf8>) {
-        for (id, name) in renames {
-            let symbol = &mut self.entries[id];
-            let scope = symbol.scope;
-            let old_hash = Self::hash(scope, ast.get_utf8(symbol.name));
-            if let Ok(entry) = self.by_name.find_entry(old_hash, |&other| other == id) {
-                entry.remove();
-            }
-            symbol.name = name;
-
-            // A type-only name erased by TS may still occur in the index.
-            // Lookups after renaming must find the surviving binding.
-            let text = ast.get_utf8(name);
-            let hash = Self::hash(scope, text);
-            match self.by_name.entry(
-                hash,
-                |&other| {
-                    let other = self.entries[other];
-                    other.scope == scope && ast.get_utf8(other.name) == text
-                },
-                |&other| {
-                    let other = self.entries[other];
-                    Self::hash(other.scope, ast.get_utf8(other.name))
-                },
-            ) {
-                Entry::Occupied(mut entry) => *entry.get_mut() = id,
-                Entry::Vacant(entry) => {
-                    entry.insert(id);
-                }
             }
         }
     }
@@ -260,11 +227,6 @@ impl Resolver {
         };
         let symbol = self.scoped_symbol(ast, scope, name);
         self.symbol_reference(ast, symbol)
-    }
-
-    pub(crate) fn rename(&mut self, ast: &mut Ast<'_>, renames: HashMap<SymbolId, AstUtf8>) {
-        rename::rename(ast, self, &renames);
-        self.symbols.rename(ast, renames);
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/hygiene/mod.rs#L68>.

@@ -19,9 +19,6 @@ pub struct Config {
     /// Disable extra inlining of non-const enum member reads in the same module.
     /// Enum initializers still use TypeScript's constant evaluation rules.
     pub ts_enum_is_mutable: bool,
-    /// Legacy SWC's internal marker for an AST parsed as Flow, selecting Flow
-    /// cleanup after type erasure. This does not select or configure a parser.
-    pub flow_syntax: bool,
     /// JSX factory dependencies, corresponding to SWC's `TsxConfig`.
     pub jsx: TsxConfig,
 }

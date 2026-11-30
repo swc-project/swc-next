@@ -32,3 +32,9 @@
 - **Legacy SWC transformer:** JSX lowering scans leading comments on subsequent top-level statements after the first statement until a `@jsx*` directive is found, while TypeScript TSX import retention only scans file-header comments.
 - **v1 transformer:** Both TypeScript TSX import retention and JSX lowering only scan file-header leading block comments before the first directive or statement.
 - **Rationale:** Matches `tsc` and SWC Next v2, and ensures TypeScript factory import retention and JSX lowering always agree on per-file pragma directives.
+
+## ADR-005: Remove Flow-specific cleanup from the TypeScript transform (`flow_syntax`)
+
+- **Legacy SWC transformer:** Exposes an internal `flow_syntax` flag on `typescript::Config` to repurpose the TypeScript pass for Flow-parsed ASTs, adding Flow-specific behavior for empty exports, enum default values, component arrow functions, static `constructor` method/accessor keys, and module `await` binding renaming.
+- **v1 transformer:** Omits `flow_syntax` and all Flow-specific branches from the TypeScript transform.
+- **Rationale:** SWC Next does not support Flow syntax in its parser, and coupling Flow-specific workarounds into the core TypeScript pass adds unnecessary complexity and maintenance cost. If Flow support is needed in the future, we will consider a better way to implement it (for example, using plugins) rather than embedding Flow logic inside the TypeScript transform.
