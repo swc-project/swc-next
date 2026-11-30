@@ -1,9 +1,9 @@
 minifier * swc
 ========================
 Positive Passed: 84/863 (9.73%)
-Negative Passed: 102/103 (99.03%)
-Panicked: 0/966 (0.00%)
-Skipped: 57/966 (5.90%)
+Negative Passed: 103/104 (99.04%)
+Panicked: 0/967 (0.00%)
+Skipped: 57/967 (5.89%)
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/check/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/collapse-vars/cascade-statement/bailouts/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/collapse-vars/cascade-statement/conditionals/input.js - output differs from reference output
