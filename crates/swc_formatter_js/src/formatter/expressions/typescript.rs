@@ -21,6 +21,7 @@ use crate::formatter::comments::{
     CommentBinding, CommentBoundary, CommentRunLayout, ExpressionTail, NodeHead,
 };
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::es5_identifier::is_es5_identifier_name;
 use crate::formatter::source::{SourceKeywordSpacing, is_source_whitespace};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::types::generics::TypeAnglePacket;
@@ -1384,7 +1385,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             (before, content) => TypeAssertionOperandHead::Boundary { before, content },
         };
         let shift_operand = is_left_shift_right_operand(context.position);
-        let layout = if is_open_angle_right_operand(context.position)
+        let ambiguous_angle = is_open_angle_right_operand(context.position)
+            && (shift_operand
+                || !self.can_enclose_comparison_assertion_call(annotation_span, &head));
+        let layout = if ambiguous_angle
             || mode == ContentMode::Verbatim
             || direct_body
             || self.diagnostic_range_is_sensitive(span)
@@ -1424,6 +1428,32 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             operand,
             grammar_barrier,
         })
+    }
+
+    fn can_enclose_comparison_assertion_call(
+        &self,
+        annotation: Span,
+        head: &TypeAssertionOperandHead<'ast>,
+    ) -> bool {
+        let TypeAssertionOperandHead::Prepared {
+            content: TypeAssertionContent::Expression(content),
+            ..
+        } = head
+        else {
+            return false;
+        };
+        let ExprData::CallExpression(call) = content.data else {
+            return false;
+        };
+        // A single type token and an ordinary call cannot supply the
+        // parameter list and later closing angle of a speculative generic.
+        !call.optional(self.ast)
+            && matches!(
+                self.ast.expr_data(call.callee(self.ast)),
+                ExprData::IdentifierReference(_)
+            )
+            && is_es5_identifier_name(self.source(annotation))
+            && !self.source(call.span(self.ast)).contains('>')
     }
 
     fn type_assertion_operand_needs_grammar_barrier(
