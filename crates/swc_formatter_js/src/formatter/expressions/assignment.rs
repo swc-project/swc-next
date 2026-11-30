@@ -14,7 +14,7 @@ use super::parentheses::{
 use super::targets::SourceTarget;
 use super::{
     ExpressionContext, ExpressionHeadStep, ExpressionOutput, ExpressionPosition, Formatter,
-    SourceTailOwner,
+    HeadPlacement, SourceTailOwner,
 };
 use crate::formatter::bindings::BindingInitializerOwner;
 use crate::formatter::comments::{
@@ -265,9 +265,7 @@ pub(in crate::formatter) struct AssignmentBoundary<'ast> {
     enclosed_head_binding: Option<CommentBinding>,
     released_head: &'ast [Comment],
     normalized_head_start: u32,
-    head_gap: Option<&'ast PreparedHeadGaps>,
-    head_destination: Option<&'ast super::parentheses::PreparedHeadDestination>,
-    head_scope: Option<super::parentheses::HeadScopeOwner>,
+    head_placement: HeadPlacement<'ast>,
     enclose_moved_head: bool,
     value_tail_operator_prefix: bool,
     operator_tail_destination: OperatorTailDestination,
@@ -357,9 +355,7 @@ impl<'ast> AssignmentBoundary<'ast> {
         self.leading = &[];
         self.released_head = &[];
         self.own_line = false;
-        self.head_gap = None;
-        self.head_destination = None;
-        self.head_scope = None;
+        self.head_placement = HeadPlacement::default();
         true
     }
 
@@ -368,16 +364,17 @@ impl<'ast> AssignmentBoundary<'ast> {
     }
 
     pub(in crate::formatter) fn head_gap_requires_group(&self) -> bool {
-        self.head_gap.is_some_and(|gap| gap.requires_group())
+        self.head_placement
+            .gaps
+            .is_some_and(|gap| gap.requires_group())
     }
 
-    pub(in crate::formatter) fn with_head_gap(
+    pub(in crate::formatter) fn operand_context(
         &self,
-        mut context: ExpressionContext<'ast>,
+        context: ExpressionContext<'ast>,
     ) -> ExpressionContext<'ast> {
-        context.head_gap = self.head_gap;
-        context.head_destination = self.head_destination;
-        context.head_scope = self.head_scope;
+        let mut context = context.with_content_mode(self.mode);
+        context.head_placement = self.head_placement;
         if matches!(self.after_operator, LineConstraint::NewLine(_))
             && self.leading.is_empty()
             && self.released_head.is_empty()
@@ -637,7 +634,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_decorated_function_call(decorated_function);
         let rhs = self.assignment_rhs(right, &content);
         let boundary = self.assignment_value_boundary(&target, &rhs, right_context)?;
-        let right_context = boundary.with_head_gap(right_context.with_content_mode(boundary.mode));
+        let right_context = boundary.operand_context(right_context);
         let mut layout = self.assignment_layout(&rhs, context.position, right_context, &boundary);
         let binding = target.binding();
         if let Some(pattern) = binding {
@@ -1547,7 +1544,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             let last = packet.comments.last()?;
             let adjacent = boundary
-                .head_destination
+                .head_placement
+                .destination
                 .is_some_and(|owner| owner.keeps_source_token())
                 && boundary.layout_start == boundary.right_start
                 && last.span.end <= boundary.right_start
@@ -1821,9 +1819,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 enclosed_head_binding: None,
                 released_head: &[],
                 normalized_head_start: content.expression.span(self.ast).start,
-                head_gap: None,
-                head_destination: None,
-                head_scope: context.head_scope,
+                head_placement: HeadPlacement::in_scope(context.head_placement.scope),
                 enclose_moved_head: false,
                 value_tail_operator_prefix: false,
                 operator_tail_destination: context.operator_tail_destination,
@@ -1892,7 +1888,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 boundary.cast_leading = boundary.cast_leading.or_else(|| {
                     self.assignment_generated_cast_layout(content, &heads, *head_context)
                 });
-                boundary.head_gap =
+                boundary.head_placement.gaps =
                     self.assignment_head_gaps(&boundary, &heads, content, head_mode, *head_context);
                 break 'prepared boundary;
             }
@@ -2178,7 +2174,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             .all(super::super::source::is_source_whitespace)
                 })
             {
-                boundary.head_destination = self.prepare_head_destination(
+                boundary.head_placement.destination = self.prepare_head_destination(
                     content,
                     *head_context,
                     projected
@@ -2302,7 +2298,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             boundary.cast_leading = boundary
                 .cast_leading
                 .or_else(|| self.assignment_generated_cast_layout(content, &heads, *head_context));
-            boundary.head_gap =
+            boundary.head_placement.gaps =
                 self.assignment_head_gaps(&boundary, &heads, content, head_mode, *head_context);
             boundary
         };
@@ -2346,7 +2342,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         boundary: &mut AssignmentBoundary<'ast>,
         context: &ExpressionContext<'ast>,
     ) -> Result<(), FormatError> {
-        let context = boundary.with_head_gap(context.with_content_mode(boundary.mode));
+        let context = boundary.operand_context(*context);
         boundary.prepared_unary_operand = self.prepare_unary_operand(unary, context)?;
         Ok(())
     }

@@ -1073,7 +1073,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
-        let mut context = boundary.with_head_gap(context.with_content_mode(boundary.mode));
+        let mut context = boundary.operand_context(context);
         if let Some(content) = &content
             && context.is_formatted_conditional_rhs(content.data)
         {

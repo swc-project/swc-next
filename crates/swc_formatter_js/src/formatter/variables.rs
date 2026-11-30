@@ -441,7 +441,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let boundary = self
             .prepare_initializer_boundary(left, &rhs, equals.operator, equals.source, context)
             .ok()?;
-        let context = boundary.with_head_gap(context.with_content_mode(boundary.mode));
+        let context = boundary.operand_context(context);
         // A released source pair can expose a copied operand even when the
         // initializer boundary itself uses ordinary formatting.
         let copied_operand = value

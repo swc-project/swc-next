@@ -329,6 +329,24 @@ pub(super) enum CallArgumentOwner {
     DecoratedFunction(CallExpression),
 }
 
+/// A source gap and its destination are valid at one emitted head. The scope can
+/// follow the left operand even when that operand chooses its own gaps.
+#[derive(Clone, Copy, Default)]
+struct HeadPlacement<'ast> {
+    gaps: Option<&'ast PreparedHeadGaps>,
+    destination: Option<&'ast parentheses::PreparedHeadDestination>,
+    scope: Option<parentheses::HeadScopeOwner>,
+}
+
+impl HeadPlacement<'_> {
+    fn in_scope(scope: Option<parentheses::HeadScopeOwner>) -> Self {
+        Self {
+            scope,
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct ExpressionContext<'ast> {
     position: ExpressionPosition,
@@ -338,9 +356,7 @@ pub(super) struct ExpressionContext<'ast> {
     head_comments: HeadComments,
     /// End of the source prefix assigned to an enclosing expression layout.
     claimed_head_end: u32,
-    head_gap: Option<&'ast PreparedHeadGaps>,
-    head_destination: Option<&'ast parentheses::PreparedHeadDestination>,
-    head_scope: Option<parentheses::HeadScopeOwner>,
+    head_placement: HeadPlacement<'ast>,
     tail_owner: TailOwner,
     operand_indent: OperandIndent,
     /// The actual operator left a Line suffix before this lexical head.
@@ -492,9 +508,7 @@ impl<'ast> ExpressionContext<'ast> {
             parentheses_owner: ParenthesesOwner::Expression,
             head_comments: HeadComments::Pending,
             claimed_head_end: 0,
-            head_gap: None,
-            head_destination: None,
-            head_scope: None,
+            head_placement: HeadPlacement::default(),
             tail_owner: TailOwner::Expression,
             operand_indent: OperandIndent::Auto,
             protected_head_start: None,
@@ -557,9 +571,7 @@ impl<'ast> ExpressionContext<'ast> {
         self.claimed_head_end = parent.claimed_head_end;
         self.protected_head_start = parent.protected_head_start;
         self.emitted_head_binding = parent.emitted_head_binding;
-        self.head_gap = parent.head_gap;
-        self.head_destination = parent.head_destination;
-        self.head_scope = parent.head_scope;
+        self.head_placement = parent.head_placement;
         self
     }
 
@@ -590,9 +602,7 @@ impl<'ast> ExpressionContext<'ast> {
     pub(super) fn inside_parentheses(mut self) -> Self {
         self.body_opening = BodyOpening::Plain;
         self.parentheses_owner = ParenthesesOwner::Parent;
-        self.head_gap = None;
-        self.head_destination = None;
-        self.head_scope = None;
+        self.head_placement = HeadPlacement::default();
         self.source_parentheses_tail = None;
         self.expression_start = ExpressionStart::None;
         self.protected_head_start = None;
@@ -674,9 +684,7 @@ impl<'ast> ExpressionContext<'ast> {
     pub(super) fn with_content_mode(mut self, mode: ContentMode) -> Self {
         self.content_mode = mode;
         if mode == ContentMode::Verbatim {
-            self.head_gap = None;
-            self.head_destination = None;
-            self.head_scope = None;
+            self.head_placement = HeadPlacement::default();
         }
         self
     }

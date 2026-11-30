@@ -418,7 +418,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if parenthesize {
             writer.text("(");
-            context.head_scope = None;
+            context.head_placement.scope = None;
             context = context.with_operator_tail_destination(OperatorTailDestination::Local);
             context = self.with_head_scope(context, &sequence_content(sequence));
         }

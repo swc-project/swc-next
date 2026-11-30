@@ -11,7 +11,7 @@ use super::parentheses::{
 };
 use super::{
     ExpressionContext, ExpressionHead, ExpressionOutput, ExpressionPosition, ExpressionStart,
-    Formatter, HeadComments, TailOwner,
+    Formatter, HeadComments, HeadPlacement, TailOwner,
 };
 use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
@@ -197,7 +197,7 @@ impl BinaryHead {
             expression_start: context.expression_start,
             expression_head: context.expression_head,
             protected_head_start: context.protected_head_start,
-            head_scope: context.head_scope,
+            head_scope: context.head_placement.scope,
             opening: context.body_opening,
         }
     }
@@ -212,7 +212,7 @@ impl BinaryHead {
         context.expression_head = self.expression_head;
         context.head_comments = HeadComments::Claimed;
         context.protected_head_start = self.protected_head_start;
-        context.head_scope = self.head_scope;
+        context.head_placement = HeadPlacement::in_scope(self.head_scope);
         context.body_opening = self.opening;
         context
     }

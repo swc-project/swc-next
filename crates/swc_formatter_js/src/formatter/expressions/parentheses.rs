@@ -8,7 +8,8 @@ use swc_next_ecma_ast::{
 use super::members::CoveredLookupContinuation;
 use super::{
     CopiedRawExpression, ExpressionContext, ExpressionOutput, ExpressionPosition, ExpressionStart,
-    Formatter, OperandIndent, ParenthesesOwner, SourceTailOwner, TailBoundary, TailOwner,
+    Formatter, HeadPlacement, OperandIndent, ParenthesesOwner, SourceTailOwner, TailBoundary,
+    TailOwner,
 };
 use crate::formatter::comments::{
     CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
@@ -606,7 +607,7 @@ impl HeadDestinationContext {
             expression_head: context.expression_head,
             computed_receiver: context.computed_receiver,
             for_initializer,
-            head_scope: context.head_scope,
+            head_scope: context.head_placement.scope,
             jsx_conditional_branch: context.is_jsx_conditional_branch(),
         }
     }
@@ -2097,7 +2098,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )?;
         // Preserve the selected source-envelope permission after claiming its
         // head. The original printer still owns this test's raw body and tail.
-        context.head_destination = Some(self.allocator.alloc(PreparedHeadDestination {
+        context.head_placement.destination = Some(self.allocator.alloc(PreparedHeadDestination {
             expression: released.source,
             context: HeadDestinationContext::new(context, self.for_initializer_span),
             token_target: released.expression.span(self.ast),
@@ -2678,7 +2679,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || removed.source.inner != content.expression.span(self.ast)
             || context.content_mode != ContentMode::Formatted
             || context.protected_head_start.is_some()
-            || context.head_destination.is_some()
+            || context.head_placement.destination.is_some()
             || !matches!(removed.head.binding, CommentBinding::Unbound)
             || !matches!(removed.head.lexical_binding, CommentBinding::Unbound)
             || self.diagnostic_range_is_sensitive(removed.source.outer)
@@ -2724,7 +2725,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         parenthesized: ParenthesizedExpression,
         context: ExpressionContext<'ast>,
     ) -> Option<PreparedSourcePair> {
-        let owner = context.head_destination?;
+        let owner = context.head_placement.destination?;
         (owner.expression == Expr::ParenthesizedExpression(parenthesized)
             && self.head_destination_matches(owner, context))
         .then_some(owner.source_pair)
@@ -3342,7 +3343,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             // A newly selected frame invalidates a different gap destination
             // before even an exterior prefix can print.
-            context.head_destination = None;
+            context.head_placement.destination = None;
             let frame = match frame {
                 PreparedDiagnosticHeadFrame::Inside(frame) => frame,
                 PreparedDiagnosticHeadFrame::BeforeGenerated { prefix, packet } => {
@@ -4052,7 +4053,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             });
         let mut has_directive = false;
         if join_function_head
-            || context.content_mode == ContentMode::Formatted && context.head_gap.is_some()
+            || context.content_mode == ContentMode::Formatted
+                && context.head_placement.gaps.is_some()
         {
             for &comment in head.comments {
                 has_directive |= self.comment_directive(comment).is_some();
@@ -4149,7 +4151,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
     ) -> NodeHead<'ast> {
         let has_directive = context.content_mode == ContentMode::Formatted
-            && context.head_gap.is_some()
+            && context.head_placement.gaps.is_some()
             && head
                 .comments
                 .iter()
@@ -4166,10 +4168,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         has_directive: bool,
     ) -> NodeHead<'ast> {
         if context.content_mode == ContentMode::Formatted
-            && let Some(gap) = context.head_gap
+            && let Some(gap) = context.head_placement.gaps
             && !has_directive
         {
-            let source_adjacent = context.head_destination.is_some_and(|owner| {
+            let source_adjacent = context.head_placement.destination.is_some_and(|owner| {
                 owner.keeps_source_token()
                     && owner.expression == expression
                     && self.head_destination_matches(owner, context)
@@ -4566,7 +4568,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if (matches!(
             context.position,
             ExpressionPosition::RestrictedArgument | ExpressionPosition::YieldArgument
-        ) || context.head_scope.is_some_and(|scope| {
+        ) || context.head_placement.scope.is_some_and(|scope| {
             scope.restricted && scope.expression.span(self.ast).start == source.outer.start
         })) && context.parentheses_owner == ParenthesesOwner::Expression
             && matches!(opening, LineConstraint::NewLine(_))
@@ -4598,8 +4600,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // only the exact pending cast annotation is claimed here.
         self.comments.claim(head.head.comments)?;
         opening.write(writer, FlatSeparator::Empty, |_| {});
-        context.head_gap = None;
-        context.head_destination = None;
+        context.head_placement = HeadPlacement::in_scope(context.head_placement.scope);
         if context.protected_head_start == Some(source.outer.start) {
             context.protected_head_start = Some(source.inner.start);
         }
@@ -6092,7 +6093,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || !frontier.preserves_owner(
                 source.outer,
                 context
-                    .head_scope
+                    .head_placement
+                    .scope
                     .map(|owner| owner.expression.span(self.ast)),
             )
             || !removed.head.lexical_binding.allows_relocation(Some(body))
@@ -6211,9 +6213,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         );
         if context.content_mode == ContentMode::Formatted
             && (!self.diagnostic_lines.is_empty() || self.has_type_casts && restricted)
-            && context.head_scope.is_none()
+            && context.head_placement.scope.is_none()
         {
-            context.head_scope = Some(HeadScopeOwner {
+            context.head_placement.scope = Some(HeadScopeOwner {
                 expression: content.expression,
                 restricted,
             });
@@ -6243,7 +6245,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let kind = if !frontier.preserves_owner(
             removed.source.outer,
             context
-                .head_scope
+                .head_placement
+                .scope
                 .map(|owner| owner.expression.span(self.ast)),
         ) {
             DiagnosticHeadFrameKind::RetainedScope
@@ -6604,7 +6607,7 @@ mod tests {
             };
             let content = formatter.expression_content(expression);
             let mut context = ExpressionContext::at(ExpressionPosition::Nested);
-            context.head_destination = formatter
+            context.head_placement.destination = formatter
                 .prepare_head_destination(&content, context, false, expression, context)
                 .unwrap();
             let check = |formatter: &Formatter<'_, '_>| {

@@ -78,7 +78,7 @@ impl PreparedUnaryOperand<'_> {
     ) -> bool {
         self.owner == unary
             && self.mode == context.content_mode
-            && self.head_scope == context.head_scope
+            && self.head_scope == context.head_placement.scope
     }
 
     pub(super) fn formatted_layout_body(&self) -> Option<&ExpressionContent> {
@@ -363,7 +363,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         PreparedUnaryOperand {
             owner: unary,
             mode: context.content_mode,
-            head_scope: context.head_scope,
+            head_scope: context.head_placement.scope,
             source,
             head,
             tail,

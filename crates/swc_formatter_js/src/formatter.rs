@@ -1,4 +1,10 @@
-//! Formatting context and the program entry point.
+//! JavaScript and TypeScript syntax rules meet at [`crate::ast_to_doc`] for both
+//! source and AST input. Expressions supply their emitted head to statement
+//! boundaries, and comma lists own the punctuation between their items.
+//! These rules provide legal layouts to the language-independent Doc printer.
+//!
+//! A comment claim records printing progress. Advancing the cursor must preserve
+//! which source operand a directive protects.
 
 mod array_slots;
 mod bindings;
