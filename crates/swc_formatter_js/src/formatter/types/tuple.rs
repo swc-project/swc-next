@@ -25,9 +25,9 @@ enum PreparedTupleElement {
     Named(TsNamedTupleMember),
 }
 
-enum TupleElementLayout {
-    Regular(TypeLayout),
-    ConditionalCheck(TupleCheckOpening),
+struct TupleElementCheck {
+    head: PreparedType,
+    opening: TupleCheckOpening,
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
@@ -137,7 +137,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     node.source_head = Some(node.node);
                 }
                 let head_position = head.first().map_or(element_span.start, |comment| comment.span.start);
-                let mut element_layout = TupleElementLayout::Regular(layout);
+                let mut check = None;
                 if following_mode.is_some() {
                     let constraint = if keep_placement {
                         self.source_line_constraint(head_start, head_position)
@@ -150,17 +150,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.source_separator_constraint(end, next_start, transition.as_ref())
                     };
                     ArgumentLayout::Lines.separator(separator, constraint, writer);
-                    if let PreparedTupleElement::Type(node) = &element_content
-                        && self.tuple_has_union_check(node.data)
+                    if !keep_placement
+                        && let PreparedTupleElement::Type(node) = &element_content
+                        && let Some(head) = self.tuple_union_check_head(*node)
+                        && let Some(opening) = self.tuple_check_opening(
+                            writer.name_open_group(&group),
+                            separator,
+                            constraint,
+                            Span::new(end, element_span.start),
+                        )
                     {
-                        let group_id = writer.name_open_group(&group);
-                        if !keep_placement
-                            && let Some(opening) = self.tuple_check_opening(
-                                group_id, separator, constraint, Span::new(end, element_span.start),
-                            )
-                        {
-                            element_layout = TupleElementLayout::ConditionalCheck(opening);
-                        }
+                        check = Some(TupleElementCheck { head, opening });
                     }
                 } else {
                     let opening = if keep_placement {
@@ -182,7 +182,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer,
                 )?;
                 item.set_leading_mode(leading_mode);
-                let output = self.format_tuple_element_body(element_content, item.mode, element_layout, writer)?;
+                let output =
+                    self.format_tuple_element_body(element_content, item.mode, layout, check, writer)?;
                 let boundary = self.finish_delimited_item_with_closing(item, output.pending, closing, writer)?;
                 end = boundary.end;
                 source_end = element_span.end;
@@ -280,19 +281,36 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    /// Only the check of an unnamed conditional can reuse a preceding comma's
-    /// opening. A retained source pair still decides whether to use the handoff.
-    fn tuple_has_union_check(&self, data: TsTypeData) -> bool {
-        let TsTypeData::TsConditionalType(conditional) = data else {
-            return false;
+    /// A released pair contributes its child to both the separator and the
+    /// printer. Source-owned frames keep ownership of their own opening.
+    fn tuple_union_check_head(&self, mut head: PreparedType) -> Option<PreparedType> {
+        while let TsTypeData::TsParenthesizedType(pair) = head.data {
+            if head.source_owner == Some(head.node) {
+                return None;
+            }
+            let pair = self.prepare_type_parentheses(
+                pair,
+                head.source_owner,
+                head.source_head,
+                TypeContext::Root,
+            );
+            if pair.retained {
+                return None;
+            }
+            head = pair.child;
+        }
+        let TsTypeData::TsConditionalType(conditional) = head.data else {
+            return None;
         };
         let ast = self.ast;
         let mut check = conditional.check_type(ast);
         loop {
             match ast.ts_type_data(check) {
                 TsTypeData::TsParenthesizedType(pair) => check = pair.type_annotation(ast),
-                TsTypeData::TsUnionType(union) => return union.types(ast).len() > 1,
-                _ => return false,
+                TsTypeData::TsUnionType(union) => {
+                    return (union.types(ast).len() > 1).then_some(head);
+                }
+                _ => return None,
             }
         }
     }
@@ -341,22 +359,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         element: PreparedTupleElement,
         mode: ContentMode,
-        layout: TupleElementLayout,
+        layout: TypeLayout,
+        check: Option<TupleElementCheck>,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
         match element {
             PreparedTupleElement::Type(mut node) => {
                 if mode == ContentMode::Verbatim {
                     node.source_owner = Some(node.node);
+                } else if let Some(TupleElementCheck { head, opening }) = check {
+                    return self.format_tuple_element_with_check_opening(head, opening, writer);
                 }
-                match layout {
-                    TupleElementLayout::Regular(layout) => {
-                        self.format_prepared_type_body(node, TypeContext::Root, layout, writer)
-                    }
-                    TupleElementLayout::ConditionalCheck(opening) => {
-                        self.format_tuple_element_with_check_opening(node, opening, writer)
-                    }
-                }
+                self.format_prepared_type_body(node, TypeContext::Root, layout, writer)
             }
             PreparedTupleElement::Named(node) => {
                 self.format_named_tuple_member_body(node, mode, writer)
