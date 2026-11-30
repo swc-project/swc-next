@@ -3,7 +3,7 @@ use swc_next_ecma_ast::*;
 
 use crate::common::{build::for_each_binding_ident, resolver::context::Resolver};
 
-/// SWC's explicit rename pass, also used by Flow's `await` normalization.
+/// SWC's explicit rename pass.
 /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/rename/mod.rs#L1>.
 pub(crate) fn rename(
     ast: &mut Ast<'_>,

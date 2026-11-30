@@ -493,11 +493,7 @@ impl<'ast> Visit<'ast> for SemanticAnalyzer<'_, 'ast> {
             self.info.const_enum.insert(id);
         }
         let ambient = self.skip_transform_info;
-        let mut default = if self.options.flow_syntax && !ambient {
-            TsEnumRecordValue::Void
-        } else {
-            TsEnumRecordValue::number(0.0)
-        };
+        let mut default = TsEnumRecordValue::number(0.0);
         for slot in enumeration.body(self.ast).members(self.ast).iter() {
             let member = self.ast.get_node_in_sub_range(slot);
             let name = shared::enum_member_name(self.ast, member.id(self.ast));
@@ -515,11 +511,6 @@ impl<'ast> Visit<'ast> for SemanticAnalyzer<'_, 'ast> {
                 )
             } else if ambient && !enumeration.is_const(self.ast) {
                 continue;
-            } else if self.options.flow_syntax
-                && matches!(default, TsEnumRecordValue::Void)
-                && !ambient
-            {
-                TsEnumRecordValue::String(name.to_owned())
             } else {
                 default.clone()
             };

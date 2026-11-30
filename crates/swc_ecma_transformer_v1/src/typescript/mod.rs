@@ -76,7 +76,7 @@ impl TypeScript<'_> {
 
     fn get_last_module_span(&self, ast: &Ast<'_>) -> Option<Span> {
         let options = self.config;
-        if options.flow_syntax || options.no_empty_export || !ast.is_module() {
+        if options.no_empty_export || !ast.is_module() {
             return None;
         }
         let body = ast.root_program().body(ast);
