@@ -507,6 +507,7 @@ impl<'a> Parser<'a> {
         let bytes = self.input.text.as_bytes();
         let starts = autolinks.starts();
         let mut openings = SmallVec::new();
+        let mut no_single_math_closer = false;
         let mut text_start = start;
         let mut p = start;
         while p < end {
@@ -619,7 +620,7 @@ impl<'a> Parser<'a> {
                 }
                 b'$' if self.options.dialect == Dialect::Extended => {
                     let width = run(bytes, p, end);
-                    let matched = self.math(p, end, width);
+                    let matched = self.math(p, end, width, &mut no_single_math_closer);
                     if matched.is_none() {
                         p += width;
                         continue;
@@ -766,10 +767,19 @@ impl<'a> Parser<'a> {
         let next = self.find(p + 2, end, close)? + close.len();
         Some((p, next, kind))
     }
-    fn math(&mut self, p: usize, end: usize, width: usize) -> Option<(usize, usize, InlineKind)> {
+    fn math(
+        &mut self,
+        p: usize,
+        end: usize,
+        width: usize,
+        no_single_closer: &mut bool,
+    ) -> Option<(usize, usize, InlineKind)> {
         let bytes = self.input.text.as_bytes();
         let body = p + width;
-        if width > 2 || body >= end || width == 1 && bytes[body].is_ascii_whitespace() {
+        if width > 2
+            || body >= end
+            || width == 1 && (*no_single_closer || bytes[body].is_ascii_whitespace())
+        {
             return None;
         }
         let mut i = body;
@@ -798,6 +808,12 @@ impl<'a> Parser<'a> {
                 }
                 _ => i += 1,
             }
+        }
+        // After each single-dollar run the scan resumes at its next byte,
+        // including when an escape consumed that dollar. A later opener in
+        // this same inline range therefore sees a suffix we already checked.
+        if width == 1 && i == end && self.work != 0 {
+            *no_single_closer = true;
         }
         None
     }
