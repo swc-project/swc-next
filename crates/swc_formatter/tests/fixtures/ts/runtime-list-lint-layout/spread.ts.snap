@@ -8,26 +8,26 @@ const n = max(...(get(  a . b ) // eslint-disable-line no-undef
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
 const n = max(
-  ...get(a.b), // eslint-disable-line no-undef
+  ...get(a . b), // eslint-disable-line no-undef
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 const n = max(
-  ...get(a.b), // eslint-disable-line no-undef
+  ...get(a . b), // eslint-disable-line no-undef
 )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const n = max(
-  ...get(a.b), // eslint-disable-line no-undef
+  ...get(a . b), // eslint-disable-line no-undef
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const n = max(
-  ...get(a.b), // eslint-disable-line no-undef
+  ...get(a . b), // eslint-disable-line no-undef
 )

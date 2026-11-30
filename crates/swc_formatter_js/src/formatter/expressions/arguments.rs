@@ -14,6 +14,7 @@ use crate::formatter::comments::{
 use crate::formatter::diagnostics::{
     FlatSeparator, LineConstraint, TerminalCloseBoundary, TerminalPacketClose,
 };
+use crate::formatter::lint_lines::RuntimeListLint;
 use crate::formatter::suppression::{
     CommentDirective, ContentMode, DelimitedFollowing, DelimitedSuppression, LintLineDirective,
     SuppressionPosition,
@@ -65,6 +66,7 @@ pub(in crate::formatter) enum DelimitedClose {
     Terminal(TerminalCloseBoundary),
     SourceComma(TerminalCloseBoundary),
     Fixed(LineConstraint),
+    CoveredRuntimeLine { source_comma: bool },
 }
 
 impl DelimitedClose {
@@ -80,6 +82,7 @@ impl DelimitedClose {
                 formatter.terminal_close_constraint(boundary, end)
             }
             Self::Fixed(constraint) => constraint,
+            Self::CoveredRuntimeLine { .. } => LineConstraint::SameLine,
         }
     }
 }
@@ -281,7 +284,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         slot: ArrayItem<Argument>,
         closing: TerminalCloseBoundary,
         trailing_comma: TrailingCommaPolicy,
-        protect_runtime_items: bool,
+        lint: RuntimeListLint,
         mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ItemBoundary, FormatError> {
@@ -295,12 +298,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 head: CommentRunLayout::Source,
                 array: array_comments.as_deref_mut(),
                 separator_transition: slot.transition,
-                runtime: protect_runtime_items,
+                runtime: lint.protect_items,
             },
             writer,
         )?;
         item.set_leading_mode(slot.mode);
-        if protect_runtime_items {
+        if lint.protect_items {
             self.protect_runtime_item(&mut item);
         }
         item.set_trailing_comma(trailing_comma);
@@ -319,7 +322,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ArgumentLayout::Lines => writer.group(false, write),
             ArgumentLayout::Fill => write(writer),
         }?;
-        self.finish_delimited_item_with_boundary(item, tail, array_comments, None, closing, writer)
+
+        let runtime_close = closing
+            .and_then(|_| self.covered_runtime_list_close(lint, slot.span, slot.remaining.end));
+        let mut boundary = self.finish_delimited_item_with_boundary(
+            item,
+            tail,
+            array_comments,
+            runtime_close,
+            closing.filter(|_| runtime_close.is_none()),
+            writer,
+        )?;
+        if runtime_close.is_some() {
+            boundary.terminal_close = Some(LineConstraint::SameLine);
+        }
+        Ok(boundary)
     }
 
     fn delimited_comment_owners(
@@ -599,6 +616,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.finish_delimited_item(item, tail, writer)
     }
 
+    fn covered_runtime_list_close(
+        &self,
+        lint: RuntimeListLint,
+        last: Span,
+        close: u32,
+    ) -> Option<DelimitedClose> {
+        if !lint.protect_items {
+            return None;
+        }
+        let line = self.lint_line_at(last.end.checked_sub(1)?)?;
+        if line.start > last.start
+            || line.end <= close
+            || !self.has_line_directive_in(Span::new(close + 1, line.end))
+        {
+            return None;
+        }
+        Some(DelimitedClose::CoveredRuntimeLine {
+            source_comma: self
+                .find_source_token(Span::new(last.end, close), ",")
+                .is_some(),
+        })
+    }
+
     pub(in crate::formatter) fn finish_delimited_item_with_closing(
         &mut self,
         item: PreparedItem,
@@ -610,7 +650,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             DelimitedClose::Terminal(boundary) | DelimitedClose::SourceComma(boundary) => {
                 Some(boundary)
             }
-            DelimitedClose::Source | DelimitedClose::Fixed(_) => None,
+            DelimitedClose::Source
+            | DelimitedClose::Fixed(_)
+            | DelimitedClose::CoveredRuntimeLine { .. } => None,
         };
         self.finish_delimited_item_with_boundary(item, tail, None, Some(closing), terminal, writer)
     }
@@ -805,7 +847,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && mode == ContentMode::Formatted
             && !source_constrained
             && !matches!(following, FollowingItem::Elision { .. })
-            && !matches!(closing, Some(DelimitedClose::Fixed(_)))
+            && !matches!(
+                closing,
+                Some(DelimitedClose::Fixed(_) | DelimitedClose::CoveredRuntimeLine { .. })
+            )
         {
             let spacing = separator_spacing.for_attachment(true, || {
                 suppression.is_some() || self.content_mode(comments) == ContentMode::Verbatim
@@ -890,7 +935,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 })
             });
-        let trailing_comma = if terminal_packet.is_none()
+        let trailing_comma = if !has_more
+            && let Some(DelimitedClose::CoveredRuntimeLine { source_comma }) = closing
+        {
+            if source_comma {
+                TrailingCommaPolicy::Required
+            } else {
+                TrailingCommaPolicy::Forbidden
+            }
+        } else if terminal_packet.is_none()
             && (release_terminal || closing.is_some())
             && !has_more
             && matches!(trailing_comma, TrailingCommaPolicy::IfBreak(_))
@@ -2626,11 +2679,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 });
             }
         }
-        // A borrowed prefix belongs to the argument list. A marker outside it
-        // can share its source line without owning its items or opener.
-        let protect_runtime_items = !arguments.is_empty()
-            && self.lint_list_owns_line(Span::new(content.start.min(opening), delimiters.end));
-        let covered_opening = if protect_runtime_items && source_opening.is_none() {
+        let lint = first.map_or_else(Default::default, |_| {
+            self.runtime_list_lint(
+                Span::new(content.start.min(opening), delimiters.end),
+                content,
+            )
+        });
+        let protect_runtime_items = lint.protect_items;
+        let covered_opening = if lint.owns_marker && source_opening.is_none() {
             first.and_then(|argument| {
                 self.lint_list_opening_constraint(Span::new(
                     opening + 1,
@@ -2644,12 +2700,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // An emitted empty separator expands the actual call group below.
         let expand =
             !fixed_frame && allow_composition && self.arguments_are_function_composition(arguments);
-        let closing =
-            if fixed_frame || source_opening.is_some() || callee_mode != ContentMode::Formatted {
-                DelimitedClose::Source
-            } else {
-                DelimitedClose::Terminal(closing)
-            };
+        let closing = if let Some(last) = arguments.iter().next_back()
+            && !fixed_frame
+            && let Some(covered) = self.covered_runtime_list_close(
+                lint,
+                ast.get_node_in_sub_range(last).span(ast),
+                content.end,
+            ) {
+            covered
+        } else if fixed_frame || source_opening.is_some() || callee_mode != ContentMode::Formatted {
+            DelimitedClose::Source
+        } else {
+            DelimitedClose::Terminal(closing)
+        };
         let format_selected = |formatter: &mut Self,
                                selected: SelectedArgument,
                                chain_facts: Option<&mut ChainArgumentFacts>,
@@ -2943,6 +3006,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let semantic_gap = !covered && self.has_line_directive_in(gap);
         if covered || semantic_gap {
             item.set_leading_mode(ContentMode::Verbatim);
+            item.source_following = true;
+        } else if self
+            .lint_line_at(right)
+            .is_some_and(|line| left <= line.start)
+        {
+            // Keep an uncovered predecessor off the following covered line.
             item.source_following = true;
         }
     }

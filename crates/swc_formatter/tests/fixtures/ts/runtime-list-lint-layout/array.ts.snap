@@ -8,9 +8,7 @@ for (const name of ([key . name, other] // eslint-disable-line no-undef
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
 for (const name of [
-  key.name,
-  other,
-] // eslint-disable-line no-undef
+  key . name, other] // eslint-disable-line no-undef
 )
   consume(name);
 
@@ -18,22 +16,20 @@ for (const name of [
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 for (const name of [
-  key.name,
-  other,
-] // eslint-disable-line no-undef
+  key . name, other] // eslint-disable-line no-undef
 )
   consume(name)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-for (const name of [key.name, other] // eslint-disable-line no-undef
+for (const name of [key . name, other] // eslint-disable-line no-undef
 )
   consume(name);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-for (const name of [key.name, other] // eslint-disable-line no-undef
+for (const name of [key . name, other] // eslint-disable-line no-undef
 )
   consume(name)

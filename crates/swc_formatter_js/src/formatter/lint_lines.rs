@@ -127,6 +127,12 @@ struct EffectiveLineDirectives {
     has_next_line: bool,
 }
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct RuntimeListLint {
+    pub(super) owns_marker: bool,
+    pub(super) protect_items: bool,
+}
+
 #[derive(Default)]
 pub(super) struct LintLineCoverage {
     lines: Vec<CoveredLine>,
@@ -245,6 +251,16 @@ impl LintLineCoverage {
             effective,
             line_markers,
         }
+    }
+
+    fn list_owns_line(&self, span: Span, directives: &EffectiveLineDirectives) -> bool {
+        span.end > directives.list_extent.start
+            && span.start < directives.list_extent.end
+            && (self.has_line_directive_in(span)
+                || directives.has_next_line
+                    && self
+                        .covered_line_at(span.start)
+                        .is_some_and(|line| line.from_next_line))
     }
 
     pub(super) fn intersects(&self, span: Span) -> bool {
@@ -380,16 +396,24 @@ impl Formatter<'_, '_> {
     /// next-line directive. A later suffix outside the list belongs to its parent.
     pub(super) fn lint_list_owns_line(&self, span: Span) -> bool {
         let lines = self.source_directive_lines();
+        lines
+            .effective
+            .as_ref()
+            .is_some_and(|directives| lines.list_owns_line(span, directives))
+    }
+
+    pub(super) fn runtime_list_lint(&self, list: Span, content: Span) -> RuntimeListLint {
+        let lines = self.source_directive_lines();
         let Some(directives) = &lines.effective else {
-            return false;
+            return RuntimeListLint::default();
         };
-        span.end > directives.list_extent.start
-            && span.start < directives.list_extent.end
-            && (lines.has_line_directive_in(span)
-                || directives.has_next_line
-                    && lines
-                        .covered_line_at(span.start)
-                        .is_some_and(|line| line.from_next_line))
+        let owns_marker = lines.list_owns_line(list, directives);
+        // A marker owned by the containing expression can still cover the
+        // operands. Only a marker owned by the list can constrain its opener.
+        RuntimeListLint {
+            owns_marker,
+            protect_items: owns_marker || lines.intersects(content),
+        }
     }
 
     pub(super) fn lint_list_opening_constraint(&self, gap: Span) -> Option<LineConstraint> {

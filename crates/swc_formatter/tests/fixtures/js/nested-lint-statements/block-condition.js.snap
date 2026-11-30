@@ -11,8 +11,7 @@ do {
   work();
 } while (
   read(
-    value,
-  ) /* eslint-disable-line no-undef */
+    value) /* eslint-disable-line no-undef */
 );
 
 ---------- Options ----------
@@ -22,8 +21,7 @@ do {
   work()
 } while (
   read(
-    value,
-  ) /* eslint-disable-line no-undef */
+    value) /* eslint-disable-line no-undef */
 )
 
 ---------- Options ----------

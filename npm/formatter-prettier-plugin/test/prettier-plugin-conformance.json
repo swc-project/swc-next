@@ -25288,6 +25288,26 @@
         "prettierNative": "async function visit() {\n  for await (holder[\n    key\n  ] // eslint-disable-line no-undef\n    of values)\n    consume(value)\n}\n"
       }
     ],
+    "js/nested-lint-statements/block-condition.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "do {\n  work();\n} while (\n  read(\n    value) /* eslint-disable-line no-undef */\n);\n",
+        "prettierNative": "do {\n  work();\n} while (\n  read(\n    value,\n  ) /* eslint-disable-line no-undef */\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "do {\n  work()\n} while (\n  read(\n    value) /* eslint-disable-line no-undef */\n)\n",
+        "prettierNative": "do {\n  work()\n} while (\n  read(\n    value,\n  ) /* eslint-disable-line no-undef */\n)\n"
+      }
+    ],
     "js/nested-lint-statements/covered-call.js": [
       {
         "options": {
@@ -45977,13 +45997,49 @@
         "prettierNative": "const object = {\r\n  value/* prettier-ignore */ < T >(value: T): T { return value; },\r\n};\r\n"
       }
     ],
+    "ts/runtime-list-lint-layout/array-spread.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const n = [\n  ...get(item . name), // eslint-disable-line no-undef\n];\n",
+        "prettierNative": "const n = [\n  ...get(item.name), // eslint-disable-line no-undef\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const n = [\n  ...get(item . name), // eslint-disable-line no-undef\n]\n",
+        "prettierNative": "const n = [\n  ...get(item.name), // eslint-disable-line no-undef\n]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const n = [\n  ...get(item . name), // eslint-disable-line no-undef\n];\n",
+        "prettierNative": "const n = [\n  ...get(item.name), // eslint-disable-line no-undef\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const n = [\n  ...get(item . name), // eslint-disable-line no-undef\n]\n",
+        "prettierNative": "const n = [\n  ...get(item.name), // eslint-disable-line no-undef\n]\n"
+      }
+    ],
     "ts/runtime-list-lint-layout/array.ts": [
       {
         "options": {
           "lineWidth": 24,
           "indentStyle": "space"
         },
-        "swcPlugin": "for (const name of [\n  key.name,\n  other,\n] // eslint-disable-line no-undef\n)\n  consume(name);\n",
+        "swcPlugin": "for (const name of [\n  key . name, other] // eslint-disable-line no-undef\n)\n  consume(name);\n",
         "prettierNative": "for (const name of [\n  key.name,\n  other,\n]) // eslint-disable-line no-undef\n  consume(name);\n"
       },
       {
@@ -45992,7 +46048,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "for (const name of [\n  key.name,\n  other,\n] // eslint-disable-line no-undef\n)\n  consume(name)\n",
+        "swcPlugin": "for (const name of [\n  key . name, other] // eslint-disable-line no-undef\n)\n  consume(name)\n",
         "prettierNative": "for (const name of [\n  key.name,\n  other,\n]) // eslint-disable-line no-undef\n  consume(name)\n"
       },
       {
@@ -46000,7 +46056,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "for (const name of [key.name, other] // eslint-disable-line no-undef\n)\n  consume(name);\n",
+        "swcPlugin": "for (const name of [key . name, other] // eslint-disable-line no-undef\n)\n  consume(name);\n",
         "prettierNative": "for (const name of [key.name, other]) // eslint-disable-line no-undef\n  consume(name);\n"
       },
       {
@@ -46009,7 +46065,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "for (const name of [key.name, other] // eslint-disable-line no-undef\n)\n  consume(name)\n",
+        "swcPlugin": "for (const name of [key . name, other] // eslint-disable-line no-undef\n)\n  consume(name)\n",
         "prettierNative": "for (const name of [key.name, other]) // eslint-disable-line no-undef\n  consume(name)\n"
       }
     ],
@@ -46019,7 +46075,7 @@
           "lineWidth": 24,
           "indentStyle": "space"
         },
-        "swcPlugin": "for (const name of values(\n  key,\n) // eslint-disable-line no-undef\n)\n  consume(name);\n",
+        "swcPlugin": "for (const name of values(\n  key) // eslint-disable-line no-undef\n)\n  consume(name);\n",
         "prettierNative": "for (const name of values(\n  key,\n)) // eslint-disable-line no-undef\n  consume(name);\n"
       },
       {
@@ -46028,7 +46084,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "for (const name of values(\n  key,\n) // eslint-disable-line no-undef\n)\n  consume(name)\n",
+        "swcPlugin": "for (const name of values(\n  key) // eslint-disable-line no-undef\n)\n  consume(name)\n",
         "prettierNative": "for (const name of values(\n  key,\n)) // eslint-disable-line no-undef\n  consume(name)\n"
       },
       {
@@ -46049,13 +46105,85 @@
         "prettierNative": "for (const name of values(key)) // eslint-disable-line no-undef\n  consume(name)\n"
       }
     ],
+    "ts/runtime-list-lint-layout/mixed-array.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "for (const item of [\n  visible,\n  key] // eslint-disable-line no-undef\n)\n  consume(item);\n",
+        "prettierNative": "for (const item of [\n  visible,\n  key,\n]) // eslint-disable-line no-undef\n  consume(item);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "for (const item of [\n  visible,\n  key] // eslint-disable-line no-undef\n)\n  consume(item)\n",
+        "prettierNative": "for (const item of [\n  visible,\n  key,\n]) // eslint-disable-line no-undef\n  consume(item)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "for (const item of [\n  visible,\n  key] // eslint-disable-line no-undef\n)\n  consume(item);\n",
+        "prettierNative": "for (const item of [visible, key]) // eslint-disable-line no-undef\n  consume(item);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "for (const item of [\n  visible,\n  key] // eslint-disable-line no-undef\n)\n  consume(item)\n",
+        "prettierNative": "for (const item of [visible, key]) // eslint-disable-line no-undef\n  consume(item)\n"
+      }
+    ],
+    "ts/runtime-list-lint-layout/mixed-call.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "for (const item of values(\n  visible,\n  key) // eslint-disable-line no-undef\n)\n  consume(item);\n",
+        "prettierNative": "for (const item of values(\n  visible,\n  key,\n)) // eslint-disable-line no-undef\n  consume(item);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "for (const item of values(\n  visible,\n  key) // eslint-disable-line no-undef\n)\n  consume(item)\n",
+        "prettierNative": "for (const item of values(\n  visible,\n  key,\n)) // eslint-disable-line no-undef\n  consume(item)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "for (const item of values(\n  visible,\n  key) // eslint-disable-line no-undef\n)\n  consume(item);\n",
+        "prettierNative": "for (const item of values(visible, key)) // eslint-disable-line no-undef\n  consume(item);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "for (const item of values(\n  visible,\n  key) // eslint-disable-line no-undef\n)\n  consume(item)\n",
+        "prettierNative": "for (const item of values(visible, key)) // eslint-disable-line no-undef\n  consume(item)\n"
+      }
+    ],
     "ts/runtime-list-lint-layout/optional-call.tsx": [
       {
         "options": {
           "lineWidth": 24,
           "indentStyle": "space"
         },
-        "swcPlugin": "const el = (\n  <Widget\n    value={\n      resolveValue?.(\n        key.name,\n      ) // eslint-disable-line no-undef\n    }\n  />\n);\n",
+        "swcPlugin": "const el = (\n  <Widget\n    value={\n      resolveValue?.(\n        key . name) // eslint-disable-line no-undef\n    }\n  />\n);\n",
         "prettierNative": "const el = (\n  <Widget\n    value={resolveValue?.(\n      key.name,\n    ) // eslint-disable-line no-undef\n    }\n  />\n);\n"
       },
       {
@@ -46064,7 +46192,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const el = (\n  <Widget\n    value={\n      resolveValue?.(\n        key.name,\n      ) // eslint-disable-line no-undef\n    }\n  />\n)\n",
+        "swcPlugin": "const el = (\n  <Widget\n    value={\n      resolveValue?.(\n        key . name) // eslint-disable-line no-undef\n    }\n  />\n)\n",
         "prettierNative": "const el = (\n  <Widget\n    value={resolveValue?.(\n      key.name,\n    ) // eslint-disable-line no-undef\n    }\n  />\n)\n"
       },
       {
@@ -46072,7 +46200,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "const el = (\n  <Widget\n    value={\n      resolveValue?.(key.name) // eslint-disable-line no-undef\n    }\n  />\n);\n",
+        "swcPlugin": "const el = (\n  <Widget\n    value={\n      resolveValue?.(key . name) // eslint-disable-line no-undef\n    }\n  />\n);\n",
         "prettierNative": "const el = (\n  <Widget\n    value={resolveValue?.(\n      key.name,\n    ) // eslint-disable-line no-undef\n    }\n  />\n);\n"
       },
       {
@@ -46081,8 +46209,44 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const el = (\n  <Widget\n    value={\n      resolveValue?.(key.name) // eslint-disable-line no-undef\n    }\n  />\n)\n",
+        "swcPlugin": "const el = (\n  <Widget\n    value={\n      resolveValue?.(key . name) // eslint-disable-line no-undef\n    }\n  />\n)\n",
         "prettierNative": "const el = (\n  <Widget\n    value={resolveValue?.(\n      key.name,\n    ) // eslint-disable-line no-undef\n    }\n  />\n)\n"
+      }
+    ],
+    "ts/runtime-list-lint-layout/spread.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const n = max(\n  ...get(a . b), // eslint-disable-line no-undef\n);\n",
+        "prettierNative": "const n = max(\n  ...get(a.b), // eslint-disable-line no-undef\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const n = max(\n  ...get(a . b), // eslint-disable-line no-undef\n)\n",
+        "prettierNative": "const n = max(\n  ...get(a.b), // eslint-disable-line no-undef\n)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const n = max(\n  ...get(a . b), // eslint-disable-line no-undef\n);\n",
+        "prettierNative": "const n = max(\n  ...get(a.b), // eslint-disable-line no-undef\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const n = max(\n  ...get(a . b), // eslint-disable-line no-undef\n)\n",
+        "prettierNative": "const n = max(\n  ...get(a.b), // eslint-disable-line no-undef\n)\n"
       }
     ],
     "ts/runtime-parameters/active-annotation-directive.ts": [
