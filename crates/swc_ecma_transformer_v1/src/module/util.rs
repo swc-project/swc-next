@@ -4,13 +4,14 @@ use swc_next_ecma_ast::*;
 
 use crate::common::{build, helpers::Helpers, resolver::context::Resolver};
 
-use super::{ModuleFeatures, module_record::LocalExportEntry};
+use super::{ModuleFeatures, ModuleOptions, module_record::LocalExportEntry};
 
 pub(super) struct ModuleCtx<'a, 'ast> {
     pub ast: &'a mut Ast<'ast>,
     pub resolver: &'a mut Resolver,
     pub helpers: &'a mut Helpers,
     pub features: ModuleFeatures,
+    pub options: ModuleOptions,
 }
 
 impl ModuleCtx<'_, '_> {

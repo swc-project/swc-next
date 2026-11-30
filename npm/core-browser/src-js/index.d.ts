@@ -7,12 +7,15 @@ import type {
   GenerateOutput,
   ParserConfig,
   TransformApiOptions,
+  TransformerConfig,
   JsOutput,
 } from "./binding.js";
 
 export type {
+  AmdModuleConfig,
   Assumptions,
   CommentMode,
+  CommonJsModuleConfig,
   DecoratorConfig,
   Diagnostic,
   DiagnosticLabel,
@@ -20,13 +23,17 @@ export type {
   GenerateOutput,
   JsOutput,
   JsxConfig,
-  ModuleConfig,
   ParserConfig,
+  PreserveModuleConfig,
   ReactRefreshConfig,
+  SystemJsModuleConfig,
   TransformApiOptions,
   TransformerConfig,
   TypeScriptConfig,
+  UmdModuleConfig,
 } from "./binding.js";
+
+export type ModuleConfig = NonNullable<TransformerConfig["module"]>;
 
 export type GenerateApiOptions = GeneratorConfig;
 

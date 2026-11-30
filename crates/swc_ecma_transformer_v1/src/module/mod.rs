@@ -27,6 +27,14 @@ use self::{
 pub struct ModuleOptions {
     /// Defaults to [`ModuleType::Preserve`].
     pub r#type: ModuleType,
+    /// Controls how default and namespace imports are wrapped.
+    ///
+    /// Defaults to [`ImportInterop::Swc`].
+    pub import_interop: ImportInterop,
+    /// Preserves dynamic `import()` expressions instead of lowering them.
+    ///
+    /// Defaults to `false`.
+    pub ignore_dynamic: bool,
 }
 
 /// Module formats supported by the SWC module passes.
@@ -40,17 +48,29 @@ pub enum ModuleType {
     CommonJs,
 }
 
+/// Interoperability mode for lowered default and namespace imports.
+///
+/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/util.rs#L85>.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ImportInterop {
+    #[default]
+    Swc,
+    Node,
+    None,
+}
+
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc/src/config/mod.rs#L764>.
 pub(crate) fn transform(
     ast: &mut Ast<'_>,
     ctx: &mut TraverseCtx<'_>,
-    format: ModuleType,
+    options: ModuleOptions,
     filename: Option<&str>,
     features: ModuleFeatures,
 ) {
+    let format = options.r#type;
     let lower = format != ModuleType::Preserve && ast.is_module();
     if lower && format != ModuleType::SystemJs {
-        import_analyzer(ast, ctx, format);
+        import_analyzer(ast, ctx, options);
     }
     ctx.helpers.inject_helpers(ast, ctx.resolver);
     if !lower {
@@ -63,6 +83,7 @@ pub(crate) fn transform(
         resolver: ctx.resolver,
         helpers: &mut ctx.helpers,
         features,
+        options,
     };
     match format {
         ModuleType::CommonJs => common_js(&mut cx),

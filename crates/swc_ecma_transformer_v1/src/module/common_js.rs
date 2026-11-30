@@ -5,7 +5,7 @@ use swc_next_ecma_ast::*;
 use crate::common::build;
 
 use super::{
-    ModuleType, amd,
+    ImportInterop, amd,
     module_ref_rewriter::rewrite_import_bindings,
     syntax_strip,
     util::{self, ModuleCtx},
@@ -14,7 +14,7 @@ use super::{
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/common_js.rs#L39>.
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/common_js.rs#L69>.
 pub(super) fn common_js(cx: &mut ModuleCtx<'_, '_>) {
-    let mut module = syntax_strip::lower(cx, ModuleType::CommonJs);
+    let mut module = syntax_strip::lower(cx);
     rewrite_special_refs(cx, &mut module.body, None);
     rewrite_import_bindings(&mut module.body, cx, &module.import_map);
 
@@ -60,7 +60,9 @@ impl<'ast> VisitMut<'ast> for SpecialRefRewriter<'_, '_, 'ast> {
     fn visit_mut_expr(&mut self, expr: Expr) -> Option<Expr> {
         match self.cx.ast.expr_data(expr) {
             ExprData::ImportExpression(import)
-                if import.phase(self.cx.ast).is_none() && !import.sync(self.cx.ast) =>
+                if !self.cx.options.ignore_dynamic
+                    && import.phase(self.cx.ast).is_none()
+                    && !import.sync(self.cx.ast) =>
             {
                 import.visit_mut_children_with(self);
                 let cx = &mut *self.cx;
@@ -182,8 +184,18 @@ fn cjs_dynamic_import(
 
     let require = cx.global("require");
     let require = build::call(cx.ast, require, require_args, false);
-    let helper = cx.helper("interop_require_wildcard");
-    let value = build::call(cx.ast, helper, [require], true);
+    let value = match cx.options.import_interop {
+        ImportInterop::None => require,
+        ImportInterop::Swc => {
+            let helper = cx.helper("interop_require_wildcard");
+            build::call(cx.ast, helper, [require], true)
+        }
+        ImportInterop::Node => {
+            let helper = cx.helper("interop_require_wildcard");
+            let node_interop = cx.ast.expr_boolean_literal(DUMMY_SP, true);
+            build::call(cx.ast, helper, [require, node_interop], true)
+        }
+    };
     let callback = util::into_lazy_auto(cx, params, value);
     let result = build::call(cx.ast, then, [callback], false);
     result.set_span(cx.ast, span);

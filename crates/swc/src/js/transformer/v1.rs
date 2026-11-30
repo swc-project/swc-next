@@ -11,7 +11,7 @@ use swc_next_ecma_transformer_v1::{
     env::{Engine, EnvConfig, EnvOptions, EsVersion, Target},
     es2022::ClassFieldsUseSetOptions,
     jsx::{JsxOptions, JsxRuntime as V1JsxRuntime, ReactRefreshOptions},
-    module::{ModuleOptions, ModuleType},
+    module::{ImportInterop, ModuleOptions, ModuleType},
     typescript::{JsxImportOptions, TsImportExportAssignConfig, TypeScriptOptions},
 };
 
@@ -21,9 +21,9 @@ use crate::{
 };
 
 use super::{
-    JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsFeature, JsModuleConfig, JsModuleType,
-    JsReactRefreshConfig, JsTarget, JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime,
-    enabled_options, has_errors,
+    JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule,
+    JsModuleConfig, JsModuleInterop, JsModuleType, JsReactRefreshConfig, JsTarget,
+    JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime, enabled_options, has_errors,
 };
 
 fn target_diagnostic(error: swc_next_ecma_transformer_v1::env::TargetError) -> Diagnostic {
@@ -213,14 +213,52 @@ impl From<JsTypeScriptConfig> for TypeScriptOptions {
     }
 }
 
-fn to_module_options(options: JsModuleConfig) -> ModuleOptions {
-    ModuleOptions {
-        r#type: match options.r#type.unwrap_or_default() {
-            JsModuleType::Preserve => ModuleType::Preserve,
-            JsModuleType::CommonJs => ModuleType::CommonJs,
-            JsModuleType::Amd => ModuleType::Amd,
-            JsModuleType::Umd => ModuleType::Umd,
-            JsModuleType::SystemJs => ModuleType::SystemJs,
+fn to_module_type(module_type: JsModuleType) -> ModuleType {
+    match module_type {
+        JsModuleType::Preserve => ModuleType::Preserve,
+        JsModuleType::CommonJs => ModuleType::CommonJs,
+        JsModuleType::Amd => ModuleType::Amd,
+        JsModuleType::Umd => ModuleType::Umd,
+        JsModuleType::SystemJs => ModuleType::SystemJs,
+    }
+}
+
+fn to_import_interop(interop: Option<JsModuleInterop>) -> ImportInterop {
+    match interop.unwrap_or_default() {
+        JsModuleInterop::Babel => ImportInterop::Swc,
+        JsModuleInterop::Node => ImportInterop::Node,
+        JsModuleInterop::None => ImportInterop::None,
+    }
+}
+
+fn to_module_options(options: JsModule) -> ModuleOptions {
+    match options {
+        JsModule::Type(r#type) => ModuleOptions {
+            r#type: to_module_type(r#type),
+            ..Default::default()
+        },
+        JsModule::Config(JsModuleConfig::Preserve(_)) => ModuleOptions {
+            r#type: ModuleType::Preserve,
+            ..Default::default()
+        },
+        JsModule::Config(JsModuleConfig::CommonJs(config)) => ModuleOptions {
+            r#type: ModuleType::CommonJs,
+            import_interop: to_import_interop(config.interop),
+            ignore_dynamic: matches!(config.dynamic_import, Some(JsDynamicImport::Preserve)),
+        },
+        JsModule::Config(JsModuleConfig::Amd(config)) => ModuleOptions {
+            r#type: ModuleType::Amd,
+            import_interop: to_import_interop(config.interop),
+            ignore_dynamic: matches!(config.dynamic_import, Some(JsDynamicImport::Preserve)),
+        },
+        JsModule::Config(JsModuleConfig::Umd(config)) => ModuleOptions {
+            r#type: ModuleType::Umd,
+            import_interop: to_import_interop(config.interop),
+            ..Default::default()
+        },
+        JsModule::Config(JsModuleConfig::SystemJs(_)) => ModuleOptions {
+            r#type: ModuleType::SystemJs,
+            ..Default::default()
         },
     }
 }
@@ -309,7 +347,7 @@ pub fn transform_js<const TRANSFORM: bool>(
         let jsx_enabled = !matches!(&transform.jsx, None | Some(BoolOr::Bool(false)));
         let typescript_enabled = !matches!(&transform.typescript, None | Some(BoolOr::Bool(false)));
         let amd_enabled = matches!(
-            transform.module.and_then(|module| module.r#type),
+            transform.module.map(JsModule::module_type),
             Some(JsModuleType::Amd)
         );
         let collect_pragmas = TRANSFORM

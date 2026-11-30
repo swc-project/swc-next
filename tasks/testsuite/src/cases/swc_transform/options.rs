@@ -21,9 +21,10 @@ use swc_next::{
         generator::JsGeneratorConfig,
         parser::JsParserConfig,
         transformer::{
-            JsDecoratorConfig, JsDecoratorVersion, JsFeature, JsModuleConfig, JsModuleType,
-            JsReactRefreshConfig, JsTarget, JsTransformerConfig, JsTypeScriptConfig, JsxConfig,
-            JsxRuntime,
+            JsAmdModuleConfig, JsCommonJsModuleConfig, JsDecoratorConfig, JsDecoratorVersion,
+            JsDynamicImport, JsFeature, JsModule, JsModuleConfig, JsModuleInterop, JsModuleType,
+            JsReactRefreshConfig, JsTarget, JsTransformerConfig, JsTypeScriptConfig,
+            JsUmdModuleConfig, JsxConfig, JsxRuntime,
         },
     },
 };
@@ -176,15 +177,12 @@ fn map_decorators(config: &Config) -> Option<Option<JsDecoratorConfig>> {
     }
 }
 
-fn map_module(config: &Config) -> Option<Option<JsModuleConfig>> {
+fn map_module(config: &Config) -> Option<Option<JsModule>> {
     let Some(module) = config.module.as_ref() else {
         return Some(None);
     };
     let value = serde_json::to_value(module).ok()?;
     let map = value.as_object()?;
-    if map.len() != 1 {
-        return None;
-    }
     let kind = match module {
         ModuleConfig::Es6(_) => JsModuleType::Preserve,
         ModuleConfig::CommonJs(_) => JsModuleType::CommonJs,
@@ -193,7 +191,89 @@ fn map_module(config: &Config) -> Option<Option<JsModuleConfig>> {
         ModuleConfig::SystemJs(_) => JsModuleType::SystemJs,
         _ => return None,
     };
-    Some(Some(JsModuleConfig { r#type: Some(kind) }))
+
+    let mut interop = None;
+    let mut no_interop = None;
+    let mut dynamic_import = None;
+    let mut export_interop_annotation = None;
+    for (key, val) in map {
+        match key.as_str() {
+            "type" => {}
+            "importInterop" => {
+                if !matches!(
+                    kind,
+                    JsModuleType::CommonJs | JsModuleType::Amd | JsModuleType::Umd
+                ) {
+                    return None;
+                }
+                interop = Some(match val.as_str()? {
+                    "swc" | "babel" => JsModuleInterop::Babel,
+                    "node" => JsModuleInterop::Node,
+                    "none" => JsModuleInterop::None,
+                    _ => return None,
+                });
+            }
+            "noInterop" => {
+                if !matches!(
+                    kind,
+                    JsModuleType::CommonJs | JsModuleType::Amd | JsModuleType::Umd
+                ) {
+                    return None;
+                }
+                no_interop = Some(val.as_bool()?);
+            }
+            "exportInteropAnnotation" => {
+                if kind != JsModuleType::CommonJs {
+                    return None;
+                }
+                export_interop_annotation = Some(val.as_bool()?);
+            }
+            "ignoreDynamic" => {
+                if !matches!(kind, JsModuleType::CommonJs | JsModuleType::Amd) {
+                    return None;
+                }
+                dynamic_import = Some(if val.as_bool()? {
+                    JsDynamicImport::Preserve
+                } else {
+                    JsDynamicImport::Transform
+                });
+            }
+            _ => return None,
+        }
+    }
+
+    let interop = interop.or_else(|| {
+        no_interop.map(|no_interop| {
+            if no_interop {
+                JsModuleInterop::None
+            } else {
+                JsModuleInterop::Babel
+            }
+        })
+    });
+    if kind == JsModuleType::CommonJs
+        && export_interop_annotation.unwrap_or(interop == Some(JsModuleInterop::Node))
+    {
+        return None;
+    }
+
+    if interop.is_none() && dynamic_import.is_none() {
+        Some(Some(JsModule::Type(kind)))
+    } else {
+        let config = match kind {
+            JsModuleType::CommonJs => JsModuleConfig::CommonJs(JsCommonJsModuleConfig {
+                interop,
+                dynamic_import,
+            }),
+            JsModuleType::Amd => JsModuleConfig::Amd(JsAmdModuleConfig {
+                interop,
+                dynamic_import,
+            }),
+            JsModuleType::Umd => JsModuleConfig::Umd(JsUmdModuleConfig { interop }),
+            JsModuleType::Preserve | JsModuleType::SystemJs => return None,
+        };
+        Some(Some(JsModule::Config(config)))
+    }
 }
 
 pub fn supports_options(case: &SwcCaseConfig) -> bool {
