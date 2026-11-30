@@ -132,6 +132,19 @@ test("decoder preserves lone surrogates in RegExp source", () => {
   }
 });
 
+test("decoder decodes JSX character references in text and attribute values", () => {
+  for (const lang of ["jsx", "tsx"]) {
+    const text = parseSync("<p>&lt;&#65;&#x42;&nbsp;</p>;", { lang }).program.body[0].expression.children[0];
+    assert.deepEqual([text.value, text.raw], ["<AB ", "&lt;&#65;&#x42;&nbsp;"]);
+
+    const attribute = parseSync('<p title="&amp;amp; &foo; &amp" />;', { lang }).program.body[0].expression.openingElement.attributes[0].value;
+    assert.deepEqual([attribute.value, attribute.raw], ["&amp; &foo; &amp", '"&amp;amp; &foo; &amp"']);
+
+    const string = parseSync('x = "&amp;";', { lang }).program.body[0].expression.right;
+    assert.deepEqual([string.value, string.raw], ["&amp;", '"&amp;"']);
+  }
+});
+
 test("parseSync exposes flat comments lazily", () => {
   const source =
     '#!/usr/bin/env node\nconst emoji = "😀";\n// one 😀\n/* two */';

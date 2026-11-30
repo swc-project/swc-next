@@ -396,6 +396,16 @@ test("encoder invalidates stale JSX attribute raw text", () => {
   assert.equal(generateSync(program).code, 'const element = <div title="new" />;\n');
 });
 
+test("encoder keeps JSX character references and escapes modified text", () => {
+  for (const lang of ["jsx", "tsx"]) {
+    const { program } = parseSync('<p title="&quot;">&lt;&nbsp;</p>;', { lang });
+    assert.equal(generateSync(program).code, '<p title="&quot;">&lt;&nbsp;</p>;\n');
+
+    program.body[0].expression.children[0].value = "a < b & {c}";
+    assert.equal(generateSync(program).code, '<p title="&quot;">a &lt; b &amp; &#123;c&#125;</p>;\n');
+  }
+});
+
 test("generateSync rejects unsupported ESTree nodes", () => {
   assert.throws(
     () =>
