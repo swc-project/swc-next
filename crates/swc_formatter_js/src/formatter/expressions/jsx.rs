@@ -705,7 +705,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         for &comment in comments {
             if comment.kind != CommentKind::Block
                 || self.source_line_breaks(end, comment.span.start) != 0
-                || !self.comment_semantics(comment).is_ordinary()
+                || !self.comment_roles(comment).is_empty()
             {
                 break;
             }
@@ -1181,7 +1181,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let ordinary = CommentBinding::combine_all(
                 exterior_head
                     .iter()
-                    .filter(|&&comment| self.comment_semantics(comment).is_ordinary())
+                    .filter(|&&comment| self.comment_roles(comment).is_empty())
                     .map(|comment| {
                         self.expression_head_binding(std::slice::from_ref(comment), body)
                     }),

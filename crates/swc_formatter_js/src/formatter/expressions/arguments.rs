@@ -9,6 +9,7 @@ use super::{
     JsxCallbackContext, OperandIndent,
 };
 use crate::formatter::array_slots::ArrayItem;
+use crate::formatter::comments::CommentRoles;
 use crate::formatter::comments::{
     ArrayCommentOwner, CommentBinding, CommentRunLayout, ExpressionTail, NodeHead,
     PreparedSeparatorGap, PreparedTrailingRun, SourceSeparatorTransition,
@@ -17,9 +18,9 @@ use crate::formatter::diagnostics::{
     FlatSeparator, LineConstraint, TerminalCloseBoundary, TerminalPacketClose,
 };
 use crate::formatter::lint_lines::RuntimeListLint;
+use crate::formatter::lint_lines::{CommentDirective, LintLineDirective};
 use crate::formatter::suppression::{
-    CommentDirective, ContentMode, DelimitedFollowing, DelimitedSuppression, LintLineDirective,
-    SuppressionPosition,
+    ContentMode, DelimitedFollowing, DelimitedSuppression, SuppressionPosition,
 };
 use crate::{
     FormatError, TrailingCommas,
@@ -1617,7 +1618,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let packet = &comments[before_separator..before_hole];
         if !packet
             .iter()
-            .all(|&comment| self.comment_semantics(comment).is_ordinary())
+            .all(|&comment| self.comment_roles(comment).is_empty())
         {
             return None;
         }
@@ -2398,10 +2399,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // An opaque argument carries the complete annotation packet with it.
             // Line directives still retain their source boundary.
             let binding = self.comment_run_binding(comments.iter().copied(), |comment| {
-                let semantics = self.comment_semantics(comment);
-                if semantics.diagnostic || semantics.file_directive {
+                let roles = self.comment_roles(comment);
+                if roles.intersects(CommentRoles::DIAGNOSTIC | CommentRoles::FILE_DIRECTIVE) {
                     CommentBinding::SourceBound
-                } else if semantics.is_ordinary() {
+                } else if roles.is_empty() {
                     CommentBinding::Unbound
                 } else {
                     CommentBinding::BoundTo(first_span)
@@ -2459,7 +2460,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut previous_end = source_end;
         let mut pending_line = false;
         for comment in comments {
-            let own_line = if self.comment_semantics(*comment).is_ordinary() {
+            let own_line = if self.comment_roles(*comment).is_empty() {
                 self.layout_position_starts_line(comment.span.start)
             } else {
                 self.source_position_starts_line(comment.span.start)

@@ -1258,7 +1258,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 .is_some_and(|comment| comment.kind == CommentKind::Line)
                             && after.comments().iter().all(|&comment| {
                                 comment.kind == CommentKind::Line
-                                    && self.comment_semantics(comment).is_ordinary()
+                                    && self.comment_roles(comment).is_empty()
                             })
                             && matches!(
                                 self.comment_boundary_binding(&after, span),

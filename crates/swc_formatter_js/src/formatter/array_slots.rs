@@ -218,7 +218,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         let ordinary = !constrained
                             && leading
                                 .iter()
-                                .all(|&comment| self.comment_semantics(comment).is_ordinary());
+                                .all(|&comment| self.comment_roles(comment).is_empty());
                         if has_slot {
                             let start = relocated
                                 .map(|(_, separator)| separator)

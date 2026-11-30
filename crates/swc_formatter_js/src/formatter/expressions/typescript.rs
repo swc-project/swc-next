@@ -1,5 +1,6 @@
 //! TypeScript expression operators keep real operand owners apart from token gaps.
 
+use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     Ast, BinaryOperator, Comment, CommentKind, Expr, ExprData, GetSpan, Span, TsAsExpression,
     TsInstantiationExpression, TsNonNullExpression, TsSatisfiesExpression, TsType, TsTypeAssertion,
@@ -980,13 +981,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             })
             .count();
         for (index, &comment) in comments.iter().enumerate() {
-            let semantics = self.comment_semantics(comment);
+            let roles = self.comment_roles(comment);
             // A bound annotation needs its explicit source placement even
             // when the const assertion is the end of the statement.
-            if semantics.suppression
-                || semantics.diagnostic
-                || semantics.file_directive
-                || index >= split && semantics.has_target_annotation()
+            if roles.intersects(
+                CommentRoles::SUPPRESSION | CommentRoles::DIAGNOSTIC | CommentRoles::FILE_DIRECTIVE,
+            ) || index >= split && roles.intersects(CommentRoles::TARGET_ANNOTATION)
             {
                 return None;
             }

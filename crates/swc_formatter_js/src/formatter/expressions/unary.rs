@@ -1,5 +1,6 @@
 //! Prefix and postfix operators with explicitly owned operand boundaries.
 
+use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     Comment, CommentKind, Expr, ExprData, GetSpan, Span, UnaryExpression, UnaryOperator,
     UpdateExpression,
@@ -16,7 +17,8 @@ use super::{
 };
 use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
 use crate::formatter::diagnostics::FlatSeparator;
-use crate::formatter::suppression::{CommentDirective, ContentMode, LintLineDirective};
+use crate::formatter::lint_lines::{CommentDirective, LintLineDirective};
+use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
 struct UnaryOperandTail<'ast> {
@@ -424,11 +426,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return false;
         }
         let span = unary.span(self.ast);
-        let semantics = self.comment_semantics(*comment);
-        semantics.optimizer
-            && !semantics.type_cast
-            && !semantics.diagnostic
-            && !semantics.file_directive
+        let roles = self.comment_roles(*comment);
+        roles.contains(CommentRoles::OPTIMIZER)
+            && !roles.contains(CommentRoles::TYPE_CAST)
+            && !roles.contains(CommentRoles::DIAGNOSTIC)
+            && !roles.contains(CommentRoles::FILE_DIRECTIVE)
             && !self.diagnostic_range_is_sensitive(span)
             && !self.lint_line_intersects(span)
             && !self.has_line_directive_in(span)

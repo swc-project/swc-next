@@ -675,10 +675,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self.diagnostic_range_is_sensitive(covered_span) {
             return None;
         }
-        let (_, comments) =
-            self.partition_source_comments(|comment| comment.span.end <= covered_span.start);
-        let count = comments.partition_point(|comment| comment.span.start < covered_span.end);
-        let mut comments = &comments[..count];
+        let mut comments = self.source_comments_overlapping(covered_span);
         let mut current = Expr::CallExpression(call);
         let mut context = ExpressionContext::at(ExpressionPosition::Nested);
         let mut grouping = ChainGrouping::new();

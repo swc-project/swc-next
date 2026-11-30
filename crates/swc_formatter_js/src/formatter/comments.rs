@@ -1,145 +1,17 @@
-//! Bounded, source-order comment consumption and basic comment layout.
+//! Comment placement and printing at syntax boundaries.
 
-use swc_next_ecma_ast::{Ast, Comment, CommentKind, Span};
+mod annotations;
+mod cursor;
+
+pub(super) use annotations::{CommentRoles, FileCommentAnalysis};
+pub(super) use cursor::{CommentCursor, comments_in_range};
+
+use swc_next_ecma_ast::{Comment, CommentKind, Span};
 
 use super::Formatter;
-use super::diagnostics::{DiagnosticLines, FlatSeparator, LineConstraint, is_diagnostic_directive};
-use super::lint_lines::{LintCommentMarkers, LintLineCoverage};
+use super::diagnostics::{FlatSeparator, LineConstraint};
 use super::source::{is_source_whitespace, lines, split_line};
 use crate::{FormatError, document::Writer};
-
-/// Line coverage and annotation flags derived from the file's comments.
-pub(super) struct FileCommentAnalysis {
-    pub(super) lint_lines: LintLineCoverage,
-    pub(super) diagnostic_lines: DiagnosticLines,
-    pub(super) has_type_casts: bool,
-    pub(super) has_target_annotations: bool,
-    pub(super) has_file_directives: bool,
-}
-
-impl FileCommentAnalysis {
-    pub(super) fn new(ast: &Ast<'_>) -> Self {
-        let source = ast.source();
-        let comments = ast.comments();
-        let mut diagnostic_ends = Vec::new();
-        let mut has_type_casts = false;
-        let mut has_target_annotations = false;
-        let mut has_file_directives = false;
-        let mut lint_markers = LintCommentMarkers::default();
-        for &comment in comments {
-            let span = comment.span;
-            let raw = &source[span.start as usize..span.end as usize];
-            if is_diagnostic_directive(raw, comment.kind) {
-                diagnostic_ends.push(span.end);
-            }
-            has_type_casts = has_type_casts || comment_is_type_cast(raw);
-            has_target_annotations =
-                has_target_annotations || has_type_casts || comment_is_optimizer_annotation(raw);
-            has_file_directives =
-                has_file_directives || comment_is_file_directive(raw, comment.kind);
-
-            let value = ast.get_utf8(comment.value(source.as_bytes()));
-            lint_markers.record(comment, value);
-        }
-        let lint_lines = LintLineCoverage::new(source, lint_markers);
-        let diagnostic_lines = DiagnosticLines::new(source, comments, diagnostic_ends);
-        Self {
-            lint_lines,
-            diagnostic_lines,
-            has_type_casts,
-            has_target_annotations,
-            has_file_directives,
-        }
-    }
-}
-
-fn line_comment_directive_marker(raw: &str) -> Option<&str> {
-    let whitespace = |character| is_source_whitespace(character) && character != '\u{85}';
-    let marker = raw
-        .strip_prefix("///")
-        .or_else(|| raw.strip_prefix("//"))?
-        .trim_start_matches(whitespace);
-    Some(marker)
-}
-
-fn checking_mode_tag(marker: &str) -> Option<bool> {
-    let tag = marker
-        .split(|character| {
-            character == ':' || is_source_whitespace(character) && character != '\u{85}'
-        })
-        .next()
-        .unwrap_or(marker);
-    if tag.eq_ignore_ascii_case("@ts-check") {
-        Some(true)
-    } else if tag.eq_ignore_ascii_case("@ts-nocheck") {
-        Some(false)
-    } else {
-        None
-    }
-}
-
-fn comment_is_file_directive(raw: &str, kind: CommentKind) -> bool {
-    if !raw.contains('@') && !raw.starts_with("///") {
-        return false;
-    }
-    match kind {
-        CommentKind::Line => {
-            let marker = line_comment_directive_marker(raw).unwrap_or("");
-            if checking_mode_tag(marker).is_some() {
-                return true;
-            }
-            raw.starts_with("///")
-                && ["<reference", "<amd-module", "<amd-dependency"]
-                    .iter()
-                    .any(|tag| {
-                        marker
-                            .strip_prefix(tag)
-                            .is_some_and(|rest| rest.starts_with([' ', '\t', '/', '>']))
-                    })
-        }
-        CommentKind::Block => memchr::memchr_iter(b'@', raw.as_bytes()).any(|offset| {
-            let tag = &raw[offset + 1..];
-            ["jsx", "jsxfrag", "jsximportsource", "jsxruntime"]
-                .iter()
-                .any(|name| {
-                    tag.get(..name.len())
-                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(name))
-                        && tag[name.len()..]
-                            .chars()
-                            .next()
-                            .is_none_or(super::source::is_source_whitespace)
-                })
-        }),
-    }
-}
-
-fn comment_is_optimizer_annotation(raw: &str) -> bool {
-    memchr::memchr2_iter(b'@', b'#', raw.as_bytes()).any(|offset| {
-        let tag = &raw[offset + 1..];
-        tag.starts_with("__PURE__") || tag.starts_with("__NO_SIDE_EFFECTS__")
-    })
-}
-
-fn comment_is_type_cast(raw: &str) -> bool {
-    if !raw.starts_with("/**") {
-        return false;
-    }
-    for (offset, _) in raw.match_indices('@') {
-        let tag = &raw[offset..];
-        let after = tag
-            .strip_prefix("@type")
-            .or_else(|| tag.strip_prefix("@satisfies"));
-        if after.is_some_and(|after| {
-            after
-                .as_bytes()
-                .first()
-                .is_none_or(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_')
-        }) {
-            return true;
-        }
-    }
-    false
-}
 
 pub(super) enum PreparedBoundaryComments<'ast> {
     Preserved(CommentGap),
@@ -151,45 +23,6 @@ pub(super) enum PreparedBoundaryComments<'ast> {
         after: CommentBoundary<'ast>,
         gap: CommentGap,
     },
-}
-
-#[derive(Default)]
-struct JsDocBindingRoles {
-    cast: bool,
-    non_cast: bool,
-}
-
-impl JsDocBindingRoles {
-    fn is_empty(&self) -> bool {
-        !self.cast && !self.non_cast
-    }
-}
-
-enum JsDocBindingRole {
-    Cast,
-    NonCast,
-}
-
-/// A comment can carry more than one tool's annotation.
-pub(super) struct CommentSemantics {
-    pub(super) suppression: bool,
-    pub(super) diagnostic: bool,
-    pub(super) file_directive: bool,
-    pub(super) optimizer: bool,
-    pub(super) type_cast: bool,
-}
-
-impl CommentSemantics {
-    pub(super) fn is_ordinary(&self) -> bool {
-        !self.suppression
-            && !self.diagnostic
-            && !self.file_directive
-            && !self.has_target_annotation()
-    }
-
-    pub(super) fn has_target_annotation(&self) -> bool {
-        self.optimizer || self.type_cast
-    }
 }
 
 /// A syntax owner resolves the source target before relocating comments.
@@ -860,177 +693,7 @@ impl<'ast> CommentText<'ast> {
     }
 }
 
-pub(super) fn comments_in_range(comments: &[Comment], span: Span) -> &[Comment] {
-    let candidates = if comments.first().is_some_and(|c| c.span.start < span.start) {
-        &comments[comments.partition_point(|c| c.span.start < span.start)..]
-    } else {
-        comments
-    };
-    // Most punctuation gaps enclose zero or one comment. Search the upper
-    // bound only once a second comment also fits inside the range.
-    match candidates {
-        [] => &[],
-        [first, ..] if first.span.end > span.end => &[],
-        [_, second, ..] if second.span.end <= span.end => {
-            &candidates[..candidates.partition_point(|c| c.span.end <= span.end)]
-        }
-        _ => &candidates[..1],
-    }
-}
-
-#[derive(Clone)]
-pub(super) struct CommentCursor<'ast> {
-    remaining: &'ast [Comment],
-    claimed_end: u32,
-}
-
-impl<'ast> CommentCursor<'ast> {
-    /// A prepared boundary becomes claimable after its preceding child is printed.
-    pub(super) fn claim(&mut self, comments: &'ast [Comment]) -> Result<(), FormatError> {
-        let Some(first) = comments.first() else {
-            return Ok(());
-        };
-        match self.first() {
-            Some(pending) if pending.span == first.span => {
-                self.take(comments.len());
-                Ok(())
-            }
-            Some(pending) => Err(FormatError::unsupported(
-                "comment placement",
-                None,
-                pending.span,
-            )),
-            None => unreachable!("prepared comment boundary must remain unconsumed"),
-        }
-    }
-
-    /// Prepares a later boundary without consuming comments inside its child.
-    pub(super) fn in_range(&self, span: Span) -> &'ast [Comment] {
-        if self
-            .remaining
-            .first()
-            .is_none_or(|comment| comment.span.end > span.end)
-        {
-            return &self.remaining[..0];
-        }
-        comments_in_range(self.remaining, span)
-    }
-
-    pub(super) fn new(comments: &'ast [Comment]) -> Self {
-        debug_assert!(
-            comments
-                .windows(2)
-                .all(|pair| pair[0].span.end <= pair[1].span.start),
-            "AST comments must remain in source order",
-        );
-        Self {
-            remaining: comments,
-            claimed_end: 0,
-        }
-    }
-
-    pub(super) fn first(&self) -> Option<Comment> {
-        self.remaining.first().copied()
-    }
-
-    pub(super) fn has_claimed_after(&self, position: u32) -> bool {
-        self.claimed_end > position
-    }
-
-    /// The still-unclaimed suffix of a packet selected from the full source.
-    pub(super) fn pending_suffix(&self, source: &'ast [Comment]) -> &'ast [Comment] {
-        let Some(first) = self.remaining.first() else {
-            return &[];
-        };
-        let claimed = source.partition_point(|comment| comment.span.start < first.span.start);
-        &source[claimed..]
-    }
-
-    pub(super) fn between(&self, span: Span) -> Result<&'ast [Comment], FormatError> {
-        if let Some(comment) = self.first()
-            && comment.span.start < span.start
-        {
-            return Err(FormatError::unsupported(
-                "comment placement",
-                None,
-                comment.span,
-            ));
-        }
-        let count = self
-            .remaining
-            .iter()
-            .take_while(|comment| comment.span.end <= span.end)
-            .count();
-        Ok(&self.remaining[..count])
-    }
-
-    /// Emit only the suffix of a source-owned packet still on this cursor.
-    pub(super) fn claim_pending(
-        &mut self,
-        source: &'ast [Comment],
-    ) -> Result<&'ast [Comment], FormatError> {
-        let Some(first) = source.first() else {
-            return Ok(source);
-        };
-        let pending = if self.has_claimed_after(first.span.start) {
-            self.pending_suffix(source)
-        } else {
-            source
-        };
-        self.claim(pending)?;
-        Ok(pending)
-    }
-
-    pub(super) fn claim_between(&mut self, span: Span) -> Result<&'ast [Comment], FormatError> {
-        let count = self.between(span)?.len();
-        Ok(self.take(count))
-    }
-
-    pub(super) fn take(&mut self, count: usize) -> &'ast [Comment] {
-        let (claimed, remaining) = self.remaining.split_at(count);
-        if let Some(last) = claimed.last() {
-            self.claimed_end = last.span.end;
-            self.remaining = remaining;
-        }
-        claimed
-    }
-}
-
 impl<'ast, 'source> Formatter<'ast, 'source> {
-    /// Partition all AST comments using the next pending comment as a search hint.
-    /// Both neighboring comments must agree with the proposed split.
-    pub(super) fn partition_source_comments(
-        &self,
-        before: impl Fn(&Comment) -> bool,
-    ) -> (&'ast [Comment], &'ast [Comment]) {
-        let all = self.ast.comments();
-        let (left, right) = all.split_at(all.len() - self.comments.remaining.len());
-        if left.last().is_none_or(&before) && right.first().is_none_or(|comment| !before(comment)) {
-            return (left, right);
-        }
-        all.split_at(all.partition_point(before))
-    }
-
-    /// Test source ownership without collecting the rest of the packet.
-    pub(super) fn source_has_comment_in_range(&self, span: Span) -> bool {
-        if span.start == span.end {
-            return false;
-        }
-        let (_, following) =
-            self.partition_source_comments(|comment| comment.span.start < span.start);
-        following
-            .first()
-            .is_some_and(|comment| comment.span.end <= span.end)
-    }
-
-    /// Queries the complete source packet, including comments already claimed by a child.
-    pub(super) fn source_comments_in_range(&self, span: Span) -> &'ast [Comment] {
-        if !self.comments.has_claimed_after(span.start) {
-            return self.comments.in_range(span);
-        }
-        comments_in_range(self.ast.comments(), span)
-    }
-
     /// Preserve the source between already emitted comments, then hand off the pending suffix.
     pub(super) fn claim_source_gap(
         &mut self,
@@ -1238,7 +901,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         comment: Comment,
         run: &mut Option<SourceCommentRun>,
     ) -> Option<PreparedLineFact> {
-        let ordinary = self.comment_semantics(comment).is_ordinary();
+        let ordinary = self.comment_roles(comment).is_empty();
         let (start, ordinary) = match run {
             Some(previous) if self.source_comment_gap_is_run(previous.previous, comment) => {
                 (previous.start, previous.ordinary && ordinary)
@@ -1273,7 +936,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         run: &mut Option<SourceCommentRun>,
         prefix: &mut Option<SourceCommentPrefix>,
     ) -> Option<PreparedLineFact> {
-        let mut ordinary = self.comment_semantics(comment).is_ordinary();
+        let mut ordinary = self.comment_roles(comment).is_empty();
         if let Some(previous) = prefix
             && self
                 .source(Span::new(previous.previous.span.end, comment.span.start))
@@ -1393,15 +1056,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 return None;
             }
-            let semantics = self.comment_semantics(comment);
-            if semantics.suppression
-                || semantics.diagnostic
-                || semantics.file_directive
-                || semantics.type_cast
-            {
+            let roles = self.comment_roles(comment);
+            if !CommentRoles::OPTIMIZER.contains(roles) {
                 return None;
             }
-            optimizer |= semantics.optimizer;
+            optimizer |= roles.contains(CommentRoles::OPTIMIZER);
             let fact = self.prepare_source_comment(comment, &mut run);
             if let Some(fact) = fact {
                 return optimizer.then_some(PreparedTrailingRun {
@@ -1418,15 +1077,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn optimizer_only_packet(&self, comments: &[Comment]) -> bool {
         let mut optimizer = false;
         for &comment in comments {
-            let semantics = self.comment_semantics(comment);
-            if semantics.suppression
-                || semantics.diagnostic
-                || semantics.file_directive
-                || semantics.type_cast
-            {
+            let roles = self.comment_roles(comment);
+            if !CommentRoles::OPTIMIZER.contains(roles) {
                 return false;
             }
-            optimizer |= semantics.optimizer;
+            optimizer |= roles.contains(CommentRoles::OPTIMIZER);
         }
         optimizer
     }
@@ -1563,39 +1218,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         comments.split_at(trailing_count)
     }
 
-    pub(super) fn comment_semantics(&self, comment: Comment) -> CommentSemantics {
-        CommentSemantics {
-            suppression: self.has_suppression
-                && super::suppression::is_suppression_comment(self.ast, comment),
-            diagnostic: self.comment_is_diagnostic_directive(comment),
-            file_directive: self.has_file_directives && self.comment_is_file_directive(comment),
-            optimizer: self.has_target_annotations && self.comment_is_optimizer_annotation(comment),
-            type_cast: self.has_type_casts && self.comment_is_type_cast(comment),
-        }
-    }
-
-    pub(super) fn comment_checking_mode(&self, comment: Comment) -> Option<bool> {
-        if comment.kind != CommentKind::Line {
-            return None;
-        }
-        checking_mode_tag(line_comment_directive_marker(self.source(comment.span))?)
-    }
-
-    pub(super) fn comment_is_file_directive(&self, comment: Comment) -> bool {
-        comment_is_file_directive(self.source(comment.span), comment.kind)
-    }
-
-    pub(super) fn comment_is_optimizer_annotation(&self, comment: Comment) -> bool {
-        comment_is_optimizer_annotation(self.source(comment.span))
-    }
-
-    pub(super) fn comment_has_target_annotation(&self, comment: Comment) -> bool {
-        self.comment_is_optimizer_annotation(comment) || self.comment_is_type_cast(comment)
-    }
-
     /// Reference input normalizes CR/CRLF before attachment. Its backwards
     /// newline check skips SPACE/TAB only; run gaps use ECMA whitespace instead.
-    pub(super) fn source_line_starts_line(&self, position: u32) -> bool {
+    fn source_line_starts_line(&self, position: u32) -> bool {
         self.ast.source()[..position as usize]
             .trim_end_matches([' ', '\t'])
             .chars()
@@ -1620,10 +1245,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return CommentBinding::SourceBound;
         }
         let binding = self.comment_run_binding(comments.iter().copied(), |comment| {
-            let semantics = self.comment_semantics(comment);
-            if semantics.is_ordinary() {
+            let roles = self.comment_roles(comment);
+            if roles.is_empty() {
                 CommentBinding::Unbound
-            } else if semantics.suppression {
+            } else if roles.contains(CommentRoles::SUPPRESSION) {
                 target.map_or(CommentBinding::SourceBound, CommentBinding::BoundTo)
             } else {
                 CommentBinding::SourceBound
@@ -1652,107 +1277,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return CommentBinding::Unbound;
         }
         CommentBinding::combine_all(comments.map(resolve))
-    }
-
-    pub(super) fn has_jsdoc_enclosures(&self) -> bool {
-        *self.has_jsdoc_enclosures.get_or_init(|| {
-            self.ast
-                .comments()
-                .iter()
-                .any(|&comment| self.comment_needs_jsdoc_enclosure(comment))
-        })
-    }
-
-    /// Compiler-recognized JSDoc roles retain their original syntax owner.
-    /// Optimizer markers and unknown documentation tags have separate policies.
-    pub(super) fn comment_is_jsdoc_binding(&self, comment: Comment) -> bool {
-        !self.comment_jsdoc_binding_roles(comment).is_empty()
-    }
-
-    /// Preserve roles that have no existing Closure-cast enclosure policy.
-    pub(super) fn comment_needs_jsdoc_enclosure(&self, comment: Comment) -> bool {
-        let roles = self.comment_jsdoc_binding_roles(comment);
-        roles.non_cast || roles.cast && !self.comment_is_type_cast(comment)
-    }
-
-    fn comment_jsdoc_binding_roles(&self, comment: Comment) -> JsDocBindingRoles {
-        let raw = self.source(comment.span);
-        let mut roles = JsDocBindingRoles::default();
-        if raw.starts_with("/**") {
-            for (offset, _) in raw.match_indices('@') {
-                match Self::jsdoc_binding_tag(&raw[offset + 1..]) {
-                    Some(JsDocBindingRole::Cast) => roles.cast = true,
-                    Some(JsDocBindingRole::NonCast) => roles.non_cast = true,
-                    None => {}
-                }
-            }
-        }
-        roles
-    }
-
-    fn jsdoc_binding_tag(mut tag: &str) -> Option<JsDocBindingRole> {
-        // Every supported role is ASCII; constructor is the longest name.
-        let mut name = [0; 11];
-        let mut length = 0;
-        while let Some(mut character) = tag.chars().next() {
-            tag = &tag[character.len_utf8()..];
-            let escaped = character == '\\';
-            if escaped {
-                let rest = tag.strip_prefix('u')?;
-                let (digits, rest) = if let Some(braced) = rest.strip_prefix('{') {
-                    let end = braced.bytes().take_while(u8::is_ascii_hexdigit).count();
-                    let (digits, rest) = braced.split_at(end);
-                    let rest = rest.strip_prefix('}')?;
-                    (digits, rest)
-                } else {
-                    let (Some(digits), Some(rest)) = (rest.get(..4), rest.get(4..)) else {
-                        return None;
-                    };
-                    (digits, rest)
-                };
-                if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                    return None;
-                }
-                let decoded = u32::from_str_radix(digits, 16)
-                    .ok()
-                    .and_then(char::from_u32)?;
-                character = decoded;
-                tag = rest;
-            }
-            let identifier_part = if character.is_ascii() {
-                swc_next_ecma_ast::is_ident_continue_ascii(character as u8)
-            } else {
-                let mut identifier = [0; 5];
-                identifier[0] = b'x';
-                let end = 1 + character.encode_utf8(&mut identifier[1..]).len();
-                swc_next_ecma_ast::is_identifier(&identifier[..end])
-            };
-            if !identifier_part {
-                if escaped {
-                    return None;
-                }
-                break;
-            }
-            if !character.is_ascii() || length == name.len() {
-                return None;
-            }
-            name[length] = character as u8;
-            length += 1;
-        }
-        match &name[..length] {
-            b"type" | b"satisfies" => Some(JsDocBindingRole::Cast),
-            b"typedef" | b"callback" | b"overload" | b"template" | b"param" | b"arg"
-            | b"argument" | b"return" | b"returns" | b"extends" | b"augments" | b"implements"
-            | b"class" | b"constructor" | b"enum" | b"this" | b"import" | b"deprecated"
-            | b"public" | b"private" | b"protected" | b"readonly" | b"override" => {
-                Some(JsDocBindingRole::NonCast)
-            }
-            _ => None,
-        }
-    }
-
-    pub(super) fn comment_is_type_cast(&self, comment: Comment) -> bool {
-        comment_is_type_cast(self.source(comment.span))
     }
 
     fn prepare_comment(&self, comment: Comment) -> Result<PreparedComment<'ast>, FormatError> {
@@ -2343,7 +1867,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut ordinary_prefix = true;
         for &comment in comments {
             if matches!(layout, CommentRunLayout::SourceDangling) {
-                ordinary_prefix &= self.comment_semantics(comment).is_ordinary();
+                ordinary_prefix &= self.comment_roles(comment).is_empty();
             }
             let fact = match array_comments.as_deref_mut() {
                 Some(owner) => owner.consume(self, comment),
@@ -2383,7 +1907,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         && (self.source_line_breaks(end, comment.span.start) == 0
                             || enclosed
                                 && self.line_breaks(end, comment.span.start) == 0
-                                && self.comment_semantics(comment).is_ordinary())
+                                && self.comment_roles(comment).is_empty())
                 }
                 (CommentRunLayout::SourceDangling, CommentKind::Line) => {
                     previous
@@ -2717,7 +2241,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .filter(|last| {
                 has_following
                     && last.span.end < boundary.source_end
-                    && self.comment_semantics(**last).diagnostic
+                    && self.comment_is_diagnostic_directive(**last)
                     && self.line_breaks(last.span.end, boundary.source_end) != 0
                     && self.line_breaks(boundary.source_end, span.end) == 0
             })

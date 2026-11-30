@@ -1,5 +1,6 @@
 //! Real generic list owners share the item/comma protocol and retain child bindings.
 
+use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     Ast, BindingIdentifier, ClassBody, Comment, CommentKind, FunctionBody, GetSpan,
     ObjectExpression, Span, SubRange, TemplateElement, TsLiteralData, TsMappedType, TsType,
@@ -22,9 +23,7 @@ use crate::formatter::expressions::arguments::{
     TrailingCommaPolicy,
 };
 use crate::formatter::source::{is_source_horizontal_whitespace, is_source_whitespace};
-use crate::formatter::suppression::{
-    ContentMode, DelimitedFollowing, SuppressionPosition, is_suppression_comment,
-};
+use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{
     FormatError, TrailingCommas,
     document::{ConditionTarget, GroupId, GroupRequest, GroupScope, IndentScope, Writer},
@@ -292,7 +291,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim {
             for (run, position) in self.suppressed_comment_runs(comments, gap.end) {
                 for &comment in run {
-                    if !is_suppression_comment(self.ast, comment) {
+                    if !self.has_suppression_in(comment.span) {
                         continue;
                     }
                     if matches!(
@@ -350,8 +349,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return prefix;
         }
-        let semantics = self.comment_semantics(*comment);
-        if semantics.diagnostic
+        if self.comment_is_diagnostic_directive(*comment)
             || !self
                 .source_comments_in_range(Span::new(node.span(self.ast).start, following_start))
                 .is_empty()
@@ -456,14 +454,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if owner == TypeArgumentOwner::Ordinary
             && let Some(arguments) = arguments
             && self.has_nested_type_arguments(arguments)
-            && {
-                let span = node.span(ast);
-                let comments = ast.comments();
-                let next = comments.partition_point(|comment| comment.span.end <= span.start);
-                comments
-                    .get(next)
-                    .is_none_or(|comment| comment.span.start >= span.end)
-            }
+            && self.source_comments_overlapping(node.span(ast)).is_empty()
             && !self.diagnostic_range_is_sensitive(node.span(ast))
         {
             self.format_type_reference_tree(node, arguments, writer)?;
@@ -1701,11 +1692,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         last.kind == CommentKind::Block
                             && self.layout_line_starts_line(last.span.start)
                             && after.comments().iter().all(|&comment| {
-                                let semantics = self.comment_semantics(comment);
-                                !semantics.suppression
-                                    && !semantics.diagnostic
-                                    && !semantics.file_directive
-                                    && !semantics.optimizer
+                                let roles = self.comment_roles(comment);
+                                CommentRoles::TYPE_CAST.contains(roles)
                                     && !self.comment_needs_jsdoc_enclosure(comment)
                             })
                             && self.line_constraint(last.span.end, node.node.span(self.ast).start)

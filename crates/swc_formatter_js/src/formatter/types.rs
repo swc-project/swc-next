@@ -15,6 +15,7 @@ mod postfix;
 mod templates;
 mod tuple;
 
+use crate::formatter::comments::CommentRoles;
 use std::num::NonZeroU32;
 
 use self::compound::{PendingTypeHead, PreparedTypeContent};
@@ -40,7 +41,6 @@ use super::source::{SourceKeywordSpacing, is_source_whitespace};
 use super::statements::DeclarationKeyword;
 use super::suppression::{
     ContentMode, DelimitedFollowing, DelimitedSourceGap, SuppressionPosition,
-    is_suppression_comment,
 };
 use super::variables::{PreparedVariableDeclarator, VariableContext, VariableDeclaratorOutput};
 use crate::{
@@ -1980,7 +1980,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     break 'layout TypeOperatorLayout::Preceding { packet, after };
                 }
                 for &comment in run {
-                    if !is_suppression_comment(self.ast, comment) {
+                    if !self.has_suppression_in(comment.span) {
                         continue;
                     }
                     let preceding = match role {
@@ -2306,7 +2306,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let right_span = right.node.span(self.ast);
         comment.kind == CommentKind::Line
-            && is_suppression_comment(self.ast, *comment)
+            && self.has_suppression_in(comment.span)
             && right.source_owner.is_none()
             && right.source_head.is_none()
             && self.line_breaks(owner.start, comment.span.end) == 0
@@ -2510,7 +2510,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let empty_after = || self.prepare_comment_boundary(&[], operator.end, right_span.start);
         if let [comment] = comments
             && comment.kind == CommentKind::Block
-            && is_suppression_comment(self.ast, *comment)
+            && self.has_suppression_in(comment.span)
             && self.line_breaks(owner.start, comment.span.end) == 0
         {
             // Preserve the old single-marker EOL gap as well as its raw owner.
@@ -2898,11 +2898,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && self.source_position_starts_line(first.span.start)
             && after
                 .iter()
-                .any(|&comment| is_suppression_comment(self.ast, comment))
+                .any(|&comment| self.has_suppression_in(comment.span))
             && matches!(
                 self.comment_run_binding(after.iter().copied(), |comment| {
-                    let semantics = self.comment_semantics(comment);
-                    if semantics.diagnostic || semantics.file_directive {
+                    let roles = self.comment_roles(comment);
+                    if roles.intersects(CommentRoles::DIAGNOSTIC | CommentRoles::FILE_DIRECTIVE) {
                         CommentBinding::SourceBound
                     } else {
                         CommentBinding::Unbound
@@ -2944,7 +2944,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return None;
             }
             all_following &= self.advance_type_comment_tie(&mut tie, comment, true, context);
-            if is_suppression_comment(self.ast, comment) {
+            if self.has_suppression_in(comment.span) {
                 markers += 1;
                 // Markers do not attach independently. This is the original
                 // type-boundary projection, including its use by binary callers.
@@ -3000,7 +3000,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     || inner.iter().any(|&comment| {
                         comment.span.end > attachment_start
                             || comment.kind != CommentKind::Block
-                            || is_suppression_comment(self.ast, comment)
+                            || self.has_suppression_in(comment.span)
                     }))
             {
                 return None;
@@ -3115,7 +3115,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 break;
             }
             if comment.kind == CommentKind::Block
-                && !is_suppression_comment(self.ast, comment)
+                && !self.has_suppression_in(comment.span)
                 && self.line_breaks(comment.span.start, comment.span.end) == 0
             {
                 return true;
@@ -3190,7 +3190,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TypeSuppressionContext::TypeBoundary,
         );
         let single_line = self.line_breaks(comment.span.start, comment.span.end) == 0;
-        if self.comment_semantics(comment).is_ordinary() {
+        if self.comment_roles(comment).is_empty() {
             // A removed operator can expose a different owner even when both
             // layouts are nonadjacent. Ordinary comments must lead this head.
             prefix.preserves_union_owner &= prefix.source_leads_head;
@@ -3226,10 +3226,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         tie.union_adjacency &= gap.chars().all(|character| matches!(character, ' ' | '\t'));
         let single_line = self.line_breaks(comment.span.start, comment.span.end) == 0;
         let block = comment.kind == CommentKind::Block;
-        let type_attached = block
-            && tie.union_adjacency
-            && single_line
-            && !is_suppression_comment(self.ast, comment);
+        let type_attached =
+            block && tie.union_adjacency && single_line && !self.has_suppression_in(comment.span);
         let expression_attached = type_attached || block && !single_line;
         let following = match context {
             TypeSuppressionContext::TypeBoundary => type_attached || tie.type_leading,
@@ -3293,7 +3291,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.advance_type_comment_tie(&mut selection_tie, comment, true, context);
             let source_following =
                 self.advance_type_comment_tie(&mut source_tie, comment, source_tied, context);
-            let suppression = is_suppression_comment(self.ast, comment);
+            let suppression = self.has_suppression_in(comment.span);
             // The marker keeps its already selected target. Ordinary attachment
             // observes the original physical run, not a simulated inline packet.
             let component_following = if suppression {
@@ -4326,12 +4324,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .map(|owner| owner.span(ast));
             let leading_target = target.filter(|_| {
                 before.iter().all(|&comment| {
-                    !is_suppression_comment(ast, comment) || comment.kind == CommentKind::Line
+                    !self.has_suppression_in(comment.span) || comment.kind == CommentKind::Line
                 })
             });
             let trailing_target = target.filter(|_| {
                 after.iter().all(|&comment| {
-                    !is_suppression_comment(ast, comment) || comment.kind == CommentKind::Line
+                    !self.has_suppression_in(comment.span) || comment.kind == CommentKind::Line
                 })
             });
             let leading_binding = self.comment_binding(before, span, leading_target);
@@ -4517,7 +4515,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     && self.source_line_breaks(span.start + 1, child_span.start) == 0
                     && trailing_comments
                         .iter()
-                        .all(|&comment| self.comment_semantics(comment).is_ordinary())
+                        .all(|&comment| self.comment_roles(comment).is_empty())
                 {
                     writer.indent(|writer| {
                         self.format_prepared_type_body(
@@ -5164,7 +5162,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             for (packet, end) in [(before, equals.operator.start), (after, equals.span.end)] {
                 for (run, position) in self.suppressed_comment_runs(packet, end) {
                     for &comment in run {
-                        if !is_suppression_comment(self.ast, comment) {
+                        if !self.has_suppression_in(comment.span) {
                             continue;
                         }
                         let binds_to_left = match position {

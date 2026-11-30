@@ -23,8 +23,8 @@ use swc_next_ecma_ast::{
 
 use super::Formatter;
 use super::comments::{
-    CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, StatementCommentBoundary,
-    StatementTerminatorPlacement,
+    CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
+    StatementCommentBoundary, StatementTerminatorPlacement,
 };
 use super::decorators::StatementDecorators;
 use super::diagnostics::{FlatSeparator, LineConstraint};
@@ -1713,7 +1713,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         for &comment in self.source_comments_in_range(gap) {
             if matches!(
                 self.comment_directive(comment),
-                Some(crate::formatter::suppression::CommentDirective::Coverage)
+                Some(crate::formatter::lint_lines::CommentDirective::Coverage)
             ) && let Some(previous) =
                 self.covered_gap_before_last_line(Span::new(start, comment.span.start))
             {
@@ -1842,8 +1842,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
 
         let binding = self.comment_run_binding(comments.iter().copied(), |comment| {
-            let semantics = self.comment_semantics(comment);
-            if semantics.suppression || semantics.has_target_annotation() {
+            let roles = self.comment_roles(comment);
+            if roles.intersects(CommentRoles::SUPPRESSION | CommentRoles::TARGET_ANNOTATION) {
                 CommentBinding::SourceBound
             } else {
                 CommentBinding::Unbound

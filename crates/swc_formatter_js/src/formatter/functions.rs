@@ -4,14 +4,13 @@ mod methods;
 use super::Formatter;
 use super::comments::{CommentBinding, CommentRunLayout};
 use super::diagnostics::{FlatSeparator, LineConstraint};
+use super::lint_lines::{CommentDirective, LintLineDirective};
 use super::parameters::{CallbackParameterShape, FunctionParameters, ParameterFrame};
 use super::source::is_source_horizontal_whitespace;
 use super::statements::{
     BracedBodyLayout, FunctionBodyLayout, IncomingStatement, StatementBodyLeading,
 };
-use super::suppression::{
-    CommentDirective, ContentMode, LintLineDirective, SuppressionPosition, is_suppression_comment,
-};
+use super::suppression::{ContentMode, SuppressionPosition};
 use super::types::TypeGap;
 use super::types::callable::{
     SignatureParameterLayout, SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget,
@@ -966,7 +965,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut needs_first_statement = false;
         for (run, position) in self.suppressed_comment_runs(comments, body_start) {
             for &comment in run {
-                if !is_suppression_comment(self.ast, comment) {
+                if !self.has_suppression_in(comment.span) {
                     continue;
                 }
                 match role {

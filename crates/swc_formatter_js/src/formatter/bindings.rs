@@ -399,11 +399,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return false;
         }
         let span = pattern.span(ast);
-        let comments = ast.comments();
-        let start = comments.partition_point(|comment| comment.span.start < span.start);
-        comments[start..]
+        self.source_comments_in_range(span)
             .iter()
-            .take_while(|comment| comment.span.end <= span.end)
             .any(|comment| comment.kind == CommentKind::Line)
     }
 
@@ -786,12 +783,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         } else {
             let content = self.expression_content(right);
-            let source_comments = self.ast.comments();
             let right_end = right.span(self.ast).end;
-            let following =
-                source_comments.partition_point(|comment| comment.span.start < right_end);
-            let source_end = source_comments
-                .get(following)
+            let (_, following) = self.split_source_comments_by_start(right_end);
+            let source_end = following
+                .first()
                 .filter(|comment| {
                     // A list separator does not change the RHS's same-line tail owner.
                     let gap = self
@@ -809,9 +804,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 InitializerSource::with_following_comment(source_end),
                 initializer_context,
             )?;
-            let first = source_comments.partition_point(|comment| comment.span.start < left.start);
-            let source_clear_left = source_comments
-                .get(first)
+            let (_, from_left) = self.split_source_comments_by_start(left.start);
+            let source_clear_left = from_left
+                .first()
                 .is_none_or(|comment| comment.span.start >= left.end);
             let head_comments = if placement == DefaultCommentPlacement::BindingHead
                 && source_clear_left
@@ -1327,7 +1322,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let spaced = self.options.bracket_spacing
                 && (has_items
                     || comments.iter().any(|&comment| {
-                        !self.comment_semantics(comment).is_ordinary()
+                        !self.comment_roles(comment).is_empty()
                             || self.comment_directive(comment).is_some()
                     }));
             let end = writer.indent(|writer| {

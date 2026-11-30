@@ -384,7 +384,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if comments.is_empty()
             || comments.iter().any(|&comment| {
                 comment.kind != CommentKind::Block
-                    || !self.comment_semantics(comment).is_ordinary()
+                    || !self.comment_roles(comment).is_empty()
                     || self.comment_is_jsdoc_binding(comment)
             })
             || self.source_line_breaks(before.source_end(), after.source_end()) != 0

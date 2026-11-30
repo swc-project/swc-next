@@ -13,10 +13,8 @@ use crate::formatter::statements::{
     CaseIncoming, EmptyBlock, IncomingStatement, StatementBodyLeading, StatementBoundary,
     StatementItem, StatementSequenceKind,
 };
-use crate::formatter::suppression::{CommentDirective, LintLineDirective};
-use crate::formatter::suppression::{
-    ContentMode, DelimitedFollowing, SuppressionPosition, is_suppression_comment,
-};
+use crate::formatter::lint_lines::{CommentDirective, LintLineDirective};
+use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{FormatError, document::Writer};
 use coverage::SwitchCoverage;
 use swc_next_ecma_ast::{
@@ -577,7 +575,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             .is_some_and(|comment| comment.span.end <= empty.span(ast).start)
                     });
                     let header_line = run.iter().any(|&comment| {
-                        comment.kind == CommentKind::Line && is_suppression_comment(ast, comment)
+                        comment.kind == CommentKind::Line && self.has_suppression_in(comment.span)
                     });
                     if matches!(position, SuppressionPosition::EndOfLine) && !header_line
                         || first.is_none()
@@ -598,7 +596,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     match position {
                         SuppressionPosition::EndOfLine => {
                             for &comment in run {
-                                if !is_suppression_comment(ast, comment) {
+                                if !self.has_suppression_in(comment.span) {
                                     continue;
                                 }
                                 if comment.kind == CommentKind::Line

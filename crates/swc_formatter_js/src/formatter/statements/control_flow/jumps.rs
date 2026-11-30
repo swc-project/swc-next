@@ -1,5 +1,6 @@
 //! Restricted jump labels and the real owner of a labeled statement's header.
 
+use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     BreakStatement, Comment, ContinueStatement, DeclData, Expr, ExprData, GetSpan, LabelIdentifier,
     LabeledStatement, Span, Stmt, StmtData,
@@ -15,9 +16,8 @@ use crate::formatter::diagnostics::FlatSeparator;
 use crate::formatter::expressions::{
     ExpressionContext, ExpressionHeadStep, ExpressionPosition, StringStatement,
 };
-use crate::formatter::suppression::{
-    CommentDirective, ContentMode, LintLineDirective, SuppressionPosition,
-};
+use crate::formatter::lint_lines::{CommentDirective, LintLineDirective};
+use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{FormatError, document::Writer};
 
 #[derive(Clone, Copy)]
@@ -505,15 +505,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         Ok(
             self.comment_run_binding(comments.iter().copied(), |comment| {
-                let semantics = self.comment_semantics(comment);
-                let optimizer = semantics.optimizer
+                let roles = self.comment_roles(comment);
+                let optimizer = roles.contains(CommentRoles::OPTIMIZER)
                     && ((invocation && self.source(comment.span).contains("__PURE__"))
                         || (function && self.source(comment.span).contains("__NO_SIDE_EFFECTS__")));
-                if semantics.suppression
-                    || semantics.diagnostic
-                    || semantics.file_directive
-                    || optimizer
-                    || semantics.type_cast && cast
+                if roles.intersects(
+                    CommentRoles::SUPPRESSION
+                        | CommentRoles::DIAGNOSTIC
+                        | CommentRoles::FILE_DIRECTIVE,
+                ) || optimizer
+                    || roles.contains(CommentRoles::TYPE_CAST) && cast
                 {
                     CommentBinding::SourceBound
                 } else {

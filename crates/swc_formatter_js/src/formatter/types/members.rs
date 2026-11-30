@@ -687,7 +687,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && separator.is_some_and(|separator| {
                 comments.iter().any(|&comment| {
                     comment.span.end <= separator.start
-                        && self.comment_semantics(comment).diagnostic
+                        && self.comment_is_diagnostic_directive(comment)
                         && self.line_constraint(comment.span.end, gap.end)
                             == LineConstraint::SameLine
                 })

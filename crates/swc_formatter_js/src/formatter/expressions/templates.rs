@@ -105,14 +105,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .parentheses
                 .is_some_and(|removed| removed.head.has_comments)
         {
-            let comments = self.ast.comments();
-            let first = comments.partition_point(|comment| comment.span.start < span.start);
-            self.relocatable_released_expression_head(
-                expression,
-                content,
-                context,
-                &comments[first..],
-            )?
+            let (_, comments) = self.split_source_comments_by_start(span.start);
+            self.relocatable_released_expression_head(expression, content, context, comments)?
         } else {
             None
         };
@@ -320,7 +314,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         !comments.is_empty()
             && comments
                 .iter()
-                .all(|&comment| self.comment_semantics(comment).is_ordinary())
+                .all(|&comment| self.comment_roles(comment).is_empty())
     }
 
     fn template_tag_gap_is_trivia(&self, gap: Span, comments: &[Comment]) -> bool {

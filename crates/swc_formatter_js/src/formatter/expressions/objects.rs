@@ -1,5 +1,6 @@
 //! Object literal properties and their source-ordered comment boundaries.
 
+use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     Comment, CommentKind, Expr, ExprData, GetSpan, ObjectExpression, ObjectProperty,
     ObjectPropertyKind, ObjectPropertyKindData, PropertyKey, PropertyKeyData, PropertyKind, Span,
@@ -631,9 +632,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                         boundary.own_line,
                                         if constraint != LineConstraint::Unconstrained {
                                             CommentRunLayout::Source
-                                        } else if boundary.own_line.iter().all(|&comment| {
-                                            self.comment_semantics(comment).is_ordinary()
-                                        }) {
+                                        } else if boundary
+                                            .own_line
+                                            .iter()
+                                            .all(|&comment| self.comment_roles(comment).is_empty())
+                                        {
                                             CommentRunLayout::OwnLineTrailing
                                         } else {
                                             CommentRunLayout::Lines
@@ -1124,17 +1127,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && relocatable
             && !key_covered
         {
-            let source_comments = self.ast.comments();
-            let first = source_comments.partition_point(|comment| comment.span.start < value_start);
+            let start = comments
+                .first()
+                .map_or(value_start, |comment| comment.span.start);
+            let (_, packet) = self.split_source_comments_by_start(start);
             if let Some(head) = self.ordinary_released_expression_head(
                 value,
                 content,
                 context,
-                &source_comments[first..],
+                &packet[comments.len()..],
             )? && head.source == release_source
             {
-                boundary.comments =
-                    &source_comments[first - comments.len()..first + head.comments.len()];
+                boundary.comments = &packet[..comments.len() + head.comments.len()];
                 boundary.value_start = head.content_start;
             }
         }
@@ -1169,7 +1173,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 before.iter().all(|&comment| {
                     let inline = self.line_breaks(previous, comment.span.start) == 0
                         && self.line_breaks(comment.span.start, comment.span.end) == 0
-                        && self.comment_semantics(comment).is_ordinary();
+                        && self.comment_roles(comment).is_empty();
                     previous = comment.span.end;
                     inline
                 })
@@ -1181,11 +1185,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let relocatable_before = self
             .comment_run_binding(before.iter().copied(), |comment| {
-                let semantics = self.comment_semantics(comment);
+                let roles = self.comment_roles(comment);
                 // The actual colon separates these comments from any expression
                 // target. Cast and optimizer markers here are originally inactive;
                 // source suppression and diagnostic packets retain their boundary.
-                if semantics.suppression || semantics.diagnostic || semantics.file_directive {
+                if roles.intersects(
+                    CommentRoles::SUPPRESSION
+                        | CommentRoles::DIAGNOSTIC
+                        | CommentRoles::FILE_DIRECTIVE,
+                ) {
                     CommentBinding::SourceBound
                 } else {
                     CommentBinding::Unbound
@@ -1865,7 +1873,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             && (!self.layout_line_starts_line(comment.span.start)
                                 || child_span.start <= comment.span.start
                                     && comment.span.end <= child_span.end)
-                            && self.comment_semantics(*comment).is_ordinary()
+                            && self.comment_roles(*comment).is_empty()
                             && !self.comment_is_jsdoc_binding(*comment)
                             && self.comment_directive(*comment).is_none()
                     }) && self

@@ -467,7 +467,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 !leading.is_empty()
                     && leading.iter().all(|&comment| {
                         comment.kind == CommentKind::Block
-                            && self.comment_semantics(comment).is_ordinary()
+                            && self.comment_roles(comment).is_empty()
                             && !self.comment_is_jsdoc_binding(comment)
                     })
                     && self

@@ -23,9 +23,7 @@ use crate::formatter::comments::{
     HeadGapPlacement, NodeHead, PreparedCommentAdjacency, PreparedHeadGap, PreparedHeadGaps,
 };
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
-use crate::formatter::suppression::{
-    ContentMode, DelimitedFollowing, SuppressionPosition, is_suppression_comment,
-};
+use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::formatter::types::generics::CallTypeArgumentLayout;
 use crate::{
     FormatError,
@@ -1222,7 +1220,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 continue;
             }
             for &comment in run {
-                if !is_suppression_comment(self.ast, comment) {
+                if !self.has_suppression_in(comment.span) {
                     continue;
                 }
                 let left = match position {
@@ -1293,11 +1291,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             if let Some(annotation) = annotation.filter(|_| self.has_suppression) {
                 let end = expression.span(self.ast).end;
-                let comments = self.ast.comments();
-                let first = comments.partition_point(|comment| comment.span.end <= end);
-                if comments
-                    .get(first)
-                    .is_some_and(|comment| comment.span.start < annotation.span(self.ast).start)
+                if !self
+                    .source_comments_overlapping(Span::new(end, annotation.span(self.ast).start))
+                    .is_empty()
                 {
                     return Ok(legacy_projection);
                 }
@@ -1451,7 +1447,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     packet.attachment = AssignmentPacketAttachment::Detached;
                 }
             }
-            if !self.comment_semantics(comment).is_ordinary() {
+            if !self.comment_roles(comment).is_empty() {
                 packet.attachment = AssignmentPacketAttachment::Protected;
             } else if (comment.kind == CommentKind::Line || alignable)
                 && packet.attachment == AssignmentPacketAttachment::Inline
@@ -1621,8 +1617,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let source_opening = content
                 .parentheses
                 .map(|removed| removed.source.outer.start);
-            let (previous, remaining) =
-                self.partition_source_comments(|comment| comment.span.start < left_end);
+            let (previous, remaining) = self.split_source_comments_by_start(left_end);
             let original_right_start = content.expression.span(self.ast).start;
             let (original_count, original_before_count) = if self.has_suppression {
                 let count =
@@ -1637,7 +1632,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let mut first_after_suppression = None;
             if self.has_suppression {
                 for (index, &comment) in remaining[..original_count].iter().enumerate() {
-                    if !is_suppression_comment(self.ast, comment) {
+                    if !self.has_suppression_in(comment.span) {
                         continue;
                     }
                     if index < original_before_count {
@@ -1700,7 +1695,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if self.has_suppression && first_after_suppression.is_none() && count > original_count {
                 first_after_suppression = comments[original_count..]
                     .iter()
-                    .position(|&comment| is_suppression_comment(self.ast, comment))
+                    .position(|&comment| self.has_suppression_in(comment.span))
                     .map(|index| original_count + index);
             }
             let after_mode = if first_after_suppression.is_some_and(|index| index < count) {
@@ -2364,11 +2359,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .in_range(span)
             .split_first()
             .is_some_and(|(&prefix, following)| {
-                self.comment_semantics(prefix).is_ordinary()
+                self.comment_roles(prefix).is_empty()
                     && (self.layout_position_starts_line(prefix.span.start)
                         || prefix.kind == CommentKind::Block
                             && following.first().is_some_and(|&annotation| {
-                                self.comment_semantics(annotation).type_cast
+                                self.comment_is_type_cast(annotation)
                                     && self.layout_position_starts_line(annotation.span.start)
                             })
                         || self
@@ -2717,11 +2712,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Keep the actual head's binding opaque before width-driven printing.
         // Unary may generate a source pair around these comments on the next pass.
         let span = operand.span(self.ast);
-        let comments = self.ast.comments();
-        let first = comments.partition_point(|comment| comment.span.start < start);
-        let comments = &comments[first..];
-        let count = comments.partition_point(|comment| comment.span.end <= span.start);
-        self.expression_head_binding(&comments[..count], operand)
+        let comments = self.source_comments_in_range(Span::new(start, span.start));
+        self.expression_head_binding(comments, operand)
             .allows_relocation(Some(span))
     }
 }

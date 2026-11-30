@@ -35,7 +35,6 @@ use super::source::{is_source_horizontal_whitespace, is_source_whitespace};
 use super::statements::IncomingStatement;
 use super::suppression::{
     ContentMode, DelimitedFollowing, DelimitedSourceGap, DelimitedSuppression, SuppressionPosition,
-    is_suppression_comment,
 };
 use super::types::generics::{TypeListKind, TypeListPrefix};
 use super::types::members::PreparedIndexSignature;
@@ -972,7 +971,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )
                 && comments.iter().all(|&comment| {
                     comment.kind == CommentKind::Block
-                        && self.comment_semantics(comment).is_ordinary()
+                        && self.comment_roles(comment).is_empty()
                         && !self.comment_is_jsdoc_binding(comment)
                 })
             {
@@ -2075,7 +2074,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // therefore do not share the forward EOL relation used by siblings.
             for (run, placement) in self.suppressed_comment_runs(tail, tail_end) {
                 for &comment in run {
-                    if !is_suppression_comment(ast, comment) {
+                    if !self.has_suppression_in(comment.span) {
                         continue;
                     }
                     let position = if matches!(placement, SuppressionPosition::OwnLine) {

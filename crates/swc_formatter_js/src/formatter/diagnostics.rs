@@ -3,7 +3,7 @@
 use swc_next_ecma_ast::{Comment, CommentKind, Span};
 
 use super::Formatter;
-use super::source::is_source_whitespace;
+use super::source::{is_directive_whitespace, is_source_whitespace};
 use crate::{FormatError, document::Writer};
 
 pub(super) struct DiagnosticLines {
@@ -315,10 +315,6 @@ pub(super) fn is_diagnostic_directive(source: &str, kind: CommentKind) -> bool {
     marker.starts_with("@ts-ignore") || marker.starts_with("@ts-expect-error")
 }
 
-fn is_directive_whitespace(character: char) -> bool {
-    character == '\u{feff}' || character.is_whitespace() && character != '\u{85}'
-}
-
 impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn diagnostic_external_opening_tokens(&self, opening: u32) -> Option<Span> {
         self.diagnostic_lines
@@ -375,7 +371,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && !self
                     .source_comments_in_range(leading)
                     .iter()
-                    .any(|&comment| self.comment_semantics(comment).suppression))
+                    .any(|&comment| self.has_suppression_in(comment.span)))
             .then_some(last.end)
         });
         TerminalCloseBoundary {

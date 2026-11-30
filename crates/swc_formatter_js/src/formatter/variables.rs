@@ -1,5 +1,6 @@
 //! Variable declarations and their real keyword, binding and initializer owners.
 
+use crate::formatter::comments::CommentRoles;
 use std::ops::ControlFlow;
 
 use swc_next_ecma_ast::{
@@ -144,10 +145,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .find_token(gap, comments, "using")
                 .ok_or_else(|| self.unsupported("await using keyword boundary", declaration))?;
             let binding = self.comment_run_binding(comments.iter().copied(), |comment| {
-                let semantics = self.comment_semantics(comment);
-                if semantics.diagnostic || semantics.file_directive {
+                let roles = self.comment_roles(comment);
+                if roles.intersects(CommentRoles::DIAGNOSTIC | CommentRoles::FILE_DIRECTIVE) {
                     CommentBinding::SourceBound
-                } else if semantics.suppression {
+                } else if roles.contains(CommentRoles::SUPPRESSION) {
                     CommentBinding::BoundTo(first.span(ast))
                 } else {
                     // Neither keyword trivia nor a binding head supplies a cast

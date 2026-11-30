@@ -1,5 +1,6 @@
 //! Source delimiter ownership and semantic boundaries.
 
+use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, Comment, CommentKind, Expr, ExprData, GetSpan, NodeId, NodeKindData,
     ParenthesizedExpression, Span, UnaryExpression,
@@ -11,7 +12,7 @@ use super::{
     Formatter, OperandIndent, ParenthesesOwner, SourceTailOwner, TailBoundary, TailOwner,
 };
 use crate::formatter::comments::{
-    ArrayCommentOwner, CommentBinding, CommentRunLayout, CommentSemantics, ExpressionTail, NodeHead,
+    ArrayCommentOwner, CommentBinding, CommentRunLayout, ExpressionTail, NodeHead,
 };
 use crate::formatter::diagnostics::{DiagnosticCoverage, FlatSeparator, LineConstraint};
 use crate::formatter::literals::StringContext;
@@ -892,8 +893,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let mut cast = None;
             let comments = self.ast.comments();
             let mut comment_start = 0;
-            let mut comment_end =
-                comments.partition_point(|comment| comment.span.end <= outer.start);
+            let mut comment_end = self.split_source_comments_by_end(outer.start).0.len();
             while let ExprData::ParenthesizedExpression(pair) = self.ast.expr_data(inner) {
                 if cast.is_none() && self.has_type_casts {
                     let start = pair.span(self.ast).start;
@@ -939,9 +939,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn external_expression_opening_owner(&self, expression: Expr) -> Option<ExternalOpeningOwner> {
         let owner = self.source_expression_opening_owner(expression)?;
-        let comments = self.ast.comments();
-        let end = comments.partition_point(|comment| comment.span.end <= owner.source.outer.start);
-        self.external_opening_packet_isolated(owner.packet, &comments[..end])
+        let (before, _) = self.split_source_comments_by_end(owner.source.outer.start);
+        self.external_opening_packet_isolated(owner.packet, before)
             .then_some(owner)
     }
 
@@ -1025,9 +1024,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         boundary: SourceParentheses,
     ) -> Option<ExternalOpeningOwner> {
         let owner = self.prepare_external_opening_owner(boundary)?;
-        let comments = self.ast.comments();
-        let end = comments.partition_point(|comment| comment.span.end <= boundary.outer.start);
-        self.external_opening_packet_isolated(owner.packet, &comments[..end])
+        let (before, _) = self.split_source_comments_by_end(boundary.outer.start);
+        self.external_opening_packet_isolated(owner.packet, before)
             .then_some(owner)
     }
 
@@ -1068,16 +1066,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         // Cache immutable coverage geometry before a parent can claim its cursor.
         // The consuming head scope checks the packet's foreign adjacency.
-        let comments = self.ast.comments();
-        let end = comments.partition_point(|comment| comment.span.end <= boundary.outer.start);
-        let index = end.checked_sub(1)?;
-        let packet = comments[index];
-        let semantics = self.comment_semantics(packet);
-        if !semantics.diagnostic
-            || semantics.suppression
-            || semantics.type_cast
-            || semantics.optimizer
-            || semantics.file_directive
+        let (before, _) = self.split_source_comments_by_end(boundary.outer.start);
+        let packet = *before.last()?;
+        let roles = self.comment_roles(packet);
+        if roles != CommentRoles::DIAGNOSTIC
             || !self
                 .source(Span::new(packet.span.end, boundary.outer.start))
                 .chars()
@@ -1249,7 +1241,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if tail
             .iter()
-            .any(|&comment| self.comment_semantics(comment).optimizer)
+            .any(|&comment| self.comment_is_optimizer_annotation(comment))
             && self.verbatim_expression_is_parenthesized(self.expression_data(child), context)
         {
             // A replacement grammar pair would close before the annotation.
@@ -1435,11 +1427,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn numeric_cast_boundary(&self, start: u32) -> NumericCastBoundary<'ast> {
-        let comments = self.ast.comments();
-        let count = comments.partition_point(|comment| comment.span.end <= start);
+        let (before, _) = self.split_source_comments_by_end(start);
         NumericCastBoundary {
             start,
-            before: &comments[..count],
+            before,
             source: SourceCastState::Pending,
         }
     }
@@ -1661,15 +1652,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut needs_trivia_tail = false;
         let mut diagnostic_tail = false;
         let binding = self.comment_run_binding(comments.iter().copied(), |comment| {
-            let semantics = self.comment_semantics(comment);
-            if semantics.suppression || semantics.file_directive || semantics.type_cast {
+            let roles = self.comment_roles(comment);
+            if roles.intersects(
+                CommentRoles::SUPPRESSION | CommentRoles::FILE_DIRECTIVE | CommentRoles::TYPE_CAST,
+            ) {
                 return CommentBinding::SourceBound;
             }
-            if semantics.diagnostic && !statement_tail {
+            if roles.contains(CommentRoles::DIAGNOSTIC) && !statement_tail {
                 return CommentBinding::SourceBound;
             }
-            needs_trivia_tail |= semantics.optimizer || semantics.diagnostic;
-            diagnostic_tail |= semantics.diagnostic;
+            needs_trivia_tail |=
+                roles.intersects(CommentRoles::OPTIMIZER | CommentRoles::DIAGNOSTIC);
+            diagnostic_tail |= roles.contains(CommentRoles::DIAGNOSTIC);
             CommentBinding::Unbound
         });
         if !needs_trivia_tail || matches!(binding, CommentBinding::SourceBound) {
@@ -1700,7 +1694,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             if diagnostic_tail {
                 on_operand_line &= self.source_line_breaks(start, comment.span.start) == 0;
-                if !on_operand_line && self.comment_semantics(*comment).is_ordinary() {
+                if !on_operand_line && self.comment_roles(*comment).is_empty() {
                     // An own-line ordinary suffix needs this real carrier to
                     // remain attached to the preceding expression.
                     return CommentBinding::SourceBound;
@@ -1746,7 +1740,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let opening_trivia = |character| character == '(' || is_source_whitespace(character);
         let start = boundary.outer.start;
-        let (before, after) = self.partition_source_comments(|comment| comment.span.end <= start);
+        let (before, after) = self.split_source_comments_by_end(start);
         let mut next = start;
         let preceding_optimizer = before
             .iter()
@@ -1941,10 +1935,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !self.ast.source()[start as usize..].starts_with('(') || !self.has_jsdoc_enclosures() {
             return false;
         }
-        let comments = self.ast.comments();
-        let count = comments.partition_point(|comment| comment.span.end <= start);
+        let (before, _) = self.split_source_comments_by_end(start);
         let mut next_start = start;
-        for &comment in comments[..count].iter().rev() {
+        for &comment in before.iter().rev() {
             if !self
                 .source(Span::new(comment.span.end, next_start))
                 .chars()
@@ -2131,12 +2124,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !self.has_type_casts {
             return None;
         }
-        let comments = self.ast.comments();
-        if comments.is_empty() {
-            return None;
-        }
-        let count = comments.partition_point(|comment| comment.span.end <= start);
-        self.source_type_cast_before(start, &comments[..count])
+        let (before, _) = self.split_source_comments_by_end(start);
+        self.source_type_cast_before(start, before)
     }
 
     fn source_type_cast_before(&self, start: u32, comments: &[Comment]) -> Option<Comment> {
@@ -2210,25 +2199,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut cast_binding = None;
         let mut last_directive_end = None;
         let resolve = |comment| {
-            let semantics = self.comment_semantics(comment);
-            if semantics.suppression || semantics.file_directive {
+            let roles = self.comment_roles(comment);
+            if roles.intersects(CommentRoles::SUPPRESSION | CommentRoles::FILE_DIRECTIVE) {
                 return CommentBinding::SourceBound;
             }
-            if semantics.diagnostic {
+            if roles.contains(CommentRoles::DIAGNOSTIC) {
                 last_directive_end = Some(comment.span.end);
-                return if semantics.optimizer || semantics.type_cast {
+                return if roles.intersects(CommentRoles::TARGET_ANNOTATION) {
                     CommentBinding::SourceBound
                 } else {
                     function_binding(comment)
                 };
             }
-            let optimizer = if semantics.optimizer {
+            let optimizer = if roles.contains(CommentRoles::OPTIMIZER) {
                 *optimizer_binding
                     .get_or_insert_with(|| self.source_optimizer_binding(comments, boundary))
             } else {
                 CommentBinding::Unbound
             };
-            if !semantics.type_cast {
+            if !roles.contains(CommentRoles::TYPE_CAST) {
                 return optimizer.combine(function_binding(comment));
             }
             let binding = *cast_binding.get_or_insert_with(|| {
@@ -2357,7 +2346,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         })
                     };
                     if comments.head.iter().any(|comment| {
-                        outside_packet(comment) && !self.comment_semantics(*comment).is_ordinary()
+                        outside_packet(comment) && !self.comment_roles(*comment).is_empty()
                     }) || comments.tail.iter().any(outside_packet)
                         && !self
                             .source_parentheses_tail_binding(comments.tail, nested, None)
@@ -2581,8 +2570,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .iter()
             .chain(comments.tail)
             .all(|&comment| {
-                let semantics = self.comment_semantics(comment);
-                semantics.is_ordinary() || semantics.suppression
+                let roles = self.comment_roles(comment);
+                roles.is_empty() || roles.contains(CommentRoles::SUPPRESSION)
             })
             .then_some(child)
     }
@@ -3703,8 +3692,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && content.parentheses.is_none()
                 && self.expression_is_parenthesized(content.data, context)
                 && head.comments.iter().all(|&comment| {
-                    let semantics = self.comment_semantics(comment);
-                    !semantics.file_directive && !semantics.suppression
+                    let roles = self.comment_roles(comment);
+                    !roles.contains(CommentRoles::FILE_DIRECTIVE)
+                        && !roles.contains(CommentRoles::SUPPRESSION)
                 })
                 && let Some(first) = sequence.expressions(self.ast).first()
             {
@@ -4190,7 +4180,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if join_function_head {
                     join_function_head = !has_directive
                         && comment.kind == CommentKind::Block
-                        && self.comment_semantics(comment).is_ordinary()
+                        && self.comment_roles(comment).is_empty()
                         && !self.comment_is_jsdoc_binding(comment);
                 }
                 if has_directive && !join_function_head {
@@ -4649,16 +4639,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return None;
         }
-        let all_comments = self.ast.comments();
-        let count = all_comments.partition_point(|comment| comment.span.end <= outer.start);
-        let packet = *all_comments.get(count.checked_sub(1)?)?;
-        let semantics = self.comment_semantics(packet);
-        if !semantics.diagnostic
-            || semantics.suppression
-            || semantics.optimizer
-            || semantics.type_cast
-            || semantics.file_directive
-            || !self.external_opening_packet_isolated(packet, &all_comments[..count])
+        let (before, _) = self.split_source_comments_by_end(outer.start);
+        let packet = *before.last()?;
+        let roles = self.comment_roles(packet);
+        if roles != CommentRoles::DIAGNOSTIC
+            || !self.external_opening_packet_isolated(packet, before)
             || !self
                 .source(Span::new(packet.span.end, outer.start))
                 .chars()
@@ -5204,16 +5189,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && !self.diagnostic_range_is_sensitive(span)
             && source_leading.iter().all(|&comment| {
                 comment.kind == CommentKind::Block
-                    && matches!(
-                        self.comment_semantics(comment),
-                        CommentSemantics {
-                            suppression: false,
-                            diagnostic: false,
-                            file_directive: false,
-                            optimizer: true,
-                            type_cast: false,
-                        }
-                    )
+                    && self.comment_roles(comment) == CommentRoles::OPTIMIZER
             });
         // Coverage of the suffix belongs to the closing group. Give the
         // uncovered opening and the body their own fit decision.
@@ -5487,15 +5463,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let mut optimizer = false;
         for &comment in comments {
-            let semantics = self.comment_semantics(comment);
-            if semantics.type_cast
-                || semantics.suppression
-                || semantics.diagnostic
-                || semantics.file_directive
-            {
+            let roles = self.comment_roles(comment);
+            if !CommentRoles::OPTIMIZER.contains(roles) {
                 return binding;
             }
-            optimizer |= semantics.optimizer;
+            optimizer |= roles.contains(CommentRoles::OPTIMIZER);
         }
         if optimizer {
             self.optimizer_head_binding(boundary())
@@ -5904,7 +5876,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && head
                     .comments
                     .iter()
-                    .any(|&comment| self.comment_semantics(comment).diagnostic))
+                    .any(|&comment| self.comment_is_diagnostic_directive(comment)))
             .then_some(PreparedDiagnosticHeadFrame::BeforeGenerated {
                 prefix: &[],
                 packet: DiagnosticHeadLease::Claimed(head.comments),

@@ -1,5 +1,6 @@
 //! Heritage keywords and comma items share one prepared continuation owner.
 
+use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     Comment, CommentKind, Decorator, Expr, ExprData, GetSpan, Span, TsTypeParameterInstantiation,
 };
@@ -278,10 +279,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         suppression: CommentBinding,
     ) -> CommentBinding {
         let binding = self.comment_run_binding(comments.iter().copied(), |comment| {
-            let semantics = self.comment_semantics(comment);
-            if semantics.is_ordinary() {
+            let roles = self.comment_roles(comment);
+            if roles.is_empty() {
                 CommentBinding::Unbound
-            } else if semantics.suppression {
+            } else if roles.contains(CommentRoles::SUPPRESSION) {
                 match suppression {
                     CommentBinding::Unbound => CommentBinding::SourceBound,
                     binding => binding,

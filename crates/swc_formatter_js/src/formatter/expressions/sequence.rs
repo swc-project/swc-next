@@ -1,5 +1,6 @@
 //! Typed comma-expression traversal and borrowed separator boundaries.
 
+use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     Argument, Comment, CommentKind, Expr, ExprData, GetSpan, SequenceExpression, Span,
 };
@@ -167,7 +168,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .comments
             .in_range(head)
             .iter()
-            .any(|&comment| self.comment_semantics(comment).type_cast)
+            .any(|&comment| self.comment_is_type_cast(comment))
             && self.source_cast_head(content.expression).is_none())
         .then_some(removed.source)
     }
@@ -717,16 +718,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut optimizer = false;
         let mut ignored = false;
         for &comment in packet {
-            let semantics = self.comment_semantics(comment);
+            let roles = self.comment_roles(comment);
             if comment.kind != CommentKind::Block
-                || semantics.diagnostic
-                || semantics.file_directive
-                || semantics.type_cast
+                || roles.intersects(
+                    CommentRoles::DIAGNOSTIC
+                        | CommentRoles::FILE_DIRECTIVE
+                        | CommentRoles::TYPE_CAST,
+                )
             {
                 return None;
             }
-            optimizer |= semantics.optimizer;
-            ignored |= semantics.suppression;
+            optimizer |= roles.contains(CommentRoles::OPTIMIZER);
+            ignored |= roles.contains(CommentRoles::SUPPRESSION);
         }
         let binding = match (optimizer, ignored) {
             (true, false)

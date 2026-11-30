@@ -558,7 +558,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .filter(|_| {
                 leading
                     .iter()
-                    .all(|&comment| self.comment_semantics(comment).is_ordinary())
+                    .all(|&comment| self.comment_roles(comment).is_empty())
             });
         let own_line_block_head = matches!(block_head, Some(ArrowBlockHead::OwnLine { .. }));
         let (leading, body_leading) = if let PreparedArrowBody::FunctionBody(function_body) = body
@@ -799,7 +799,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // interior source rows and the arrow pair's final gap keep their owners.
         let joined_blocks = joined
             && leading.iter().all(|&comment| {
-                comment.kind == CommentKind::Block && self.comment_semantics(comment).is_ordinary()
+                comment.kind == CommentKind::Block && self.comment_roles(comment).is_empty()
             });
         let prefix_len = if joined_blocks {
             let mut envelope = *expression;
@@ -1201,7 +1201,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && comments.iter().all(|&comment| {
                 comment.kind == CommentKind::Block
                     && !self.layout_position_starts_line(comment.span.start)
-                    && self.comment_semantics(comment).is_ordinary()
+                    && self.comment_roles(comment).is_empty()
             });
         ArrowLinkTail {
             span,

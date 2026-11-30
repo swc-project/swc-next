@@ -1635,18 +1635,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             });
             if source_opening {
                 let outer_start = right.span(self.ast).start;
-                let comments = self.ast.comments();
-                if comments.is_empty() {
+                if self.ast.comments().is_empty() {
                     outer_start
                 } else {
                     let head_end = self.binary_head_start(right, content)?;
-                    let first =
-                        comments.partition_point(|comment| comment.span.start < outer_start);
-                    let head = &comments[first..];
-                    if head
-                        .first()
-                        .is_some_and(|comment| comment.span.end <= head_end)
-                    {
+                    if self.source_has_comment_in_range(Span::new(outer_start, head_end)) {
                         head_end
                     } else {
                         outer_start

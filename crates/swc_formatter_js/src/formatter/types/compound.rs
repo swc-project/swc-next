@@ -1,5 +1,6 @@
 //! Source-ordered type members carry a prepared operator gap and actual ignore owner.
 
+use crate::formatter::comments::CommentRoles;
 use swc_next_ecma_ast::{
     Ast, Comment, CommentKind, GetSpan, Span, SubRange, TsLiteralData, TsType, TsTypeData,
     TsTypeNameData,
@@ -1471,9 +1472,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     ));
                 };
                 let resolve_head_binding = |comment| {
-                    let semantics = self.comment_semantics(comment);
+                    let roles = self.comment_roles(comment);
                     // Optimizer and cast annotations have no expression target in a type head.
-                    if semantics.diagnostic || semantics.file_directive {
+                    if roles.intersects(CommentRoles::DIAGNOSTIC | CommentRoles::FILE_DIRECTIVE) {
                         CommentBinding::SourceBound
                     } else {
                         CommentBinding::Unbound

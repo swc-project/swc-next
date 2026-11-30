@@ -2,11 +2,11 @@
 
 use std::num::NonZeroU32;
 
-use swc_next_ecma_ast::{Comment, Span};
+use swc_next_ecma_ast::{Comment, CommentKind, Span};
 
 use super::Formatter;
 use super::diagnostics::LineConstraint;
-use super::suppression::{CommentDirective, LintLineDirective, classify_lint_comment};
+use super::source::{is_directive_whitespace, is_source_whitespace};
 
 const LINE_TERMINATORS: [char; 4] = ['\n', '\r', '\u{2028}', '\u{2029}'];
 
@@ -119,6 +119,66 @@ fn push_covered_lines(
 }
 
 #[derive(Clone, Copy)]
+pub(super) enum LintLineDirective {
+    SameLine,
+    NextLine,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum CommentDirective {
+    LintLine(LintLineDirective),
+    LintRange,
+    Coverage,
+}
+
+fn eslint_directive(marker: &str) -> Option<CommentDirective> {
+    let value = marker.strip_prefix("eslint-")?;
+    let (rest, directive) = if let Some(rest) = value.strip_prefix("disable") {
+        if let Some(rest) = rest.strip_prefix("-next-line") {
+            (
+                rest,
+                CommentDirective::LintLine(LintLineDirective::NextLine),
+            )
+        } else if let Some(rest) = rest.strip_prefix("-line") {
+            (
+                rest,
+                CommentDirective::LintLine(LintLineDirective::SameLine),
+            )
+        } else {
+            (rest, CommentDirective::LintRange)
+        }
+    } else {
+        (value.strip_prefix("enable")?, CommentDirective::LintRange)
+    };
+    rest.chars()
+        .next()
+        .is_none_or(is_source_whitespace)
+        .then_some(directive)
+}
+
+fn is_coverage_directive(value: &str) -> bool {
+    let (prefix, supports_next) = match value.as_bytes() {
+        [b' ', b'c', ..] => (" c8 ignore ", true),
+        [b' ', b'v', ..] => (" v8 ignore ", true),
+        // The coverage consumer's range pattern `[c|v]8` also accepts `|8`.
+        [b' ', b'|', ..] => (" |8 ignore ", false),
+        [b' ', b'n', ..] => {
+            return value.strip_prefix(" node:coverage ").is_some_and(|mode| {
+                mode.starts_with("ignore next")
+                    || mode.starts_with("disable")
+                    || mode.starts_with("enable")
+            });
+        }
+        _ => return false,
+    };
+    value.strip_prefix(prefix).is_some_and(|mode| {
+        supports_next && mode.starts_with("next")
+            || mode.starts_with("start")
+            || mode.starts_with("stop")
+    })
+}
+
+#[derive(Clone, Copy)]
 struct DirectiveMarker {
     span: Span,
     kind: CommentDirective,
@@ -156,16 +216,28 @@ pub(super) struct LintCommentMarkers {
 
 impl LintCommentMarkers {
     pub(super) fn record(&mut self, comment: Comment, value: &str) {
-        let (suppression, directive) = classify_lint_comment(value, comment.kind);
-        if suppression {
-            self.suppression_markers.push(comment.span);
-        }
-        if let Some(kind) = directive {
-            self.directives.push(DirectiveMarker {
-                span: comment.span,
-                kind,
-            });
-        }
+        let kind = if comment.kind == CommentKind::Block && is_coverage_directive(value) {
+            CommentDirective::Coverage
+        } else {
+            let marker = value.trim_start_matches(is_source_whitespace);
+            match marker.as_bytes().first() {
+                Some(b'p') => {
+                    if value.trim_matches(is_directive_whitespace) == "prettier-ignore" {
+                        self.suppression_markers.push(comment.span);
+                    }
+                    return;
+                }
+                Some(b'e') => match eslint_directive(marker) {
+                    Some(directive) => directive,
+                    None => return,
+                },
+                _ => return,
+            }
+        };
+        self.directives.push(DirectiveMarker {
+            span: comment.span,
+            kind,
+        });
     }
 }
 
@@ -364,33 +436,28 @@ impl LintLineCoverage {
 }
 
 impl Formatter<'_, '_> {
-    fn source_directive_lines(&self) -> &LintLineCoverage {
-        &self.lint_lines
-    }
-
     pub(super) fn lint_line_intersects(&self, span: Span) -> bool {
-        self.source_directive_lines().intersects(span)
+        self.lint_lines.intersects(span)
     }
 
     pub(super) fn has_lint_line_directives(&self) -> bool {
-        self.source_directive_lines().effective.is_some()
+        self.lint_lines.effective.is_some()
     }
 
     pub(super) fn comment_directive(&self, comment: Comment) -> Option<CommentDirective> {
-        self.source_directive_lines()
-            .comment_directive(comment.span)
+        self.lint_lines.comment_directive(comment.span)
     }
 
     pub(super) fn has_comment_directive_in(&self, span: Span) -> bool {
-        self.source_directive_lines().has_comment_directive_in(span)
+        self.lint_lines.has_comment_directive_in(span)
     }
 
     pub(super) fn has_line_directive_in(&self, span: Span) -> bool {
-        self.has_lint_line_directives() && self.source_directive_lines().has_line_directive_in(span)
+        self.has_lint_line_directives() && self.lint_lines.has_line_directive_in(span)
     }
 
     pub(super) fn is_next_line_directive(&self, span: Span) -> bool {
-        let lines = self.source_directive_lines();
+        let lines = &self.lint_lines;
         lines
             .effective
             .as_ref()
@@ -399,12 +466,12 @@ impl Formatter<'_, '_> {
     }
 
     pub(super) fn lint_line_at(&self, offset: u32) -> Option<Span> {
-        self.source_directive_lines().line_at(offset)
+        self.lint_lines.line_at(offset)
     }
 
     /// A child on a covered line owns the trailing same-line marker inside it.
     pub(super) fn trailing_lint_line_start(&self, child: Span) -> Option<u32> {
-        let line = self.source_directive_lines().covered_line_at(child.start)?;
+        let line = self.lint_lines.covered_line_at(child.start)?;
         let marker = line.marker?;
         (!line.from_next_line && child.start <= marker.start && marker.end <= child.end)
             .then_some(line.span.start)
@@ -413,7 +480,7 @@ impl Formatter<'_, '_> {
     /// Include the following token's start when resolving physical line ownership.
     #[inline]
     pub(super) fn lint_gap_is_covered(&self, start: u32, end: u32) -> bool {
-        let lines = self.source_directive_lines();
+        let lines = &self.lint_lines;
         start <= end
             && lines
                 .lines
@@ -432,7 +499,7 @@ impl Formatter<'_, '_> {
     /// A directive targeting the header keyword owns that header's physical line.
     #[inline]
     pub(super) fn lint_header_line_end(&self, keyword_end: u32) -> Option<NonZeroU32> {
-        let lines = self.source_directive_lines();
+        let lines = &self.lint_lines;
         if lines
             .effective
             .as_ref()
@@ -454,7 +521,7 @@ impl Formatter<'_, '_> {
         body_start: u32,
     ) -> Option<NonZeroU32> {
         let line = self
-            .source_directive_lines()
+            .lint_lines
             .covered_line_at(keyword_end.checked_sub(1)?)?;
         if line.from_next_line {
             return NonZeroU32::new(line.span.end);
@@ -475,7 +542,7 @@ impl Formatter<'_, '_> {
     /// The marker between a method key and its opening parenthesis belongs to
     /// the parameter list when the list starts on its target line.
     pub(super) fn parameter_prefix_owns_opening(&self, gap: Span) -> bool {
-        self.source_directive_lines()
+        self.lint_lines
             .covered_line_at(gap.end)
             .and_then(|line| line.marker.filter(|_| line.from_next_line))
             .is_some_and(|marker| gap.start <= marker.start && marker.end <= gap.end)
@@ -484,7 +551,7 @@ impl Formatter<'_, '_> {
     /// A list owns its markers and can also start on the explicit target of a
     /// next-line directive. A later suffix outside the list belongs to its parent.
     pub(super) fn lint_list_owns_line(&self, span: Span) -> bool {
-        let lines = self.source_directive_lines();
+        let lines = &self.lint_lines;
         lines
             .effective
             .as_ref()
@@ -492,7 +559,7 @@ impl Formatter<'_, '_> {
     }
 
     pub(super) fn runtime_list_lint(&self, list: Span, content: Span) -> RuntimeListLint {
-        let lines = self.source_directive_lines();
+        let lines = &self.lint_lines;
         let Some(directives) = &lines.effective else {
             return RuntimeListLint::default();
         };
@@ -537,11 +604,9 @@ impl Formatter<'_, '_> {
         if start == 0 || start > first || !self.lint_line_intersects(Span::new(start - 1, start)) {
             return None;
         }
-        let comments = self.ast.comments();
-        let index = comments.partition_point(|comment| comment.span.start < start);
-        let next = comments
-            .get(index)
-            .filter(|comment| comment.span.end <= first)
+        let next = self
+            .source_comments_in_range(Span::new(start, first))
+            .first()
             .map_or(first, |comment| comment.span.start);
         Some(self.source_line_constraint(start, next))
     }
@@ -555,7 +620,7 @@ impl Formatter<'_, '_> {
         enclosing_header: Option<Span>,
         adjacent_item: impl FnOnce() -> Option<Span>,
     ) -> bool {
-        let Some(line) = self.source_directive_lines().covered_line_at(brace) else {
+        let Some(line) = self.lint_lines.covered_line_at(brace) else {
             return false;
         };
         let Some(marker) = line.marker else {
@@ -601,9 +666,7 @@ impl Formatter<'_, '_> {
         list: Span,
         owner: impl FnOnce() -> Option<Span>,
     ) -> Option<Span> {
-        let line = self
-            .source_directive_lines()
-            .covered_line_at(list.end.checked_sub(1)?)?;
+        let line = self.lint_lines.covered_line_at(list.end.checked_sub(1)?)?;
         let marker = line.marker.filter(|_| line.from_next_line)?;
         let owner = owner()?;
         (owner.start <= marker.start && marker.end <= owner.end && line.span.start < owner.end)
@@ -621,7 +684,7 @@ impl Formatter<'_, '_> {
     }
 
     pub(super) fn has_suppression_in(&self, span: Span) -> bool {
-        self.has_suppression && self.source_directive_lines().has_suppression(span)
+        self.has_suppression && self.lint_lines.has_suppression(span)
     }
 }
 

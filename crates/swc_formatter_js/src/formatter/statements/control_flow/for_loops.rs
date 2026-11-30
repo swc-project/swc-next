@@ -771,8 +771,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 continue;
             };
             gap.source |= run.iter().any(|comment| {
-                comment.span.end <= span.end
-                    && crate::formatter::suppression::is_suppression_comment(self.ast, *comment)
+                comment.span.end <= span.end && self.has_suppression_in(comment.span)
             });
             let preceding = match relation {
                 HeaderRelation::First | HeaderRelation::Empty => false,

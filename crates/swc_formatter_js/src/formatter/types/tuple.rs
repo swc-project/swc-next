@@ -324,7 +324,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Option<TupleCheckOpening> {
         if let Some(&comment) = self.source_comments_in_range(before).last() {
             // A leading packet owns its own final gap to the check.
-            return (self.comment_semantics(comment).is_ordinary()
+            return (self.comment_roles(comment).is_empty()
                 && matches!(
                     self.comment_gap_after_constraint(comment, before.end),
                     LineConstraint::NewLine(_)
