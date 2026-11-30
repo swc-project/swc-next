@@ -29,7 +29,7 @@ pub(super) fn generate_host_bindings(name: &str, bytes: Vec<u8>) -> Result<(Vec<
         .generate_output()
         .context("failed to generate Wasm host bindings")?;
     ensure!(
-        generated.snippets().is_empty()
+        generated.snippets().values().all(Vec::is_empty)
             && generated.local_modules().is_empty()
             && generated.npm_dependencies().is_empty(),
         "Wasm host bindings must be self-contained"
