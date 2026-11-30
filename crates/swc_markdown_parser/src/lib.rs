@@ -696,6 +696,38 @@ mod tests {
 
     #[test]
     fn references() {
+        fn emphasis(source: &str) -> &str {
+            let doc = parse(source);
+            assert!(
+                !doc.syntax()
+                    .descendants()
+                    .any(|node| matches!(node.kind, SyntaxKind::Link { .. }))
+            );
+            let node = paragraph(&doc, &doc.blocks[0])
+                .iter()
+                .find(|node| matches!(node.kind, InlineKind::Emphasis(_) | InlineKind::Strong(_)))
+                .unwrap();
+            node.span.text(source)
+        }
+
+        assert_eq!(emphasis("*x [a *b] c*"), "*b] c*");
+
+        assert_eq!(emphasis("![a **b][] c**"), "**b][] c**");
+
+        assert_eq!(emphasis("[a _b][ref] c_"), "_b][ref] c_");
+
+        let doc = parse("[a *b] c **d**");
+        assert!(matches!(
+            paragraph(&doc, &doc.blocks[0])[0].kind,
+            InlineKind::Link(_)
+        ));
+
+        let doc = parse("[a *b] c*\n\n[a *b]: /u");
+        assert!(matches!(
+            paragraph(&doc, &doc.blocks[0])[0].kind,
+            InlineKind::Link(_)
+        ));
+
         let doc = parse(
             "[A b]: <somewhere> 'title'\n[a B]: other\n\n[hello][a b] and ![](link) and [missing]",
         );
