@@ -267,14 +267,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let trailing = current.trailing;
                     let following = pending.is_some();
                     let gap = self.prepare_case_gap(trailing, following);
-                    let adjacency = if current.mode == ContentMode::Verbatim
-                        || coverage.intersects(current.node.span(ast))
-                    {
-                        self.format_verbatim(current.node.span(ast), writer)?;
-                        PreparedCommentAdjacency::default()
-                    } else {
-                        self.format_case(current, &gap, writer)?
-                    };
+                    let clause = current.node.span(ast);
+                    let head = Span::new(clause.start, current.colon + 1);
+                    // A covered case label can carry a directive into its body.
+                    // Coverage inside a consequent belongs to that statement.
+                    let adjacency =
+                        if current.mode == ContentMode::Verbatim || coverage.intersects(head) {
+                            self.format_verbatim(clause, writer)?;
+                            PreparedCommentAdjacency::default()
+                        } else {
+                            self.format_case(current, &gap, writer)?
+                        };
                     if coverage.intersects(trailing.span) {
                         self.format_remaining_verbatim(trailing.span, writer)?;
                     } else {

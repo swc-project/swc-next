@@ -1,0 +1,89 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function render(kind) {
+switch (kind) {
+  case "a": {
+    const   x = compute( a,  1 );
+    if (x) {
+      /* c8 ignore next */
+      throw   new Error( "bad" );
+    }
+    return x;
+  }
+}
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24}
+---------- Output ----------
+function render(kind) {
+  switch (kind) {
+    case "a": {
+      const x = compute(
+        a,
+        1,
+      );
+      if (x) {
+        /* c8 ignore next */
+        throw new Error(
+          "bad",
+        );
+      }
+      return x;
+    }
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+function render(kind) {
+  switch (kind) {
+    case "a": {
+      const x = compute(
+        a,
+        1,
+      )
+      if (x) {
+        /* c8 ignore next */
+        throw new Error(
+          "bad",
+        )
+      }
+      return x
+    }
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+function render(kind) {
+  switch (kind) {
+    case "a": {
+      const x = compute(a, 1);
+      if (x) {
+        /* c8 ignore next */
+        throw new Error("bad");
+      }
+      return x;
+    }
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+function render(kind) {
+  switch (kind) {
+    case "a": {
+      const x = compute(a, 1)
+      if (x) {
+        /* c8 ignore next */
+        throw new Error("bad")
+      }
+      return x
+    }
+  }
+}
