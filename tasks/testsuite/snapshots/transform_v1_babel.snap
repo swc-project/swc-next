@@ -1,6 +1,6 @@
 transform_v1 * babel
 ========================
-Positive Passed: 606/4392 (13.80%)
+Positive Passed: 603/4392 (13.73%)
 Negative Passed: 0/0 (0.00%)
 Panicked: 0/4392 (0.00%)
 Skipped: 3664/4392 (83.42%)
@@ -25,6 +25,7 @@ Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/pa
 Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/parentheses/yield-expression/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/regression/15161/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/types/LogicalExpression/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/typescript/class-modifiers-methods-async/input.js - transform: Duplicate or incompatible class member modifier at 74..79
 Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/typescript/export-nested-same-name/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/typescript/instantiation-expression-callee-tag-parentheses/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/typescript/instantiation-expression-new-callee-minified/input.js - transformed output differs from expected output
@@ -63,6 +64,8 @@ Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-react-jsx
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-react-jsx/test/fixtures/regression/pragma-frag-set-default-classic-runtime/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-react-jsx/test/fixtures/runtime/defaults-to-automatic/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-react-jsx/test/fixtures/runtime/runtime-automatic/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/class/accessor-allowDeclareFields-false/input.ts - transform: Duplicate or incompatible class member modifier at 355..363
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/class/accessor-allowDeclareFields-true/input.ts - transform: Duplicate or incompatible class member modifier at 355..363
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/class/parameter-properties-late-super/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/class/parameter-properties-with-super/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/class/parameter-properties/input.ts - transformed output differs from expected output

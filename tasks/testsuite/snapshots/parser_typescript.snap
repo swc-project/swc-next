@@ -1,7 +1,7 @@
 parser * typescript
 ========================
 Positive Passed: 13948/14062 (99.19%)
-Negative Passed: 1742/3268 (53.30%)
+Negative Passed: 1755/3268 (53.70%)
 Panicked: 0/17330 (0.00%)
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/ClassDeclaration10.ts - ClassDeclaration10.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/ClassDeclaration11.ts - ClassDeclaration11.ts: expected a parse or early error, but pipeline succeeded
@@ -545,7 +545,6 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/moduleResolutionWi
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/moduleVariableArrayIndexer.ts - moduleVariableArrayIndexer.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/moduleVisibilityTest2.ts - moduleVisibilityTest2.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/multiLinePropertyAccessAndArrowFunctionIndent1.ts - multiLinePropertyAccessAndArrowFunctionIndent1.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/multipleClassPropertyModifiers.ts - multipleClassPropertyModifiers.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/multipleExportAssignments.ts - multipleExportAssignments.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/multipleExportAssignmentsInAmbientDeclaration.ts - multipleExportAssignmentsInAmbientDeclaration.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/multipleModuleExportsAssignments.ts - x.js: expected a parse or early error, but pipeline succeeded
@@ -673,7 +672,6 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/spyComparisonCheck
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/staticAnonymousTypeNotReferencingTypeParameter.ts - staticAnonymousTypeNotReferencingTypeParameter.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/staticInstanceResolution4.ts - staticInstanceResolution4.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/staticMemberExportAccess.ts - staticMemberExportAccess.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/staticMustPrecedePublic.ts - staticMustPrecedePublic.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/staticPropSuper.ts - staticPropSuper.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/staticVisibility.ts - staticVisibility.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/statics.ts - statics.ts: expected a parse or early error, but pipeline succeeded
@@ -758,9 +756,7 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/async/es6/await
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/async/es6/await_unaryExpression_es6_2.ts - await_unaryExpression_es6_2.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/async/es6/functionDeclarations/asyncFunctionDeclaration3_es6.ts - asyncFunctionDeclaration3_es6.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/classes/classDeclarations/classAbstractKeyword/classAbstractInstantiations2.ts - classAbstractInstantiations2.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/classes/classDeclarations/classAbstractKeyword/classAbstractMixedWithModifiers.ts - classAbstractMixedWithModifiers.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/classes/classDeclarations/classAbstractKeyword/classAbstractOverloads.ts - classAbstractOverloads.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/classes/classDeclarations/classAbstractKeyword/classAbstractProperties.ts - classAbstractProperties.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/classes/classDeclarations/classAbstractKeyword/classAbstractUsingAbstractMethods2.ts - classAbstractUsingAbstractMethods2.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/classes/classDeclarations/classWithPredefinedTypesAsNames.ts - classWithPredefinedTypesAsNames.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/classes/classDeclarations/declaredClassMergedwithSelf.ts - file2.ts: expected a parse or early error, but pipeline succeeded
@@ -800,7 +796,6 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/classes/members
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/classes/members/privateNames/privateNameNestedClassFieldShadowing.ts - privateNameNestedClassFieldShadowing.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/classes/members/privateNames/privateNameNestedClassMethodShadowing.ts - privateNameNestedClassMethodShadowing.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/classes/members/privateNames/privateNameStaticFieldAccess.ts - privateNameStaticFieldAccess.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/classes/members/privateNames/privateNameStaticMethodAsync.ts - privateNameStaticMethodAsync.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/classes/members/privateNames/privateNamesAndDecorators.ts - privateNamesAndDecorators.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/classes/members/privateNames/privateNamesAndStaticFields.ts - privateNamesAndStaticFields.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/classes/members/privateNames/privateNamesConstructorChain-1.ts - privateNamesConstructorChain-1.ts: expected a parse or early error, but pipeline succeeded
@@ -1352,7 +1347,6 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/node/nodePackag
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/node/nodePackageSelfNameScoped.ts - index.cts: semantic: Cannot use import statement outside a module at 19..58
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/override/override11.ts - override11.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/override/overrideDynamicName1.ts - overrideDynamicName1.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/override/overrideKeywordOrder.ts - overrideKeywordOrder.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/override/overrideLateBindableIndexSignature1.ts - overrideLateBindableIndexSignature1.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript2018/asyncGenerators/parser.asyncGenerators.classMethods.es2018.ts - nestedFunctionExpressionNamedAwaitIsError.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript2018/asyncGenerators/parser.asyncGenerators.classMethods.es2018.ts - yieldAsTypeIsStrictError.ts: expected a parse or early error, but pipeline succeeded
@@ -1399,9 +1393,6 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascri
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/ConstructorDeclarations/parserConstructorDeclaration9.ts - parserConstructorDeclaration9.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/EnumDeclarations/parserEnumDeclaration2.ts - parserEnumDeclaration2.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/EnumDeclarations/parserEnumDeclaration3.d.ts - parserEnumDeclaration3.d.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/ErrorRecovery/AccessibilityAfterStatic/parserAccessibilityAfterStatic1.ts - parserAccessibilityAfterStatic1.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/ErrorRecovery/AccessibilityAfterStatic/parserAccessibilityAfterStatic10.ts - parserAccessibilityAfterStatic10.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/ErrorRecovery/AccessibilityAfterStatic/parserAccessibilityAfterStatic7.ts - parserAccessibilityAfterStatic7.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/ErrorRecovery/parserCommaInTypeMemberList2.ts - parserCommaInTypeMemberList2.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/ErrorRecovery/parserModifierOnStatementInBlock2.ts - parserModifierOnStatementInBlock2.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/ErrorRecovery/parserStatementIsNotAMemberVariableDeclaration1.ts - parserStatementIsNotAMemberVariableDeclaration1.ts: expected a parse or early error, but pipeline succeeded
@@ -1425,11 +1416,8 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascri
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/MemberAccessorDeclarations/parserMemberAccessorDeclaration17.ts - parserMemberAccessorDeclaration17.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/MemberAccessorDeclarations/parserMemberAccessorDeclaration2.ts - parserMemberAccessorDeclaration2.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/MemberAccessorDeclarations/parserMemberAccessorDeclaration3.ts - parserMemberAccessorDeclaration3.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/MemberAccessorDeclarations/parserMemberAccessorDeclaration9.ts - parserMemberAccessorDeclaration9.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/MemberFunctionDeclarations/parserMemberFunctionDeclaration3.ts - parserMemberFunctionDeclaration3.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/MemberFunctionDeclarations/parserMemberFunctionDeclaration5.ts - parserMemberFunctionDeclaration5.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/MemberFunctionDeclarations/parserMemberFunctionDeclarationAmbiguities1.ts - parserMemberFunctionDeclarationAmbiguities1.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/MemberVariableDeclarations/parserMemberVariableDeclaration3.ts - parserMemberVariableDeclaration3.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/ModuleDeclarations/parserModuleDeclaration1.d.ts - parserModuleDeclaration1.d.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/ModuleDeclarations/parserModuleDeclaration1.ts - parserModuleDeclaration1.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/ModuleDeclarations/parserModuleDeclaration10.ts - parserModuleDeclaration10.ts: expected a parse or early error, but pipeline succeeded
@@ -1444,7 +1432,6 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascri
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/ParameterLists/parserParameterList3.ts - parserParameterList3.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/ParameterLists/parserParameterList7.ts - parserParameterList7.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/ParameterLists/parserParameterList8.ts - parserParameterList8.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/Protected/Protected6.ts - Protected6.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/RegressionTests/parser509618.ts - parser509618.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/RegressionTests/parser553699.ts - parser553699.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/Statements/ReturnStatements/parserReturnStatement1.ts - parserReturnStatement1.ts: expected a parse or early error, but pipeline succeeded
