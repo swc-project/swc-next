@@ -252,6 +252,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 control_header: body.control_header,
             },
             body.mode,
+            &[],
             writer,
         )
     }

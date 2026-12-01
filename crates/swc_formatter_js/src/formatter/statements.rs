@@ -1048,27 +1048,34 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.finish_statement(expression.span(ast).end, None, punctuation, writer)?
                 }
                 StatementItem::Statement(statement) => {
-                    let case_block = if let StatementSequenceKind::Case { incoming, .. } = kind
-                        && first_statement
+                    let braced_body = if (!coverage.is_empty()
+                        || first_statement && matches!(kind, StatementSequenceKind::Case { .. }))
                         && mode == ContentMode::Formatted
                         && let StmtData::BlockStatement(block) = ast.stmt_data(statement)
                     {
-                        let incoming = match incoming {
-                            Some(CaseIncoming::Block {
-                                block: target,
-                                incoming,
-                            }) if target == block => Some(incoming),
-                            _ => None,
+                        let block_coverage = statement_coverage_in(coverage, block.span(ast));
+                        let (incoming, has_leading) = match kind {
+                            StatementSequenceKind::Case { incoming, .. } if first_statement => {
+                                let incoming = match incoming {
+                                    Some(CaseIncoming::Block {
+                                        block: target,
+                                        incoming,
+                                    }) if target == block => Some(incoming),
+                                    _ => None,
+                                };
+                                (incoming, !body_leading.comments().is_empty())
+                            }
+                            _ => (None, false),
                         };
-                        if incoming.is_some() || !body_leading.comments().is_empty() {
-                            Some((block, incoming))
+                        if incoming.is_some() || has_leading || !block_coverage.is_empty() {
+                            Some((block, incoming, has_leading, block_coverage))
                         } else {
                             None
                         }
                     } else {
                         None
                     };
-                    if let Some((block, incoming)) = case_block {
+                    if let Some((block, incoming, has_leading, coverage)) = braced_body {
                         self.format_node_head(head, expression_start, None, writer)?;
                         // The case has already claimed this packet; the actual
                         // braced body consumes it at its typed statement target.
@@ -1076,14 +1083,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             BodySource::Block {
                                 node: block,
                                 incoming,
-                                leading: std::mem::replace(
-                                    &mut body_leading,
-                                    StatementBodyLeading::empty(),
-                                ),
+                                leading: if has_leading {
+                                    std::mem::replace(
+                                        &mut body_leading,
+                                        StatementBodyLeading::empty(),
+                                    )
+                                } else {
+                                    StatementBodyLeading::empty()
+                                },
                                 empty: EmptyBlock::Expanded,
                                 control_header: None,
                             },
                             mode,
+                            coverage,
                             writer,
                         )?;
                         StatementBoundary::SourceEnd {
@@ -1272,28 +1284,42 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             self.format_comment_run(transferred, CommentRunLayout::Lines, writer)?;
         }
-        let dangling = self.comments.between(Span::new(
-            previous.map_or(span.start, StatementBoundary::end),
-            span.end,
-        ))?;
-        let dangling = self.comments.take(dangling.len());
+        let end = previous.map_or(span.start, StatementBoundary::end);
+        let dangling = self.comments.between(Span::new(end, span.end))?;
         if !transferred.is_empty() && !dangling.is_empty() {
             writer.hard_line();
         }
         if let Some(first) = dangling.first()
-            && let Some(boundary) = previous
+            && !coverage.is_empty()
+            && matches!(kind, StatementSequenceKind::Block { .. })
+            && !statement_coverage_in(coverage, Span::new(end, span.end + 1)).is_empty()
         {
-            if matches!(boundary, StatementBoundary::Hashbang { .. }) {
-                if self.next_line_is_empty(boundary.end(), first.span.start) {
-                    writer.hard_line();
-                }
-            } else if let Some(gap) = closing_gap.take() {
-                gap.write(writer, FlatSeparator::Empty, |_| {});
-            } else {
-                self.comment_gap(boundary.end(), first.span.start, writer);
+            // The closer only sees the gap after these comments. Keep the
+            // counted lines between the last statement and each comment here.
+            let mut start = previous.map_or(first.span.start, StatementBoundary::end);
+            for &comment in dangling {
+                self.format_covered_statement_gap(Span::new(start, comment.span.start), writer)?;
+                self.format_verbatim(comment.span, writer)?;
+                start = comment.span.end;
             }
+            closing_gap = None;
+        } else {
+            self.comments.take(dangling.len());
+            if let Some(first) = dangling.first()
+                && let Some(boundary) = previous
+            {
+                if matches!(boundary, StatementBoundary::Hashbang { .. }) {
+                    if self.next_line_is_empty(boundary.end(), first.span.start) {
+                        writer.hard_line();
+                    }
+                } else if let Some(gap) = closing_gap.take() {
+                    gap.write(writer, FlatSeparator::Empty, |_| {});
+                } else {
+                    self.comment_gap(boundary.end(), first.span.start, writer);
+                }
+            }
+            self.format_comment_run(dangling, layout, writer)?;
         }
-        self.format_comment_run(dangling, layout, writer)?;
         Ok(StatementSequence {
             has_content: !first_statement || !dangling.is_empty() || !transferred.is_empty(),
             closing_gap,
@@ -1302,10 +1328,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .or_else(|| transferred.last())
                 .copied()
                 .filter(|comment| comment.kind == CommentKind::Line),
-            end: dangling.last().map_or_else(
-                || previous.map_or(span.start, StatementBoundary::end),
-                |comment| comment.span.end,
-            ),
+            end: dangling.last().map_or(end, |comment| comment.span.end),
         })
     }
 
@@ -1581,6 +1604,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         gap: Span,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
+        if self.format_covered_statement_gap_prefix(gap, writer)? {
+            writer.hard_line();
+        }
+        Ok(())
+    }
+
+    fn covered_gap_before_last_line(&self, gap: Span) -> Option<Span> {
         if let Some((prefix, indent)) = self.source(gap).rsplit_once('\n')
             && indent
                 .chars()
@@ -1592,13 +1622,37 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .last()
                 .is_none_or(|comment| comment.span.end <= end)
             {
-                // Keep the counted lines and let the next statement use its own indent.
-                self.format_remaining_verbatim(Span::new(gap.start, end), writer)?;
-                writer.hard_line();
-                return Ok(());
+                return Some(Span::new(gap.start, end));
             }
         }
-        self.format_remaining_verbatim(gap, writer)
+        None
+    }
+
+    /// Keep counted lines while letting the next owner choose its indentation.
+    fn format_covered_statement_gap_prefix(
+        &mut self,
+        gap: Span,
+        writer: &mut Writer<'ast>,
+    ) -> Result<bool, FormatError> {
+        let prefix = self.covered_gap_before_last_line(gap);
+        let mut start = gap.start;
+        for &comment in self.source_comments_in_range(gap) {
+            if matches!(
+                self.comment_directive(comment),
+                Some(crate::formatter::suppression::CommentDirective::Coverage)
+            ) && let Some(previous) =
+                self.covered_gap_before_last_line(Span::new(start, comment.span.start))
+            {
+                self.format_remaining_verbatim(previous, writer)?;
+                writer.hard_line();
+                start = comment.span.start;
+            }
+        }
+        self.format_remaining_verbatim(
+            Span::new(start, prefix.map_or(gap.end, |span| span.end)),
+            writer,
+        )?;
+        Ok(prefix.is_some())
     }
 
     fn empty_statement_binding(&self, comments: &[Comment], span: Span) -> CommentBinding {
@@ -2143,6 +2197,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         control_header: layout.control_header,
                     },
                     mode,
+                    &[],
                     writer,
                 )?;
                 Ok(StatementBoundary::SourceEnd {
@@ -2377,6 +2432,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_braced_body(
             BodySource::Function(body, incoming, leading, layout),
             mode,
+            &[],
             writer,
         )
     }
@@ -2435,6 +2491,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 incoming,
             },
             ContentMode::Formatted,
+            &[],
             writer,
         )
     }
@@ -2443,6 +2500,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         source: BodySource<'ast>,
         mode: ContentMode,
+        coverage: &[Span],
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let ast = self.ast;
@@ -2543,16 +2601,43 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             let _scope = self.anonymous_recursion_scope()?;
             let sequence = writer.indent(|writer| {
-                opening.write(writer, FlatSeparator::Space, Writer::hard_line);
+                let source_opening = if coverage.is_empty() {
+                    None
+                } else {
+                    items.peek().copied().and_then(|first| {
+                        let start = self.sequence_statement_start(first);
+                        // Inserting a line between tokens sharing the opening line
+                        // can also change the counted range.
+                        (!statement_coverage_in(coverage, Span::new(content.start, start + 1))
+                            .is_empty())
+                        .then_some(Span::new(content.start, start))
+                    })
+                };
+                if let Some(gap) = source_opening {
+                    self.format_covered_statement_gap(gap, writer)?;
+                } else {
+                    opening.write(writer, FlatSeparator::Space, Writer::hard_line);
+                }
                 self.format_statement_sequence_with_lines(
                     items,
                     content,
                     kind,
                     has_lint_lines,
-                    &[],
+                    coverage,
                     writer,
                 )
             })?;
+            let closing_gap = Span::new(sequence.end, content.end);
+            // Removing lines before the closer can move a following statement
+            // into an active counted coverage range.
+            if !coverage.is_empty()
+                && !statement_coverage_in(coverage, Span::new(closing_gap.start, span.end))
+                    .is_empty()
+            {
+                self.format_covered_statement_gap(closing_gap, writer)?;
+                writer.text("}");
+                return Ok(());
+            }
             let closing = sequence.closing_gap.unwrap_or_else(|| {
                 let closing = self.line_constraint(sequence.end, content.end);
                 if closing == LineConstraint::Unconstrained && has_lint_lines {
@@ -2580,6 +2665,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mode: ContentMode,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.format_braced_body(BodySource::Module(body), mode, writer)
+        self.format_braced_body(BodySource::Module(body), mode, &[], writer)
     }
+}
+
+fn statement_coverage_in(ranges: &[Span], span: Span) -> &[Span] {
+    let start = ranges.partition_point(|line| line.end <= span.start);
+    let end = ranges.partition_point(|line| line.start < span.end);
+    &ranges[start..end]
 }

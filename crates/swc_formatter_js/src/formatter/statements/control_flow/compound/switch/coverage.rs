@@ -1,6 +1,7 @@
 //! Physical lines owned by coverage directives inside a switch.
 
 use super::Formatter;
+use crate::formatter::statements::statement_coverage_in;
 use crate::formatter::suppression::CommentDirective;
 use swc_next_ecma_ast::Span;
 
@@ -73,9 +74,7 @@ impl SwitchCoverage {
     }
 
     pub(super) fn ranges(&self, span: Span) -> &[Span] {
-        let start = self.lines.partition_point(|line| line.end <= span.start);
-        let end = self.lines.partition_point(|line| line.start < span.end);
-        &self.lines[start..end]
+        statement_coverage_in(&self.lines, span)
     }
 
     pub(super) fn retains_gap(&self, gap: Span) -> bool {
