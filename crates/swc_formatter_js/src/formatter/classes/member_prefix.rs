@@ -1,8 +1,9 @@
 //! Class modifiers belong to the member, before its real key and function.
 
 use swc_next_ecma_ast::{
-    Accessibility, Ast, Comment, CommentKind, GetSpan, MethodDefinition, MethodDefinitionKind,
-    PropertyDefinition, PropertyKey, PropertyKeyData, Span, TsMethodDefinition,
+    Accessibility, Ast, ClassElementData, Comment, CommentKind, GetSpan, MethodDefinition,
+    MethodDefinitionKind, PropertyDefinition, PropertyKey, PropertyKeyData, Span,
+    TsMethodDefinition,
 };
 
 use crate::formatter::comments::CommentRunLayout;
@@ -38,6 +39,15 @@ pub(in crate::formatter) enum ClassMemberPrefixOwner {
 }
 
 impl ClassMemberPrefixOwner {
+    pub(super) fn from_element(member: ClassElementData) -> Option<Self> {
+        match member {
+            ClassElementData::MethodDefinition(node) => Some(Self::Method(node)),
+            ClassElementData::TsMethodDefinition(node) => Some(Self::Bodyless(node)),
+            ClassElementData::PropertyDefinition(node) => Some(Self::Field(node)),
+            ClassElementData::StaticBlock(_) | ClassElementData::TsIndexSignature(_) => None,
+        }
+    }
+
     pub(in crate::formatter) fn key_context(self, ast: &Ast<'_>) -> PropertyKeyContext {
         let (kind, optional, generator, generics) = match self {
             Self::Field(_) => return PropertyKeyContext::ClassField,
@@ -180,19 +190,21 @@ impl ClassMemberPrefix {
 }
 
 impl ClassMemberPrefixOwner {
-    pub(in crate::formatter) fn plain_key_start(self, ast: &Ast<'_>) -> Option<u32> {
-        let (keyword, generator, computed) = self.prefix_tokens(ast);
+    pub(super) fn plain_key_start(self, ast: &Ast<'_>) -> Option<u32> {
+        let (key, computed) = self.property_key(ast);
+        let (keyword, generator) = self.prefix_tokens(ast);
         (self.modifiers(ast) == 0 && keyword.is_none() && !generator && !computed)
-            .then(|| self.key(ast).span(ast).start)
+            .then(|| key.span(ast).start)
     }
 
-    fn key(self, ast: &Ast<'_>) -> PropertyKey {
+    pub(super) fn property_key(self, ast: &Ast<'_>) -> (PropertyKey, bool) {
         match self {
-            Self::Field(node) => node.key(ast),
-            Self::Method(node) => node.key(ast),
-            Self::Bodyless(node) => node.key(ast),
+            Self::Field(node) => (node.key(ast), node.computed(ast)),
+            Self::Method(node) => (node.key(ast), node.computed(ast)),
+            Self::Bodyless(node) => (node.key(ast), node.computed(ast)),
         }
     }
+
     fn modifiers(self, ast: &Ast<'_>) -> u8 {
         let (accessibility, is_static, declare, is_abstract, is_override, readonly) = match self {
             Self::Field(node) => (
@@ -233,22 +245,15 @@ impl ClassMemberPrefixOwner {
             | if is_override { OVERRIDE } else { 0 }
             | if readonly { READONLY } else { 0 }
     }
-    fn prefix_tokens(self, ast: &Ast<'_>) -> (Option<&'static str>, bool, bool) {
-        let (kind, is_async, generator, computed) = match self {
-            Self::Field(node) => {
-                return (
-                    node.accessor(ast).then_some("accessor"),
-                    false,
-                    node.computed(ast),
-                );
-            }
+    fn prefix_tokens(self, ast: &Ast<'_>) -> (Option<&'static str>, bool) {
+        let (kind, is_async, generator) = match self {
+            Self::Field(node) => return (node.accessor(ast).then_some("accessor"), false),
             Self::Method(node) => {
                 let function = node.value(ast);
                 (
                     node.kind(ast),
                     function.r#async(ast),
                     function.generator(ast),
-                    node.computed(ast),
                 )
             }
             Self::Bodyless(node) => {
@@ -257,7 +262,6 @@ impl ClassMemberPrefixOwner {
                     node.kind(ast),
                     function.r#async(ast),
                     function.generator(ast),
-                    node.computed(ast),
                 )
             }
         };
@@ -267,7 +271,7 @@ impl ClassMemberPrefixOwner {
             _ if is_async => Some("async"),
             _ => None,
         };
-        (keyword, generator, computed)
+        (keyword, generator)
     }
 }
 
@@ -284,10 +288,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(None);
         }
         let expected = owner.modifiers(ast);
-        let key = owner.key(ast);
+        let (key, computed) = owner.property_key(ast);
         let span = Span::new(core_start, key.span(ast).start);
         let comments = self.source_comments_in_range(span);
-        let (expected_keyword, generator, computed) = owner.prefix_tokens(ast);
+        let (expected_keyword, generator) = owner.prefix_tokens(ast);
         // A canonical AST prefix avoids locating its tokens individually.
         if comments.is_empty()
             && !self.diagnostic_range_is_sensitive(span)
