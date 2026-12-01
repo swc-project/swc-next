@@ -305,6 +305,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         separator
     }
 
+    fn protect_missing_comma_at(
+        &self,
+        policy: TrailingCommaPolicy,
+        source_gap: Option<Span>,
+        line_content: Span,
+    ) -> TrailingCommaPolicy {
+        if matches!(policy, TrailingCommaPolicy::IfBreak(_))
+            && let Some(gap) = source_gap
+            && line_content
+                .end
+                .checked_sub(1)
+                .and_then(|last| self.lint_line_at(last))
+                .is_some_and(|line| line.start <= line_content.start)
+            && self.find_source_token(gap, ",").is_none()
+        {
+            TrailingCommaPolicy::Forbidden
+        } else {
+            policy
+        }
+    }
+
     fn prepare_terminal_packet(
         &self,
         boundary: TerminalCloseBoundary,
@@ -427,6 +448,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let comments = self.comments.between(gap)?;
         let source_constrained = self.diagnostic_range_is_sensitive(span);
+        let optional_comma_gap = (!has_more
+            && matches!(trailing_comma, TrailingCommaPolicy::IfBreak(_))
+            && self.has_lint_line_directives())
+        .then_some(Span::new(item_span.end, gap.end));
+        // Only a whole covered item provides a stable diagnostic location.
+        // A multiline item can emit a closing token on a different line.
+        let item_line = Span::new(item_span.start, content_end);
         if comments.is_empty()
             && mode == ContentMode::Formatted
             && !source_constrained
@@ -441,6 +469,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ) => TrailingCommaPolicy::Forbidden,
                 _ => trailing_comma,
             };
+            let trailing_comma =
+                self.protect_missing_comma_at(trailing_comma, optional_comma_gap, item_line);
             let spacing = separator_spacing.for_attachment(true, || suppression.is_some());
             let separator = self.format_empty_delimited_separator(
                 has_more,
@@ -578,7 +608,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             TrailingCommaPolicy::Forbidden
         } else {
-            trailing_comma
+            // The diagnostic for a missing comma can point at the final item
+            // token even if a multiline block would put the comma elsewhere.
+            self.protect_missing_comma_at(trailing_comma, optional_comma_gap, item_line)
         };
         // Prepare the next owner's complete packet before either side claims it.
         // Its head is uncovered or retains independent post-comma coverage.
@@ -834,6 +866,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             (*blocks, &boundary[..0])
         } else {
             boundary.split_at(trailing_count)
+        };
+        // A queued line suffix is emitted after the comma. Only a trailing
+        // block can move the comma itself to another covered physical line.
+        let trailing_comma = if optional_comma_gap.is_some()
+            && matches!(trailing_comma, TrailingCommaPolicy::IfBreak(_))
+            && let Some(block) = trailing
+                .iter()
+                .rfind(|comment| comment.kind == CommentKind::Block)
+        {
+            let block_close = Span::new(block.span.end - 1, block.span.end);
+            self.protect_missing_comma_at(trailing_comma, optional_comma_gap, block_close)
+        } else {
+            trailing_comma
         };
         let trailing_end = trailing
             .last()
