@@ -1351,6 +1351,79 @@ fn fence_dispatch() {
 }
 
 #[test]
+fn front_matter_boundary() {
+    fn format_body(
+        source: &str,
+        parsing: ParseOptions,
+        layout: PrintOptions,
+        syntax: SyntaxOptions,
+    ) -> String {
+        let session = FormatSession::new(layout);
+        let document = parse_with_options(source, parsing);
+        let print = |document: &Document<'_>| {
+            ast_to_doc(document, session.context(), syntax)
+                .unwrap()
+                .print(layout)
+        };
+        let output = print(&document);
+        let reparsed = parse_with_options(&output, parsing);
+        let structure = |document: &Document<'_>| {
+            document
+                .blocks
+                .iter()
+                .filter(|block| !matches!(block.kind, BlockKind::Blank))
+                .map(|block| std::mem::discriminant(&block.kind))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(structure(&document), structure(&reparsed));
+        assert_eq!(print(&reparsed), output);
+        output
+    }
+
+    let markdown = ParseOptions::default();
+    let extended = ParseOptions {
+        dialect: Dialect::Extended,
+        ..markdown
+    };
+    let layout = PrintOptions::default();
+    let syntax = SyntaxOptions::default();
+
+    let source = "\n---yaml\n# Title\n\n---\n";
+    let output = format_body(source, markdown, layout, syntax);
+    assert!(output.starts_with("\n---yaml\n"));
+
+    let source = "---yaml\n# Title\n\n***\n";
+    let output = format_body(source, markdown, layout, syntax);
+    assert!(output.starts_with("\n---yaml\n"));
+
+    let source = "\n+++\n# Title\n+++\n";
+    let output = format_body(source, extended, layout, syntax);
+    assert!(output.starts_with("\n+++\n"));
+
+    let source = "\n---yaml\n---\n";
+    assert_eq!(format_body(source, markdown, layout, syntax), source);
+
+    let source = "---yaml\nkey: value\n---\n";
+    assert_eq!(format_body(source, markdown, layout, syntax), source);
+
+    let narrow = PrintOptions {
+        line_width: 8,
+        ..layout
+    };
+    let wrap = SyntaxOptions {
+        prose_wrap: ProseWrap::Always,
+        ..syntax
+    };
+    let source = "---yaml notes\n# Title\n\n---\n";
+    let output = format_body(source, markdown, narrow, wrap);
+    assert!(output.starts_with("\n---yaml\nnotes\n"));
+
+    let source = "\n--- notes\n# Title\n\n---\n";
+    let output = format_body(source, markdown, narrow, wrap);
+    assert!(output.starts_with("\\---\nnotes\n"));
+}
+
+#[test]
 fn front_matter_dispatch() {
     let session = FormatSession::default();
     let dispatcher = TestDispatcher {

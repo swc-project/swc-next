@@ -694,25 +694,24 @@ pub fn is_front_matter_closing_line(line: &str, opening: &str, explicit_language
     line == opening || opening == "---" && matches!(explicit_language, "" | "yaml") && line == "..."
 }
 
-fn frontmatter(source: &str, lines: &[SourceLine], dialect: Dialect) -> Option<(usize, BlockKind)> {
-    let s = lines[0].content.text(source);
-    let mark = if s.starts_with("---") {
-        "---"
-    } else if s.starts_with("+++") {
-        "+++"
-    } else {
+/// The delimiter and trimmed language tag on a potential front matter opening line.
+pub fn front_matter_opener(line: &str, dialect: Dialect) -> Option<(&str, &str)> {
+    let (delimiter, remainder) = line.split_at_checked(3)?;
+    if !matches!(delimiter, "---" | "+++") {
         return None;
+    }
+    let language = remainder.trim();
+    let valid = match dialect {
+        Dialect::Markdown => language
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
+        Dialect::Extended => remainder.trim_matches([' ', '\t']).is_empty(),
     };
-    let language = s[3..].trim();
-    if dialect == Dialect::Extended && !s[3..].trim_matches([' ', '\t']).is_empty() {
-        return None;
-    }
-    if !language
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-    {
-        return None;
-    }
+    valid.then_some((delimiter, language))
+}
+
+fn frontmatter(source: &str, lines: &[SourceLine], dialect: Dialect) -> Option<(usize, BlockKind)> {
+    let (mark, language) = front_matter_opener(lines[0].content.text(source), dialect)?;
     let i = lines[1..]
         .iter()
         .position(|line| is_front_matter_closing_line(line.content.text(source), mark, language))?

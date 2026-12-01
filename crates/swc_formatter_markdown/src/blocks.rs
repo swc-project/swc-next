@@ -221,16 +221,18 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         let first = previous.is_none();
+        let at_document_start = first && matches!(container, Container::Document);
         match &block.kind {
             BlockKind::Paragraph(inlines) => {
                 self.inlines(
                     block,
                     self.document.inlines(*inlines),
                     self.options.prose_wrap,
+                    at_document_start,
                     writer,
                 );
             }
-            BlockKind::Heading(heading) => self.heading(block, heading, writer),
+            BlockKind::Heading(heading) => self.heading(block, heading, at_document_start, writer),
             BlockKind::ThematicBreak => {
                 let follows_paragraph =
                     previous.is_some_and(|block| matches!(block.kind, BlockKind::Paragraph(_)));
@@ -325,10 +327,22 @@ impl<'a> Formatter<'a, '_, '_> {
         Ok(())
     }
 
-    fn heading(&mut self, block: &Block, heading: &Heading, writer: &mut Writer<'a>) {
+    fn heading(
+        &mut self,
+        block: &Block,
+        heading: &Heading,
+        at_document_start: bool,
+        writer: &mut Writer<'a>,
+    ) {
         let children = self.document.inlines(heading.children);
         if heading.opening.is_none() {
-            self.inlines(block, children, self.options.prose_wrap, writer);
+            self.inlines(
+                block,
+                children,
+                self.options.prose_wrap,
+                at_document_start,
+                writer,
+            );
             if let Some(underline) = heading.closing {
                 writer.hard_line();
                 writer.text(self.text(underline));
@@ -341,7 +355,7 @@ impl<'a> Formatter<'a, '_, '_> {
             return;
         };
         writer.space();
-        self.inlines(block, children, ProseWrap::Never, writer);
+        self.inlines(block, children, ProseWrap::Never, false, writer);
 
         // A final, space-separated run of literal hashes would become the closer.
         if let Some(closing) = heading.closing

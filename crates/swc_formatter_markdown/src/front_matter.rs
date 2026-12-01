@@ -1,6 +1,8 @@
 use swc_next_formatter_core::{LabelId, LineEnding, PrintOptions, Writer};
 use swc_next_formatter_host::{EmbeddedError, EmbeddedOutcome, InputKind};
-use swc_next_markdown_parser::{Block, FrontMatter, is_front_matter_closing_line};
+use swc_next_markdown_parser::{
+    Block, FrontMatter, front_matter_opener, is_front_matter_closing_line,
+};
 
 use crate::{
     EmbeddedBlock, Formatter,
@@ -8,6 +10,28 @@ use crate::{
 };
 
 impl<'a> Formatter<'a, '_, '_> {
+    pub(super) fn preserve_prose_start(&self, text: &str, writer: &mut Writer<'a>) {
+        if text.starts_with('\u{feff}') {
+            // At byte zero the parser would consume this literal character as a file BOM.
+            writer.literal_line_with_indent();
+            return;
+        }
+        if !text.starts_with(['-', '+']) {
+            return;
+        }
+        let line = text.split(['\r', '\n']).next().unwrap_or(text);
+        if front_matter_opener(line, self.document.dialect()).is_none() {
+            return;
+        }
+        if line.bytes().all(|b| b == b'-') {
+            // A bare hyphen run would also become a thematic break after wrapping.
+            writer.text("\\");
+        } else {
+            // Front matter can only open on the first physical line.
+            writer.literal_line_with_indent();
+        }
+    }
+
     pub(super) fn front_matter(
         &mut self,
         block: &Block,

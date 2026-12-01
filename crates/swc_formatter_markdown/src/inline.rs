@@ -468,11 +468,15 @@ impl<'a> Formatter<'a, '_, '_> {
         block: &Block,
         nodes: &[Inline],
         wrap: ProseWrap,
+        at_document_start: bool,
         writer: &mut Writer<'a>,
     ) {
         if wrap != ProseWrap::Always
             && let Some(text) = self.plain_inline_text(nodes)
         {
+            if at_document_start {
+                self.preserve_prose_start(text, writer);
+            }
             writer.text(text);
             return;
         }
@@ -498,6 +502,12 @@ impl<'a> Formatter<'a, '_, '_> {
         );
         self.collect_inlines(block, nodes, wrap, Emphasis::default(), &mut prose);
         prose.finish();
+        if at_document_start
+            && let Some(first) = prose.words.first()
+            && first.prefix == LinePrefix::None
+        {
+            self.preserve_prose_start(first.text(&prose.buffer), writer);
+        }
         if wrap == ProseWrap::Always && prose.words.len() > 1 {
             writer.fill(|writer| {
                 let mut parts = prose.words.iter().peekable();

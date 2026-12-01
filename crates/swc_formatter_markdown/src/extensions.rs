@@ -32,7 +32,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     // A folded link can leave a single printed line even when its
                     // source spans several. Only a retained break moves the body.
                     let (paragraph, ()) = writer.record_with_value(|writer| {
-                        formatter.inlines(first, nodes, wrap, writer);
+                        formatter.inlines(first, nodes, wrap, false, writer);
                         Ok::<_, EmbeddedError>(())
                     })?;
                     if paragraph.has_intrinsic_lines() {
@@ -40,7 +40,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     }
                     writer.write_fragment(paragraph);
                 } else {
-                    formatter.inlines(first, nodes, wrap, writer);
+                    formatter.inlines(first, nodes, wrap, false, writer);
                 }
             } else {
                 formatter.blocks(blocks, Container::Footnote, writer)?;
