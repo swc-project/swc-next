@@ -9,21 +9,18 @@ const obj = {a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-nex
 ---------- Output ----------
 const obj = {
   a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef
-, b: flag ? longVeryVeryName : otherMissing
-}
+, b: flag ? longVeryVeryName : otherMissing }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":28,"semicolons":"always","trailingCommas":"all"}
 ---------- Output ----------
 const obj = {
   a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef
-, b: flag ? longVeryVeryName : otherMissing,
-};
+, b: flag ? longVeryVeryName : otherMissing };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":120,"semicolons":"always","trailingCommas":"all"}
 ---------- Output ----------
 const obj = {
   a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef
-, b: flag ? longVeryVeryName : otherMissing,
-};
+, b: flag ? longVeryVeryName : otherMissing };

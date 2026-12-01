@@ -7,23 +7,20 @@ b: missingAfter};
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":28,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
-const obj = {
-  a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */ ,
+const obj = { a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */ ,
   b: missingAfter
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":28,"semicolons":"always","trailingCommas":"all"}
 ---------- Output ----------
-const obj = {
-  a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */ ,
+const obj = { a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */ ,
   b: missingAfter,
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":120,"semicolons":"always","trailingCommas":"all"}
 ---------- Output ----------
-const obj = {
-  a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */ ,
+const obj = { a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */ ,
   b: missingAfter,
 };

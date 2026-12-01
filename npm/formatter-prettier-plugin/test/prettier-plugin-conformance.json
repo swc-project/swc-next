@@ -28788,7 +28788,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": "const obj = {\n  a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */ ,\n  b: missingAfter\n}\n",
+        "swcPlugin": "const obj = { a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */ ,\n  b: missingAfter\n}\n",
         "prettierNative": "const obj = {\n  a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */,\n  b: missingAfter\n}\n"
       },
       {
@@ -28798,7 +28798,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const obj = {\n  a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */ ,\n  b: missingAfter,\n};\n",
+        "swcPlugin": "const obj = { a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */ ,\n  b: missingAfter,\n};\n",
         "prettierNative": "const obj = {\n  a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */,\n  b: missingAfter,\n};\n"
       },
       {
@@ -28808,7 +28808,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const obj = {\n  a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */ ,\n  b: missingAfter,\n};\n",
+        "swcPlugin": "const obj = { a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */ ,\n  b: missingAfter,\n};\n",
         "prettierNative": "const obj = { a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */, b: missingAfter };\n"
       }
     ],
@@ -28820,7 +28820,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef\n, b: flag ? longVeryVeryName : otherMissing\n}\n",
+        "swcPlugin": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef\n, b: flag ? longVeryVeryName : otherMissing }\n",
         "prettierNative": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */, // eslint-disable-next-line no-undef\n  b: flag\n    ? longVeryVeryName\n    : otherMissing\n}\n"
       },
       {
@@ -28830,7 +28830,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef\n, b: flag ? longVeryVeryName : otherMissing,\n};\n",
+        "swcPlugin": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef\n, b: flag ? longVeryVeryName : otherMissing };\n",
         "prettierNative": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */, // eslint-disable-next-line no-undef\n  b: flag\n    ? longVeryVeryName\n    : otherMissing,\n};\n"
       },
       {
@@ -28840,7 +28840,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef\n, b: flag ? longVeryVeryName : otherMissing,\n};\n",
+        "swcPlugin": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef\n, b: flag ? longVeryVeryName : otherMissing };\n",
         "prettierNative": "const obj = {\n  a: (0 /* expression */) /* prettier-ignore */, // eslint-disable-next-line no-undef\n  b: flag ? longVeryVeryName : otherMissing,\n};\n"
       }
     ],
