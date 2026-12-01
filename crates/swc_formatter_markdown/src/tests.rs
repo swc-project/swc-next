@@ -206,6 +206,39 @@ fn list_items() {
 }
 
 #[test]
+fn list_markers() {
+    let layout = PrintOptions::default();
+    let syntax = SyntaxOptions::default();
+
+    let source = "-\n  -\n    -\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "- - *\n");
+
+    let source = "> + - -\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "> - - *\n");
+
+    let source = "1. + - -\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "1. - - *\n");
+
+    let source = "- - +\n    + Add an example\n    - Review the draft\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(
+        result,
+        "- - *\n    * Add an example\n    - Review the draft\n"
+    );
+
+    let source = "- Notes\n\n+ - -\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "- Notes\n\n* - -\n");
+
+    let source = "- - - Example\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, source);
+}
+
+#[test]
 fn list_html() {
     use swc_next_markdown_parser::Block;
 

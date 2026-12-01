@@ -19,6 +19,7 @@ pub(super) enum Container {
     Item {
         loose: bool,
         alternate_marker: bool,
+        opening_bullets: BulletRun,
         continuation_indent: &'static str,
         task: Option<Task>,
     },
@@ -28,6 +29,29 @@ pub(super) enum Container {
 struct ListLayout {
     alternate_marker: bool,
     minimum_indent: usize,
+    opening_bullets: BulletRun,
+}
+
+/// Equal bullet markers already printed on the opening line of an item.
+#[derive(Clone, Copy, Default)]
+pub(super) struct BulletRun {
+    alternate: bool,
+    count: usize,
+}
+
+impl BulletRun {
+    fn push(self, alternate: bool) -> Self {
+        let count = if self.alternate == alternate {
+            self.count + 1
+        } else {
+            1
+        };
+        Self { alternate, count }
+    }
+
+    fn forms_thematic_break(self, alternate: bool) -> bool {
+        self.count >= 2 && self.alternate == alternate
+    }
 }
 
 impl<'a> Formatter<'a, '_, '_> {
@@ -79,15 +103,36 @@ impl<'a> Formatter<'a, '_, '_> {
                     quote_prefix = self.quote_prefix(block, minimum_indent);
                 }
             }
+            let opening_bullets = match container {
+                Container::Item {
+                    opening_bullets, ..
+                } if previous.is_none() => opening_bullets,
+                _ => BulletRun::default(),
+            };
             alternate_list = match &block.kind {
                 BlockKind::List(list) if ignore_next => list
                     .items
                     .first()
                     .is_some_and(|item| self.text(item.marker).ends_with(['*', ')'])),
                 BlockKind::List(list) => {
-                    !alternate_list && previous.is_some_and(|before| {
+                    let alternate = !alternate_list && previous.is_some_and(|before| {
                         matches!(&before.kind, BlockKind::List(other) if other.ordered == list.ordered)
-                    })
+                    });
+                    // An empty first item can complete a thematic break before
+                    // the parser reaches this list. Choose one marker for the
+                    // whole list so the later items and siblings stay separate.
+                    if !list.ordered
+                        && opening_bullets.forms_thematic_break(alternate)
+                        && list.items.first().is_some_and(|item| {
+                            item.blocks
+                                .iter()
+                                .all(|block| matches!(block.kind, BlockKind::Blank))
+                        })
+                    {
+                        !alternate
+                    } else {
+                        alternate
+                    }
                 }
                 BlockKind::Html
                     if !ignore_next
@@ -133,6 +178,7 @@ impl<'a> Formatter<'a, '_, '_> {
             let list = ListLayout {
                 alternate_marker: alternate_list,
                 minimum_indent,
+                opening_bullets,
             };
             let render = |formatter: &mut Self, writer: &mut Writer<'a>| {
                 if ignore_next {
@@ -668,9 +714,20 @@ impl<'a> Formatter<'a, '_, '_> {
                     .get(..indent)
                     .unwrap_or_else(|| self.context.allocator().alloc_str(&" ".repeat(indent)));
                 let continuation = tab_width.saturating_sub(indent).min(3);
+                let preceding_bullets = if index == 0 {
+                    layout.opening_bullets
+                } else {
+                    BulletRun::default()
+                };
+                let opening_bullets = if list.ordered {
+                    BulletRun::default()
+                } else {
+                    preceding_bullets.push(layout.alternate_marker)
+                };
                 let container = Container::Item {
                     loose,
                     alternate_marker: layout.alternate_marker,
+                    opening_bullets,
                     continuation_indent: &"   "[..continuation],
                     task: item.task,
                 };
