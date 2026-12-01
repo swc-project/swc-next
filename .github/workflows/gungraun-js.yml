@@ -64,7 +64,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes valgrind
-          cargo install --locked --version 0.20.0 gungraun-runner
+          runner_version="$(cargo metadata --locked --format-version=1 --manifest-path tasks/benchmark/js/Cargo.toml | jq -er '.packages[] | select(.name == "gungraun-runner") | .version')"
+          cargo install --locked --version "$runner_version" gungraun-runner
       - name: Prepare both revisions and frozen harness
         id: prepare
         run: node .github/scripts/run-gungraun-js.mjs --prepare

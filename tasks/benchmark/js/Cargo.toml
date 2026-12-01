@@ -8,7 +8,7 @@ edition = "2024"
 publish = false
 
 [dev-dependencies]
-gungraun = "=0.20.0"
+gungraun = "=0.20.1"
 
 [[bench]]
 name = "gungraun_js"
