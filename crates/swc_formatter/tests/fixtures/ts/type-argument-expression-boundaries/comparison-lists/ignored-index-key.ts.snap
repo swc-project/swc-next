@@ -1,0 +1,50 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+send((a < b), cache[
+  // prettier-ignore
+  new Key] > (lo || hi));
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+send(
+  (a < b),
+  cache[
+    // prettier-ignore
+    new Key
+  ] > (lo || hi),
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+send(
+  (a < b),
+  cache[
+    // prettier-ignore
+    new Key
+  ] > (lo || hi),
+)
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+send(
+  (a < b),
+  cache[
+    // prettier-ignore
+    new Key
+  ] > (lo || hi),
+);
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":80}
+---------- Output ----------
+send(
+	(a < b),
+	cache[
+		// prettier-ignore
+		new Key
+	] > (lo || hi),
+);

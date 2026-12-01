@@ -1304,6 +1304,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 || head.parentheses.is_some_and(|removed| {
                     !removed.head.binding.allows_relocation(None)
                         || self.expression_has_generated_head_frame(&head, context)
+                        || removed.head.has_comments
+                            && expression
+                                .as_parenthesized_expression(self.ast)
+                                .is_some_and(|pair| {
+                                    !self.source_parentheses_head_is_removable(pair, &head, context)
+                                })
                 })
             {
                 if annotation.is_some() {

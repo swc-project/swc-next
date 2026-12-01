@@ -10,6 +10,15 @@ use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    pub(super) fn new_has_source_arguments(&self, constructor: NewExpression) -> bool {
+        let ast = self.ast;
+        let suffix_end = constructor.type_arguments(ast).map_or_else(
+            || constructor.callee(ast).span(ast).end,
+            |arguments| arguments.span(ast).end,
+        );
+        constructor.span(ast).end != suffix_end
+    }
+
     pub(super) fn format_new(
         &mut self,
         constructor: NewExpression,
@@ -23,10 +32,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .type_arguments(self.ast)
             .map(|node| self.prepare_expression_type_arguments(callee, node, AccessKind::Ordinary))
             .transpose()?;
-        let suffix_end = types
-            .as_ref()
-            .map_or(callee_span.end, |types| types.node.span(self.ast).end);
-        let arguments = if span.end == suffix_end {
+        let arguments = if !self.new_has_source_arguments(constructor) {
             None
         } else {
             let source = if let Some(types) = types.take() {

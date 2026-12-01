@@ -52730,6 +52730,41 @@
         "prettierNative": "const values = [a < b, x & (y > `raw`)];\n"
       }
     ],
+    "ts/type-argument-expression-boundaries/comparison-lists/bitwise-super.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "class A extends B {\n  m() {\n    send((a < b), x | (super.y > `t`));\n    send((a < b), x & (super.y > `t`));\n  }\n}\n",
+        "prettierNative": "class A extends B {\n  m() {\n    send(a < b, x | (super.y > `t`));\n    send(a < b, x & (super.y > `t`));\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class A extends B {\n  m() {\n    send((a < b), x | (super.y > `t`))\n    send((a < b), x & (super.y > `t`))\n  }\n}\n",
+        "prettierNative": "class A extends B {\n  m() {\n    send(a < b, x | (super.y > `t`))\n    send(a < b, x & (super.y > `t`))\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "class A extends B {\n  m() {\n    send(\n      (a < b),\n      x |\n        (super.y >\n          `t`),\n    );\n    send(\n      (a < b),\n      x &\n        (super.y >\n          `t`),\n    );\n  }\n}\n",
+        "prettierNative": "class A extends B {\n  m() {\n    send(\n      a < b,\n      x |\n        (super.y >\n          `t`),\n    );\n    send(\n      a < b,\n      x &\n        (super.y >\n          `t`),\n    );\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "tab"
+        },
+        "swcPlugin": "class A extends B {\n\tm() {\n\t\tsend((a < b), x | (super.y > `t`));\n\t\tsend((a < b), x & (super.y > `t`));\n\t}\n}\n",
+        "prettierNative": "class A extends B {\n\tm() {\n\t\tsend(a < b, x | (super.y > `t`));\n\t\tsend(a < b, x & (super.y > `t`));\n\t}\n}\n"
+      }
+    ],
     "ts/type-argument-expression-boundaries/comparison-lists/bitwise-union.ts": [
       {
         "options": {
@@ -52763,41 +52798,6 @@
         },
         "swcPlugin": "send((a < b), x | (y > `raw`));\n",
         "prettierNative": "send(a < b, x | (y > `raw`));\n"
-      }
-    ],
-    "ts/type-argument-expression-boundaries/comparison-lists/comparison-hang.ts": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "f(\n  a < b,\n  c\n    > d\n// prettier-ignore\n.e,\n);\n",
-        "prettierNative": "f(a < b, c > d\n// prettier-ignore\n.e);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "f(\n  a < b,\n  c\n    > d\n// prettier-ignore\n.e,\n)\n",
-        "prettierNative": "f(a < b, c > d\n// prettier-ignore\n.e)\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "f(\n  a < b,\n  c\n    > d\n// prettier-ignore\n.e,\n);\n",
-        "prettierNative": "f(\n  a < b,\n  c >\n    d\n// prettier-ignore\n.e,\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "tab"
-        },
-        "swcPlugin": "f(\n\ta < b,\n\tc\n\t\t> d\n// prettier-ignore\n.e,\n);\n",
-        "prettierNative": "f(a < b, c > d\n// prettier-ignore\n.e);\n"
       }
     ],
     "ts/type-argument-expression-boundaries/comparison-lists/for-sequence.ts": [
@@ -52905,6 +52905,41 @@
         "prettierNative": "[i < n, /* prettier-ignore */ j.k >\n  value];\n"
       }
     ],
+    "ts/type-argument-expression-boundaries/comparison-lists/ignored-index-key.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "send(\n  (a < b),\n  cache[\n    // prettier-ignore\n    new Key\n  ] > (lo || hi),\n);\n",
+        "prettierNative": "send(\n  a < b,\n  cache[\n    // prettier-ignore\n    new Key\n  ] > (lo || hi),\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "send(\n  (a < b),\n  cache[\n    // prettier-ignore\n    new Key\n  ] > (lo || hi),\n)\n",
+        "prettierNative": "send(\n  a < b,\n  cache[\n    // prettier-ignore\n    new Key\n  ] > (lo || hi),\n)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "send(\n  (a < b),\n  cache[\n    // prettier-ignore\n    new Key\n  ] > (lo || hi),\n);\n",
+        "prettierNative": "send(\n  a < b,\n  cache[\n    // prettier-ignore\n    new Key\n  ] > (lo || hi),\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "tab"
+        },
+        "swcPlugin": "send(\n\t(a < b),\n\tcache[\n\t\t// prettier-ignore\n\t\tnew Key\n\t] > (lo || hi),\n);\n",
+        "prettierNative": "send(\n\ta < b,\n\tcache[\n\t\t// prettier-ignore\n\t\tnew Key\n\t] > (lo || hi),\n);\n"
+      }
+    ],
     "ts/type-argument-expression-boundaries/comparison-lists/ignored-member.ts": [
       {
         "options": {
@@ -52938,6 +52973,41 @@
         },
         "swcPlugin": "f(\n\ta < b,\n\tc\n\t\t> d\n// prettier-ignore\n.e,\n);\n",
         "prettierNative": "f(a < b, c > d\n// prettier-ignore\n.e);\n"
+      }
+    ],
+    "ts/type-argument-expression-boundaries/comparison-lists/ignored-middle-index.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "send(\n  (a < b),\n  // prettier-ignore\n  x[new c],\n  d > `t`,\n);\n",
+        "prettierNative": "send(\n  a < b,\n  // prettier-ignore\n  x[new c],\n  d > `t`,\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "send(\n  (a < b),\n  // prettier-ignore\n  x[new c],\n  d > `t`,\n)\n",
+        "prettierNative": "send(\n  a < b,\n  // prettier-ignore\n  x[new c],\n  d > `t`,\n)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "send(\n  (a < b),\n  // prettier-ignore\n  x[new c],\n  d > `t`,\n);\n",
+        "prettierNative": "send(\n  a < b,\n  // prettier-ignore\n  x[new c],\n  d > `t`,\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "tab"
+        },
+        "swcPlugin": "send(\n\t(a < b),\n\t// prettier-ignore\n\tx[new c],\n\td > `t`,\n);\n",
+        "prettierNative": "send(\n\ta < b,\n\t// prettier-ignore\n\tx[new c],\n\td > `t`,\n);\n"
       }
     ],
     "ts/type-argument-expression-boundaries/comparison-lists/inline-comment.ts": [
@@ -53018,6 +53088,76 @@
         },
         "swcPlugin": "const ok = [\n\t(i < n),\n\tj.k // boundary\n\t\t>\n\t\taVeryLongIdentifierNameThatForcesALineBreakAfterTheOperatorSomewhereHere,\n];\n",
         "prettierNative": "const ok = [\n\ti < n,\n\tj.k > // boundary\n\t\taVeryLongIdentifierNameThatForcesALineBreakAfterTheOperatorSomewhereHere,\n];\n"
+      }
+    ],
+    "ts/type-argument-expression-boundaries/comparison-lists/super-comparison.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "class A extends B {\n  run() {\n    f((a < super.x), c > `t`);\n  }\n}\n",
+        "prettierNative": "class A extends B {\n  run() {\n    f(a < super.x, c > `t`);\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class A extends B {\n  run() {\n    f((a < super.x), c > `t`)\n  }\n}\n",
+        "prettierNative": "class A extends B {\n  run() {\n    f(a < super.x, c > `t`)\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "class A extends B {\n  run() {\n    f(\n      (a < super.x),\n      c > `t`,\n    );\n  }\n}\n",
+        "prettierNative": "class A extends B {\n  run() {\n    f(\n      a < super.x,\n      c > `t`,\n    );\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "tab"
+        },
+        "swcPlugin": "class A extends B {\n\trun() {\n\t\tf((a < super.x), c > `t`);\n\t}\n}\n",
+        "prettierNative": "class A extends B {\n\trun() {\n\t\tf(a < super.x, c > `t`);\n\t}\n}\n"
+      }
+    ],
+    "ts/type-argument-expression-boundaries/comparison-lists/type-operator-call.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "check((i < limit), unique(value) > (min || fallback));\ncheck((i < limit), keyof(value) > (min || fallback));\ncheck((a < b), readonly(x) | (y > (lo || hi)));\n",
+        "prettierNative": "check(i < limit, unique(value) > (min || fallback));\ncheck(i < limit, keyof(value) > (min || fallback));\ncheck(a < b, readonly(x) | (y > (lo || hi)));\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "check((i < limit), unique(value) > (min || fallback))\ncheck((i < limit), keyof(value) > (min || fallback))\ncheck((a < b), readonly(x) | (y > (lo || hi)))\n",
+        "prettierNative": "check(i < limit, unique(value) > (min || fallback))\ncheck(i < limit, keyof(value) > (min || fallback))\ncheck(a < b, readonly(x) | (y > (lo || hi)))\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "check(\n  (i < limit),\n  unique(value) >\n    (min ||\n      fallback),\n);\ncheck(\n  (i < limit),\n  keyof(value) >\n    (min ||\n      fallback),\n);\ncheck(\n  (a < b),\n  readonly(x) |\n    (y >\n      (lo || hi)),\n);\n",
+        "prettierNative": "check(\n  i < limit,\n  unique(value) >\n    (min ||\n      fallback),\n);\ncheck(\n  i < limit,\n  keyof(value) >\n    (min ||\n      fallback),\n);\ncheck(\n  a < b,\n  readonly(x) |\n    (y >\n      (lo || hi)),\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "tab"
+        },
+        "swcPlugin": "check((i < limit), unique(value) > (min || fallback));\ncheck((i < limit), keyof(value) > (min || fallback));\ncheck((a < b), readonly(x) | (y > (lo || hi)));\n",
+        "prettierNative": "check(i < limit, unique(value) > (min || fallback));\ncheck(i < limit, keyof(value) > (min || fallback));\ncheck(a < b, readonly(x) | (y > (lo || hi)));\n"
       }
     ],
     "ts/type-argument-expression-boundaries/instantiation-operands/ignored-instantiation-callee.ts": [
@@ -53123,6 +53263,76 @@
         },
         "swcPlugin": "const result = ((/* overload */ run)<Options>)();\n",
         "prettierNative": "const result = (/* overload */ run<Options>)();\n"
+      }
+    ],
+    "ts/type-argument-expression-boundaries/instantiation-operands/non-null-ignore.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const v = (value  as  any // prettier-ignore\n)!;\n",
+        "prettierNative": "const v = (value  as  any)!; // prettier-ignore\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const v = (value  as  any // prettier-ignore\n)!\n",
+        "prettierNative": "const v = (value  as  any)! // prettier-ignore\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const v =\n  (value  as  any // prettier-ignore\n)!;\n",
+        "prettierNative": "const v =\n  (value  as  any)!; // prettier-ignore\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "tab"
+        },
+        "swcPlugin": "const v = (value  as  any // prettier-ignore\n)!;\n",
+        "prettierNative": "const v = (value  as  any)!; // prettier-ignore\n"
+      }
+    ],
+    "ts/type-argument-expression-boundaries/instantiation-operands/optional-head-and-tail.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const label = (\n  /* cached */ cache?.read<T> // optional lookup\n)?.name;\n",
+        "prettierNative": "const label =\n  /* cached */ (cache?.read<T>) // optional lookup\n  ?.name;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const label = (\n  /* cached */ cache?.read<T> // optional lookup\n)?.name\n",
+        "prettierNative": "const label =\n  /* cached */ (cache?.read<T>) // optional lookup\n  ?.name\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const label = (\n  /* cached */ cache?.read<T> // optional lookup\n)?.name;\n",
+        "prettierNative": "const label =\n  /* cached */ (cache?.read<T>) // optional lookup\n  ?.name;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "tab"
+        },
+        "swcPlugin": "const label = (\n\t/* cached */ cache?.read<T> // optional lookup\n)?.name;\n",
+        "prettierNative": "const label =\n\t/* cached */ (cache?.read<T>) // optional lookup\n\t?.name;\n"
       }
     ],
     "ts/type-argument-expression-boundaries/instantiation-operands/optional-instantiation-comment.ts": [
