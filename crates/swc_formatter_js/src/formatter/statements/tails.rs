@@ -385,19 +385,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             DeclData::TsTypeAliasDeclaration(alias) => {
                 return Semicolon(alias.type_annotation(self.ast).span(self.ast).end);
             }
-            DeclData::TsModuleDeclaration(mut node) => loop {
-                let Some(body) = node.body(self.ast) else {
-                    return Semicolon(node.id(self.ast).span(self.ast).end);
-                };
-                match self.ast.ts_module_body_data(body) {
-                    swc_next_ecma_ast::TsModuleBodyData::TsModuleBlock(body) => {
-                        return Complete(body.span(self.ast).end);
-                    }
-                    swc_next_ecma_ast::TsModuleBodyData::TsModuleDeclaration(nested) => {
-                        node = nested
-                    }
-                }
-            },
+            DeclData::TsModuleDeclaration(node) => return self.namespace_source_content(node),
             DeclData::TsGlobalDeclaration(node) => {
                 return Complete(node.body(self.ast).span(self.ast).end);
             }

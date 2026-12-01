@@ -6,7 +6,8 @@ use swc_next_ecma_ast::{
 };
 
 use super::{
-    DeclarationKeyword, Formatter, PrintedStatement, StatementBoundary, StatementPunctuation,
+    DeclarationKeyword, Formatter, PrintedStatement, StatementBoundary, StatementContent,
+    StatementPunctuation,
 };
 use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::literals::StringContext;
@@ -29,13 +30,8 @@ struct NamespaceAttributes<'ast> {
     mode: ContentMode,
 }
 
-enum NamespaceEnd {
-    Block(u32),
-    Forward(u32),
-}
-
 enum NamespaceBody<'ast> {
-    Absent,
+    Forward(u32),
     Block {
         node: swc_next_ecma_ast::TsModuleBlock,
         mode: ContentMode,
@@ -49,6 +45,30 @@ enum NamespaceBody<'ast> {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    pub(super) fn namespace_source_content(
+        &self,
+        mut node: TsModuleDeclaration,
+    ) -> StatementContent {
+        let ast = self.ast;
+        loop {
+            match node.body(ast).map(|body| ast.ts_module_body_data(body)) {
+                None => {
+                    let name_end = node.id(ast).span(ast).end;
+                    let end = self.namespace_header_end(name_end, node.attributes(ast));
+                    return StatementContent::Semicolon(end);
+                }
+                Some(TsModuleBodyData::TsModuleBlock(body)) => {
+                    return StatementContent::Complete(body.span(ast).end);
+                }
+                Some(TsModuleBodyData::TsModuleDeclaration(nested)) => node = nested,
+            }
+        }
+    }
+
+    fn namespace_header_end(&self, name_end: u32, attributes: Option<TsTypeLiteral>) -> u32 {
+        attributes.map_or(name_end, |attributes| attributes.span(self.ast).end)
+    }
+
     pub(super) fn format_namespace_declaration(
         &mut self,
         node: TsModuleDeclaration,
@@ -72,14 +92,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
         let head = self.prepare_namespace_head(node, Some(keyword_end), incoming)?;
         writer.text(token);
-        let end = writer.group(false, |writer| self.format_namespace_head(head, writer))?;
-        match end {
-            NamespaceEnd::Forward(end) => {
+        let content = writer.group(false, |writer| self.format_namespace_head(head, writer))?;
+        match content {
+            StatementContent::Semicolon(end) => {
                 let mut printed = self.finish_statement(end, None, punctuation, writer)?;
                 printed.boundary = printed.boundary.grammar_end();
                 Ok(printed)
             }
-            NamespaceEnd::Block(end) => Ok(StatementBoundary::GrammarEnd {
+            StatementContent::Complete(end) => Ok(StatementBoundary::GrammarEnd {
                 end,
                 has_terminator: false,
             }
@@ -106,8 +126,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             self.prepare_type_gap(gap, source)
         });
-        let attributes = node
-            .attributes(ast)
+        let attributes = node.attributes(ast);
+        let head_end = self.namespace_header_end(name_span.end, attributes);
+        let attributes = attributes
             .map(|attributes| {
                 let gap = Span::new(name_span.end, attributes.span(ast).start);
                 let keyword = self
@@ -129,11 +150,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 })
             })
             .transpose()?;
-        let head_end = node
-            .attributes(ast)
-            .map_or(name_span.end, |attributes| attributes.span(ast).end);
         let body = match node.body(ast).map(|body| ast.ts_module_body_data(body)) {
-            None => NamespaceBody::Absent,
+            None => NamespaceBody::Forward(head_end),
             Some(TsModuleBodyData::TsModuleBlock(body)) => {
                 let gap = Span::new(head_end, body.span(ast).start);
                 let source =
@@ -174,7 +192,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         head: NamespaceHead<'ast>,
         writer: &mut Writer<'ast>,
-    ) -> Result<NamespaceEnd, FormatError> {
+    ) -> Result<StatementContent, FormatError> {
         if let Some(prefix) = head.prefix {
             self.format_type_gap(prefix, FlatSeparator::Space, writer)?;
         }
@@ -193,7 +211,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         }
-        let mut head_end = head.name.span(self.ast).end;
         if let Some(attributes) = head.attributes {
             self.format_type_gap(attributes.before, FlatSeparator::Space, writer)?;
             writer.text("with");
@@ -207,14 +224,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 TypeLayout::Root,
                 writer,
             )?;
-            head_end = attributes.node.span(self.ast).end;
         }
         match head.body {
-            NamespaceBody::Absent => Ok(NamespaceEnd::Forward(head_end)),
+            NamespaceBody::Forward(end) => Ok(StatementContent::Semicolon(end)),
             NamespaceBody::Block { node, mode, prefix } => {
                 self.format_type_gap(prefix, FlatSeparator::Space, writer)?;
                 self.format_module_body(node, mode, writer)?;
-                Ok(NamespaceEnd::Block(node.span(self.ast).end))
+                Ok(StatementContent::Complete(node.span(self.ast).end))
             }
             NamespaceBody::Nested {
                 node,
