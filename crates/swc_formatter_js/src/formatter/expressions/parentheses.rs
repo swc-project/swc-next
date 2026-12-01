@@ -4933,7 +4933,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let span = parenthesized.span(self.ast);
         let child = parenthesized.expression(self.ast);
-        let (inner, data) = if context.content_mode == ContentMode::Verbatim {
+        let child_span = child.span(self.ast);
+        let lint_body = match kind {
+            RetainedParentheses::Lint(line)
+                if line.start < child_span.end && child_span.start < line.end =>
+            {
+                Some(line)
+            }
+            _ => None,
+        };
+        // An inner pair can be the lint target. A covered line that begins
+        // halfway through the child cannot be preserved by flattening it.
+        let copy_lint_body = lint_body.is_some_and(|line| {
+            child_span.start < line.start
+                || line.end < child_span.end
+                || child.as_parenthesized_expression(self.ast).is_some()
+        });
+        let (inner, data) = if context.content_mode == ContentMode::Verbatim || copy_lint_body {
             (child, self.ast.expr_data(child))
         } else {
             let content = self.expression_content(child);
@@ -4956,7 +4972,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             array_comments,
             writer,
             |formatter, context, array_comments, writer| {
-                let format = |writer: &mut Writer<'ast>| {
+                if copy_lint_body {
+                    formatter.format_remaining_verbatim(child_span, writer)?;
+                    return Ok(None);
+                }
+                let format = |formatter: &mut Self, writer: &mut Writer<'ast>| {
                     formatter.format_expression_with_array_comments(
                         inner,
                         context,
@@ -4964,13 +4984,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer,
                     )
                 };
-                if matches!(kind, RetainedParentheses::Lint(line)
-                    if line.start <= boundary.inner.start && boundary.inner.end <= line.end)
-                {
-                    writer.flat(format)
-                } else {
-                    format(writer)
+                if lint_body.is_none() {
+                    return format(formatter, writer);
                 }
+                let comments = formatter.comments.clone();
+                let generation = formatter.source_object_layout.generation;
+                let (candidate, tail) =
+                    writer.record_with_value(|writer| format(formatter, writer))?;
+                if let Some(flat) = candidate.try_flat() {
+                    writer.write_flat_fragment(flat);
+                    return Ok(tail);
+                }
+                // Forced breaks inside a chain can outlive flat mode.
+                formatter.comments = comments;
+                formatter.source_object_layout.generation = generation;
+                formatter.format_remaining_verbatim(child_span, writer)?;
+                Ok(None)
             },
         )
     }

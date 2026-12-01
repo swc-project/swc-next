@@ -1,0 +1,62 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const failures = [
+  !(
+    // eslint-disable-next-line no-undef
+    items.filter((x) => x.enabled).map((x) => x.id).includes(missing)),
+];
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const failures = [
+  !(
+    // eslint-disable-next-line no-undef
+    items.filter((x) => x.enabled).map((x) => x.id).includes(missing)),
+];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const failures = [
+  !(
+    // eslint-disable-next-line no-undef
+    items.filter((x) => x.enabled).map((x) => x.id).includes(missing)),
+]
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":100,"semicolons":"always"}
+---------- Output ----------
+const failures = [
+  !(
+    // eslint-disable-next-line no-undef
+    items.filter((x) => x.enabled).map((x) => x.id).includes(missing)),
+];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":100,"semicolons":"as-needed"}
+---------- Output ----------
+const failures = [
+  !(
+    // eslint-disable-next-line no-undef
+    items.filter((x) => x.enabled).map((x) => x.id).includes(missing)),
+]
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":120,"semicolons":"always"}
+---------- Output ----------
+const failures = [
+  !(
+    // eslint-disable-next-line no-undef
+    items.filter((x) => x.enabled).map((x) => x.id).includes(missing)),
+];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":120,"semicolons":"as-needed"}
+---------- Output ----------
+const failures = [
+  !(
+    // eslint-disable-next-line no-undef
+    items.filter((x) => x.enabled).map((x) => x.id).includes(missing)),
+]

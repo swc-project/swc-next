@@ -1062,8 +1062,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && !self.diagnostic_range_is_sensitive(item_span);
         let terminal_closing = terminal_closing
             .filter(|_| matches!(following, FollowingItem::End) && source_constrained);
-        let lint_terminal = match closing {
-            Some(DelimitedClose::Lint { closing, comma }) => {
+        let lint_terminal = match (following, closing) {
+            (FollowingItem::End, Some(DelimitedClose::Lint { closing, comma })) => {
                 Some(TerminalPacket { closing, comma })
             }
             _ => None,
