@@ -36825,6 +36825,44 @@
         "prettierNative": "type T = keyof (\n  // prettier-ignore\n  B | C\n);\n"
       }
     ],
+    "ts/comparison-assertion-layout/compound-type.ts": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const ok =\n  index <\n  <Box<T>>computeSomething(\n    firstArgument,\n    secondArgument,\n    third,\n  );\n",
+        "prettierNative": "const ok =\n  index <\n  <Box<T>>(\n    computeSomething(\n      firstArgument,\n      secondArgument,\n      third,\n    )\n  );\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const ok =\n  index <\n  <Box<T>>computeSomething(\n    firstArgument,\n    secondArgument,\n    third,\n  )\n",
+        "prettierNative": "const ok =\n  index <\n  <Box<T>>(\n    computeSomething(\n      firstArgument,\n      secondArgument,\n      third,\n    )\n  )\n"
+      }
+    ],
+    "ts/comparison-assertion-layout/nested-type-argument.ts": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const ok =\n  index <\n  <number>computeSomething(\n    make<T>(),\n    secondArgument,\n    third,\n  );\n",
+        "prettierNative": "const ok =\n  index <\n  <number>(\n    computeSomething(\n      make<T>(),\n      secondArgument,\n      third,\n    )\n  );\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const ok =\n  index <\n  <number>computeSomething(\n    make<T>(),\n    secondArgument,\n    third,\n  )\n",
+        "prettierNative": "const ok =\n  index <\n  <number>(\n    computeSomething(\n      make<T>(),\n      secondArgument,\n      third,\n    )\n  )\n"
+      }
+    ],
     "ts/compound-statements/catch-header-ownership.ts": [
       {
         "options": {
@@ -46674,6 +46712,41 @@
         },
         "swcPlugin": "[\n\t(i < n),\n\t/* prettier-ignore */ j.k >\n  value,\n];\n",
         "prettierNative": "[i < n, /* prettier-ignore */ j.k >\n  value];\n"
+      }
+    ],
+    "ts/type-argument-expression-boundaries/comparison-lists/ignored-member.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "f(\n  a < b,\n  c\n    > d\n// prettier-ignore\n.e,\n);\n",
+        "prettierNative": "f(a < b, c > d\n// prettier-ignore\n.e);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "f(\n  a < b,\n  c\n    > d\n// prettier-ignore\n.e,\n)\n",
+        "prettierNative": "f(a < b, c > d\n// prettier-ignore\n.e)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "f(\n  a < b,\n  c\n    > d\n// prettier-ignore\n.e,\n);\n",
+        "prettierNative": "f(\n  a < b,\n  c >\n    d\n// prettier-ignore\n.e,\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "tab"
+        },
+        "swcPlugin": "f(\n\ta < b,\n\tc\n\t\t> d\n// prettier-ignore\n.e,\n);\n",
+        "prettierNative": "f(a < b, c > d\n// prettier-ignore\n.e);\n"
       }
     ],
     "ts/type-argument-expression-boundaries/comparison-lists/inline-comment.ts": [

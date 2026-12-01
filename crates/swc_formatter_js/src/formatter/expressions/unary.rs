@@ -124,6 +124,49 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Some(source.context.content_mode)
     }
 
+    /// In a type parameter default, `typeof ns.read<T>` consumes its own closing angle.
+    pub(in crate::formatter) fn prints_instantiated_type_query(
+        &self,
+        unary: UnaryExpression,
+        mode: ContentMode,
+    ) -> bool {
+        let argument = unary.argument(self.ast);
+        let operand_mode = if mode == ContentMode::Formatted
+            && !self
+                .source_comments_in_range(unary.span(self.ast))
+                .is_empty()
+        {
+            let Some(mode) = self.unary_tail_operand_mode(unary) else {
+                return false;
+            };
+            mode
+        } else {
+            mode
+        };
+        let Some((ExprData::TsInstantiationExpression(instantiation), _)) = self
+            .exposed_right_operand(
+                argument,
+                ExpressionPosition::UnaryArgument(UnaryOperator::Typeof),
+                mode,
+                operand_mode,
+            )
+        else {
+            return false;
+        };
+        let mut name = instantiation.expression(self.ast);
+        loop {
+            match self.ast.expr_data(name) {
+                ExprData::IdentifierReference(_) | ExprData::ThisExpression(_) => return true,
+                ExprData::MemberExpression(member)
+                    if !member.computed(self.ast) && !member.optional(self.ast) =>
+                {
+                    name = member.object(self.ast)
+                }
+                _ => return false,
+            }
+        }
+    }
+
     fn prepare_unary_operand_source(&self, unary: UnaryExpression) -> UnaryOperandSource<'ast> {
         let operator = unary.operator(self.ast);
         let source_argument = unary.argument(self.ast);

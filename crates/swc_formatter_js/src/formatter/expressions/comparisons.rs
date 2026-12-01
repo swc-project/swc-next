@@ -345,7 +345,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn comparison_requires_fence(&self, greater: BinaryExpression, mode: ContentMode) -> bool {
+    pub(in crate::formatter) fn comparison_requires_fence(
+        &self,
+        greater: BinaryExpression,
+        mode: ContentMode,
+    ) -> bool {
         let ast = self.ast;
         let left = greater.left(ast).span(ast);
         let right = greater.right(ast);
@@ -437,10 +441,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if self.expression_is_parenthesized(data, context) {
                     return true;
                 }
-                if context.is_verbatim() {
-                    return self.copied_comparison_rhs_can_follow_type_arguments(expression);
-                }
-                match self.printed_operand_head_step(data, context) {
+                // A copied owner is terminal, including when a parent selected it.
+                let step = match context.content_mode {
+                    ContentMode::Verbatim => Ok(ExpressionHeadStep::Verbatim(expression)),
+                    ContentMode::Formatted => self.printed_operand_head_step(data, context),
+                };
+                match step {
                     Ok(ExpressionHeadStep::Operand(child, next)) => (child, next),
                     Ok(ExpressionHeadStep::Verbatim(owner)) => {
                         return self.copied_comparison_rhs_can_follow_type_arguments(owner);

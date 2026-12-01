@@ -728,6 +728,43 @@ fn comparison_arguments() {
 }
 
 #[test]
+fn shift_statement_boundaries() {
+    let check = format_ts_as_needed;
+    let output = check(
+        "async function f() { const mask = 1 << index;\nconst overflow = used > (await max<T>()); }",
+    );
+    assert!(output.contains("1 << index;\n"));
+
+    let output = check(
+        "async function f() { mask = flags << shift;\nconst noop = () => 1;\nconst state = bits << typeof (await read<string>); }",
+    );
+    assert!(output.contains("() => 1;\n"));
+
+    let output =
+        check("function f() { const mask = 1 << index;\nconst overflow = used > max<T>(); }");
+    assert!(output.contains("1 << index\n"));
+
+    let output =
+        check("async function* g() { yield 1 << index;\nconst kind = typeof (await read<T>()); }");
+    assert!(output.contains("yield 1 << index;\n"));
+
+    let output = check("const low = value << count;\nconst high = typeof read<string>;");
+    assert!(output.contains("value << count\n"));
+
+    let output = check("const low = value << count;\nconst high = typeof (ns.read<string>);");
+    assert!(output.contains("value << count\n"));
+
+    let output = check(
+        "const low = value << count;\nconst high = /* prettier-ignore */ typeof (read<string>);",
+    );
+    assert!(output.contains("value << count;\n"));
+
+    let output =
+        check("async function* g() { const mask = 1 << index;\nyield used < (await max<T>()); }");
+    assert!(output.contains("1 << index;\n"));
+}
+
+#[test]
 fn operand_statement_boundaries() {
     let check = format_ts_as_needed;
 
@@ -853,6 +890,9 @@ fn instantiation_operand_comments() {
             ..FormatOptions::prettier()
         };
         let check = |source| format_checked(source, ts, options);
+
+        let output = check("const ok = name < (<string>typeof decode<T>);");
+        assert!(output.contains(">typeof decode<T>"));
 
         let output = check("send((a < b), c > (// note\nfn)<X>);");
         assert!(output.contains("((\n      // note\n      fn\n    )<X>)"));
