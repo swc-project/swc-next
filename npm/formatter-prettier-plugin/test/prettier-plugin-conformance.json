@@ -35012,6 +35012,58 @@
         "prettierNative": "class A< // name\n\tFirstParameterName,\n\tSecondParameterName,\n>\n\textends Base {}\n"
       }
     ],
+    "ts/class-heritage/released-tail/base.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "semicolons": "always"
+        },
+        "swcPlugin": "class Derived extends makeBase() /* note */ {}\n",
+        "prettierNative": "class Derived\n\textends makeBase() /* note */ {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class Derived extends makeBase() /* note */ {}\n",
+        "prettierNative": "class Derived\n\textends makeBase() /* note */ {}\n"
+      }
+    ],
+    "ts/class-heritage/released-tail/mixin.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "semicolons": "always"
+        },
+        "swcPlugin": "class CachedRepositoryWithMetrics extends createRepositoryWithMetrics(\n\tBaseRepository,\n) /* shared backend */ {}\n",
+        "prettierNative": "class CachedRepositoryWithMetrics\n\textends createRepositoryWithMetrics(\n\t\tBaseRepository,\n\t) /* shared backend */ {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class CachedRepositoryWithMetrics extends createRepositoryWithMetrics(\n\tBaseRepository,\n) /* shared backend */ {}\n",
+        "prettierNative": "class CachedRepositoryWithMetrics\n\textends createRepositoryWithMetrics(\n\t\tBaseRepository,\n\t) /* shared backend */ {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "semicolons": "always"
+        },
+        "swcPlugin": "class CachedRepositoryWithMetrics extends createRepositoryWithMetrics(\n\tBaseRepository,\n) /* shared backend */ {}\n",
+        "prettierNative": "class CachedRepositoryWithMetrics\n\textends createRepositoryWithMetrics(BaseRepository) /* shared backend */ {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class CachedRepositoryWithMetrics extends createRepositoryWithMetrics(\n\tBaseRepository,\n) /* shared backend */ {}\n",
+        "prettierNative": "class CachedRepositoryWithMetrics\n\textends createRepositoryWithMetrics(BaseRepository) /* shared backend */ {}\n"
+      }
+    ],
     "ts/class-index-signatures/ast-prefix-bare.ts": [
       {
         "options": {

@@ -934,6 +934,10 @@ impl<'ast> CommentCursor<'ast> {
         self.remaining.first().copied()
     }
 
+    pub(super) fn has_claimed_after(&self, position: u32) -> bool {
+        self.claimed_end > position
+    }
+
     /// The still-unclaimed suffix of a packet selected from the full source.
     pub(super) fn pending_suffix(&self, source: &'ast [Comment]) -> &'ast [Comment] {
         let Some(first) = self.remaining.first() else {
@@ -993,7 +997,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// Queries the complete source packet, including comments already claimed by a child.
     pub(super) fn source_comments_in_range(&self, span: Span) -> &'ast [Comment] {
-        if self.comments.claimed_end <= span.start {
+        if !self.comments.has_claimed_after(span.start) {
             return self.comments.in_range(span);
         }
         comments_in_range(self.ast.comments(), span)

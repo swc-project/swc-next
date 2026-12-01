@@ -289,7 +289,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let expected = owner.modifiers(ast);
         let key = owner.key(ast);
         let span = Span::new(core_start, key.span(ast).start);
-        let comments = self.comments.in_range(span);
+        let comments = self.source_comments_in_range(span);
         let (expected_keyword, generator, computed) = owner.prefix_tokens(ast);
         // A canonical AST prefix avoids locating its tokens individually.
         if comments.is_empty()
@@ -434,7 +434,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 }
             }
-            PrefixMode::Source => self.format_verbatim(prefix.span, writer)?,
+            PrefixMode::Source => self.format_remaining_verbatim(prefix.span, writer)?,
         }
         Ok(())
     }
@@ -463,7 +463,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && self.line_breaks(relocation_start, key_start) == 0
             && {
                 let boundary = Span::new(relocation_start, key_start);
-                let leading = self.comments.in_range(boundary);
+                let leading = self.source_comments_in_range(boundary);
                 !leading.is_empty()
                     && leading.iter().all(|&comment| {
                         comment.kind == CommentKind::Block

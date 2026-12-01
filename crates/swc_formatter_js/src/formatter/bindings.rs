@@ -1074,7 +1074,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 rhs_layout,
             } => (boundary, rhs_layout),
         };
-        let boundary = boundary.with_operator_tail_destination(context.operator_tail_destination());
+        let mut boundary =
+            boundary.with_operator_tail_destination(context.operator_tail_destination());
+        boundary.retain_pending_comments(&self.comments);
         self.comments.claim(boundary.before)?;
         self.format_comment_run(
             boundary.before,

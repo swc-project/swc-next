@@ -8,6 +8,8 @@ use swc_next_ecma_ast::{
 };
 
 pub(in crate::formatter) mod member_prefix;
+#[cfg(test)]
+mod tests;
 
 use super::Formatter;
 use super::bindings::InitializerLayout;
@@ -114,11 +116,20 @@ enum ClassCaller {
 struct SourceClassHeritage<'ast> {
     caller: ClassCaller,
     separate_superclass: bool,
-    superclass_tail_opening: Option<LineConstraint>,
+    comments: SuperclassComments,
     expression: Expr,
     mode: ContentMode,
     prefix: HeritagePrefix<'ast>,
     arguments: Option<ExpressionTypeArguments<'ast>>,
+}
+
+/// Where the superclass prints its source comments after removing transparent pairs.
+#[derive(Clone, Copy)]
+enum SuperclassComments {
+    None,
+    Operand,
+    EnclosedTail(LineConstraint),
+    BeforeBody,
 }
 
 struct SourceClassImplements<'ast> {
@@ -400,7 +411,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         let head = match prepared.head {
             PreparedClassHead::Verbatim => {
-                return self.format_verbatim(
+                return self.format_remaining_verbatim(
                     if print_prefix {
                         prepared.span
                     } else {
@@ -460,7 +471,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     has_name
                 }
                 Some(SourceClassPrefix::Source(span)) => {
-                    self.format_verbatim(span, writer)?;
+                    self.format_remaining_verbatim(span, writer)?;
                     false
                 }
                 None => {
@@ -492,8 +503,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )?;
             }
             let write_heritage = |writer: &mut Writer<'ast>| {
+                let mut body_tail = None;
                 if let Some(heritage) = heritage {
-                    self.format_class_heritage(
+                    body_tail = self.format_class_heritage(
                         heritage,
                         if layout.grouped() {
                             HeritageLayout::Single
@@ -506,14 +518,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if let Some(implements) = implements {
                     self.format_class_implements(implements, layout, writer)?;
                 }
-                Ok(())
+                Ok::<_, FormatError>(body_tail)
             };
-            if layout.grouped() {
-                writer.indent(write_heritage)?;
+            let body_tail = if layout.grouped() {
+                writer.indent(write_heritage)?
             } else {
-                write_heritage(writer)?;
-            }
-            self.format_comment_boundary(&body_boundary, writer)?;
+                write_heritage(writer)?
+            };
+            self.format_operand_tail_on_source_lines(body_tail, None, writer)?;
+            self.format_comment_boundary(&body_boundary.pending(&self.comments), writer)?;
             body_gap.write(writer, FlatSeparator::Space, |writer| {
                 if layout.grouped() && body_boundary.is_empty() && !body.body(self.ast).is_empty() {
                     writer.soft_line();
@@ -556,8 +569,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self.has_suppression {
             let prefix_start = if prefix.is_some() { core_start } else { start };
             let prefix_end = name.map_or(start, |name| name.span(ast).start);
-            let comments = self.comments.in_range(Span::new(prefix_start, prefix_end));
-            name_mode = self.content_mode(comments);
+            name_mode = self.source_content_mode(Span::new(prefix_start, prefix_end));
             if name.is_none() && name_mode == ContentMode::Verbatim {
                 return Ok(PreparedClassHead::Verbatim);
             }
@@ -608,7 +620,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .is_some_and(|parameters| parameters.prefix.has_trailing_name_comment());
         let mut heritage = if let Some(expression) = superclass {
             let gap = Span::new(end, expression.span(ast).start);
-            let comments = self.comments.in_range(gap);
+            let comments = self.source_comments_in_range(gap);
             let extends = self
                 .find_token(gap, comments, "extends")
                 .ok_or_else(|| self.unsupported("class extends boundary", class))?;
@@ -666,42 +678,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 None
             };
-            let expression_comments = self.comments.in_range(expression.span(ast));
-            let superclass_tail_opening = if mode == ContentMode::Formatted
-                && let Some(first) = expression_comments.first()
-                && matches!(
-                    ast.expr_data(expression),
-                    ExprData::ParenthesizedExpression(_)
-                )
-                && expression_comments.last().is_some_and(|comment| {
-                    let own_line = self.source_position_starts_line(comment.span.start);
-                    let line_comment = comment.kind == CommentKind::Line;
-                    // The body cannot receive this packet. With a following
-                    // suffix, fence only a line the suffix would absorb or move.
-                    (first_implements.is_none()
-                        && arguments.is_none()
-                        && (line_comment || own_line))
-                        || line_comment && own_line && arguments.is_some()
-                }) {
-                // A comment originally inline after the pair's opening keeps
-                // its relationship to the following operand, including ignore.
-                let opening =
-                    self.source(Span::new(expression.span(ast).start + 1, first.span.start));
-                Some(
-                    if opening
-                        .chars()
-                        .all(|ch| ch == '(' || is_source_horizontal_whitespace(ch))
-                    {
-                        LineConstraint::SameLine
-                    } else {
-                        LineConstraint::NewLine(1)
-                    },
-                )
-            } else {
-                None
-            };
+            let comments = self.superclass_comments(
+                expression,
+                mode,
+                arguments.is_some(),
+                first_implements.is_none(),
+            );
             grouped |= prepared.prefix.has_comments
-                || !expression_comments.is_empty()
+                || matches!(
+                    comments,
+                    SuperclassComments::Operand | SuperclassComments::EnclosedTail(_)
+                )
                 || matches!(caller, ClassCaller::Ordinary)
                     && arguments.is_none()
                     && self.heritage_expression_is_member(expression);
@@ -714,7 +701,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 caller,
                 separate_superclass: mode == ContentMode::Formatted
                     && prefix.source_ends_at(extends.end),
-                superclass_tail_opening,
+                comments,
                 expression,
                 mode,
                 prefix,
@@ -727,7 +714,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let implements = if let Some(first) = first_implements {
             let remaining = implements_nodes.split_off(1);
             let gap = Span::new(end, first.span(ast).start);
-            let comments = self.comments.in_range(gap);
+            let comments = self.source_comments_in_range(gap);
             let keyword = self
                 .find_token(gap, comments, "implements")
                 .ok_or_else(|| self.unsupported("class implements boundary", class))?;
@@ -846,7 +833,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut incoming = None;
         let body_span = body.span(ast);
         let body_gap = Span::new(end, body_span.start);
-        let body_comments = self.comments.in_range(body_gap);
+        let body_comments = self.source_comments_in_range(body_gap);
         let opening_source_end = self.class_opening_source_end(body, body_gap);
         // The header owns the comments up to the class body opener.
         let body_boundary = self.prepare_comment_boundary(body_comments, end, body_span.start);
@@ -916,7 +903,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             limit = name.span(ast).start;
         }
         let span = Span::new(core_start, limit);
-        let comments = self.comments.in_range(span);
+        let comments = self.source_comments_in_range(span);
         let keyword = self
             .find_token(span, comments, "class")
             .ok_or_else(|| self.unsupported("class modifier boundary", class))?;
@@ -938,12 +925,69 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok((keyword_end, prefix))
     }
 
+    fn superclass_comments(
+        &self,
+        expression: Expr,
+        mode: ContentMode,
+        has_arguments: bool,
+        last_clause: bool,
+    ) -> SuperclassComments {
+        let span = expression.span(self.ast);
+        let comments = self.source_comments_in_range(span);
+        let Some((first, rest)) = comments.split_first() else {
+            return SuperclassComments::None;
+        };
+        if mode == ContentMode::Verbatim
+            || !matches!(
+                self.ast.expr_data(expression),
+                ExprData::ParenthesizedExpression(_)
+            )
+        {
+            return SuperclassComments::Operand;
+        }
+        let last = rest.last().unwrap_or(first);
+        let own_line = self.source_position_starts_line(last.span.start);
+        let line_comment = last.kind == CommentKind::Line;
+        if last_clause && !has_arguments && (line_comment || own_line)
+            || line_comment && own_line && has_arguments
+        {
+            let opening = self.source(Span::new(span.start + 1, first.span.start));
+            let constraint = if opening
+                .chars()
+                .all(|ch| ch == '(' || is_source_horizontal_whitespace(ch))
+            {
+                LineConstraint::SameLine
+            } else {
+                LineConstraint::NewLine(1)
+            };
+            return SuperclassComments::EnclosedTail(constraint);
+        }
+        if last_clause && !has_arguments {
+            let content =
+                self.expression_content_for_position(expression, ExpressionPosition::Superclass);
+            if content.expression.span(self.ast).end <= first.span.start
+                && !self.expression_is_parenthesized(
+                    content.data,
+                    ExpressionContext::at(ExpressionPosition::Superclass),
+                )
+                && comments.iter().all(|&comment| {
+                    comment.kind == CommentKind::Block
+                        && self.comment_semantics(comment).is_ordinary()
+                        && !self.comment_is_jsdoc_binding(comment)
+                })
+            {
+                return SuperclassComments::BeforeBody;
+            }
+        }
+        SuperclassComments::Operand
+    }
+
     fn format_class_heritage(
         &mut self,
         heritage: SourceClassHeritage<'ast>,
         layout: HeritageLayout,
         writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
+    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         self.format_heritage_clause(
             heritage.prefix,
             "extends",
@@ -966,7 +1010,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 // This frame keeps a released tail on its superclass line and
                 // before the type arguments or class body.
-                let recorded = if let Some(opening) = heritage.superclass_tail_opening {
+                let recorded = if let SuperclassComments::EnclosedTail(opening) = heritage.comments
+                {
                     let (superclass, tail) =
                         writer.record_with_value(|writer| format_superclass(formatter, writer))?;
                     if tail.is_some() {
@@ -981,7 +1026,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         if let Some(arguments) = heritage.arguments {
                             formatter.format_expression_type_arguments(arguments, None, writer)?;
                         }
-                        return Ok(());
+                        return Ok(None);
                     }
                     Some((superclass, tail))
                 } else {
@@ -1016,10 +1061,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     write_superclass(formatter, writer)?
                 };
                 if let Some(arguments) = heritage.arguments {
-                    formatter.format_expression_type_arguments(arguments, tail, writer)
+                    formatter.format_expression_type_arguments(arguments, tail, writer)?;
+                } else if matches!(heritage.comments, SuperclassComments::BeforeBody) {
+                    return Ok(tail);
                 } else {
-                    formatter.format_operand_tail_on_source_lines(tail, None, writer)
+                    formatter.format_operand_tail_on_source_lines(tail, None, writer)?;
                 }
+                Ok(None)
             },
         )
     }
@@ -1109,7 +1157,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let span = body.span(ast);
         if mode == ContentMode::Verbatim {
-            return self.format_verbatim(span, writer);
+            return self.format_remaining_verbatim(span, writer);
         }
         let content = Span::new(span.start + 1, span.end - 1);
         let quoting = self.property_key_quoting(|| {
@@ -1145,10 +1193,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|id| ast.get_node_in_sub_range(id))
             .peekable();
         let Some(first) = self.class_body_first_member(body) else {
-            let comments = self.comments.in_range(content);
+            let comments = self.source_comments_in_range(content);
             if self.content_mode(comments) == ContentMode::Verbatim {
-                return self.format_verbatim(span, writer);
+                return self.format_verbatim_with_comments(span, comments, writer);
             }
+            let comments = self.comments.pending_suffix(comments);
             writer.text("{");
             if !comments.is_empty() {
                 writer.indent(|writer| {
@@ -1161,10 +1210,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("}");
             return Ok(());
         };
-        let leading = self
-            .comments
-            .in_range(Span::new(content.start, first.span(ast).start));
         let first_span = first.span(ast);
+        let leading = self.source_comments_in_range(Span::new(content.start, first_span.start));
         let leading_start = leading
             .first()
             .map_or(content.start, |comment| comment.span.start);
@@ -1226,8 +1273,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let end = writer.indent(|writer| {
             opening.write(writer, FlatSeparator::Space, Writer::hard_line);
-            self.comments.claim(leading)?;
-            self.format_node_head(head, ExpressionStart::None, None, writer)?;
+            self.format_class_member_head(head, writer)?;
             loop {
                 let next = members
                     .next()
@@ -1337,11 +1383,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(())
     }
 
+    fn format_class_member_head(
+        &mut self,
+        mut head: NodeHead<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        head.comments = self.comments.pending_suffix(head.comments);
+        self.comments.claim(head.comments)?;
+        self.format_node_head(head, ExpressionStart::None, None, writer)?;
+        Ok(())
+    }
+
     fn prepare_class_member_gap(&self, gap: Span, next: Option<Span>) -> ClassMemberGap<'ast> {
-        let comments = self.ast.comments();
-        let first = comments.partition_point(|comment| comment.span.start < gap.start);
-        let comments = &comments[first..];
-        let comments = &comments[..comments.partition_point(|comment| comment.span.end <= gap.end)];
+        let comments = self.source_comments_in_range(gap);
         let (trailing, leading) = if next.is_some() {
             self.split_separator_comments(comments, 0, gap.start, Some(gap.end))
         } else {
@@ -1426,18 +1480,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .comments
                         .last()
                         .map_or(gap.trailing.end(), |comment| comment.span.end);
-                    self.comments.claim(head.comments)?;
-                    self.format_node_head(head, ExpressionStart::None, None, writer)?;
+                    self.format_class_member_head(head, writer)?;
                     return Ok((end, ClassMemberEnd::Token));
                 }
                 debug_assert!(pending.is_none());
-                if terminal == ClassMemberEnd::LineComment
-                    && (following || !gap.trailing.is_empty())
-                {
+                let trailing = gap.trailing.pending(&self.comments);
+                if terminal == ClassMemberEnd::LineComment && (following || !trailing.is_empty()) {
                     writer.hard_line();
-                    self.format_comment_boundary_after_separator(&gap.trailing, writer)?;
+                    self.format_comment_boundary_after_separator(&trailing, writer)?;
                 } else {
-                    self.format_comment_boundary(&gap.trailing, writer)?;
+                    self.format_comment_boundary(&trailing, writer)?;
                 }
                 let Some(head) = gap.leading else {
                     let end = match gap.trailing.comments().last() {
@@ -1461,8 +1513,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .comments
                     .last()
                     .map_or(gap.trailing.end(), |comment| comment.span.end);
-                self.comments.claim(head.comments)?;
-                self.format_node_head(head, ExpressionStart::None, None, writer)?;
+                self.format_class_member_head(head, writer)?;
                 Ok((end, ClassMemberEnd::Token))
             }
             ClassMemberBoundaryLayout::Source(mut gap) => {
@@ -1952,8 +2003,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             |value| value.span(ast).end,
         );
         let internal = Span::new(end, span.end);
-        let comments = self.comments.in_range(internal);
-        let semicolon = self.find_token(internal, comments, ";");
+        let semicolon = self.find_source_token(internal, ";");
         let tail_end = semicolon.unwrap_or(span.end);
         let mut key_mode = ContentMode::Formatted;
         let mut right_mode = ContentMode::Formatted;
@@ -1988,7 +2038,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self.has_suppression
             && let Some((marker, _)) = suffix.as_ref().and_then(|suffix| suffix.marker)
         {
-            let before = self.comments.in_range(Span::new(key_end, marker.start));
+            let before = self.source_comments_in_range(Span::new(key_end, marker.start));
             for position in self.suppression_positions(before, marker.start) {
                 match position {
                     SuppressionPosition::OwnLine if annotation.is_some() => {
@@ -2008,7 +2058,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && let Some(annotation) = annotation
         {
             let colon = annotation.span(ast).start;
-            let before = self.comments.in_range(Span::new(key_end, colon));
+            let before = self.source_comments_in_range(Span::new(key_end, colon));
             if self
                 .suppression_positions(before, colon)
                 .any(|position| matches!(position, SuppressionPosition::EndOfLine))
@@ -2020,7 +2070,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let end = value.map_or(left_end, |value| value.span(ast).end);
         let internal = Span::new(end, span.end);
         if self.has_suppression {
-            let tail = self.comments.in_range(Span::new(end, tail_end));
+            let tail = self.source_comments_in_range(Span::new(end, tail_end));
             // There is no following child after the value. Blocks and Lines
             // therefore do not share the forward EOL relation used by siblings.
             for (run, placement) in self.suppressed_comment_runs(tail, tail_end) {
@@ -2055,9 +2105,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 key_mode = ContentMode::Verbatim;
             }
             if let Some(computed) = computed {
-                let trailing = self
-                    .comments
-                    .in_range(Span::new(key_span.end, computed.end - 1));
+                let trailing =
+                    self.source_comments_in_range(Span::new(key_span.end, computed.end - 1));
                 for position in self.suppression_positions(trailing, computed.end - 1) {
                     match position {
                         SuppressionPosition::OwnLine if annotation.is_some() => {
@@ -2076,7 +2125,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let initializer = if let Some(right) = value {
             let right_start = right.span(ast).start;
             let gap = Span::new(left_end, right_start);
-            let comments = self.comments.in_range(gap);
+            let comments = self.source_comments_in_range(gap);
             let operator = self
                 .find_token(gap, comments, "=")
                 .ok_or_else(|| self.unsupported("class field initializer boundary", node))?;
@@ -2588,7 +2637,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let braces = Span::new(opening, span.end);
         let mut whole = false;
         let mut incoming = None;
-        let comments = self.comments.in_range(Span::new(span.start + 6, opening));
+        let comments = self.source_comments_in_range(Span::new(span.start + 6, opening));
         if self.has_suppression {
             if self.content_mode(comments) == ContentMode::Verbatim {
                 if let Some(first) = first {
@@ -2641,10 +2690,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             gap,
         } = block;
         if whole {
-            return self.format_verbatim(node.span(self.ast), writer);
+            return self.format_remaining_verbatim(node.span(self.ast), writer);
         }
         writer.text("static");
-        self.format_comment_boundary(&boundary, writer)?;
+        self.format_comment_boundary(&boundary.pending(&self.comments), writer)?;
         gap.write(writer, FlatSeparator::Space, Writer::space);
         self.format_static_block_body(node, braces, incoming, writer)
     }
