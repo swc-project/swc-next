@@ -902,6 +902,54 @@ fn extended_dialect_and_recovery() {
     assert_eq!(print(&parsed), "#  keep   \n\n");
 }
 
+fn format_extended(source: &str, layout: PrintOptions, syntax: SyntaxOptions) -> String {
+    let session = FormatSession::new(layout);
+    let options = ParseOptions {
+        dialect: Dialect::Extended,
+        ..ParseOptions::default()
+    };
+    let print = |source: &str| {
+        ast_to_doc(
+            &parse_with_options(source, options),
+            session.context(),
+            syntax,
+        )
+        .unwrap()
+        .print(layout)
+    };
+    let formatted = print(source);
+    assert_eq!(print(&formatted), formatted);
+    formatted
+}
+
+#[test]
+fn description_lists() {
+    let layout = PrintOptions {
+        line_width: 7,
+        ..PrintOptions::default()
+    };
+    let syntax = SyntaxOptions {
+        prose_wrap: ProseWrap::Always,
+        ..SyntaxOptions::default()
+    };
+
+    let source = "Rapport : valider.\n";
+    assert_eq!(
+        format_extended(source, layout, syntax),
+        "Rapport :\nvalider.\n"
+    );
+    assert_eq!(format(source, layout, syntax), "Rapport\n:\nvalider.\n");
+
+    let source = "Rapport :valider.\n";
+    assert_eq!(
+        format_extended(source, layout, syntax),
+        "Rapport\n:valider.\n"
+    );
+
+    let source = "Rapport\n: valider.\n";
+    assert_eq!(format_extended(source, layout, syntax), source);
+}
+
 #[test]
 fn display_math() {
     use swc_next_markdown_parser::{Block, BlockExtension, Document, SourceLine};

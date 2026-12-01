@@ -6,9 +6,9 @@ use std::{
 
 use swc_next_formatter_core::Writer;
 use swc_next_markdown_parser::{
-    Block, Definition, Document, Inline, InlineKind, Link, LinkTarget, ReferenceKind, SourceLine,
-    Span, can_continue_link_definition, html_interrupts_paragraph, is_standalone_html_tag,
-    is_table_delimiter_row, liquid_block_delimiter, starts_display_math,
+    Block, Definition, Dialect, Document, Inline, InlineKind, Link, LinkTarget, ReferenceKind,
+    SourceLine, Span, can_continue_link_definition, html_interrupts_paragraph,
+    is_standalone_html_tag, is_table_delimiter_row, liquid_block_delimiter, starts_display_math,
     starts_footnote_definition,
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
@@ -395,7 +395,7 @@ impl<'a> Prose<'a> {
                     || ends_with_unescaped_backslash(left)
                     || previous_word.liquid_needs_following_word(&self.buffer)
                     || self.starts_table_delimiter(index)
-                    || requires_prefix_word(value))
+                    || requires_prefix_word(value, self.source.document.dialect()))
             {
                 self.words[count - 1].join(word);
             } else {
@@ -1030,11 +1030,12 @@ fn ends_with_unescaped_backslash(text: &str) -> bool {
     text.ends_with('\\') && text.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
 }
 
-fn requires_prefix_word(word: &str) -> bool {
+fn requires_prefix_word(word: &str, dialect: Dialect) -> bool {
     match word.as_bytes().first() {
         Some(b'<') => html_interrupts_paragraph(word.split(['\r', '\n']).next().unwrap_or(word)),
         Some(b'>') => true,
         Some(b'[') => starts_footnote_definition(word),
+        Some(b':') => dialect == Dialect::Extended && word == ":",
         Some(b'$') => starts_display_math(word),
         Some(b'{') => {
             let first_line = word.split(['\r', '\n']).next().unwrap_or(word);
