@@ -2220,7 +2220,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             StmtData::DoWhileStatement(node) if mode == ContentMode::Formatted => {
                 let _scope = self.recursion_scope(node)?;
                 let mut printed = self.format_do_while_statement(node, punctuation, writer)?;
-                printed.boundary = self.statement_grammar_boundary(statement, printed.boundary);
+                if matches!(
+                    layout.source_candidate,
+                    ContinuationBoundary::Following {
+                        kind: FollowingSyntax::ExpressionStatement {
+                            mode: ContentMode::Verbatim,
+                            ..
+                        },
+                        ..
+                    }
+                ) {
+                    // A guard here would become an empty statement and move the
+                    // ignore off the retained expression on reparse.
+                    printed.boundary = self.statement_grammar_boundary(statement, printed.boundary);
+                }
                 Ok(printed)
             }
             StmtData::ForStatement(node) if mode == ContentMode::Formatted => {
