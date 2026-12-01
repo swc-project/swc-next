@@ -91,7 +91,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn compound_gap(&self, span: Span) -> CompoundGap<'ast> {
-        let comments = self.comments.in_range(span);
+        let comments = self.source_comments_in_range(span);
         let layout = if self.content_mode(comments) == ContentMode::Verbatim {
             GapLayout::Source
         } else {
@@ -116,9 +116,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_delimited_source_gap(gap.span, DelimitedFollowing::Node, writer)?;
             printed.following.write(writer, flat, default);
         } else {
-            self.comments.claim(gap.comments)?;
+            let pending = self.comments.claim_pending(gap.comments)?;
             self.format_comment_run(
-                gap.comments,
+                pending,
                 CommentRunLayout::SourceAfter(gap.span.start),
                 writer,
             )?;
@@ -249,5 +249,32 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             body.empty,
             writer,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::{assert_output_after_claims, with_statement_claims};
+
+    #[test]
+    fn compound_block_comment_owners() {
+        let source = "try /* head */ /* prettier-ignore */ { work(  value  ); } catch {}";
+        with_statement_claims(source, |f, stmt| {
+            let swc_next_ecma_ast::StmtData::TryStatement(node) = f.ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let mut block = CompoundBlock::new(node.block(f.ast), EmptyBlock::Expanded);
+            let gap = f.compound_gap(Span::new(3, block.node.span(f.ast).start));
+            f.prepare_block_head(gap, &mut block);
+            assert!(block.mode == ContentMode::Verbatim);
+            assert_eq!(gap.comments.len(), 2);
+        });
+        assert_output_after_claims(source, "work(  value  )");
+
+        assert_output_after_claims(
+            "switch (key) { /* head */ case x: // next\n/* body */ work(); }",
+            "work()",
+        );
     }
 }

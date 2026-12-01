@@ -1189,6 +1189,32 @@ mod tests {
     use crate::formatter::{assert_output_after_claims, with_statement_claims};
 
     #[test]
+    fn source_loop_statements() {
+        let source = "for (; // eslint-disable-next-line\ncheck(  key  );) { /* body */ work(); }";
+        assert_output_after_claims(source, "check(  key  )");
+
+        let source = "for (; /* c8 ignore next */ check(  key  );) step(/* reason */ value);";
+        assert_output_after_claims(source, "check(  key  )");
+    }
+
+    #[test]
+    fn protected_loop_bodies() {
+        let source =
+            "for (const key in object) /* prettier-ignore */ { /* inside */ work(  key  ); }";
+        assert_output_after_claims(source, "work(  key  )");
+
+        let source =
+            "for (const entry of list) /* prettier-ignore */ { save(  entry  ); /* tail */ }";
+        assert_output_after_claims(source, "save(  entry  )");
+    }
+
+    #[test]
+    fn dangling_loop_body_comments() {
+        let source = "for (;;) {   /* prettier-ignore */   /* end */ }";
+        assert_output_after_claims(source, "{   ");
+    }
+
+    #[test]
     fn condition_comment_owners() {
         let source = "if /* ( */ (/* prettier-ignore */ check(  value  ) /* ) */) work();";
         with_statement_claims(source, |f, stmt| {
