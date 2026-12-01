@@ -31754,6 +31754,33 @@
         "prettierNative": "function* f() {\n  yield /* prettier-ignore */ (first(  ), second(  ));\n}\n"
       }
     ],
+    "js/statements/suspension-boundaries/yield-ignore-sequence/line-tail.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function* gen() {\n  yield (\n    first,\n    second // two\n  );\n}\n",
+        "prettierNative": "function* gen() {\n  yield (\n    first,\n    second\n  ); // two\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function* gen() {\n  yield (\n    first,\n    second // two\n  )\n}\n",
+        "prettierNative": "function* gen() {\n  yield (\n    first,\n    second\n  ) // two\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function* gen() {\n  yield (\n    first,\n    second // two\n  );\n}\n",
+        "prettierNative": "function* gen() {\n  yield (first, second); // two\n}\n"
+      }
+    ],
     "js/statements/suspension-boundaries/yield-opening-diagnostic/input.js": [
       {
         "options": {

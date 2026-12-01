@@ -529,18 +529,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 write_items(writer)?
             };
             let tail = if parenthesize {
-                ExpressionOutput::closed(self.format_parentheses_tail(
+                let (pending, close_on_next_line) = self.format_parentheses_tail(
                     context.source_parentheses_tail,
                     tail.pending,
                     None,
                     writer,
-                )?)
+                )?;
+                if close_on_next_line {
+                    writer.hard_line();
+                } else if enclosed {
+                    closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                }
+                ExpressionOutput::closed(pending)
             } else {
                 tail
             };
-            if enclosed {
-                closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
-            }
             Ok(tail)
         })?;
         if parenthesize {

@@ -1,0 +1,39 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function* gen() {
+  yield (
+    first,
+    second // two
+  );
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+function* gen() {
+  yield (
+    first,
+    second // two
+  );
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
+---------- Output ----------
+function* gen() {
+  yield (
+    first,
+    second // two
+  )
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+function* gen() {
+  yield (
+    first,
+    second // two
+  );
+}
