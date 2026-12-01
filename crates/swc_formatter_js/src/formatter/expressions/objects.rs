@@ -531,10 +531,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             });
                             let trailing_comma =
                                 self.options.trailing_commas != TrailingCommas::None;
+                            let covered_close = terminal
+                                && self
+                                    .lint_closing_constraint(property_span.end, content.end)
+                                    .is_some();
+                            let source_comma =
+                                covered_close && self.find_source_token(gap, ",").is_some();
                             let write_comma = |writer: &mut Writer<'ast>| {
-                                if !terminal {
+                                if !terminal || source_comma {
                                     writer.text(",");
-                                } else if trailing_comma {
+                                } else if !covered_close && trailing_comma {
                                     writer.if_break(",");
                                 }
                             };
@@ -552,10 +558,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 write_comma(writer);
                             }
                             if !terminal {
-                                let constraint = self.line_constraint(
-                                    boundary.separator.start,
-                                    boundary.separator.end,
-                                );
+                                let source = boundary.separator;
+                                let constraint = self
+                                    .lint_gap_constraint(source.start.saturating_sub(1), source.end)
+                                    .unwrap_or_else(|| {
+                                        self.line_constraint(source.start, source.end)
+                                    });
                                 constraint.write(writer, FlatSeparator::Space, Writer::line);
                                 if constraint == LineConstraint::Unconstrained
                                     && self.next_line_is_empty(
@@ -612,15 +620,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         property = next;
                     }
                 })?;
-                self.line_constraint(end, content.end).write(
-                    writer,
-                    if self.options.bracket_spacing {
-                        FlatSeparator::Space
-                    } else {
-                        FlatSeparator::Empty
-                    },
-                    |writer| self.object_brace_line(writer),
-                );
+                self.lint_closing_constraint(end, content.end)
+                    .unwrap_or_else(|| self.line_constraint(end, content.end))
+                    .write(
+                        writer,
+                        if self.options.bracket_spacing {
+                            FlatSeparator::Space
+                        } else {
+                            FlatSeparator::Empty
+                        },
+                        |writer| self.object_brace_line(writer),
+                    );
                 writer.text("}");
                 Ok(())
             }

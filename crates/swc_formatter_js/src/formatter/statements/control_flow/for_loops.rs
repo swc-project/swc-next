@@ -933,48 +933,63 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer.space();
                     }
                 };
-                let mut layout = CommentRunLayout::GroupedLeading(item.node.span.start);
-                let comments = match output {
-                    HeaderGapOutput::Canonical {
-                        leading,
-                        following,
-                        head_layout,
-                        ..
-                    } => {
-                        layout = head_layout;
-                        following.write(writer, flat, default);
-                        leading
-                    }
-                    HeaderGapOutput::Source {
-                        following,
-                        comment_end,
-                    } => {
-                        let flat = if comment_end {
-                            FlatSeparator::Space
+                let fixed_break = !classic
+                    && matches!(
+                        output,
+                        HeaderGapOutput::Source {
+                            following: LineConstraint::NewLine(_),
+                            ..
+                        }
+                    );
+                let mut write_item = |writer: &mut Writer<'ast>| {
+                    let mut layout = CommentRunLayout::GroupedLeading(item.node.span.start);
+                    let comments = match output {
+                        HeaderGapOutput::Canonical {
+                            leading,
+                            following,
+                            head_layout,
+                            ..
+                        } => {
+                            layout = head_layout;
+                            following.write(writer, flat, default);
+                            leading
+                        }
+                        HeaderGapOutput::Source {
+                            following,
+                            comment_end,
+                        } => {
+                            let flat = if comment_end {
+                                FlatSeparator::Space
+                            } else {
+                                flat
+                            };
+                            following.write(writer, flat, default);
+                            &[]
+                        }
+                    };
+                    let head = NodeHead {
+                        comments,
+                        content_start: item.node.span.start,
+                        layout,
+                        gap_end: None,
+                    };
+                    self.format_for_header_item(
+                        item.node,
+                        item.mode,
+                        head,
+                        if index == 0 && !classic {
+                            iteration_destination
                         } else {
-                            flat
-                        };
-                        following.write(writer, flat, default);
-                        &[]
-                    }
+                            item.operator_tail_destination
+                        },
+                        writer,
+                    )
                 };
-                let head = NodeHead {
-                    comments,
-                    content_start: item.node.span.start,
-                    layout,
-                    gap_end: None,
-                };
-                let output = self.format_for_header_item(
-                    item.node,
-                    item.mode,
-                    head,
-                    if index == 0 && !classic {
-                        iteration_destination
-                    } else {
-                        item.operator_tail_destination
-                    },
-                    writer,
-                )?;
+                let output = if fixed_break {
+                    writer.indent(write_item)
+                } else {
+                    write_item(writer)
+                }?;
                 pending = output.pending;
                 operator_tail = output.operator_tail;
                 if operator_tail.is_some_and(|tail| {
@@ -1144,7 +1159,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if gap.source {
             let adjacency = self.format_expression_tail_adjacency(pending, writer)?;
             let mut source = self.prepare_delimited_source_gap(gap.span, DelimitedFollowing::Node);
-            if let Some(constraint) = self.lint_gap_constraint(source.end, gap.span.end) {
+            let edge = source.end.saturating_sub(1).max(gap.span.start);
+            if let Some(constraint) = self.lint_gap_constraint(edge, gap.span.end) {
                 source.following = constraint;
             }
             if adjacency.ends_in_line_comment() && !source.leading_line && !gap.comments.is_empty()
