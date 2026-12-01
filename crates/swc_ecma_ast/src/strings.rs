@@ -95,6 +95,21 @@ macro_rules! define_ast_string {
             pub(crate) const fn rebrand<U>(self) -> $name<U> {
                 $name::new(self.start, self.end)
             }
+
+            #[inline]
+            pub const fn raw(self) -> u64 {
+                self.start as u64 | ((self.end as u64) << 32)
+            }
+
+            /// # Safety
+            ///
+            /// The caller must ensure the encoded range identifies a string of
+            /// this handle's encoding in the AST where it will be used.
+            #[doc(hidden)]
+            #[inline]
+            pub const unsafe fn from_raw_unchecked(raw: u64) -> Self {
+                Self::new(raw as u32, (raw >> 32) as u32)
+            }
         }
 
         impl $name<Brand<'static>> {
@@ -122,11 +137,6 @@ impl<B> AstUtf8<B> {
     #[inline]
     pub(crate) const fn from_raw(raw: u64) -> Self {
         Self::new(raw as u32, (raw >> 32) as u32)
-    }
-
-    #[inline]
-    pub(crate) const fn raw(self) -> u64 {
-        self.start as u64 | ((self.end as u64) << 32)
     }
 }
 
@@ -214,6 +224,25 @@ impl<'a> StringPool<'a> {
 
     pub(crate) fn extra_bytes(&self) -> &[u8] {
         &self.extra
+    }
+
+    #[cfg(all(feature = "wasm_plugin", target_endian = "little"))]
+    pub(crate) fn replace_extra_bytes(&mut self, bytes: &[u8]) {
+        if let Some(suffix) = bytes.strip_prefix(self.extra.as_slice()) {
+            self.extra.extend_from_slice_copy(suffix);
+        } else {
+            // References previously returned by get_bytes may still be alive.
+            let mut extra = ArenaVec::with_capacity_in(bytes.len(), self.extra.bump());
+            extra.extend_from_slice_copy(bytes);
+            self.extra = extra;
+            self.dedup.clear();
+        }
+    }
+
+    #[cfg(all(feature = "wasm_plugin", target_endian = "little"))]
+    pub(crate) fn set_plugin_extra(&mut self, bytes: ArenaVec<'a, u8>) {
+        debug_assert!(self.extra.is_empty());
+        self.extra = bytes;
     }
 
     #[cfg(feature = "internal_ffi2")]

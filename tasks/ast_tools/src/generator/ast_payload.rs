@@ -63,11 +63,11 @@ pub fn raw_to_direct(ty: &AstType, expr: TokenStream) -> TokenStream {
     match ty {
         AstType::Struct(s) => {
             let ident = format_ident!("{}", s.name);
-            quote!(#ident(NodeId::new((#expr).0.raw())))
+            quote!(unsafe { #ident(NodeId::from_raw_unchecked_for((#expr).0.raw())) })
         }
         AstType::Enum(e) => {
             let ident = format_ident!("{}", e.name);
-            quote!(#ident(NodeId::new((#expr).0.raw())))
+            quote!(unsafe { #ident(NodeId::from_raw_unchecked_for((#expr).0.raw())) })
         }
         AstType::SubRange(_) => quote!((#expr).rebrand()),
         AstType::Primitive(p) if matches!(p.name, "AstUtf8" | "AstWtf8") => {

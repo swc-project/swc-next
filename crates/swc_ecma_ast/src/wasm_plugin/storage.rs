@@ -1,0 +1,77 @@
+//! Low-level AST operations for the provider's Wasm exports.
+
+use crate::{Ast, Comment, ExtraDataId, ExtraDataUnit, NodeId, NodeKind, Span};
+
+#[inline]
+pub fn root(ast: &Ast<'_>) -> NodeId {
+    ast.root_node_id()
+}
+
+/// # Safety
+///
+/// `root` must be a live root node in this AST.
+#[inline]
+pub unsafe fn set_root(ast: &mut Ast<'_>, root: NodeId) {
+    ast.root = Some(root);
+}
+
+/// # Safety
+///
+/// `node` must be a live node in this AST.
+#[inline]
+pub unsafe fn node_kind_unchecked(ast: &Ast<'_>, node: NodeId) -> NodeKind {
+    unsafe { ast.node_kind_unchecked(node) }
+}
+
+#[inline]
+pub fn set_span(ast: &mut Ast<'_>, node: NodeId, span: Span) {
+    *ast.nodes.span_mut(node) = span;
+}
+
+#[inline]
+pub fn read_list_slot(ast: &Ast<'_>, slot: ExtraDataId) -> u32 {
+    unsafe { ast.extra_data[slot].optional_node_id }
+}
+
+/// # Safety
+///
+/// `node` must be a live node whose payload stores extra data.
+#[inline]
+pub unsafe fn extra_data_start(ast: &Ast<'_>, node: NodeId) -> ExtraDataId {
+    unsafe { ast.extra_data_start(node) }
+}
+
+/// # Safety
+///
+/// The value must be valid for the given list slot in this AST.
+#[inline]
+pub unsafe fn write_list_slot(ast: &mut Ast<'_>, slot: ExtraDataId, value: u32) {
+    ast.extra_data[slot] = ExtraDataUnit::from_raw_node_id(value);
+}
+
+/// # Safety
+///
+/// The value must be valid for the typed list being built in this AST.
+#[inline]
+pub unsafe fn push_list_slot(ast: &mut Ast<'_>, value: u32) {
+    ast.extra_data.push(ExtraDataUnit::from_raw_node_id(value));
+}
+
+/// # Safety
+///
+/// The replacement must preserve all live handles and AST edges. The new
+/// node must be unattached and last in the node table.
+#[inline]
+pub unsafe fn replace_node_data(ast: &mut Ast<'_>, old: NodeId, new: NodeId) {
+    unsafe { ast.replace_node_data(old, new) }
+}
+
+#[inline]
+pub fn push_comment(ast: &mut Ast<'_>, comment: Comment) {
+    ast.attached_comments.push(comment);
+}
+
+#[inline]
+pub fn set_comment_attachment(ast: &mut Ast<'_>, index: usize, offset: u32) {
+    ast.attached_comments[index].attached_to = offset;
+}

@@ -299,7 +299,7 @@ fn generate_flat_data_accessor(ast: &AstEnum) -> TokenStream {
     quote! {
         #[inline]
         pub fn #fn_name(&self, node: #wrapper_ident<B>) -> #data_ident<B> {
-            let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+            let kind = unsafe { self.node_kind_unchecked(node.0) };
             debug_assert!(kind.#kind_check());
             let repr = AstEnumDataRepr {
                 kind,
@@ -369,7 +369,7 @@ fn generate_nested_data_accessor(ast: &AstEnum, schema: &Schema) -> TokenStream 
     quote! {
         #[inline]
         pub fn #fn_name(&self, node: #wrapper_ident<B>) -> #data_ident<B> {
-            match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
+            match unsafe { self.node_kind_unchecked(node.0) } {
                 #arms
                 // SAFETY: Typed wrappers can only be created by typed AST
                 // constructors, so their node kind belongs to this enum.
@@ -450,7 +450,7 @@ fn generate_node_impls(name: &proc_macro2::Ident) -> TokenStream {
         impl<B> GetSpan<B> for #name<B> {
             #[inline]
             fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-                unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+                unsafe { ast.span_unchecked(self.0) }
             }
         }
 
@@ -458,7 +458,7 @@ fn generate_node_impls(name: &proc_macro2::Ident) -> TokenStream {
             #[inline]
             fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
                 unsafe {
-                    *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+                    ast.set_span_unchecked(self.0, span);
                 }
             }
         }
