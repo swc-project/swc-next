@@ -7,8 +7,8 @@ pub use inline_store::{InlineNodes, InlineText, LinkId};
 mod reference;
 mod source;
 pub use block::{
-    can_continue_link_definition, is_front_matter_closing_line, is_standalone_html_tag,
-    is_table_delimiter_row, liquid_block_delimiter, starts_display_math,
+    can_continue_link_definition, html_interrupts_paragraph, is_front_matter_closing_line,
+    is_standalone_html_tag, is_table_delimiter_row, liquid_block_delimiter, starts_display_math,
     starts_footnote_definition,
 };
 pub use inline::{delimiter_flanking, emphasis_runs_match};

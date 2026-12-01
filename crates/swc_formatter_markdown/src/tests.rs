@@ -501,6 +501,18 @@ fn prose_wrap_boundaries() {
     let source = "alpha\\\\ beta\n";
     assert_eq!(wrap(source), "alpha\\\\\nbeta\n");
 
+    let source = "hello <br> world\n";
+    assert_eq!(wrap(source), "hello\n<br>\nworld\n");
+
+    let source = "hello <div> world\n";
+    assert_eq!(wrap(source), "hello <div>\nworld\n");
+
+    let source = "看看 `npm` 说明\n";
+    assert_eq!(wrap(source), "看看\n`npm`\n说明\n");
+
+    let source = "看看 npm 说明\n";
+    assert_eq!(wrap(source), source);
+
     let source = "hello [^n]: note\n";
     assert_eq!(wrap(source), "hello [^n]:\nnote\n");
 

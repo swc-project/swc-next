@@ -6,9 +6,10 @@ use std::{
 
 use swc_next_formatter_core::Writer;
 use swc_next_markdown_parser::{
-    Block, BlockKind, Definition, Document, Inline, InlineKind, Link, LinkTarget, ReferenceKind,
-    SourceLine, Span, can_continue_link_definition, is_standalone_html_tag, is_table_delimiter_row,
-    liquid_block_delimiter, parse, starts_display_math, starts_footnote_definition,
+    Block, Definition, Document, Inline, InlineKind, Link, LinkTarget, ReferenceKind, SourceLine,
+    Span, can_continue_link_definition, html_interrupts_paragraph, is_standalone_html_tag,
+    is_table_delimiter_row, liquid_block_delimiter, starts_display_math,
+    starts_footnote_definition,
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
 
@@ -25,13 +26,22 @@ enum Separation {
     LiteralLine,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Word {
     before: Separation,
     start: usize,
     end: usize,
     html_only: bool,
+    starts_with_text: bool,
+    ends_with_text: bool,
     prefix: LinePrefix,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Fragment {
+    Text,
+    Inline,
+    Html,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -43,6 +53,12 @@ enum LinePrefix {
 }
 
 impl Word {
+    fn join(&mut self, next: Self) {
+        self.end = next.end;
+        self.html_only &= next.html_only;
+        self.ends_with_text = next.ends_with_text;
+    }
+
     fn text(self, buffer: &str) -> &str {
         &buffer[self.start..self.end]
     }
@@ -88,10 +104,7 @@ struct Prose<'a> {
     wrap: ProseWrap,
     words: Vec<Word>,
     buffer: String,
-    start: usize,
-    before: Separation,
-    prefix: LinePrefix,
-    html_only: bool,
+    current: Word,
     source: &'a InlineSource<'a>,
 }
 
@@ -186,24 +199,26 @@ impl<'a> Prose<'a> {
             wrap,
             words: buffers.words,
             buffer: buffers.text,
-            start: 0,
-            before: Separation::None,
-            prefix: LinePrefix::None,
-            html_only: false,
+            current: Word::default(),
             source,
         }
     }
 
-    fn atom(&mut self, text: &str) {
-        if !text.is_empty() {
-            self.html_only = false;
+    fn append(&mut self, text: &str, fragment: Fragment) {
+        if text.is_empty() {
+            return;
         }
+        let first = self.current.start == self.buffer.len();
+        if first {
+            self.current.starts_with_text = fragment == Fragment::Text;
+        }
+        self.current.ends_with_text = fragment == Fragment::Text;
+        self.current.html_only = fragment == Fragment::Html && (first || self.current.html_only);
         self.buffer.push_str(text);
     }
 
-    fn html(&mut self, text: &str) {
-        self.html_only |= self.buffer.len() == self.start;
-        self.buffer.push_str(text);
+    fn atom(&mut self, text: &str) {
+        self.append(text, Fragment::Inline);
     }
 
     fn text(&mut self, text: &str) {
@@ -214,7 +229,7 @@ impl<'a> Prose<'a> {
             }
             // A normalized run has at most one space at either edge.
             let body = text.strip_prefix(' ').unwrap_or(text);
-            self.atom(body.strip_suffix(' ').unwrap_or(body));
+            self.append(body.strip_suffix(' ').unwrap_or(body), Fragment::Text);
             if text.ends_with(' ') {
                 self.separate(Separation::Space);
             }
@@ -236,41 +251,35 @@ impl<'a> Prose<'a> {
                 b'\r' | b'\n' => Separation::SourceLine,
                 _ => continue,
             };
-            self.atom(&text[start..index]);
+            self.append(&text[start..index], Fragment::Text);
             self.separate(separator);
             start = index + 1;
         }
-        self.atom(&text[start..]);
+        self.append(&text[start..], Fragment::Text);
     }
 
     fn separate(&mut self, separator: Separation) {
-        if self.start != self.buffer.len() {
+        if self.current.start != self.buffer.len() {
             self.finish_word();
             // A later word can join this one by extending the earlier range.
             self.buffer.push(' ');
-            self.start = self.buffer.len();
+            self.current.start = self.buffer.len();
         }
         if !self.words.is_empty() {
-            self.before = self.before.max(separator);
+            self.current.before = self.current.before.max(separator);
         }
     }
 
     fn finish_word(&mut self) {
-        let word = Word {
-            before: std::mem::take(&mut self.before),
-            start: self.start,
-            end: self.buffer.len(),
-            html_only: std::mem::take(&mut self.html_only),
-            prefix: std::mem::take(&mut self.prefix),
-        };
+        self.current.end = self.buffer.len();
+        let word = std::mem::take(&mut self.current);
         // Preserved prose never breaks at an ordinary space. Keep the whole
         // run together while recording source and forced breaks separately.
         if self.wrap == ProseWrap::Preserve
             && word.before == Separation::Space
             && let Some(previous) = self.words.last_mut()
         {
-            previous.end = word.end;
-            previous.html_only &= word.html_only;
+            previous.join(word);
         } else {
             self.words.push(word);
         }
@@ -327,7 +336,7 @@ impl<'a> Prose<'a> {
 
     fn finish(&mut self) {
         let wrap = self.wrap;
-        if self.start != self.buffer.len() {
+        if self.current.start != self.buffer.len() {
             self.finish_word();
         }
         if self.words.is_empty() {
@@ -382,16 +391,13 @@ impl<'a> Prose<'a> {
                 && (join
                     || wrap != ProseWrap::Always
                     || index <= join_through
-                    || cjk()
+                    || previous_group.ends_with_text && word.starts_with_text && cjk()
                     || ends_with_unescaped_backslash(left)
                     || previous_word.liquid_needs_following_word(&self.buffer)
                     || self.starts_table_delimiter(index)
-                    || requires_prefix_word(value)
-                        && !(adjacent_html && html_can_start_line(value)))
+                    || requires_prefix_word(value))
             {
-                let previous = &mut self.words[count - 1];
-                previous.end = word.end;
-                previous.html_only &= word.html_only;
+                self.words[count - 1].join(word);
             } else {
                 if word.before == Separation::HardLine && ends_with_unescaped_backslash(left) {
                     // A single trailing space keeps the source newline a soft break.
@@ -570,7 +576,9 @@ impl<'a> Formatter<'a, '_, '_> {
             match &node.kind {
                 InlineKind::Text => prose.text(self.text(node.span)),
                 InlineKind::Escape | InlineKind::Autolink => prose.atom(self.text(node.span)),
-                InlineKind::Html => prose.html(&self.inline_source(block, node.span)),
+                InlineKind::Html => {
+                    prose.append(&self.inline_source(block, node.span), Fragment::Html)
+                }
                 InlineKind::Raw | InlineKind::Extension(_) | InlineKind::Recovery(_) => {
                     self.raw_inline(block, node.span, prose);
                 }
@@ -585,7 +593,7 @@ impl<'a> Formatter<'a, '_, '_> {
                         prose.separate(Separation::LiteralLine);
                     }
                     if prose.source.indent_protects_break(node.span.end) {
-                        prose.prefix = LinePrefix::Indent;
+                        prose.current.prefix = LinePrefix::Indent;
                     }
                 }
                 InlineKind::CodeSpan { width, value } => {
@@ -692,7 +700,7 @@ impl<'a> Formatter<'a, '_, '_> {
                         &label,
                         kind,
                         node.span.end,
-                        &prose.buffer[prose.start..],
+                        &prose.buffer[prose.current.start..],
                     );
                 let label = if preserve_break {
                     label
@@ -1022,21 +1030,10 @@ fn ends_with_unescaped_backslash(text: &str) -> bool {
     text.ends_with('\\') && text.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
 }
 
-fn html_can_start_line(fragment: &str) -> bool {
-    // Splitting two inline fragments is safe when the second one still
-    // parses as a paragraph at the start of a line.
-    matches!(
-        parse(fragment).blocks.as_slice(),
-        [Block {
-            kind: BlockKind::Paragraph(_),
-            ..
-        }]
-    )
-}
-
 fn requires_prefix_word(word: &str) -> bool {
     match word.as_bytes().first() {
-        Some(b'<' | b'>') => true,
+        Some(b'<') => html_interrupts_paragraph(word.split(['\r', '\n']).next().unwrap_or(word)),
+        Some(b'>') => true,
         Some(b'[') => starts_footnote_definition(word),
         Some(b'$') => starts_display_math(word),
         Some(b'{') => {
