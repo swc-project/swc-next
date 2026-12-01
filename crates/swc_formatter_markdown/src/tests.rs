@@ -710,6 +710,11 @@ fn inline_markers() {
     assert_eq!(emphasized_autolink(&formatted), Some("www.example.com"));
     assert_eq!(formatted, source);
 
+    let source = "*Visit http://example.com.* Then more.\n";
+    let formatted = format(source, layout, syntax);
+    assert_eq!(emphasized_autolink(&formatted), Some("http://example.com"));
+    assert_eq!(formatted, source);
+
     let source = "*See www.example.com/path* for details.\n";
     let formatted = format(source, layout, syntax);
     assert_eq!(
@@ -720,6 +725,12 @@ fn inline_markers() {
 
     let source = "*See www.example.com*\n";
     assert_eq!(format(source, layout, syntax), "_See www.example.com_\n");
+
+    let source = "*Check out _www.example.com_ now*\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "_Check out _www.example.com_ now_\n"
+    );
 
     let source = "Download https://ci.example.com/artifact/*zip*/archive.zip\n";
     assert_eq!(format(source, layout, syntax), source);

@@ -82,9 +82,7 @@ impl<'a> EmphasisScope<'a> {
                     .and_then(|n| n.span.text(self.document.source).chars().next())
                     .is_some_and(is_word_char)
         };
-        let preferred = if original == "__" && self.exposes_trailing_autolink(children) {
-            original
-        } else if strong {
+        let preferred = if strong {
             "**"
         } else if children
             .first()
@@ -101,6 +99,14 @@ impl<'a> EmphasisScope<'a> {
             "*"
         } else {
             "_"
+        };
+        let preferred = if preferred.starts_with('*')
+            && original.starts_with('_')
+            && self.exposes_trailing_autolink(children)
+        {
+            original
+        } else {
+            preferred
         };
         Pair {
             original,
@@ -119,15 +125,22 @@ impl<'a> EmphasisScope<'a> {
     }
 
     // Before the end of the inline input, a closing underscore extends a bare
-    // hostname. A URL path or the closing angle of an explicit link separates it.
+    // hostname, even across trailing periods that were trimmed from the link.
     fn ends_in_autolink_host(&self, children: &[Inline]) -> bool {
-        let Some(last) = children
-            .last()
-            .filter(|node| matches!(node.kind, InlineKind::Autolink))
-        else {
-            return false;
+        let link = match children {
+            [.., link, tail]
+                if matches!(tail.kind, InlineKind::Text)
+                    && self.document.text(tail.span).bytes().all(|b| b == b'.') =>
+            {
+                link
+            }
+            [.., last] => last,
+            [] => return false,
         };
-        let link = self.document.text(last.span);
+        if !matches!(link.kind, InlineKind::Autolink) {
+            return false;
+        }
+        let link = self.document.text(link.span);
         let host = link
             .split_once("://")
             .filter(|(scheme, _)| scheme.bytes().all(|byte| byte.is_ascii_alphabetic()))
