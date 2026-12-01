@@ -1,0 +1,40 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const fetchUser = vi.fn<
+  Promise<{
+    id: string;
+    name: string;
+  }>
+>();
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+const fetchUser =
+  vi.fn<
+    Promise<{
+      id: string;
+      name: string;
+    }>
+  >();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40}
+---------- Output ----------
+const fetchUser = vi.fn<
+  Promise<{
+    id: string;
+    name: string;
+  }>
+>();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const fetchUser = vi.fn<
+  Promise<{
+    id: string;
+    name: string;
+  }>
+>();

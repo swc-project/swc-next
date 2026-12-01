@@ -33,7 +33,6 @@ use crate::{
 pub(in crate::formatter) enum CallTypeArgumentLayout {
     OwnBody,
     Candidates,
-    Continuation,
 }
 
 #[derive(Clone, Copy)]
@@ -1976,17 +1975,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let projected = super::context::type_without_parentheses(data, self.ast);
         if matches!(projected, TsTypeData::TsMappedType(_)) {
-            return Some(CallTypeArgumentLayout::Continuation);
+            return Some(CallTypeArgumentLayout::OwnBody);
         }
         if call_type_is_noncompact(projected) {
             return Some(CallTypeArgumentLayout::OwnBody);
         }
-        // Callable groups can expand independently of the type list. Other
-        // type arguments use the actual assignment group to measure the call.
+        // A nested type body owns its breaks. The assignment's fluid group
+        // measures the recorded call at the actual printed column.
         let layout = if matches!(projected, TsTypeData::TsFunctionType(_)) {
             CallTypeArgumentLayout::Candidates
         } else {
-            CallTypeArgumentLayout::Continuation
+            CallTypeArgumentLayout::OwnBody
         };
         self.call_type_arguments_have_break(first, TypeArgumentBreakBasis::WidthSensitiveBody)
             .then_some(layout)

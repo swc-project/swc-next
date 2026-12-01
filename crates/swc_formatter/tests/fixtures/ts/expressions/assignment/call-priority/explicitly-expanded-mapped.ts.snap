@@ -1,0 +1,30 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const props = defineProps<{
+  [K in keyof Base]?: Base[K];
+}>();
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+const props =
+  defineProps<{
+    [
+      K in keyof Base
+    ]?: Base[K];
+  }>();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40}
+---------- Output ----------
+const props = defineProps<{
+  [K in keyof Base]?: Base[K];
+}>();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const props = defineProps<{
+  [K in keyof Base]?: Base[K];
+}>();

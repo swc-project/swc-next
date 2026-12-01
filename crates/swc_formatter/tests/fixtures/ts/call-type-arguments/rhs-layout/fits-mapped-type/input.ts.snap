@@ -6,11 +6,13 @@ const response = read<{ [K in keyof T]: T[K] }>();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":38,"semicolons":"always"}
 ---------- Output ----------
-const response =
-  read<{ [K in keyof T]: T[K] }>();
+const response = read<{
+  [K in keyof T]: T[K];
+}>();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":38,"semicolons":"as-needed"}
 ---------- Output ----------
-const response =
-  read<{ [K in keyof T]: T[K] }>()
+const response = read<{
+  [K in keyof T]: T[K]
+}>()

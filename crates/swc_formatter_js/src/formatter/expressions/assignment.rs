@@ -2394,7 +2394,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return match layout {
                 CallTypeArgumentLayout::OwnBody => RhsLayout::Fluid,
-                CallTypeArgumentLayout::Continuation => RhsLayout::BreakAfterOperator,
                 CallTypeArgumentLayout::Candidates => RhsLayout::GenericCall {
                     print: self.options.into(),
                 },

@@ -21,14 +21,9 @@ describe("s0", () => {
     describe("s2", () => {
       describe("s3", () => {
         describe("s4", () => {
-          const cb =
-            vi.fn<
-              Array<{
-                id: number;
-                text: string;
-                flag: boolean;
-              }>
-            >();
+          const cb = vi.fn<
+            Array<{ id: number; text: string; flag: boolean }>
+          >();
         });
       });
     });
@@ -43,14 +38,9 @@ describe("s0", () => {
     describe("s2", () => {
       describe("s3", () => {
         describe("s4", () => {
-          const cb =
-            vi.fn<
-              Array<{
-                id: number
-                text: string
-                flag: boolean
-              }>
-            >()
+          const cb = vi.fn<
+            Array<{ id: number; text: string; flag: boolean }>
+          >()
         })
       })
     })
