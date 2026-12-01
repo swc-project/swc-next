@@ -494,7 +494,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if matches!(owner, MemberLookupOwner::InlineContext) || member.is_computed() {
             return MemberLookupLayout::Inline;
         }
-        if matches!(owner, MemberLookupOwner::Receiver) {
+        if matches!(owner, MemberLookupOwner::Receiver)
+            || matches!(boundary.gap(), CommentGap::LineComment)
+        {
             return MemberLookupLayout::Grouped;
         }
         let receiver = self.expression_data(member.object);
