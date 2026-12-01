@@ -5,9 +5,9 @@ use crate::ItemBlocks;
 use std::ops::Range;
 
 use super::{
-    FenceMark, HtmlEnd, Marker, ParagraphContinuation, Parser, alert_label, can_continue,
-    complete_html_tag, extent, fence_close, fence_open, html_mode, lazy_candidate, list_marker,
-    paragraph_continuation, quote, table, thematic, visible,
+    BlockScope, FenceMark, HtmlEnd, Marker, ParagraphContinuation, Parser, alert_label,
+    can_continue, complete_html_tag, extent, fence_close, fence_open, html_mode, lazy_candidate,
+    list_marker, paragraph_continuation, quote, table, thematic, visible,
 };
 use crate::{
     Block, BlockExtension, BlockKind, Dialect, List, ListItem, MAX_DEPTH, SourceLine, SourceLines,
@@ -132,24 +132,20 @@ impl Parser<'_> {
             body.push(child);
         }
         let scanned = body.len();
-        if !matches!(prefix, ContainerPrefix::Quote) {
-            body.truncate(
-                body.iter()
-                    .rposition(|line| !line.blank(source))
-                    .map_or(1, |i| i + 1),
-            );
-        }
         let cursor = parent.unwrap_or(local);
         let shared =
             (!cursor.scan.records.is_empty() && !cursor.scan.reached_limit).then_some(cursor);
         let body = SourceLines::from(body.as_slice());
-        let consumed = body.len();
         let mut task = None;
-        let blocks = if matches!(prefix, ContainerPrefix::Quote) && shared.is_none() {
-            self.quoted_body(body, depth + 1)
+        let (consumed, blocks) = if matches!(prefix, ContainerPrefix::Quote) && shared.is_none() {
+            (scanned, self.quoted_body(body, depth + 1))
         } else {
-            let first_task = matches!(prefix, ContainerPrefix::ListItem(_)).then_some(&mut task);
-            self.blocks_in(body, depth + 1, false, shared, first_task)
+            let scope = match prefix {
+                ContainerPrefix::Quote => BlockScope::Nested,
+                ContainerPrefix::ListItem(_) => BlockScope::ListItem(&mut task),
+                ContainerPrefix::Footnote => BlockScope::Footnote,
+            };
+            self.blocks_in(body, depth + 1, scope, shared)
         };
         ContainerBody {
             scanned,
@@ -174,7 +170,7 @@ impl Parser<'_> {
             lines = inside;
             previous = end;
         }
-        let mut blocks = self.blocks_in(lines, depth + ends.len(), false, None, None);
+        let (_, mut blocks) = self.blocks_in(lines, depth + ends.len(), BlockScope::Nested, None);
         for lines in layers.into_iter().rev() {
             blocks = smallvec::smallvec![Block {
                 span: extent(&lines),

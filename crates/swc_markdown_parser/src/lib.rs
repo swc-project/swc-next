@@ -76,7 +76,7 @@ pub fn parse_with_options(source: &str, mut options: ParseOptions) -> Document<'
                 kind: BlockKind::Recovery(RecoveryReason::InputSize),
             }]
         } else {
-            parser.blocks(lines.clone(), 0, true)
+            parser.blocks(lines.clone())
         };
         (
             blocks,
@@ -91,7 +91,7 @@ pub fn parse_with_options(source: &str, mut options: ParseOptions) -> Document<'
         inline_store = inline_store::InlineStore::default();
         blocks = block::Parser::new(source, options, &mut inline_store)
             .with_reference_definitions(&first_definitions)
-            .blocks(lines.clone(), 0, true);
+            .blocks(lines.clone());
     }
     Document {
         source,
@@ -648,6 +648,25 @@ mod tests {
         assert_eq!(fenced.code.value, "  λ");
         assert_eq!(fenced.code.source_offset(0), doc.source.find('\t'));
         assert_eq!(fenced.code.source_offset(2), doc.source.find('λ'));
+
+        let doc = parse("- ~~~\r\n  body\r\n\r\n\r\n- next");
+        let BlockKind::List(list) = &doc.blocks[0].kind else {
+            panic!("expected a list");
+        };
+        let code = &fence(&list.items[0].blocks[0]).code;
+        assert_eq!(code.value, "body\n\n");
+        assert_eq!(
+            code.source_offset(code.value.len()),
+            Some(list.items[0].span.end)
+        );
+
+        let doc = parse_extended("[^n]: - ~~~\n      body\n\n");
+        let tree = doc.syntax();
+        let code = tree
+            .descendants()
+            .find(|node| node.kind == SyntaxKind::Code { fenced: true })
+            .unwrap();
+        assert_eq!(code.lines().len(), 2);
     }
 
     #[test]

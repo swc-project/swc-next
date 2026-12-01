@@ -28,6 +28,14 @@ pub(crate) struct Parser<'a> {
     pub definitions: Vec<DefinitionEntry>,
     pub first_definitions: HashMap<String, usize>,
 }
+
+enum BlockScope<'a> {
+    Document,
+    Nested,
+    ListItem(&'a mut Option<Task>),
+    Footnote,
+}
+
 impl<'a> Parser<'a> {
     pub fn new(
         source: &'a str,
@@ -64,19 +72,34 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub fn blocks(&mut self, lines: SourceLines, depth: usize, root: bool) -> Vec<Block> {
-        self.blocks_in(lines, depth, root, None, None).into_vec()
+    pub fn blocks(&mut self, lines: SourceLines) -> Vec<Block> {
+        self.blocks_in(lines, 0, BlockScope::Document, None)
+            .1
+            .into_vec()
     }
 
     fn blocks_in(
         &mut self,
         lines: SourceLines,
         depth: usize,
-        root: bool,
+        scope: BlockScope<'_>,
         mut containers: Option<ContainerCursor<'_>>,
-        mut first_task: Option<&mut Option<Task>>,
-    ) -> ItemBlocks {
+    ) -> (usize, ItemBlocks) {
         let source = self.source;
+        // Final blank rows can separate items. Only an open fence, possibly
+        // inside another item or footnote, owns them as literal content.
+        let end = match scope {
+            BlockScope::ListItem(_) | BlockScope::Footnote => lines
+                .iter()
+                .rposition(|line| !line.blank(source))
+                .map_or(1, |i| i + 1),
+            _ => lines.len(),
+        };
+        let root = matches!(scope, BlockScope::Document);
+        let mut first_task = match scope {
+            BlockScope::ListItem(task) => Some(task),
+            _ => None,
+        };
         let mut result = ItemBlocks::new();
         // Unclosed template tags may appear on many lines. Each delimiter search
         // resumes only after advancing past its previous result.
@@ -84,8 +107,8 @@ impl<'a> Parser<'a> {
         let mut last_description = None;
         let mut p = 0;
         let mut definition_paragraph = false;
-        while p < lines.len() {
-            let rest = &lines[p..];
+        while p < end {
+            let rest = &lines[p..end];
             let line = lines[p];
             let first = line.first_content_byte(source);
             let (n, kind) = if depth >= self.options.max_nesting {
@@ -130,13 +153,17 @@ impl<'a> Parser<'a> {
                 && let Some(marker) = list_marker(source, line)
             {
                 self.list(
-                    rest,
+                    &lines[p..],
                     depth,
                     marker,
                     containers.as_mut().map(|scan| scan.at(p)),
                 )
-            } else if matches!(first, Some(b'[' | b'$'))
-                && let Some(special) = self.extension(rest, depth)
+            } else if first == Some(b'[')
+                && let Some(special) = self.footnote_definition(&lines[p..], depth)
+            {
+                special
+            } else if first == Some(b'$')
+                && let Some(special) = self.display_math(rest)
             {
                 special
             } else if first == Some(b'[')
@@ -175,7 +202,10 @@ impl<'a> Parser<'a> {
             };
             definition_paragraph = matches!(kind, BlockKind::Definition(_));
             if p == 0 && n == lines.len() {
-                return smallvec::smallvec![self.finish_block(lines, kind, first_task)];
+                return (
+                    n,
+                    smallvec::smallvec![self.finish_block(lines, kind, first_task)],
+                );
             }
             let block_lines = if n == 1 {
                 line.into()
@@ -185,7 +215,7 @@ impl<'a> Parser<'a> {
             result.push(self.finish_block(block_lines, kind, first_task.take()));
             p += n;
         }
-        result
+        (p, result)
     }
 
     #[inline(always)]
@@ -905,21 +935,23 @@ pub fn liquid_block_delimiter(text: &str) -> Option<&'static str> {
 }
 
 impl Parser<'_> {
-    fn extension(&mut self, lines: &[SourceLine], depth: usize) -> Option<(usize, BlockKind)> {
+    fn footnote_definition(
+        &mut self,
+        lines: &[SourceLine],
+        depth: usize,
+    ) -> Option<(usize, BlockKind)> {
         let first = visible(self.source, lines[0])?;
-        let text = first.content.text(self.source);
-        if let Some(label) = footnote_label(text) {
-            let label = Span::new(
-                first.content.start + 2,
-                first.content.start + 2 + label.len(),
-            );
-            let after = first.marker(label.len() + 4);
-            return Some(self.footnote(lines, after, label, depth));
-        }
-        self.display_math(lines, first)
+        let label = footnote_label(first.content.text(self.source))?;
+        let label = Span::new(
+            first.content.start + 2,
+            first.content.start + 2 + label.len(),
+        );
+        let after = first.marker(label.len() + 4);
+        Some(self.footnote(lines, after, label, depth))
     }
 
-    fn display_math(&self, lines: &[SourceLine], first: SourceLine) -> Option<(usize, BlockKind)> {
+    fn display_math(&self, lines: &[SourceLine]) -> Option<(usize, BlockKind)> {
+        let first = visible(self.source, lines[0])?;
         let text = first.content.text(self.source);
         let extended = self.options.dialect == Dialect::Extended;
         let width = math_open(text)?;
@@ -1048,7 +1080,10 @@ impl Parser<'_> {
                 descriptions.push(Description {
                     marker: colon,
                     span: extent(&lines[begin..count]),
-                    blocks: self.blocks(body.into(), depth + 1, false),
+                    blocks: self
+                        .blocks_in(body.into(), depth + 1, BlockScope::Nested, None)
+                        .1
+                        .into_vec(),
                 });
             }
             groups.push(DescriptionEntry {
