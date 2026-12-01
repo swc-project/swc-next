@@ -96,7 +96,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<ItemBoundary, FormatError> {
         if let FollowingItem::Node(next) = item.following
-            && !item.source_following
+            && item.source_following_mode.is_none()
             && item
                 .suppression
                 .as_ref()
@@ -234,6 +234,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
+    #[cold]
+    fn finish_source_following_gap(
+        &mut self,
+        item: &PreparedItem,
+        next: Span,
+        following_mode: ContentMode,
+        tail: Option<ExpressionTail<'ast>>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<ItemBoundary, FormatError> {
+        let gap = Span::new(item.item_span.end, next.start);
+        self.format_expression_tail(tail, writer)?;
+        let mut source = self.prepare_delimited_source_gap(gap, DelimitedFollowing::Node);
+        source.following = self.source_line_constraint(source.end, gap.end);
+        let source = self.format_prepared_delimited_source_gap(source, writer)?;
+        Ok(ItemBoundary {
+            end: source.end,
+            separator: Separator::Source(source.following),
+            following_mode,
+            transition: None,
+            terminal_close: None,
+            elisions: match item.following {
+                FollowingItem::Elision { holes, .. } => ElisionLayout::Source(holes),
+                _ => ElisionLayout::Formatted,
+            },
+        })
+    }
+
     fn finish_delimited_item_with_boundary(
         &mut self,
         item: PreparedItem,
@@ -243,6 +270,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         terminal_closing: Option<TerminalCloseBoundary>,
         writer: &mut Writer<'ast>,
     ) -> Result<ItemBoundary, FormatError> {
+        if let Some(mode) = item.source_following_mode
+            && let Some(next) = item.following.node()
+        {
+            return self.finish_source_following_gap(&item, next, mode, tail, writer);
+        }
         let PreparedItem {
             item_span,
             following,
@@ -252,7 +284,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             omit_source_terminal_comma,
             suppression,
             separator_spacing,
-            source_following,
             layout,
             ..
         } = item;
@@ -268,24 +299,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .as_ref()
             .map_or(ContentMode::Formatted, |source| source.following);
         let preceding = suppression.as_ref().and_then(|source| source.preceding);
-        if let (true, Some(following_start)) = (source_following, following_start) {
-            let gap = Span::new(item_span.end, following_start);
-            self.format_expression_tail(tail, writer)?;
-            let mut source = self.prepare_delimited_source_gap(gap, DelimitedFollowing::Node);
-            source.following = self.source_line_constraint(source.end, gap.end);
-            let source = self.format_prepared_delimited_source_gap(source, writer)?;
-            return Ok(ItemBoundary {
-                end: source.end,
-                separator: Separator::Source(source.following),
-                following_mode: ContentMode::Verbatim,
-                transition: None,
-                terminal_close: None,
-                elisions: match following {
-                    FollowingItem::Elision { holes, .. } => ElisionLayout::Source(holes),
-                    _ => ElisionLayout::Formatted,
-                },
-            });
-        }
         if matches!(following, FollowingItem::ResolvedTerminal(_))
             || preceding.is_some()
                 && (following_span.is_some() || matches!(following, FollowingItem::Elision { .. }))
@@ -975,13 +988,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let semantic_gap = !covered && self.has_line_directive_in(gap);
         if covered || semantic_gap {
             item.set_leading_mode(ContentMode::Verbatim);
-            item.source_following = true;
+            item.source_following_mode = Some(ContentMode::Verbatim);
         } else if self
             .lint_line_at(right)
             .is_some_and(|line| left <= line.start)
         {
             // Keep an uncovered predecessor off the following covered line.
-            item.source_following = true;
+            item.source_following_mode = Some(ContentMode::Verbatim);
         }
     }
 }

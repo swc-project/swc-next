@@ -1,0 +1,45 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const name = readName() ?? /* c8 ignore next */
+  getFallback() ?? readDefault();
+---------- Options ----------
+{"indentStyle":"space","lineWidth":28,"semicolons":"always"}
+---------- Output ----------
+const name = readName() ?? /* c8 ignore next */
+  getFallback() ??
+  readDefault();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":28,"semicolons":"as-needed"}
+---------- Output ----------
+const name = readName() ?? /* c8 ignore next */
+  getFallback() ??
+  readDefault()
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":29,"semicolons":"always"}
+---------- Output ----------
+const name = readName() ?? /* c8 ignore next */
+  getFallback() ??
+  readDefault();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":29,"semicolons":"as-needed"}
+---------- Output ----------
+const name = readName() ?? /* c8 ignore next */
+  getFallback() ??
+  readDefault()
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const name = readName() ?? /* c8 ignore next */
+  getFallback() ?? readDefault();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const name = readName() ?? /* c8 ignore next */
+  getFallback() ?? readDefault()

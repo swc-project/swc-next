@@ -1,0 +1,80 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function amount() {
+  /* c8 ignore next */
+  return (
+    // Use the old rate if the current one is absent.
+    currentRate ?? defaultRate()
+  );
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":28,"semicolons":"always"}
+---------- Output ----------
+function amount() {
+  /* c8 ignore next */
+  return (
+    // Use the old rate if the current one is absent.
+    currentRate ??
+      defaultRate()
+  );
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":28,"semicolons":"as-needed"}
+---------- Output ----------
+function amount() {
+  /* c8 ignore next */
+  return (
+    // Use the old rate if the current one is absent.
+    currentRate ??
+      defaultRate()
+  )
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":29,"semicolons":"always"}
+---------- Output ----------
+function amount() {
+  /* c8 ignore next */
+  return (
+    // Use the old rate if the current one is absent.
+    currentRate ??
+      defaultRate()
+  );
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":29,"semicolons":"as-needed"}
+---------- Output ----------
+function amount() {
+  /* c8 ignore next */
+  return (
+    // Use the old rate if the current one is absent.
+    currentRate ??
+      defaultRate()
+  )
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+function amount() {
+  /* c8 ignore next */
+  return (
+    // Use the old rate if the current one is absent.
+    currentRate ?? defaultRate()
+  );
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+function amount() {
+  /* c8 ignore next */
+  return (
+    // Use the old rate if the current one is absent.
+    currentRate ?? defaultRate()
+  )
+}

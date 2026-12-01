@@ -22,7 +22,7 @@ use crate::{FormatError, document::Writer};
 enum ArgumentEnvelope {
     Inline,
     Source,
-    Breakable,
+    Breakable { enclose_tail: bool },
     Required,
 }
 
@@ -44,9 +44,9 @@ impl RestrictedGrammar {
         };
         let indent = match envelope {
             ArgumentEnvelope::Inline => OperandIndent::Expression,
-            ArgumentEnvelope::Source | ArgumentEnvelope::Breakable | ArgumentEnvelope::Required => {
-                OperandIndent::Parent
-            }
+            ArgumentEnvelope::Source
+            | ArgumentEnvelope::Breakable { .. }
+            | ArgumentEnvelope::Required => OperandIndent::Parent,
         };
         let context = ExpressionContext::at(position)
             .with_source_tail_owner(SourceTailOwner::Enclosure)
@@ -63,14 +63,8 @@ impl RestrictedGrammar {
 
 /// The first lexical owner and its removable source-prefix comment run.
 struct RestrictedHead<'ast> {
-    expression: Expr,
+    start: u32,
     comments: &'ast [Comment],
-}
-
-#[derive(Clone, Copy)]
-struct RestrictedHeadFacts {
-    expression: Expr,
-    requires_envelope: bool,
 }
 
 /// Source comments shrink with the head walk; every packet is inspected once.
@@ -119,7 +113,6 @@ struct RestrictedArgument<'ast> {
     mode: ContentMode,
     envelope: ArgumentEnvelope,
     grammar: RestrictedGrammar,
-    enclosed_tail: bool,
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
@@ -164,26 +157,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let span = argument.span(self.ast);
         let leading = self.comments.between(Span::new(keyword_end, span.start))?;
         let mode = self.content_mode(leading);
-        let protected_opening = self.diagnostic_line_is_sensitive(span.start);
         let content = self.expression_content(argument);
-        // A line-bearing operator tail needs the replacement restricted frame.
-        // Inline block tails retain the statement owner on both formatting passes.
-        let tail_start = content.expression.span(self.ast).end;
-        let enclosed_tail = content.expression != argument
-            && matches!(
+        let protected_opening = self.diagnostic_line_is_sensitive(span.start)
+            || matches!(
                 content.data,
                 ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_)
-            )
-            && self
-                .comments
-                .in_range(Span::new(tail_start, span.end))
-                .iter()
-                .any(|comment| {
-                    comment.kind == CommentKind::Line
-                        || self.source_line_breaks(tail_start, comment.span.end) != 0
-                });
+            ) && self
+                .coverage_lines
+                .retains_gap(Span::new(span.start, span.start));
         let mut head = RestrictedHead {
-            expression: argument,
+            start: span.start,
             comments: leading,
         };
         let envelope = if mode == ContentMode::Verbatim
@@ -192,8 +175,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ExprData::ParenthesizedExpression(_)
             )
             && self
-                .restricted_lexical_head(argument, content.expression.span(self.ast), grammar)?
-                .requires_envelope
+                .restricted_enclosed_head(argument, span, content.expression, grammar)?
+                .is_some()
         {
             ArgumentEnvelope::Source
         } else if protected_opening || mode == ContentMode::Verbatim {
@@ -203,20 +186,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ArgumentEnvelope::Inline
             }
         } else {
-            let lexical_head =
-                self.restricted_lexical_head(argument, content.expression.span(self.ast), grammar)?;
-            let leading_requires_envelope =
-                self.restricted_head_requires_envelope(leading, span.start);
-            if lexical_head.requires_envelope {
+            let enclosed_head =
+                self.restricted_enclosed_head(argument, span, content.expression, grammar)?;
+            if let Some(start) = enclosed_head {
                 head = RestrictedHead {
-                    expression: lexical_head.expression,
-                    comments: self.comments.between(Span::new(
-                        keyword_end,
-                        lexical_head.expression.span(self.ast).start,
-                    ))?,
+                    start,
+                    comments: self.comments.between(Span::new(keyword_end, start))?,
                 };
             }
-            if leading_requires_envelope || lexical_head.requires_envelope {
+            if enclosed_head.is_some()
+                || self.restricted_head_requires_envelope(leading, span.start)
+            {
                 ArgumentEnvelope::Required
             } else {
                 match content.data {
@@ -225,7 +205,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             content.expression.span(self.ast).start >= end.get()
                         }) =>
                     {
-                        ArgumentEnvelope::Breakable
+                        // Line-bearing tails stay inside the replacement pair. Inline
+                        // block tails keep their statement owner on both passes.
+                        let enclose_tail = content.expression != argument && {
+                            let tail_start = content.expression.span(self.ast).end;
+                            self.comments
+                                .in_range(Span::new(tail_start, span.end))
+                                .iter()
+                                .any(|comment| {
+                                    comment.kind == CommentKind::Line
+                                        || self.source_line_breaks(tail_start, comment.span.end)
+                                            != 0
+                                })
+                        };
+                        ArgumentEnvelope::Breakable { enclose_tail }
                     }
                     ExprData::ParenthesizedExpression(_) => ArgumentEnvelope::Source,
                     _ => ArgumentEnvelope::Inline,
@@ -239,7 +232,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             mode,
             envelope,
             grammar,
-            enclosed_tail: enclosed_tail && !protected_opening && mode == ContentMode::Formatted,
         };
         if !protected_opening
             && mode == ContentMode::Formatted
@@ -264,7 +256,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         write_keyword: impl FnOnce(&mut Writer<'ast>),
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        let start = prepared.head.expression.span(self.ast).start;
+        let start = prepared.head.start;
         let chain: Option<PreparedChain<'ast>> = self.prepare_restricted_fluent_chain(
             prepared.argument,
             content,
@@ -288,7 +280,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if chain.has_call_operation_head() {
             // This is an optional readability frame for the actual call
             // operation head, not a restricted-grammar requirement.
-            prepared.envelope = ArgumentEnvelope::Breakable;
+            prepared.envelope = ArgumentEnvelope::Breakable {
+                enclose_tail: false,
+            };
             chain.set_enclosing_context(
                 prepared
                     .grammar
@@ -370,7 +364,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             envelope,
             ..
         } = prepared;
-        let content_start = head.expression.span(self.ast).start;
+        let content_start = head.start;
         let (first, closing) = match envelope {
             ArgumentEnvelope::Inline | ArgumentEnvelope::Source => (
                 head.comments
@@ -378,7 +372,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .map_or(content_start, |comment| comment.span.start),
                 LineConstraint::Unconstrained,
             ),
-            ArgumentEnvelope::Breakable | ArgumentEnvelope::Required => {
+            ArgumentEnvelope::Breakable { .. } | ArgumentEnvelope::Required => {
                 let span = argument.span(self.ast);
                 (span.start, self.line_constraint(span.end, span.end))
             }
@@ -392,7 +386,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ArgumentEnvelope::Inline | ArgumentEnvelope::Source => {
                 write_argument(self, content_start, writer)
             }
-            ArgumentEnvelope::Breakable | ArgumentEnvelope::Required => {
+            ArgumentEnvelope::Breakable { .. } | ArgumentEnvelope::Required => {
                 let required = matches!(envelope, ArgumentEnvelope::Required);
                 writer.group(required, |writer| {
                     if required {
@@ -407,7 +401,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             writer.soft_line();
                         }
                         let tail = write_argument(self, content_start, writer)?;
-                        if required || prepared.enclosed_tail {
+                        if matches!(
+                            envelope,
+                            ArgumentEnvelope::Breakable { enclose_tail: true }
+                                | ArgumentEnvelope::Required
+                        ) {
                             self.format_expression_tail(tail.pending, writer)?;
                             Ok(ExpressionOutput::closed(None))
                         } else {
@@ -432,21 +430,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn restricted_lexical_head(
+    fn restricted_enclosed_head(
         &self,
         mut expression: Expr,
-        scope: Span,
+        span: Span,
+        scope: Expr,
         grammar: RestrictedGrammar,
-    ) -> Result<RestrictedHeadFacts, FormatError> {
+    ) -> Result<Option<u32>, FormatError> {
         let mut comments = RestrictedHeadComments {
-            remaining: self.source_comments_in_range(expression.span(self.ast)),
+            remaining: self.source_comments_in_range(span),
         };
         if comments.remaining.is_empty() {
-            return Ok(RestrictedHeadFacts {
-                expression,
-                requires_envelope: false,
-            });
+            return Ok(None);
         }
+        let scope = scope.span(self.ast);
         let mut context = ExpressionContext::at(match grammar {
             RestrictedGrammar::ReturnOrThrow => ExpressionPosition::RestrictedArgument,
             RestrictedGrammar::Yield => ExpressionPosition::YieldArgument,
@@ -607,12 +604,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 released_comment_end = Some(comment.span.end);
             }
         }
-        requires_envelope |= released_comment_end
-            .is_some_and(|end| self.source_line_breaks(end, expression.span(self.ast).start) != 0);
-        Ok(RestrictedHeadFacts {
-            expression,
-            requires_envelope,
-        })
+        let start = expression.span(self.ast).start;
+        requires_envelope |=
+            released_comment_end.is_some_and(|end| self.source_line_breaks(end, start) != 0);
+        Ok(requires_envelope.then_some(start))
     }
 
     /// A removable pair's opening whitespace does not constrain the exposed head.

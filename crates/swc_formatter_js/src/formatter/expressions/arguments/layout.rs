@@ -4,8 +4,8 @@ use super::callback::{
     CallbackBody, CallbackRecording, GroupedSignature, RecordedCallback, SelectedCallback,
 };
 use super::{
-    ArgumentBreaks, ArgumentGroup, ArgumentHead, CallAlternatives, CallArgumentPolicy,
-    ChainArgumentExpansion, ChainArgumentFacts, SelectedArgumentSequence,
+    ArgumentBreaks, ArgumentGroup, ArgumentHead, ArgumentListLayout, CallAlternatives,
+    CallArgumentFrame, ChainArgumentExpansion, ChainArgumentFacts, SelectedArgumentSequence,
 };
 use crate::formatter::expressions::arrays::{
     ArrayArgumentArity, RecordedArray, RecordedArrayArgument,
@@ -275,17 +275,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Option<SelectedArgument> {
         let ast = self.ast;
         let mut items = arguments.iter().map(|id| ast.get_node_in_sub_range(id));
-        let first = items.next()?;
+        let argument = items.next_back()?;
         if arguments.len() == 2
+            && let Some(first) = items.clone().next()
             && let Some(callback) = self.first_callback_argument(first)
-            && let Some(second) = items.next()
-            && let ArgumentData::Expr(expression) = ast.argument_data(second)
+            && let ArgumentData::Expr(expression) = ast.argument_data(argument)
             && self.short_callback_neighbor(expression)
         {
             return Some(SelectedArgument::Callback(callback));
         }
-        let mut items = arguments.iter().map(|id| ast.get_node_in_sub_range(id));
-        let argument = items.next_back()?;
         let ArgumentData::Expr(expression) = ast.argument_data(argument) else {
             return None;
         };
@@ -663,7 +661,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|id| ast.get_node_in_sub_range(id))
             .peekable();
         let mut previous = None;
-        let policy = CallArgumentPolicy {
+        let layout = ArgumentListLayout {
+            content,
+            frame: CallArgumentFrame::Ordinary,
+            covered_ranges: &[],
             trailing_comma: self.options.trailing_commas == TrailingCommas::All,
             protect_runtime_items,
         };
@@ -673,8 +674,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     argument,
                     arguments.peek().copied(),
                     previous,
-                    content,
-                    policy,
+                    &layout,
                     writer,
                 )
             })?;

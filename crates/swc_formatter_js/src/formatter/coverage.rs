@@ -68,6 +68,10 @@ pub(super) struct CoverageLines<'ast> {
 }
 
 impl<'ast> CoverageLines<'ast> {
+    pub(super) fn is_empty(self) -> bool {
+        self.lines.is_empty()
+    }
+
     pub(super) fn new(
         source: &str,
         mut markers: impl Iterator<Item = (u32, CoverageCommand)>,
@@ -140,7 +144,7 @@ impl<'ast> CoverageLines<'ast> {
     }
 
     pub(super) fn retains_gap(self, gap: Span) -> bool {
-        gap_is_covered(self.lines, gap)
+        !self.lines.is_empty() && gap_is_covered(self.lines, gap)
     }
 
     /// Ordinary comment gaps collapse repeated blank lines. A counted command

@@ -500,6 +500,7 @@ enum RetainedParentheses {
     Annotation,
     Operand,
     FunctionReceiver,
+    Coverage,
     Lint(LintOperandBody),
 }
 
@@ -2894,6 +2895,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 mode: context.content_mode,
             };
         }
+        if matches!(
+            context.position,
+            ExpressionPosition::RestrictedArgument | ExpressionPosition::YieldArgument
+        ) && context.parentheses_owner == ParenthesesOwner::Expression
+            && self
+                .coverage_lines
+                .retains_gap(Span::new(span.start, span.start))
+            && self.source_line_breaks(span.start + 1, child_span.start) != 0
+        {
+            // The restricted keyword shares its covered line with this opener.
+            // Releasing the pair can move the operand onto that line or end the statement.
+            return SourceParenthesesChoice::Retained {
+                kind: RetainedParentheses::Coverage,
+                mode: context.content_mode,
+            };
+        }
         if self.covered_terminal_parentheses(boundary, || self.source_comments_in_range(trailing)) {
             return SourceParenthesesChoice::Retained {
                 kind: RetainedParentheses::Lint(LintOperandBody::Formatted),
@@ -5154,7 +5171,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             kind,
             RetainedParentheses::Annotation | RetainedParentheses::Lint(_)
         );
-        let leading_layout = if annotation {
+        let covered_opening = matches!(kind, RetainedParentheses::Coverage);
+        let covered_closing = covered_opening
+            && self
+                .coverage_lines
+                .retains_gap(Span::new(last - 1, span.end - 1));
+        let leading_layout = if covered_opening {
+            CommentRunLayout::Source
+        } else if annotation {
             head_destination.layout(head_end)
         } else {
             CommentRunLayout::GroupedLeading(head_end)
@@ -5163,6 +5187,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text(";");
         }
         let hug = hug
+            && !covered_opening
             && !matches!(opening, LineConstraint::NewLine(_))
             && !matches!(closing, LineConstraint::NewLine(_));
         let operand_indent = match boundary.inner_target {
@@ -5191,10 +5216,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             },
             _ => OperandIndent::Expression,
         };
-        let write_contents = |writer: &mut Writer<'ast>, operand_indent| {
+        let write_contents = |formatter: &mut Self, writer: &mut Writer<'ast>, operand_indent| {
             let position = match boundary.inner_target {
                 ParenthesisInner::Expression(expression) => {
-                    self.angle_operand_parentheses_position(expression, None, context.position)
+                    formatter.angle_operand_parentheses_position(expression, None, context.position)
                 }
                 ParenthesisInner::SourcePair | ParenthesisInner::Unresolved => {
                     ExpressionPosition::Nested
@@ -5233,25 +5258,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let write_body = |formatter: &mut Self, writer: &mut Writer<'ast>| {
                 formatter.comments.claim(pending_head)?;
                 formatter.format_comment_run(leading, leading_layout, writer)?;
+                if covered_opening && let Some(last) = leading.last() {
+                    formatter.comment_gap_after(*last, head_end, writer);
+                }
                 content(formatter, inner_context, writer)
             };
             let tail = if group_lint_opening {
                 writer.group(false, |writer| {
                     opening.write_breakable(writer, FlatSeparator::Empty);
-                    write_body(self, writer)
+                    write_body(formatter, writer)
                 })?
             } else {
-                write_body(self, writer)?
+                write_body(formatter, writer)?
             };
             if matches!(context.position, ExpressionPosition::ConditionalAlternate)
                 || (matches!(boundary.inner_target,
                         ParenthesisInner::Expression(expression)
-                        if matches!(self.ast.expr_data(expression), ExprData::ConditionalExpression(_)))
+                        if matches!(formatter.ast.expr_data(expression), ExprData::ConditionalExpression(_)))
                     && Self::conditional_tail_needs_enclosure(context))
             {
                 let tail =
-                    self.capture_expression_tail(Span::new(inner_span.end, span.end), tail)?;
-                return self.format_expression_tail_with_layout(
+                    formatter.capture_expression_tail(Span::new(inner_span.end, span.end), tail)?;
+                return formatter.format_expression_tail_with_layout(
                     tail,
                     CommentRunLayout::SourceLineTail,
                     writer,
@@ -5262,38 +5290,53 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ExpressionPosition::TypeBinaryOperand | ExpressionPosition::Superclass
             ) {
                 let source_end = tail.as_ref().map_or(inner_span.end, |tail| tail.source_end);
-                let tail_comments = self.comments.between(Span::new(source_end, span.end))?;
-                if self.has_source_only_comment_gap(source_end, tail_comments) {
+                let tail_comments = formatter
+                    .comments
+                    .between(Span::new(source_end, span.end))?;
+                if formatter.has_source_only_comment_gap(source_end, tail_comments) {
                     let tail = ExpressionTail {
                         source_end,
                         comments: tail_comments,
                     };
-                    return self.format_source_operand_tail(tail, writer);
+                    return formatter.format_source_operand_tail(tail, writer);
                 }
             }
-            let tail = self.capture_expression_tail(Span::new(inner_span.end, span.end), tail)?;
+            let tail =
+                formatter.capture_expression_tail(Span::new(inner_span.end, span.end), tail)?;
             if matches!(context.position, ExpressionPosition::ArrowBody) {
-                self.format_expression_tail_with_layout(
+                formatter.format_expression_tail_with_layout(
                     tail,
                     CommentRunLayout::EnclosedTail,
                     writer,
                 )
             } else {
-                self.format_expression_tail(tail, writer)
+                formatter.format_expression_tail(tail, writer)
             }
         };
         let write = |writer: &mut Writer<'ast>| {
             writer.text("(");
             if hug {
-                write_contents(writer, OperandIndent::Expression)?;
+                write_contents(self, writer, OperandIndent::Expression)?;
             } else {
                 writer.indent(|writer| {
-                    if !group_lint_opening {
+                    if covered_opening {
+                        self.write_coverage_gap(
+                            Span::new(span.start + 1, first),
+                            FlatSeparator::Empty,
+                            writer,
+                        );
+                    } else if !group_lint_opening {
                         opening.write_breakable(writer, FlatSeparator::Empty);
                     }
-                    write_contents(writer, operand_indent)
+                    write_contents(self, writer, operand_indent)
                 })?;
-                if trailing
+                if covered_closing {
+                    self.write_coverage_gap(
+                        Span::new(last, span.end - 1),
+                        FlatSeparator::Empty,
+                        writer,
+                    );
+                } else if trailing
                     .last()
                     .is_some_and(|comment| comment.kind == CommentKind::Line)
                 {

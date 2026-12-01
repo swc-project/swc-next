@@ -1238,17 +1238,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// An emitted line comment must end before any following token or comment.
     pub(super) fn comment_gap_after(&self, comment: Comment, end: u32, writer: &mut Writer<'ast>) {
-        if let Some(lines) = self
-            .coverage_lines
-            .counted_blank_lines(self.ast.source(), Span::new(comment.span.end, end))
-        {
-            for _ in 0..lines {
-                writer.hard_line();
-            }
-            return;
+        if !self.write_counted_comment_gap(Span::new(comment.span.end, end), writer) {
+            self.comment_gap_after_constraint(comment, end).write(
+                writer,
+                FlatSeparator::Space,
+                |_| {},
+            );
         }
-        self.comment_gap_after_constraint(comment, end)
-            .write(writer, FlatSeparator::Space, |_| {});
+    }
+
+    fn write_counted_comment_gap(&self, gap: Span, writer: &mut Writer<'ast>) -> bool {
+        let Some(lines) = self
+            .coverage_lines
+            .counted_blank_lines(self.ast.source(), gap)
+        else {
+            return false;
+        };
+        for _ in 0..lines {
+            writer.hard_line();
+        }
+        true
     }
 
     pub(super) fn comment_gap_after_constraint(
@@ -1316,6 +1325,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         packet: Option<&SourceSeparatorPacket<'ast>>,
         writer: &mut Writer<'ast>,
     ) {
+        if packet.is_none() {
+            self.comment_gap_after(comment, end, writer);
+            return;
+        }
         if let Some(constraint) = self.next_line_tool_gap(comment, end) {
             constraint.write(writer, FlatSeparator::Space, |_| {});
             return;
@@ -1340,6 +1353,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) {
         if packet.is_none() {
+            if self.write_counted_comment_gap(Span::new(start, end), writer) {
+                return;
+            }
             let constraint = match self.comment_gap_constraint(start, end) {
                 LineConstraint::SameLine if after_line => LineConstraint::NewLine(1),
                 constraint => constraint,

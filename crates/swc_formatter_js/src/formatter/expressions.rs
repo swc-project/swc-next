@@ -745,7 +745,7 @@ pub(super) struct CoveredItemEnd {
 #[derive(Clone, Copy)]
 pub(super) enum ExpressionLineContext {
     Unconstrained,
-    SourceDiagnostics,
+    SourceLines,
     CoveredItem(CoveredItemEnd),
 }
 
@@ -753,7 +753,7 @@ impl ExpressionLineContext {
     fn covered_item(self) -> Option<CoveredItemEnd> {
         match self {
             Self::CoveredItem(end) => Some(end),
-            Self::Unconstrained | Self::SourceDiagnostics => None,
+            Self::Unconstrained | Self::SourceLines => None,
         }
     }
 }
@@ -1830,11 +1830,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         ) {
             return ExpressionLayout::Normal;
         }
-        self.expression_layout_with_diagnostics(expression)
+        self.expression_layout_on_source_lines(expression)
     }
 
     #[inline(never)]
-    fn expression_layout_with_diagnostics(&self, expression: Expr) -> ExpressionLayout {
+    fn expression_layout_on_source_lines(&self, expression: Expr) -> ExpressionLayout {
         let span = expression.span(self.ast);
         // A next-line marker before a terminal expression cannot follow the
         // last token when breaking the value. Keep an eligible value on its line.
@@ -1850,8 +1850,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return ExpressionLayout::Flat;
         }
-        if self.diagnostic_line_is_sensitive(span.start)
-            && self.line_breaks(span.start, span.end) == 0
+        if self
+            .coverage_lines
+            .covers_single_line(self.ast.source(), span)
+            || self.diagnostic_line_is_sensitive(span.start)
+                && self.line_breaks(span.start, span.end) == 0
         {
             ExpressionLayout::Flat
         } else {

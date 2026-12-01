@@ -174,10 +174,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } = FileCommentAnalysis::new(ast, allocator);
         let has_suppression = lint_lines.has_suppressions();
         let terminal_close = diagnostic_lines.document_close(ast.source());
-        let expression_line_context = if diagnostic_lines.is_empty() {
+        let expression_line_context = if diagnostic_lines.is_empty() && coverage_lines.is_empty() {
             expressions::ExpressionLineContext::Unconstrained
         } else {
-            expressions::ExpressionLineContext::SourceDiagnostics
+            expressions::ExpressionLineContext::SourceLines
         };
         let mut formatter = Self {
             ast,

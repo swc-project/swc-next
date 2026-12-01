@@ -1,0 +1,80 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const result = firstValue +
+  /* c8 ignore next 2 */
+  secondValue + thirdValue +
+  fourthValue + fifthValue +
+  computeFree(firstArgument,secondArgument);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":28,"semicolons":"always"}
+---------- Output ----------
+const result =
+  firstValue +
+  /* c8 ignore next 2 */
+  secondValue + thirdValue +
+  fourthValue + fifthValue +
+  computeFree(
+    firstArgument,
+    secondArgument,
+  );
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":28,"semicolons":"as-needed"}
+---------- Output ----------
+const result =
+  firstValue +
+  /* c8 ignore next 2 */
+  secondValue + thirdValue +
+  fourthValue + fifthValue +
+  computeFree(
+    firstArgument,
+    secondArgument,
+  )
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":29,"semicolons":"always"}
+---------- Output ----------
+const result =
+  firstValue +
+  /* c8 ignore next 2 */
+  secondValue + thirdValue +
+  fourthValue + fifthValue +
+  computeFree(
+    firstArgument,
+    secondArgument,
+  );
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":29,"semicolons":"as-needed"}
+---------- Output ----------
+const result =
+  firstValue +
+  /* c8 ignore next 2 */
+  secondValue + thirdValue +
+  fourthValue + fifthValue +
+  computeFree(
+    firstArgument,
+    secondArgument,
+  )
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const result =
+  firstValue +
+  /* c8 ignore next 2 */
+  secondValue + thirdValue +
+  fourthValue + fifthValue +
+  computeFree(firstArgument, secondArgument);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const result =
+  firstValue +
+  /* c8 ignore next 2 */
+  secondValue + thirdValue +
+  fourthValue + fifthValue +
+  computeFree(firstArgument, secondArgument)

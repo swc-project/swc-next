@@ -13,6 +13,7 @@ use crate::formatter::comments::{
     CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
     SourceSeparatorTransition,
 };
+use crate::formatter::coverage::gap_is_covered;
 use crate::formatter::diagnostics::TerminalCloseBoundary;
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::{
@@ -60,6 +61,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             CallArgumentPolicy {
                 trailing_comma,
                 protect_runtime_items: true,
+                source_head: false,
             },
             transition,
             writer,
@@ -75,13 +77,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         transition: Option<SourceSeparatorTransition>,
         writer: &mut Writer<'ast>,
     ) -> Result<PreparedItem, FormatError> {
+        let head = if policy.source_head {
+            CommentRunLayout::Source
+        } else {
+            CommentRunLayout::GroupedLeading(item_span.start)
+        };
         self.prepare_delimited_item_with_comments(
             item_span,
             following,
             span,
             TrailingCommaPolicy::optional(policy.trailing_comma),
             ItemOpening {
-                head: CommentRunLayout::GroupedLeading(item_span.start),
+                head,
                 separator_transition: transition,
                 protect_lint_lines: policy.protect_runtime_items,
                 layout: ListLayout::Lines,
@@ -130,15 +137,34 @@ struct SourceFirstArgument {
     mode: ContentMode,
 }
 
-struct CallArgumentSlot {
-    node: Argument,
-    following: Option<Argument>,
+/// The ordinary and selected layouts share the same source boundaries for each slot.
+struct ArgumentListLayout<'a> {
+    content: Span,
+    frame: CallArgumentFrame,
+    trailing_comma: bool,
+    protect_runtime_items: bool,
+    covered_ranges: &'a [Span],
 }
 
 #[derive(Clone, Copy)]
 struct CallArgumentPolicy {
     trailing_comma: bool,
     protect_runtime_items: bool,
+    source_head: bool,
+}
+
+/// Source-owned gaps for one argument. Ordinary calls have no covered slots.
+#[derive(Clone, Copy, Default)]
+struct ArgumentSlotLines {
+    head: bool,
+    separator: bool,
+    following: bool,
+}
+
+struct CoveredCallArguments {
+    opening: Option<Span>,
+    closing: Option<Span>,
+    blocks_selection: bool,
 }
 
 struct SelectedArgumentSequence {
@@ -880,6 +906,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         span: Span,
         comments: &'ast [Comment],
     ) -> (ArgumentPrefix<'ast>, ContentMode) {
+        if comments.is_empty() {
+            return (ArgumentPrefix::Outside(comments), ContentMode::Formatted);
+        }
         let Some(first) = first else {
             return (
                 ArgumentPrefix::Outside(comments),
@@ -887,7 +916,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             );
         };
         let first_span = first.node.span(self.ast);
-        let last_line_break = if self.has_suppression && !comments.is_empty() {
+        let last_line_break = if self.has_suppression {
             self.source(Span::new(span.start, first_span.start))
                 .rfind(['\n', '\r', '\u{2028}', '\u{2029}'])
                 .map(|offset| span.start + offset as u32)
@@ -934,8 +963,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             self.comment_binding(comments, boundary, target)
         };
-        let prefix = if !comments.is_empty()
-            && callee_mode == ContentMode::Formatted
+        let prefix = if callee_mode == ContentMode::Formatted
             && ArgumentPrefix::can_relocate(comments, binding, target, |start| {
                 self.layout_line_starts_line(start)
             }) {
@@ -1267,6 +1295,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 SourceArgumentPrefix::Direct(prefix) => {
                     let before = formatter.comments.between(Span::new(source_end, opening))?;
+                    if before.is_empty() && tail.is_none() {
+                        if source_end != opening {
+                            let gap = formatter.line_constraint(source_end, opening);
+                            gap.write(writer, FlatSeparator::Empty, |_| {});
+                        }
+                        return Ok((opening + 1, has_outside_prefix));
+                    }
                     let prefix_belongs_to_arguments = prefix.belongs_to_arguments();
                     let move_tail = first.is_some()
                         && (prefix.comments().is_empty() || prefix_belongs_to_arguments)
@@ -1389,7 +1424,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 });
             }
         }
-        let (lint, covered_opening) = first.map_or_else(Default::default, |argument| {
+        let (lint, covered_opening) = if self.has_lint_line_directives()
+            && let Some(argument) = first
+        {
             self.runtime_call_lint(
                 Span::new(content.start.min(opening), delimiters.end),
                 content,
@@ -1398,18 +1435,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .is_none()
                     .then(|| Span::new(opening + 1, argument.node.span(ast).start)),
             )
-        });
+        } else {
+            Default::default()
+        };
         let protect_runtime_items = lint.protect_items;
+        let ranges = self.coverage_lines.ranges(delimiters);
+        let covered;
+        let coverage = if ranges.is_empty() {
+            None
+        } else {
+            let content = Span::new(
+                source_opening.map_or(opening + 1, |opening| opening.span.end),
+                content.end,
+            );
+            covered = self.covered_call_arguments(ranges, content, arguments);
+            Some(&covered)
+        };
         let fixed_frame = frame.is_fixed();
         // An emitted empty separator expands the actual call group below.
         let expand =
             !fixed_frame && allow_composition && self.arguments_are_function_composition(arguments);
-        let closing =
-            if fixed_frame || source_opening.is_some() || callee_mode != ContentMode::Formatted {
-                DelimitedClose::Source
-            } else {
-                DelimitedClose::Terminal(closing)
-            };
+        let closing = if let Some(gap) = coverage.and_then(|lines| lines.closing) {
+            DelimitedClose::Fixed(self.source_line_constraint(gap.start, gap.end))
+        } else if fixed_frame || source_opening.is_some() || callee_mode != ContentMode::Formatted {
+            DelimitedClose::Source
+        } else {
+            DelimitedClose::Terminal(closing)
+        };
         let format_selected = |formatter: &mut Self,
                                selected: SelectedArgument,
                                mut recording: Option<&mut ChainRecording<'ast>>,
@@ -1448,9 +1500,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 has_outside_prefix,
             })
         };
-        let formatted_selection = !fixed_frame
+        let can_select = !fixed_frame
             && covered_opening.is_none()
             && !expand
+            && coverage.is_none_or(|lines| !lines.blocks_selection);
+        let formatted_selection = can_select
             && first_mode == ContentMode::Formatted
             && callee_mode == ContentMode::Formatted
             && prefix_mode == ContentMode::Formatted;
@@ -1460,24 +1514,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let hugged = fixed_frame
             || source_opening.is_none()
                 && arguments.len() == 1
-                && self.comments.in_range(content).is_empty()
-                && !self.diagnostic_range_is_sensitive(content)
                 && first.is_some_and(|argument| match ast.argument_data(argument.node) {
                     ArgumentData::Expr(expression) => self.call_argument_is_collection(expression),
                     ArgumentData::SpreadElement(_) => false,
-                });
-        if !fixed_frame
-            && covered_opening.is_none()
-            && !expand
+                })
+                && self.comments.in_range(content).is_empty()
+                && !self.diagnostic_range_is_sensitive(content);
+        let hugged = hugged
+            && coverage.is_none_or(|lines| lines.opening.is_none() && lines.closing.is_none());
+        if can_select
             && !formatted_selection
             && !hugged
             && let Some(selected) = self.select_argument_layout(arguments)
         {
             return format_selected(self, selected, recording, writer);
         }
-        let policy = CallArgumentPolicy {
+        let layout = ArgumentListLayout {
+            content,
+            frame,
             trailing_comma: !hugged && self.options.trailing_commas == TrailingCommas::All,
             protect_runtime_items,
+            covered_ranges: ranges,
         };
         let tail = group.write(expand, writer, |writer| {
             if let Some(opening) = source_opening {
@@ -1486,7 +1543,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.text("(");
             }
             let mut write_items = |writer: &mut Writer<'ast>| {
-                if !hugged && (first.is_some() || !self.comments.in_range(content).is_empty()) {
+                if let Some(gap) = coverage.and_then(|lines| lines.opening) {
+                    self.write_coverage_gap(gap, FlatSeparator::Empty, writer);
+                } else if !hugged && (first.is_some() || !self.comments.in_range(content).is_empty()) {
                     if let Some(opening) = source_opening {
                         opening
                             .following
@@ -1503,16 +1562,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .peekable();
                 let mut previous = None;
                 while let Some(argument) = arguments.next() {
-                    let slot = CallArgumentSlot {
-                        node: argument,
-                        following: arguments.peek().copied(),
-                    };
-                    let mut item = self.prepare_argument_slot_with_frame(
-                        slot,
+                    let mut item = self.prepare_argument_slot(
+                        argument,
+                        arguments.peek().copied(),
                         previous,
-                        content,
-                        frame,
-                        policy,
+                        &layout,
                         writer,
                     )?;
                     if previous.is_none() && first_mode == ContentMode::Verbatim {
@@ -1587,16 +1641,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 writer.indent(write_items)?
             };
-            if !hugged && (first.is_some() || end != content.start) {
-                terminal_close.unwrap_or_else(|| closing.constraint(self, end, content.end))
-                    .write_breakable(writer, FlatSeparator::Empty);
-            }
-            if let CallArgumentFrame::Fixed { closing, .. } = frame {
-                let closing = match closing {
-                    LineConstraint::Unconstrained => terminal_close.unwrap_or(closing),
-                    _ => closing,
-                };
-                closing.write(writer, FlatSeparator::Empty, |_| {});
+            if let Some(gap) = coverage.and_then(|lines| lines.closing) {
+                self.write_coverage_gap(gap, FlatSeparator::Empty, writer);
+            } else {
+                if !hugged && (first.is_some() || end != content.start) {
+                    terminal_close.unwrap_or_else(|| closing.constraint(self, end, content.end))
+                        .write_breakable(writer, FlatSeparator::Empty);
+                }
+                if let CallArgumentFrame::Fixed { closing, .. } = frame {
+                    let closing = match closing {
+                        LineConstraint::Unconstrained => terminal_close.unwrap_or(closing),
+                        _ => closing,
+                    };
+                    closing.write(writer, FlatSeparator::Empty, |_| {});
+                }
             }
             writer.text(")");
             Ok(None)
@@ -1613,47 +1671,119 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             has_outside_prefix,
         })
     }
+    #[cold]
+    fn covered_call_arguments(
+        &self,
+        coverage: &'ast [Span],
+        content: Span,
+        arguments: SubRange<Argument>,
+    ) -> CoveredCallArguments {
+        let ast = self.ast;
+        let first = arguments.first().map_or(content.end, |id| {
+            let first: Argument = ast.get_node_in_sub_range(id);
+            first.span(ast).start
+        });
+        let opening = gap_is_covered(coverage, Span::new(content.start - 1, first)).then(|| {
+            let next = self
+                .source_comments_in_range(Span::new(content.start, first))
+                .first()
+                .map_or(first, |comment| comment.span.start);
+            Span::new(content.start, next)
+        });
+        let closing = arguments.last().and_then(|id| {
+            let last: Argument = ast.get_node_in_sub_range(id);
+            let end = last.span(ast).end;
+            gap_is_covered(coverage, Span::new(end - 1, content.end)).then(|| {
+                let previous = self
+                    .source_comments_in_range(Span::new(end, content.end))
+                    .last()
+                    .map_or(end, |comment| comment.span.end);
+                Span::new(previous, content.end)
+            })
+        });
+        let blocks_selection = opening.is_some()
+            || closing.is_some()
+            || self.coverage_reaches_call_separator(coverage, arguments);
+        CoveredCallArguments {
+            opening,
+            closing,
+            blocks_selection,
+        }
+    }
+
+    #[cold]
+    fn covered_argument_slot_lines(
+        &self,
+        coverage: &[Span],
+        span: Span,
+        following: Option<Span>,
+        end: u32,
+    ) -> ArgumentSlotLines {
+        let leading = Span::new(end.saturating_sub(1), span.start);
+        let head = gap_is_covered(coverage, leading);
+        let separator = head
+            && self
+                .comments
+                .in_range(Span::new(end, span.start))
+                .first()
+                .is_none_or(|first| {
+                    gap_is_covered(coverage, Span::new(leading.start, first.span.start))
+                });
+        let following = following
+            .is_some_and(|next| gap_is_covered(coverage, Span::new(span.end - 1, next.start)));
+        ArgumentSlotLines {
+            head,
+            separator,
+            following,
+        }
+    }
+
+    #[cold]
+    fn coverage_reaches_call_separator(
+        &self,
+        coverage: &[Span],
+        arguments: SubRange<Argument>,
+    ) -> bool {
+        let ast = self.ast;
+        let mut arguments = arguments
+            .iter()
+            .map(|id| {
+                let argument: Argument = ast.get_node_in_sub_range(id);
+                argument.span(ast)
+            })
+            .peekable();
+        coverage.iter().any(|range| {
+            while arguments
+                .next_if(|argument| argument.end <= range.start)
+                .is_some()
+            {}
+            // An interior marker belongs to the value and leaves list candidates available.
+            arguments
+                .peek()
+                .is_none_or(|argument| range.start <= argument.start || argument.end <= range.end)
+        })
+    }
+
     fn prepare_argument_slot(
         &mut self,
         argument: Argument,
         following: Option<Argument>,
         previous: Option<ItemBoundary>,
-        content: Span,
-        policy: CallArgumentPolicy,
+        layout: &ArgumentListLayout<'_>,
         writer: &mut Writer<'ast>,
     ) -> Result<PreparedItem, FormatError> {
-        let slot = CallArgumentSlot {
-            node: argument,
-            following,
+        let span = argument.span(self.ast);
+        let following = following.map(|argument| argument.span(self.ast));
+        let frame = layout.frame;
+        let end = previous.map_or(layout.content.start, |boundary| boundary.end);
+        let lines = if layout.covered_ranges.is_empty() {
+            ArgumentSlotLines::default()
+        } else {
+            self.covered_argument_slot_lines(layout.covered_ranges, span, following, end)
         };
-        self.prepare_argument_slot_with_frame(
-            slot,
-            previous,
-            content,
-            CallArgumentFrame::Ordinary,
-            policy,
-            writer,
-        )
-    }
-
-    fn prepare_argument_slot_with_frame(
-        &mut self,
-        slot: CallArgumentSlot,
-        previous: Option<ItemBoundary>,
-        content: Span,
-        frame: CallArgumentFrame,
-        policy: CallArgumentPolicy,
-        writer: &mut Writer<'ast>,
-    ) -> Result<PreparedItem, FormatError> {
-        let CallArgumentSlot { node, following } = slot;
-        let span = node.span(self.ast);
-        let empty_line_after = following.filter(|_| !frame.is_fixed()).map(|following| {
-            self.call_argument_has_empty_line_after(Span::new(
-                span.end,
-                following.span(self.ast).start,
-            ))
-        });
-        let end = previous.map_or(content.start, |boundary| boundary.end);
+        let empty_line_after = following
+            .filter(|_| !frame.is_fixed())
+            .map(|next| self.call_argument_has_empty_line_after(Span::new(span.end, next.start)));
         if let Some(previous) = previous {
             let leading = self.comments.between(Span::new(end, span.start))?;
             let next = leading
@@ -1674,20 +1804,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 previous.separator
             };
-            frame.separator(
-                separator,
-                self.source_separator_constraint(end, next, previous.transition.as_ref()),
-                writer,
-            );
+            if lines.separator {
+                self.write_coverage_gap(Span::new(end, next), FlatSeparator::Space, writer);
+            } else {
+                frame.separator(
+                    separator,
+                    self.source_separator_constraint(end, next, previous.transition.as_ref()),
+                    writer,
+                );
+            }
         }
-        let following = following.map_or(FollowingItem::End, |argument| {
-            FollowingItem::Node(argument.span(self.ast))
-        });
         let mut item = self.prepare_call_argument_item_with_policy(
             span,
-            following,
-            Span::new(end, content.end),
-            policy,
+            following.map_or(FollowingItem::End, FollowingItem::Node),
+            Span::new(end, layout.content.end),
+            CallArgumentPolicy {
+                trailing_comma: layout.trailing_comma,
+                protect_runtime_items: layout.protect_runtime_items,
+                source_head: lines.head,
+            },
             previous.and_then(|boundary| boundary.transition),
             writer,
         )?;
@@ -1700,8 +1835,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some(previous) = previous {
             item.set_leading_mode(previous.following_mode);
         }
-        if policy.protect_runtime_items {
+        if layout.protect_runtime_items {
             self.protect_runtime_item(&mut item);
+        }
+        if lines.following {
+            item.retain_coverage_gap();
         }
         Ok(item)
     }
@@ -1748,8 +1886,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         span: Span,
         writer: &mut Writer<'ast>,
     ) -> Result<u32, FormatError> {
-        let dangling = self.comments.between(span)?;
-        self.comments.claim(dangling)?;
+        let dangling = self.comments.claim_between(span)?;
+        let Some(last) = dangling.last() else {
+            return Ok(span.start);
+        };
         if dangling
             .iter()
             .any(|comment| comment.kind == CommentKind::Line)
@@ -1757,9 +1897,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.break_parent();
         }
         self.format_comment_run(dangling, CommentRunLayout::Lines, writer)?;
-        Ok(dangling
-            .last()
-            .map_or(span.start, |comment| comment.span.end))
+        Ok(last.span.end)
     }
 }
 

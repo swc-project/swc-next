@@ -1,0 +1,80 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function fail() {
+  /* c8 ignore next */
+  throw (
+    // Build an error when the caller did not supply one.
+    originalError ?? createError()
+  );
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":28,"semicolons":"always"}
+---------- Output ----------
+function fail() {
+  /* c8 ignore next */
+  throw (
+    // Build an error when the caller did not supply one.
+    originalError ??
+      createError()
+  );
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":28,"semicolons":"as-needed"}
+---------- Output ----------
+function fail() {
+  /* c8 ignore next */
+  throw (
+    // Build an error when the caller did not supply one.
+    originalError ??
+      createError()
+  )
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":29,"semicolons":"always"}
+---------- Output ----------
+function fail() {
+  /* c8 ignore next */
+  throw (
+    // Build an error when the caller did not supply one.
+    originalError ??
+      createError()
+  );
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":29,"semicolons":"as-needed"}
+---------- Output ----------
+function fail() {
+  /* c8 ignore next */
+  throw (
+    // Build an error when the caller did not supply one.
+    originalError ??
+      createError()
+  )
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+function fail() {
+  /* c8 ignore next */
+  throw (
+    // Build an error when the caller did not supply one.
+    originalError ?? createError()
+  );
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+function fail() {
+  /* c8 ignore next */
+  throw (
+    // Build an error when the caller did not supply one.
+    originalError ?? createError()
+  )
+}

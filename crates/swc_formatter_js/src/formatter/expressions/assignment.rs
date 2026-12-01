@@ -1888,7 +1888,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 self.lint_gap_is_covered(span.start, span.end)
             };
-            if comments.is_empty() && !sensitive && !keeps_lint_line {
+            let keeps_coverage_gap = self
+                .coverage_lines
+                .retains_gap(Span::new(left_end.saturating_sub(1), right_start));
+            let keeps_source_line = keeps_lint_line || keeps_coverage_gap;
+            if comments.is_empty() && !sensitive && !keeps_source_line {
                 // Only an actual released packet needs an emitted owner or gap.
                 // Retained heads have already contributed their own-line constraint.
                 let Some(head) = released_head.filter(|head| !head.is_empty()) else {
@@ -1930,7 +1934,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .is_some_and(|last| last.kind == CommentKind::Line);
             let retains_operator_gap = hugs_comments && before_line;
             let promoted = !sensitive
-                && !keeps_lint_line
+                && !keeps_source_line
                 && !retains_operator_gap
                 && matches!(
                     self.comment_binding(before, span, None),
@@ -2017,6 +2021,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .first()
                 .is_none_or(|comment| comment.span.start >= source_right_end);
             let left_tail = !sensitive
+                && !keeps_coverage_gap
                 && !promoted
                 && !retains_operator_gap
                 && before_line
@@ -2032,7 +2037,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let tail_preserves_packet_order =
                 !promoted || head_mode == ContentMode::Formatted && operator_line.len() == 1;
             let ordinary_tail_eligible = !tail.is_empty()
-                && !keeps_lint_line
+                && !keeps_source_line
                 && !matches!(moved_head_binding, Some(CommentBinding::Unbound))
                 && tail_preserves_packet_order
                 && leading.is_empty()
@@ -2245,11 +2250,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if let Some(AssignmentJoiningGap::Source(gap)) = joining {
                 boundary.own_line |= self.line_breaks(gap.start, gap.end) != 0;
             }
-            if sensitive || keeps_lint_line {
+            if sensitive || keeps_source_line {
                 let previous = before.last().map_or(left_end, |last| last.span.end);
-                boundary.before_operator = self
-                    .lint_gap_constraint(previous, operator_start)
-                    .unwrap_or_else(|| self.line_constraint(previous, operator_start));
+                boundary.before_operator = if keeps_coverage_gap {
+                    self.source_line_constraint(previous, operator_start)
+                } else {
+                    self.lint_gap_constraint(previous, operator_start)
+                        .unwrap_or_else(|| self.line_constraint(previous, operator_start))
+                };
                 // The separator follows the emitted operator suffix. The RHS
                 // owns gaps inside an opener that still follows the suffix.
                 let suffix = boundary.operator_line;
@@ -2263,20 +2271,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else {
                     next
                 };
-                boundary.after_operator = self
-                    .lint_gap_constraint(
-                        suffix
-                            .last()
-                            .map_or(boundary.operator_span.end, |last| last.span.end),
-                        next,
-                    )
-                    .unwrap_or_else(|| {
+                let previous = suffix
+                    .last()
+                    .map_or(boundary.operator_span.end, |last| last.span.end);
+                boundary.after_operator = if keeps_coverage_gap {
+                    self.source_line_constraint(previous, next)
+                } else {
+                    self.lint_gap_constraint(previous, next).unwrap_or_else(|| {
                         self.line_constraint_after_comments(
                             suffix,
                             boundary.operator_span.end,
                             next,
                         )
-                    });
+                    })
+                };
             }
             if let (Some(last), Some(first)) =
                 (boundary.operator_line.last(), boundary.leading.first())
