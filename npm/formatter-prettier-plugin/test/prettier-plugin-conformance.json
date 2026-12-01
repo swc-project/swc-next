@@ -56312,17 +56312,6 @@
         "prettierNative": "const y = typeof // c\n(a as any)[key];\n"
       }
     ],
-    "ts/unary-operand-head/optimizer-frame/retained-annotation.ts": [
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const value =\n  !(/* @__PURE__ */ read() as number\n  )\n",
-        "prettierNative": "const value = !(\n  /* @__PURE__ */ read() as number\n)\n"
-      }
-    ],
     "ts/union-suppression-owners/block-head.ts": [
       {
         "options": {

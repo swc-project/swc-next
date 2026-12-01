@@ -10,7 +10,7 @@ use super::{
     Formatter, OperandIndent, ParenthesesOwner, SourceTailOwner, TailBoundary, TailOwner,
 };
 use crate::formatter::comments::{
-    ArrayCommentOwner, CommentBinding, CommentRunLayout, ExpressionTail, NodeHead,
+    ArrayCommentOwner, CommentBinding, CommentRunLayout, CommentSemantics, ExpressionTail, NodeHead,
 };
 use crate::formatter::diagnostics::{DiagnosticCoverage, FlatSeparator, LineConstraint};
 use crate::formatter::literals::StringContext;
@@ -5082,10 +5082,36 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 CommentBinding::Unbound
             ))
         .then_some(inner_span.start);
+        // An optimizer annotation needs its operand on the same head, so the
+        // layout can break before the whole packet when the opener is uncovered.
+        let break_before_optimizer_head = mode == ContentMode::Formatted
+            && matches!(kind, RetainedParentheses::Annotation)
+            && matches!(
+                context.position,
+                ExpressionPosition::UnaryArgument(_)
+                    | ExpressionPosition::ParenthesizedUnaryArgument(_)
+            )
+            && !source_leading.is_empty()
+            && !self.lint_line_intersects(span)
+            && !self.diagnostic_range_is_sensitive(span)
+            && source_leading.iter().all(|&comment| {
+                comment.kind == CommentKind::Block
+                    && matches!(
+                        self.comment_semantics(comment),
+                        CommentSemantics {
+                            suppression: false,
+                            diagnostic: false,
+                            file_directive: false,
+                            optimizer: true,
+                            type_cast: false,
+                        }
+                    )
+            });
         let opening = if let Some(opening) = self.lint_opening_constraint(span.start + 1, first) {
             opening
         } else if !matches!(kind, RetainedParentheses::FunctionReceiver)
-            && (leading_mode.is_some() || matches!(binding, CommentBinding::SourceBound))
+            && (leading_mode.is_some()
+                || matches!(binding, CommentBinding::SourceBound) && !break_before_optimizer_head)
         {
             self.source_line_constraint(span.start + 1, first)
         } else {

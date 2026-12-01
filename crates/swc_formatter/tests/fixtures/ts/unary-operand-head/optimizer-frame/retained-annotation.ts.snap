@@ -6,9 +6,9 @@ const value = !(/* @__PURE__ */ read() as number);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-const value =
-  !(/* @__PURE__ */ read() as number
-  )
+const value = !(
+  /* @__PURE__ */ read() as number
+)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
