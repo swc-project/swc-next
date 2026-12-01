@@ -1281,6 +1281,11 @@ mod tests {
 
     #[test]
     fn table_boundaries() {
+        fn assert_only_paragraph(blocks: &[Block]) {
+            assert_eq!(blocks.len(), 1);
+            assert!(matches!(blocks[0].kind, BlockKind::Paragraph(_)));
+        }
+
         let doc = parse("> a | b\n> - | -\nc | d");
         let tree = doc.syntax();
         assert_eq!(
@@ -1307,6 +1312,41 @@ mod tests {
         assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
         assert!(matches!(doc.blocks[1].kind, BlockKind::Table(_)));
         assert!(matches!(doc.blocks[2].kind, BlockKind::List(_)));
+
+        let extended = ParseOptions {
+            dialect: Dialect::Extended,
+            ..Default::default()
+        };
+        for options in [ParseOptions::default(), extended] {
+            let doc = parse_with_options("x\n    |a|b|\n|-|-|", options);
+            assert_only_paragraph(&doc.blocks);
+
+            let doc = parse_with_options("x\n\t|a|b|\n|-|-|", options);
+            assert_only_paragraph(&doc.blocks);
+
+            let doc = parse_with_options("> x\n>     |a|b|\n> |-|-|", options);
+            assert_eq!(doc.blocks.len(), 1);
+            let BlockKind::BlockQuote(blocks) = &doc.blocks[0].kind else {
+                panic!()
+            };
+            assert_only_paragraph(blocks);
+
+            let doc = parse_with_options("- x\n      |a|b|\n  |-|-|\ncontinued", options);
+            assert_eq!(doc.blocks.len(), 1);
+            let BlockKind::List(list) = &doc.blocks[0].kind else {
+                panic!()
+            };
+            assert_only_paragraph(&list.items[0].blocks);
+
+            let doc = parse_with_options("[a]: /u\n    |a|b|\n|-|-|", options);
+            assert!(matches!(doc.blocks[0].kind, BlockKind::Definition(_)));
+            assert_only_paragraph(&doc.blocks[1..]);
+
+            let doc = parse_with_options("x\n   |a|b|\n|-|-|", options);
+            assert_eq!(doc.blocks.len(), 2);
+            assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
+            assert!(matches!(doc.blocks[1].kind, BlockKind::Table(_)));
+        }
     }
 
     #[test]

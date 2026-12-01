@@ -128,18 +128,33 @@ impl<'a> InlineSource<'a> {
     }
 
     // Inline nodes, including children of links and emphasis, are visited in source order.
-    fn indent_protects_break(&self, end: usize) -> bool {
+    fn paragraph_break_prefix(&self, end: usize, separation: Separation) -> Option<LinePrefix> {
         let mut index = self.line_index.get();
         while let [previous, next, ..] = &self.lines[index..] {
             if previous.ending.end >= end {
                 self.line_index.set(index);
-                return previous.ending.end == end
-                    && next.indent_protects_paragraph(self.document.source, *previous);
+                if previous.ending.end != end {
+                    return None;
+                }
+                let source = self.document.source;
+                if next.indent_protects_paragraph(source, *previous) {
+                    return Some(LinePrefix::Indent);
+                }
+                if next.normalization_opens_table(source, *previous) {
+                    // Soft breaks can join the delimiter to its header. An escape
+                    // protects a required break even if its previous line reflows.
+                    return Some(if separation == Separation::SourceLine {
+                        LinePrefix::Indent
+                    } else {
+                        LinePrefix::Escape
+                    });
+                }
+                return None;
             }
             index += 1;
         }
         self.line_index.set(index);
-        false
+        None
     }
 
     // A shorter code delimiter can pair with an earlier literal run, even across a link label.
@@ -571,17 +586,21 @@ impl<'a> Formatter<'a, '_, '_> {
                     self.raw_inline(block, node.span, prose);
                 }
                 InlineKind::SoftBreak | InlineKind::HardBreak => {
-                    if matches!(node.kind, InlineKind::SoftBreak) {
-                        prose.separate(Separation::SourceLine);
+                    let separation = if matches!(node.kind, InlineKind::SoftBreak) {
+                        Separation::SourceLine
                     } else if self.text(node.span).starts_with('\\') {
                         prose.atom("\\");
-                        prose.separate(Separation::ExplicitLine);
+                        Separation::ExplicitLine
                     } else {
                         prose.atom("  ");
-                        prose.separate(Separation::LiteralLine);
-                    }
-                    if prose.source.indent_protects_break(node.span.end) {
-                        prose.current.prefix = LinePrefix::Indent;
+                        Separation::LiteralLine
+                    };
+                    prose.separate(separation);
+                    if let Some(prefix) = prose
+                        .source
+                        .paragraph_break_prefix(node.span.end, separation)
+                    {
+                        prose.current.prefix = prefix;
                     }
                 }
                 InlineKind::CodeSpan { width, value } => {

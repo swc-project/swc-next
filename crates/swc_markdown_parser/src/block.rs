@@ -1,18 +1,19 @@
 mod container;
 mod html;
+mod table;
 
 use std::{borrow::Cow, cell::Cell, collections::HashMap};
 
 use self::container::ContainerCursor;
 use self::html::{HtmlEnd, complete_html_tag, html_mode};
 pub use self::html::{html_interrupts_paragraph, is_standalone_html_tag};
+pub use self::table::is_table_delimiter_row;
 use crate::ItemBlocks;
 use crate::{
-    Alignment, Block, BlockExtension, BlockKind, Code, Definition, DefinitionEntry, Description,
+    Block, BlockExtension, BlockKind, Code, Definition, DefinitionEntry, Description,
     DescriptionEntry, Dialect, Fence, FrontMatter, Heading, Ignore, ParseOptions, RecoveryReason,
-    SourceLine, SourceLines, Span, Table, TableCell, Task, identifier, inline,
+    SourceLine, SourceLines, Span, Task, identifier, inline,
 };
-use smallvec::SmallVec;
 use std::sync::Arc;
 
 pub(crate) struct Parser<'a> {
@@ -296,7 +297,7 @@ impl<'a> Parser<'a> {
         let source = self.source;
         let mut n = 1;
         while let Some(&line) = lines.get(n) {
-            match paragraph_continuation(source, lines[n - 1].content, line) {
+            match paragraph_continuation(source, lines[n - 1], line) {
                 ParagraphContinuation::Text => n += 1,
                 ParagraphContinuation::End => break,
                 ParagraphContinuation::Heading(level, closing) => {
@@ -311,9 +312,9 @@ impl<'a> Parser<'a> {
                         }),
                     );
                 }
-                ParagraphContinuation::Table(header, alignments) => {
+                ParagraphContinuation::Table(header) => {
                     if n == 1 {
-                        return self.table(lines, header, alignments);
+                        return self.table(lines, header);
                     }
                     // The last paragraph line is the header of the next block.
                     n -= 1;
@@ -323,36 +324,6 @@ impl<'a> Parser<'a> {
         }
         // Parse the inlines after removing a task marker in the first paragraph of a list item.
         (n, BlockKind::Paragraph(crate::InlineNodes::default()))
-    }
-
-    fn table(
-        &mut self,
-        lines: &[SourceLine],
-        header: CellSpans,
-        alignments: Alignments,
-    ) -> (usize, BlockKind) {
-        let source = self.source;
-        let mut cells = |line, spans: CellSpans| {
-            spans
-                .into_iter()
-                .map(|span| table_cell(source, line, span, self.inline_options()))
-                .collect()
-        };
-        let rows: Vec<_> = lines[2..]
-            .iter()
-            .copied()
-            .take_while(|&line| table_row(source, line))
-            .map(|line| cells(line, cell_spans(source, line.content)))
-            .collect();
-        (
-            2 + rows.len(),
-            BlockKind::Table(Table {
-                header: cells(lines[0], header),
-                delimiter: lines[1].content,
-                alignments,
-                rows,
-            }),
-        )
     }
 }
 
@@ -583,10 +554,14 @@ enum ParagraphContinuation {
     Text,
     End,
     Heading(u8, Span),
-    Table(CellSpans, Alignments),
+    Table(table::Header),
 }
 
-fn paragraph_continuation(source: &str, previous: Span, line: SourceLine) -> ParagraphContinuation {
+fn paragraph_continuation(
+    source: &str,
+    previous: SourceLine,
+    line: SourceLine,
+) -> ParagraphContinuation {
     let first = line.first_content_byte(source);
     if matches!(first, Some(b'-' | b'='))
         && let Some((level, marker)) = setext(source, line)
@@ -596,9 +571,9 @@ fn paragraph_continuation(source: &str, previous: Span, line: SourceLine) -> Par
         ParagraphContinuation::End
     } else if !line.lazy
         && matches!(first, Some(b'-' | b':' | b'|'))
-        && let Some((header, alignments)) = table_head(source, previous, line)
+        && let Some(header) = table::header(source, previous, line)
     {
-        ParagraphContinuation::Table(header, alignments)
+        ParagraphContinuation::Table(header)
     } else {
         ParagraphContinuation::Text
     }
@@ -617,9 +592,28 @@ impl SourceLine {
         let indent = self.indent(source);
         indent >= 4
             && !matches!(
-                paragraph_continuation(source, previous.content, self.strip(source, indent)),
+                paragraph_continuation(source, previous, self.strip(source, indent)),
                 ParagraphContinuation::Text
             )
+    }
+
+    /// Whether dedenting both lines and writing explicit container prefixes would
+    /// turn this paragraph continuation into a table delimiter.
+    pub fn normalization_opens_table(self, source: &str, previous: SourceLine) -> bool {
+        let indent = self.indent(source);
+        let previous_indent = previous.indent(source);
+        if !self.lazy && indent < 4 && previous_indent < 4 {
+            return false;
+        }
+        let delimiter = Self {
+            lazy: false,
+            ..self.strip(source, indent)
+        };
+        let header = previous.strip(source, previous_indent);
+        matches!(
+            paragraph_continuation(source, header, delimiter),
+            ParagraphContinuation::Table(_)
+        )
     }
 }
 
@@ -798,103 +792,6 @@ fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Defini
         }
         input.push_line(source, lines[0], following);
         n += 1;
-    }
-}
-
-type CellSpans = SmallVec<[Span; 4]>;
-type Alignments = SmallVec<[Alignment; 4]>;
-
-fn cell_spans(source: &str, span: Span) -> CellSpans {
-    let span = trim(source, span);
-    let bytes = span.text(source).as_bytes();
-    if bytes.is_empty() {
-        return CellSpans::new();
-    }
-    let mut cells = CellSpans::new();
-    let mut begin = usize::from(bytes[0] == b'|');
-    let mut p = begin;
-    while let Some(offset) = memchr::memchr2(b'\\', b'|', &bytes[p..]) {
-        p += offset;
-        match bytes[p] {
-            b'\\' if p + 1 < bytes.len() => {
-                p += 2;
-                continue;
-            }
-            b'|' => {
-                cells.push(trim(source, Span::new(span.start + begin, span.start + p)));
-                begin = p + 1;
-            }
-            _ => {}
-        }
-        p += 1;
-    }
-    if begin < bytes.len() || cells.is_empty() {
-        cells.push(trim(source, Span::new(span.start + begin, span.end)));
-    }
-    cells
-}
-
-fn table_alignments(delimiter: &str) -> impl Iterator<Item = Option<Alignment>> {
-    let cells = delimiter.trim_matches([' ', '\t']);
-    let cells = cells.strip_prefix('|').unwrap_or(cells);
-    let cells = cells.strip_suffix('|').unwrap_or(cells);
-    cells.split('|').map(|cell| {
-        let cell = cell.trim_matches([' ', '\t']);
-        let dashes = cell.strip_prefix(':').unwrap_or(cell);
-        let dashes = dashes.strip_suffix(':').unwrap_or(dashes);
-        if dashes.is_empty() || !dashes.bytes().all(|b| b == b'-') {
-            return None;
-        }
-        Some(match (cell.starts_with(':'), cell.ends_with(':')) {
-            (true, true) => Alignment::Center,
-            (true, false) => Alignment::Left,
-            (false, true) => Alignment::Right,
-            (false, false) => Alignment::None,
-        })
-    })
-}
-
-/// Whether a line has the cell structure of a GFM table delimiter row.
-/// A table also requires a matching header and a pipe in at least one of the two lines.
-pub fn is_table_delimiter_row(line: &str) -> bool {
-    table_alignments(line).all(|cell| cell.is_some())
-}
-
-fn table_head(
-    source: &str,
-    header: Span,
-    delimiter: SourceLine,
-) -> Option<(CellSpans, Alignments)> {
-    let delimiter = visible(source, delimiter)?.content;
-    let text = delimiter.text(source);
-    if !text.starts_with(['|', ':', '-'])
-        || !(text.contains('|') || header.text(source).contains('|'))
-    {
-        return None;
-    }
-    let alignments: Alignments = table_alignments(text).collect::<Option<_>>()?;
-    let header = cell_spans(source, header);
-    (!header.is_empty() && header.len() == alignments.len()).then_some((header, alignments))
-}
-fn table_row(source: &str, line: SourceLine) -> bool {
-    !line.lazy
-        && line.indent(source) < 4
-        && can_continue(source, line)
-        && list_marker(source, line).is_none()
-        && !complete_html_tag(source, line)
-}
-
-fn table_cell(
-    source: &str,
-    mut line: SourceLine,
-    span: Span,
-    options: inline::Options<'_>,
-) -> TableCell {
-    line.content = span;
-    line.virtual_spaces = 0;
-    TableCell {
-        span,
-        children: inline::parse(source, &[line], options),
     }
 }
 

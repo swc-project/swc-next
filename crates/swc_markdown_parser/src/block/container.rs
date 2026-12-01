@@ -7,7 +7,7 @@ use std::ops::Range;
 use super::{
     FenceMark, HtmlEnd, Marker, ParagraphContinuation, Parser, alert_label, can_continue,
     complete_html_tag, extent, fence_close, fence_open, html_mode, lazy_candidate, list_marker,
-    paragraph_continuation, quote, table_row, thematic, visible,
+    paragraph_continuation, quote, table, thematic, visible,
 };
 use crate::{
     Block, BlockExtension, BlockKind, Dialect, List, ListItem, MAX_DEPTH, SourceLine, SourceLines,
@@ -334,7 +334,7 @@ impl ContainerPrefix {
 enum OpenLeaf {
     None,
     /// The last content line may become a table header.
-    Paragraph(Span),
+    Paragraph(SourceLine),
     Table,
     Fence(FenceMark),
     Html(HtmlEnd),
@@ -455,7 +455,7 @@ impl ContainerScan {
         self.leaf = if complete_html_tag(source, line) {
             OpenLeaf::Html(HtmlEnd::CompleteTag)
         } else {
-            OpenLeaf::Paragraph(line.content)
+            OpenLeaf::Paragraph(line)
         };
         true
     }
@@ -487,10 +487,10 @@ impl ContainerScan {
                 }
                 return ContainerLine::None;
             }
-            OpenLeaf::Table if table_row(source, line) => return ContainerLine::None,
+            OpenLeaf::Table if table::is_body_row(source, line) => return ContainerLine::None,
             OpenLeaf::Paragraph(previous) => match paragraph_continuation(source, previous, line) {
                 ParagraphContinuation::Text => {
-                    self.leaf = OpenLeaf::Paragraph(line.content);
+                    self.leaf = OpenLeaf::Paragraph(line);
                     return ContainerLine::None;
                 }
                 ParagraphContinuation::Heading(..) => {
@@ -530,7 +530,7 @@ impl ContainerScan {
                 OpenLeaf::Html(mode)
             }
         } else if line.indent(source) < 4 && can_continue(source, line) {
-            OpenLeaf::Paragraph(line.content)
+            OpenLeaf::Paragraph(line)
         } else {
             OpenLeaf::None
         };

@@ -880,6 +880,18 @@ fn tables() {
         format(source, layout, syntax),
         "| [x](url \"a&#10;b\") |\n| ------------------ |\n"
     );
+
+    let source = "x\n    |a|b|\n|-|-|\n";
+    assert_eq!(format(source, layout, syntax), "x\n|a|b| |-|-|\n");
+
+    let source = "> Name | Age\n--- | ---\n";
+    assert_eq!(format(source, layout, syntax), "> Name | Age --- | ---\n");
+
+    let source = "> Name | Age  \n--- | ---\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "> Name | Age  \n> \\--- | ---\n"
+    );
 }
 
 #[test]
