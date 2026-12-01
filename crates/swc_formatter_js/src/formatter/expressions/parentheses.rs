@@ -75,7 +75,31 @@ pub(in crate::formatter) struct ExpressionContent {
     pub(super) parentheses: Option<RemovedExpressionParentheses>,
 }
 
+impl ExpressionPosition {
+    /// TypeScript may report a diagnostic at the beginning of the complete operand.
+    fn checks_whole_operand(self) -> bool {
+        matches!(
+            self,
+            Self::ControlCondition(super::ControlCondition::Test)
+                | Self::ForTest
+                | Self::IterationSource(_)
+                | Self::EnumInitializer
+        )
+    }
+}
+
 impl ExpressionContent {
+    /// An exterior directive can cover just the opening; an interior one can cover just the value.
+    fn checked_operand_needs_opener(&self, exterior: Option<ExternalOpeningOwner>) -> bool {
+        exterior.is_some()
+            || self.parentheses.is_some_and(|removed| {
+                removed
+                    .head
+                    .diagnostic_frontier
+                    .is_some_and(|frontier| frontier.coverage.is_some())
+            })
+    }
+
     /// Comments in a removed pair stay with its operand when a parent chooses its frame.
     pub(in crate::formatter) fn has_parentheses_comments(&self) -> bool {
         self.parentheses
@@ -814,7 +838,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             statement,
             external_opening: self.external_expression_opening_owner(expression),
         };
-        self.expression_content_with_diagnostic_owner(expression, diagnostic_owner)
+        let content = self.expression_content_with_diagnostic_owner(expression, diagnostic_owner);
+        // The operator boundary must stop before the same pair that the operand prints.
+        if position.checks_whole_operand()
+            && content.checked_operand_needs_opener(diagnostic_owner.external_opening)
+        {
+            return ExpressionContent {
+                expression,
+                data: ExprData::ParenthesizedExpression(pair),
+                parentheses: None,
+            };
+        }
+        content
     }
 
     pub(in crate::formatter) fn prepare_external_opening_owners(
@@ -2466,6 +2501,36 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(None)
     }
 
+    /// A retained cast exposes its released child's ignore packet inside the cast pair.
+    pub(super) fn initializer_ignored_parentheses_head(
+        &self,
+        pair: ParenthesizedExpression,
+    ) -> Option<Span> {
+        if !self.has_suppression {
+            return None;
+        }
+        let ast = self.ast;
+        let start = pair.span(ast).start;
+        if let Some(child) = self.ignored_parentheses_child(pair, ContentMode::Formatted) {
+            self.expression_needs_parentheses(
+                ast.expr_data(child),
+                ExpressionPosition::Nested,
+                ContentMode::Verbatim,
+            )?;
+            return Some(Span::new(start, child.span(ast).start));
+        }
+        let child = pair.expression(ast);
+        if !matches!(ast.expr_data(child), ExprData::ParenthesizedExpression(_))
+            || !self.parenthesis_has_type_cast(start)
+        {
+            return None;
+        }
+        let body = self.expression_content(child);
+        let context = ExpressionContext::at(ExpressionPosition::Nested).inside_parentheses();
+        self.source_parentheses_head_content(body.data, context)
+            .leading()
+    }
+
     pub(super) fn ignored_parentheses_child(
         &self,
         parenthesized: ParenthesizedExpression,
@@ -2691,23 +2756,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 tail: &[],
             }
         };
-        if !self.diagnostic_lines.is_empty()
-            && matches!(
-                context.position,
-                ExpressionPosition::ControlCondition(super::ControlCondition::Test)
-                    | ExpressionPosition::ForTest
-                    | ExpressionPosition::IterationSource(_)
-            )
-        {
-            // TypeScript checks the entire condition or iteration source. Its opening
-            // must stay outside a directive that covers only the inner value.
-            let content = self.expression_content(Expr::ParenthesizedExpression(parenthesized));
-            if content.parentheses.is_some_and(|removed| {
-                removed
-                    .head
-                    .diagnostic_frontier
-                    .is_some_and(|frontier| frontier.coverage.is_some())
-            }) {
+        if !self.diagnostic_lines.is_empty() && context.position.checks_whole_operand() {
+            let expression = Expr::ParenthesizedExpression(parenthesized);
+            let exterior = self.external_expression_opening_owner(expression);
+            let content = self.expression_content_with_diagnostic_owner(
+                expression,
+                DiagnosticParenthesesOwner {
+                    external_opening: exterior,
+                    ..DiagnosticParenthesesOwner::default()
+                },
+            );
+            if content.checked_operand_needs_opener(exterior) {
                 return SourceParenthesesChoice::Retained {
                     kind: RetainedParentheses::Operand,
                     mode: context.content_mode,

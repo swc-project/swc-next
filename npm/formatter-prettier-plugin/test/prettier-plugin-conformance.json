@@ -23365,6 +23365,26 @@
         "prettierNative": "typeof [1,2] /* prettier-ignore */ +\n  second\n"
       }
     ],
+    "js/ignored-cast-initializers/variable.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const result =\n  /** @type {number} */ (\n    // prettier-ignore\n    read(  wrong  )\n  );\n",
+        "prettierNative": "const result = /** @type {number} */ (\n  // prettier-ignore\n  read(  wrong  )\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const result =\n  /** @type {number} */ (\n    // prettier-ignore\n    read(  wrong  )\n  )\n",
+        "prettierNative": "const result = /** @type {number} */ (\n  // prettier-ignore\n  read(  wrong  )\n)\n"
+      }
+    ],
     "js/jsx/asi/statements.jsx": [
       {
         "options": {
@@ -45059,6 +45079,200 @@
         },
         "swcPlugin": "a()\ny as /* prettier-ignore */ T?;\nb\n",
         "prettierNative": "a()\ny as /* prettier-ignore */ T?\nb\n"
+      }
+    ],
+    "ts/released-initializer-directives/control-operands/for-in-source.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(key: number): number;\nfor (const value in // @ts-ignore\n(\n  read(\"bad\")\n)) {\n}\n",
+        "prettierNative": "declare function read(key: number): number;\nfor (const value in // @ts-ignore\nread(\"bad\")) {\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(key: number): number\nfor (const value in // @ts-ignore\n(\n  read(\"bad\")\n)) {\n}\n",
+        "prettierNative": "declare function read(key: number): number\nfor (const value in // @ts-ignore\nread(\"bad\")) {\n}\n"
+      }
+    ],
+    "ts/released-initializer-directives/control-operands/for-of-source.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(key: number): number;\nfor (const value of // @ts-ignore\n(\n  read(\"bad\")\n)) {\n}\n",
+        "prettierNative": "declare function read(key: number): number;\nfor (const value of // @ts-ignore\nread(\"bad\")) {\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(key: number): number\nfor (const value of // @ts-ignore\n(\n  read(\"bad\")\n)) {\n}\n",
+        "prettierNative": "declare function read(key: number): number\nfor (const value of // @ts-ignore\nread(\"bad\")) {\n}\n"
+      }
+    ],
+    "ts/released-initializer-directives/control-operands/if-condition.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "if (\n  // @ts-ignore\n  (\n    () => missing()\n  )\n) {\n}\n",
+        "prettierNative": "if (\n  // @ts-ignore\n  () => missing()\n) {\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "if (\n  // @ts-ignore\n  (\n    () => missing()\n  )\n) {\n}\n",
+        "prettierNative": "if (\n  // @ts-ignore\n  () => missing()\n) {\n}\n"
+      }
+    ],
+    "ts/released-initializer-directives/control-operands/while-condition.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "while (\n  // @ts-ignore\n  (\n    () => missing()\n  )\n) {}\n",
+        "prettierNative": "while (\n  // @ts-ignore\n  () => missing()\n) {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "while (\n  // @ts-ignore\n  (\n    () => missing()\n  )\n) {}\n",
+        "prettierNative": "while (\n  // @ts-ignore\n  () => missing()\n) {}\n"
+      }
+    ],
+    "ts/released-initializer-directives/enum-diagnostic-opening.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(\n  key: number,\n): string;\nconst bad = \"bad\";\nenum Entry {\n  Item = // @ts-expect-error\n    (\n      read(bad)\n    ),\n}\n",
+        "prettierNative": "declare function read(\n  key: number,\n): string;\nconst bad = \"bad\";\nenum Entry {\n  Item = read // @ts-expect-error\n  (bad),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(\n  key: number,\n): string\nconst bad = \"bad\"\nenum Entry {\n  Item = // @ts-expect-error\n    (\n      read(bad)\n    ),\n}\n",
+        "prettierNative": "declare function read(\n  key: number,\n): string\nconst bad = \"bad\"\nenum Entry {\n  Item = read // @ts-expect-error\n  (bad),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(key: number): string;\nconst bad = \"bad\";\nenum Entry {\n  Item = // @ts-expect-error\n    (\n      read(bad)\n    ),\n}\n",
+        "prettierNative": "declare function read(key: number): string;\nconst bad = \"bad\";\nenum Entry {\n  Item = read // @ts-expect-error\n  (bad),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(key: number): string\nconst bad = \"bad\"\nenum Entry {\n  Item = // @ts-expect-error\n    (\n      read(bad)\n    ),\n}\n",
+        "prettierNative": "declare function read(key: number): string\nconst bad = \"bad\"\nenum Entry {\n  Item = read // @ts-expect-error\n  (bad),\n}\n"
+      }
+    ],
+    "ts/released-initializer-directives/enum-diagnostic.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(\n  key: number,\n): string;\nconst bad = \"bad\";\nenum Entry {\n  Inner = (// @ts-ignore\n    read(bad)),\n  Outer = // @ts-expect-error\n    read(bad),\n}\n",
+        "prettierNative": "declare function read(\n  key: number,\n): string;\nconst bad = \"bad\";\nenum Entry {\n  Inner = read // @ts-ignore\n  (bad),\n  Outer = read // @ts-expect-error\n  (bad),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(\n  key: number,\n): string\nconst bad = \"bad\"\nenum Entry {\n  Inner = (// @ts-ignore\n    read(bad)),\n  Outer = // @ts-expect-error\n    read(bad),\n}\n",
+        "prettierNative": "declare function read(\n  key: number,\n): string\nconst bad = \"bad\"\nenum Entry {\n  Inner = read // @ts-ignore\n  (bad),\n  Outer = read // @ts-expect-error\n  (bad),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(key: number): string;\nconst bad = \"bad\";\nenum Entry {\n  Inner = (// @ts-ignore\n    read(bad)),\n  Outer = // @ts-expect-error\n    read(bad),\n}\n",
+        "prettierNative": "declare function read(key: number): string;\nconst bad = \"bad\";\nenum Entry {\n  Inner = read // @ts-ignore\n  (bad),\n  Outer = read // @ts-expect-error\n  (bad),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(key: number): string\nconst bad = \"bad\"\nenum Entry {\n  Inner = (// @ts-ignore\n    read(bad)),\n  Outer = // @ts-expect-error\n    read(bad),\n}\n",
+        "prettierNative": "declare function read(key: number): string\nconst bad = \"bad\"\nenum Entry {\n  Inner = read // @ts-ignore\n  (bad),\n  Outer = read // @ts-expect-error\n  (bad),\n}\n"
+      }
+    ],
+    "ts/released-initializer-directives/enum.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "enum Entry {\n  Item =\n    /* note */\n    /* prettier-ignore */\n    read(  key  ),\n}\n",
+        "prettierNative": "enum Entry {\n  Item = /* note */\n  /* prettier-ignore */\n  read(  key  ),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "enum Entry {\n  Item =\n    /* note */\n    /* prettier-ignore */\n    read(  key  ),\n}\n",
+        "prettierNative": "enum Entry {\n  Item = /* note */\n  /* prettier-ignore */\n  read(  key  ),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "enum Entry {\n  Item =\n    /* note */\n    /* prettier-ignore */\n    read(  key  ),\n}\n",
+        "prettierNative": "enum Entry {\n  Item = /* note */\n  /* prettier-ignore */\n  read(  key  ),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "enum Entry {\n  Item =\n    /* note */\n    /* prettier-ignore */\n    read(  key  ),\n}\n",
+        "prettierNative": "enum Entry {\n  Item = /* note */\n  /* prettier-ignore */\n  read(  key  ),\n}\n"
       }
     ],
     "ts/rest-parameter-heads/diagnostic-block.ts": [

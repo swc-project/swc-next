@@ -375,6 +375,8 @@ impl<'ast> AssignmentBoundary<'ast> {
 pub(in crate::formatter) struct InitializerSource {
     /// An ignore before the equals sign binds the value and its preceding source line.
     pub(in crate::formatter) suppressed_before_equals: bool,
+    /// An untyped declarator or enum member owns the head exposed by a released value pair.
+    owns_released_head: bool,
     tail: InitializerTail,
 }
 
@@ -389,7 +391,13 @@ enum InitializerTail {
 impl InitializerSource {
     pub(in crate::formatter) const VALUE: Self = Self {
         suppressed_before_equals: false,
+        owns_released_head: false,
         tail: InitializerTail::Value,
+    };
+
+    pub(in crate::formatter) const DECLARATOR: Self = Self {
+        owns_released_head: true,
+        ..Self::VALUE
     };
 
     pub(in crate::formatter) const BOUND_VALUE: Self = Self {
@@ -1716,7 +1724,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if let Some(removed) = content.parentheses
                 && removed.head.has_comments
             {
-                let head = self.comments.in_range(Span::new(
+                let head = self.source_comments_in_range(Span::new(
                     removed.source.outer.start,
                     content.expression.span(self.ast).start,
                 ));
@@ -1731,21 +1739,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         head.iter().any(|comment| comment.kind == CommentKind::Line);
                 }
             }
-            if let ExprData::ParenthesizedExpression(parenthesized) = content.data
-                && let Some(child) =
-                    self.ignored_parentheses_child(parenthesized, ContentMode::Formatted)
-                && self
-                    .expression_needs_parentheses(
-                        self.ast.expr_data(child),
-                        ExpressionPosition::Nested,
-                        ContentMode::Verbatim,
-                    )
-                    .is_some()
+            if let ExprData::ParenthesizedExpression(pair) = content.data
+                && let Some(head) = self.initializer_ignored_parentheses_head(pair)
             {
-                let start = parenthesized.span(self.ast).start;
-                let end = child.span(self.ast).start;
-                let head = self.source_comments_in_range(Span::new(start, end));
-                boundary.own_line = head.iter().any(|comment| comment.kind == CommentKind::Line);
+                boundary.own_line = self
+                    .source_comments_in_range(head)
+                    .iter()
+                    .any(|comment| comment.kind == CommentKind::Line);
             }
             let sensitive = !clear_rhs_source && self.diagnostic_range_is_sensitive(span);
             if comments.is_empty() && !sensitive {
@@ -2170,6 +2170,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             boundary.before_operator =
                 self.source_line_constraint(comment.span.end, operator_span.start);
+        }
+        if self.has_suppression
+            && initializer.owns_released_head
+            && boundary.mode == ContentMode::Formatted
+            && let ExprData::ParenthesizedExpression(pair) = rhs.content.data
+            && let Some((operand, ContentMode::Verbatim)) =
+                self.source_parentheses_head_operand(pair, context)
+        {
+            let head = Span::new(pair.span(self.ast).start, operand.span(self.ast).start);
+            boundary.own_line |= self
+                .source_comments_in_range(head)
+                .first()
+                .is_some_and(|comment| self.layout_line_starts_line(comment.span.start));
         }
         // A unary operand needs the final mode chosen by its actual initializer owner.
         if let ExprData::UnaryExpression(unary) = rhs.content.data

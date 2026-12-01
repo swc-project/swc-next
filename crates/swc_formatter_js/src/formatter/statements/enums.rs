@@ -383,9 +383,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let equals = self
             .declarator_initializer(gap)
             .ok_or_else(|| self.unsupported("enum initializer boundary", member.node))?;
-        let content = self.expression_content(right);
+        let position = ExpressionPosition::EnumInitializer;
+        let content = self.expression_content_for_position(right, position);
         let rhs = self.assignment_rhs(right, &content).in_list_item(item);
-        let initializer_context = ExpressionContext::at(ExpressionPosition::EnumInitializer);
+        let initializer_context = ExpressionContext::at(position);
         let left_mode = equals.left_mode;
         let boundary = self.prepare_initializer_boundary(
             member.key.span,
@@ -498,6 +499,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use crate::formatter::assert_output_after_claims;
+
+    #[test]
+    fn released_member_initializers() {
+        let source = "enum Entry { Item = (\n/* note */\n/* prettier-ignore */\nread(  key  )\n) }";
+        assert_output_after_claims(source, "read(  key  )");
+
+        let retained = "enum Entry { Item = /* prettier-ignore */ (read(  key  )) }";
+        assert_output_after_claims(retained, "read(  key  )");
+    }
 
     #[test]
     fn enum_source_boundaries() {

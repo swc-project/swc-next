@@ -1,0 +1,6 @@
+while (
+  // @ts-ignore
+  (
+    () => missing()
+  )
+) {}

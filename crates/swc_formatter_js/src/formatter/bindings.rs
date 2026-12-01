@@ -228,7 +228,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn declarator_initializer(&self, span: Span) -> Option<DeclaratorInitializer> {
         let gap = self.initializer_gap(span)?;
         let mut left = ContentMode::Formatted;
-        let mut source = InitializerSource::VALUE;
+        let mut source = InitializerSource::DECLARATOR;
         if self.has_suppression {
             let comments = gap.comments;
             let operator = gap.operator.start;

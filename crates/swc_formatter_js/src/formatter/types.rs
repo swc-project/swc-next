@@ -5909,6 +5909,14 @@ mod tests {
             "const value: T = /* prettier-ignore */ N  .  make();",
             "N  .  make()",
         );
+
+        let line = "const value: N  .  Type = // prettier-ignore\n(read(  wrong  ));";
+        assert_output_after_claims(line, "N  .  Type");
+        assert_output_after_claims(line, "read(wrong)");
+
+        let block = "const value: N  .  Type = /* prettier-ignore */\n(read(  wrong  ));";
+        assert_output_after_claims(block, "value: N.Type");
+        assert_output_after_claims(block, "read(  wrong  )");
     }
 
     #[test]

@@ -3,8 +3,7 @@
 use std::ops::ControlFlow;
 
 use swc_next_ecma_ast::{
-    BindingPatternData, Expr, ExprData, GetSpan, Span, VariableDeclaration, VariableDeclarator,
-    VariableKind,
+    BindingPatternData, Expr, GetSpan, Span, VariableDeclaration, VariableDeclarator, VariableKind,
 };
 
 use super::Formatter;
@@ -371,26 +370,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_decorated_function_call(decorated_function);
         let rhs = self.assignment_rhs(right, &content).in_list_item(item);
         let left_mode = equals.left_mode;
-        let mut boundary = self.prepare_initializer_boundary(
+        let boundary = self.prepare_initializer_boundary(
             left.span(ast),
             &rhs,
             equals.operator,
             equals.source,
             initializer_context,
         )?;
-        // A released own-line directive belongs to the initializer's RHS after the equals sign.
-        if context == VariableContext::ForInitializer
-            && self.has_suppression
-            && let ExprData::ParenthesizedExpression(pair) = content.data
-            && let Some((operand, ContentMode::Verbatim)) =
-                self.source_parentheses_head_operand(pair, initializer_context)
-        {
-            let head = Span::new(pair.span(ast).start, operand.span(ast).start);
-            boundary.own_line |= self
-                .source_comments_in_range(head)
-                .first()
-                .is_some_and(|comment| self.layout_line_starts_line(comment.span.start));
-        }
         let mut rhs_layout = self.ordinary_rhs_layout(&rhs, initializer_context, &boundary);
         if left_mode == ContentMode::Formatted
             && let Some(fixed_layout) =
@@ -469,6 +455,54 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use crate::formatter::assert_output_after_claims;
+
+    #[test]
+    fn released_initializer_directives() {
+        let source = "const value = (\n/* prettier-ignore */\nread( /* inner */  key  )\n);";
+        assert_output_after_claims(source, "  key  )");
+
+        let inline = "const value = (/* prettier-ignore */ read(  key  ));";
+        assert_output_after_claims(inline, "read(  key  )");
+
+        let retained = "const value = (\n/* prettier-ignore */\nleft,  right\n);";
+        assert_output_after_claims(retained, "left,  right");
+    }
+
+    #[test]
+    fn initializer_head_placement() {
+        use super::{ContentMode, Span, TailBoundary, VariableContext};
+        use crate::formatter::with_statement_claims;
+        use swc_next_ecma_ast::{DeclData, GetSpan, StmtData};
+
+        let source = "const value = /* prettier-ignore */ (// note\nread(  key  ));";
+        with_statement_claims(source, |formatter, stmt| {
+            let ast = formatter.ast;
+            let StmtData::Declaration(declaration) = ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
+                panic!()
+            };
+            let node = ast.get_node_in_sub_range(declaration.declarators(ast).first().unwrap());
+            let left = node.id(ast).span(ast);
+            let right = node.init(ast).unwrap();
+            let content = formatter.expression_content(right);
+            let rhs = formatter.assignment_rhs(right, &content);
+            let equals = formatter
+                .declarator_initializer(Span::new(left.end, right.span(ast).start))
+                .unwrap();
+            let context = formatter.variable_initializer_context(
+                right,
+                VariableContext::Statement(TailBoundary::Adjacent),
+            );
+            let boundary = formatter
+                .prepare_initializer_boundary(left, &rhs, equals.operator, equals.source, context)
+                .unwrap();
+            assert!(boundary.mode == ContentMode::Verbatim);
+            assert!(boundary.rhs_requires_line());
+        });
+        assert_output_after_claims(source, "read(  key  )");
+    }
 
     #[test]
     fn protected_declarators() {
