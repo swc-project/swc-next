@@ -2898,7 +2898,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 return None;
             }
-            let inner = self.comments.in_range(source_span);
+            let inner = self.source_comments_in_range(source_span);
             // The attachment walk identified every frame. Empty parentheses
             // without a retained head disappear before the raw child.
             if source_breaks != 0 && !inner.is_empty() {

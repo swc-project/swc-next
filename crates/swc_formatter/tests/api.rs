@@ -495,6 +495,29 @@ fn format_ts_as_needed(source: &str) -> String {
 }
 
 #[test]
+fn ignored_tuple_elements() {
+    let ts = ParserOptions {
+        lang: Lang::Ts,
+        comments: CommentMode::Flat,
+        preserve_parens: true,
+        ..ParserOptions::default()
+    };
+    for semicolons in [Semicolons::Always, Semicolons::AsNeeded] {
+        let options = FormatOptions {
+            line_width: 20,
+            semicolons,
+            ..FormatOptions::prettier()
+        };
+        let output = format_checked(
+            "type Items = [Other, /* prettier-ignore */ (N . T | U), End];",
+            ts,
+            options,
+        );
+        assert!(output.contains("Other, /* prettier-ignore */ N . T | U,"));
+    }
+}
+
+#[test]
 fn member_statement_boundaries() {
     let check = format_ts_as_needed;
 

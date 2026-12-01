@@ -50454,6 +50454,80 @@
         "prettierNative": "type Empty = [];\r\ntype Single = [\r\n\t/* ordinary block */\r\n];\r\ntype Packet = [\r\n\t/* first block */\r\n\r\n\t/* second block */\r\n\r\n\t// first line\r\n\r\n\t// second line\r\n];\r\ntype Body = [\r\n\t/* keep\r\n\r\nliteral body\r\n*/\r\n];\r\ntype Ignored =\r\n\t[/* prettier-ignore */ /* first pinned */\r\n\r\n  /* second pinned */];\r\ntype Protected = [\r\n\t// @ts-expect-error\r\n\r\n\t// directive covers the closing line\r\n] &\r\n\tMissingEmptyTupleType;\r\ntype InlineFirst = [\r\n\t/* prettier-ignore */ 12.00|13.00,\r\n\tnumber\r\n];\r\ntype InlineLater = [\r\n\tnumber,\r\n\t/* prettier-ignore */ 12.00|13.00,\r\n\tstring\r\n];\r\ntype Adjacent = [\r\n\t/**\r\n\t * first\r\n\t *//**\r\n\t * second\r\n\t */\r\n];\r\n"
       }
     ],
+    "ts/type-tuple/ignore-separator/comma-starts-line.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "type T = [\n  A, /* prettier-ignore */ N . T | M . U,\n  B,\n];\n",
+        "prettierNative": "type T = [\n  A,\n  /* prettier-ignore */ N . T | M . U,\n  B,\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "type T = [\n  A, /* prettier-ignore */ N . T | M . U,\n  B,\n]\n",
+        "prettierNative": "type T = [\n  A,\n  /* prettier-ignore */ N . T | M . U,\n  B,\n]\n"
+      }
+    ],
+    "ts/type-tuple/ignore-separator/numeric-members.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "type Row = [\n  Name, /* prettier-ignore */ 1.00 | 2.00,\n];\n",
+        "prettierNative": "type Row = [\n  Name,\n  /* prettier-ignore */ 1.00 | 2.00,\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "type Row = [\n  Name, /* prettier-ignore */ 1.00 | 2.00,\n]\n",
+        "prettierNative": "type Row = [\n  Name,\n  /* prettier-ignore */ 1.00 | 2.00,\n]\n"
+      }
+    ],
+    "ts/type-tuple/ignore-separator/parenthesized-line-comment.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "type T = [\n  Other, /* prettier-ignore */ (\n// explanation\nN . A | B),\n  End,\n];\n",
+        "prettierNative": "type T = [\n  Other /* prettier-ignore */,\n  // explanation\n  N.A | B,\n  End,\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "type T = [\n  Other, /* prettier-ignore */ (\n// explanation\nN . A | B),\n  End,\n];\n",
+        "prettierNative": "type T = [\n  Other /* prettier-ignore */,\n  // explanation\n  N.A | B,\n  End,\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "type T = [\n  Other, /* prettier-ignore */ (\n// explanation\nN . A | B),\n  End,\n]\n",
+        "prettierNative": "type T = [\n  Other /* prettier-ignore */,\n  // explanation\n  N.A | B,\n  End,\n]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "type T = [\n  Other, /* prettier-ignore */ (\n// explanation\nN . A | B),\n  End,\n]\n",
+        "prettierNative": "type T = [\n  Other /* prettier-ignore */,\n  // explanation\n  N.A | B,\n  End,\n]\n"
+      }
+    ],
     "ts/type-tuple/label-ignore.ts": [
       {
         "options": {

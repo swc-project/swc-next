@@ -1,0 +1,46 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+type T = [Other, /* prettier-ignore */ (
+// explanation
+N . A | B), End];
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24}
+---------- Output ----------
+type T = [
+  Other, /* prettier-ignore */ (
+// explanation
+N . A | B),
+  End,
+];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+type T = [
+  Other, /* prettier-ignore */ (
+// explanation
+N . A | B),
+  End,
+];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+type T = [
+  Other, /* prettier-ignore */ (
+// explanation
+N . A | B),
+  End,
+]
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+type T = [
+  Other, /* prettier-ignore */ (
+// explanation
+N . A | B),
+  End,
+]

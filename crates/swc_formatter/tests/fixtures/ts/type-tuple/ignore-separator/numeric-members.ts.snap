@@ -1,0 +1,31 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+type Row = [
+  Name
+, /* prettier-ignore */ (1.00 | 2.00)
+];
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24}
+---------- Output ----------
+type Row = [
+  Name, /* prettier-ignore */ 1.00 | 2.00,
+];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+type Row = [Name, /* prettier-ignore */ 1.00 | 2.00];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+type Row = [
+  Name, /* prettier-ignore */ 1.00 | 2.00,
+]
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+type Row = [Name, /* prettier-ignore */ 1.00 | 2.00]

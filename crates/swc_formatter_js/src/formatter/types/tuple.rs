@@ -2,7 +2,7 @@
 
 use swc_next_ecma_ast::{
     CommentKind, GetSpan, Span, TsNamedTupleMember, TsOptionalType, TsRestType, TsTupleElementData,
-    TsTupleType,
+    TsTupleType, TsTypeData,
 };
 
 use super::context::TypeContext;
@@ -49,13 +49,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TypeLayout::CallerIndented
         };
         let empty_dangling = if elements.is_empty() {
-            let comments = self.comments.in_range(content);
+            let comments = self.source_comments_in_range(content);
             if comments.is_empty() {
                 writer.text("[]");
                 return Ok(TypeOutput::closed());
             }
             if self.content_mode(comments) == ContentMode::Verbatim {
-                self.format_verbatim(span, writer)?;
+                self.format_verbatim_with_comments(span, comments, writer)?;
                 return Ok(TypeOutput::closed());
             }
             let layout = if self
@@ -92,9 +92,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let mut terminal_close = None;
                 while let Some(element) = elements.next() {
                     let element_span = element.span(ast);
-                    let leading = self
-                        .comments
-                        .in_range(Span::new(source_end, element_span.start));
+                    let leading_gap = Span::new(source_end, element_span.start);
+                    let leading = if self.has_suppression {
+                        self.source_comments_in_range(leading_gap)
+                    } else {
+                        &[]
+                    };
                     let mode = following_mode.unwrap_or_else(|| self.content_mode(leading));
                     let mut element_content = self.prepare_tuple_element(element);
                     if mode == ContentMode::Verbatim
@@ -104,30 +107,49 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     let selected_child = matches!(&element_content,
                         PreparedTupleElement::Type(node) if node.source_owner.is_some_and(|owner| owner != node.node));
+                    let ignored_union = selected_child && matches!(&element_content,
+                        PreparedTupleElement::Type(node) if node.source_owner.is_some_and(|owner| {
+                            matches!(ast.ts_type_data(owner), TsTypeData::TsUnionType(_))
+                        }));
                     let leading_mode = if selected_child { ContentMode::Formatted } else { mode };
+                    // The source separator has its own line relationship with
+                    // the next element, even when the previous item ended above it.
+                    let keep_placement = leading_mode == ContentMode::Verbatim || ignored_union;
+                    let head_start = if keep_placement && following_mode.is_some() {
+                        self.find_comma(leading_gap, leading)
+                            .map_or(source_end, |comma| comma + 1)
+                    } else {
+                        source_end
+                    };
+                    let head = &leading[leading.partition_point(|comment| comment.span.end <= head_start)..];
+                    if ignored_union
+                        && matches!(self.suppression_position(head, element_span.start), Some(SuppressionPosition::Inline))
+                        && let PreparedTupleElement::Type(node) = &mut element_content
+                        && let Some(owner) = node.source_owner
+                        && matches!(node.data, TsTypeData::TsParenthesizedType(_))
+                        && self.source_comments_in_range(Span::new(element_span.start + 1, owner.span(ast).start))
+                            .iter().any(|comment| comment.kind == CommentKind::Line)
+                    {
+                        // Exposing the interior line comment can turn the
+                        // inline ignore into a trailing marker of the previous item.
+                        node.source_head = Some(node.node);
+                    }
+                    let head_position = head.first().map_or(element_span.start, |comment| comment.span.start);
                     if following_mode.is_some() {
-                        let next_start = self
-                            .comments
-                            .between(Span::new(end, element_span.start))?
-                            .first()
-                            .map_or(element_span.start, |comment| comment.span.start);
-                        let constraint = if leading_mode == ContentMode::Verbatim {
-                            self.source_line_constraint(end, next_start)
+                        let constraint = if keep_placement {
+                            self.source_line_constraint(head_start, head_position)
                         } else {
+                            let next_start = self
+                                .comments
+                                .between(Span::new(end, element_span.start))?
+                                .first()
+                                .map_or(element_span.start, |comment| comment.span.start);
                             self.source_separator_constraint(end, next_start, transition.as_ref())
                         };
                         ArgumentLayout::Lines.separator(separator, constraint, writer);
                     } else {
-                        // A whole Source target retains its leading placement so a break
-                        // cannot change an Inline ignore into an OwnLine type-head ignore.
-                        let keeps_union_owner = selected_child
-                            && matches!(&element_content, PreparedTupleElement::Type(node)
-                                if node.source_owner.is_some_and(|owner| {
-                                    matches!(ast.ts_type_data(owner), swc_next_ecma_ast::TsTypeData::TsUnionType(_))
-                                }));
-                        let opening = if leading_mode == ContentMode::Verbatim || keeps_union_owner {
-                            let start = leading.first().map_or(element_span.start, |comment| comment.span.start);
-                            self.source_line_constraint(content.start, start)
+                        let opening = if keep_placement {
+                            self.source_line_constraint(content.start, head_position)
                         } else {
                             self.opening_line_constraint(content)
                         };
@@ -155,6 +177,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     terminal_close = boundary.terminal_close;
                 }
                 let (dangling, layout) = if let Some((comments, layout)) = empty_dangling {
+                    let comments = self.comments.pending_suffix(comments);
                     self.comments.claim(comments)?;
                     (comments, layout)
                 } else {
@@ -282,14 +305,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<TypeOutput<'ast>, FormatError> {
         let ast = self.ast;
         if mode == ContentMode::Verbatim {
-            self.format_verbatim(node.span(ast), writer)?;
+            let span = node.span(ast);
+            self.format_verbatim_with_comments(span, self.source_comments_in_range(span), writer)?;
             return Ok(TypeOutput::closed());
         }
         let label = node.label(ast);
         let annotation = node.element_type(ast);
         let mut type_node = self.prepare_type(annotation, ContentMode::Formatted);
         let gap = Span::new(label.span(ast).end, annotation.span(ast).start);
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let Some(colon) = self.find_token(gap, comments, ":") else {
             return Err(self.unsupported("named tuple colon", node));
         };
@@ -333,7 +357,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         match layout {
             TypeBoundaryLayout::Source(gap) => {
-                self.format_verbatim(gap, writer)?;
+                self.format_verbatim_with_comments(gap, comments, writer)?;
                 self.format_prepared_type_body(
                     type_node,
                     TypeContext::Root,
@@ -345,16 +369,76 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if node.optional(ast) {
                     writer.text("?");
                 }
-                self.format_type_comment_gap(&before, FlatSeparator::Empty, writer)?;
+                self.format_type_comment_gap(
+                    &before.pending(&self.comments),
+                    FlatSeparator::Empty,
+                    writer,
+                )?;
                 writer.text(":");
                 self.format_prepared_type_after_comments_body(
                     type_node,
                     TypeContext::Root,
-                    &after,
+                    &after.pending(&self.comments),
                     TypeLayout::Root,
                     writer,
                 )
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::with_first_expression;
+    use swc_next_ecma_ast::{ExprData, TsTypeData};
+
+    fn check_tuple(source: &str, protected: &str) {
+        with_first_expression(source, |formatter, expression| {
+            let ast = formatter.ast;
+            let ExprData::TsAsExpression(cast) = ast.expr_data(expression) else {
+                panic!("expected an as expression");
+            };
+            let TsTypeData::TsTupleType(tuple) = ast.ts_type_data(cast.type_annotation(ast)) else {
+                panic!("expected a tuple");
+            };
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let mut writer = Writer::new(f.allocator);
+                f.format_tuple_type_body(tuple, &mut writer).unwrap();
+                let printed = writer.finish().print(f.options.into());
+                assert!(printed.contains(protected), "{printed}");
+                assert!(f.comments.first().is_none());
+                for (index, comment) in comments.iter().enumerate() {
+                    assert_eq!(
+                        printed.matches(f.source(comment.span)).count(),
+                        usize::from(index >= claimed)
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn tuple_slot_comments() {
+        check_tuple("value as [/* prettier-ignore */ N . T, U];", "N . T");
+
+        check_tuple("value as [A, /* prettier-ignore */ N . T];", "N . T");
+
+        check_tuple("value as [  /* prettier-ignore */    ];", "    ]");
+    }
+
+    #[test]
+    fn named_tuple_comments() {
+        check_tuple("value as [arg?: /* prettier-ignore */ N . T];", "N . T");
+
+        check_tuple(
+            "value as [\\u0061rg /* prettier-ignore */ : Value];",
+            "\\u0061rg",
+        );
+
+        check_tuple("value as [arg /* fake : */ : /* next */ Value];", "Value");
     }
 }
