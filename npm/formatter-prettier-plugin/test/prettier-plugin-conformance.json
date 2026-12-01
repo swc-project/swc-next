@@ -24271,16 +24271,6 @@
         "prettierNative": "const view = (\n  <Box\n    {\n      /* prettier-ignore */ /** @type {{ first: number }} */ ...( { first:1 } )\n    }\n  />\n);\n"
       }
     ],
-    "js/jsx/opaque-edges/two-spaces.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "<div>\n  <b>a</b>\n  {\"  \"}bbb ccc\n</div>;\n",
-        "prettierNative": "<div>\n  <b>a</b>\n  {\"  \"}\n  bbb ccc\n</div>;\n"
-      }
-    ],
     "js/jsx/significant-spaces/diagnostic-leading/input.jsx": [
       {
         "options": {

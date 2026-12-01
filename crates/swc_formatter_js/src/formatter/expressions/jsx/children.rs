@@ -110,7 +110,6 @@ enum JsxContentEdge {
     NonText {
         self_closing: bool,
         nested_jsx: bool,
-        braced_atom: bool,
     },
     WhitespaceLiteral {
         leading: bool,
@@ -329,31 +328,17 @@ impl JsxChildrenStream {
                             JsxContentEdge::Word {
                                 single_character, ..
                             },
-                            JsxContentEdge::NonText {
-                                self_closing,
-                                nested_jsx,
-                                braced_atom,
-                            },
+                            JsxContentEdge::NonText { self_closing, .. },
                         )
                         | (
-                            JsxContentEdge::NonText {
-                                self_closing,
-                                nested_jsx,
-                                braced_atom,
-                            },
+                            JsxContentEdge::NonText { self_closing, .. },
                             JsxContentEdge::Word {
                                 single_character, ..
                             },
                         ) => {
-                            // The fill can break before a braced child and on
-                            // either side of a braced atom.
-                            let before_braced_child = !self_closing
-                                && !nested_jsx
-                                && matches!(previous, JsxContentEdge::Word { .. });
-                            let optional = !text_line
-                                || self.reflow_text_edges
-                                || braced_atom
-                                || before_braced_child;
+                            // A source line between braced children and text is
+                            // structural unless the text itself is being reflowed.
+                            let optional = !text_line || self.reflow_text_edges;
                             if single_character && (!self_closing || optional)
                                 || !self_closing && optional
                             {
@@ -536,6 +521,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     _ => false,
                 }
             });
+        // A line ending in an explicit space is part of a wrapped text run.
+        stream.reflow_text_edges = children.iter().any(|id| {
+            let child = ast.get_node_in_sub_range(id);
+            if !matches!(
+                ast.jsx_child_data(child),
+                JsxChildData::JsxExpressionContainer(_)
+            ) {
+                return false;
+            }
+            let span = child.span(ast);
+            matches!(self.source(span), r#"{" "}"# | "{' '}")
+                && ast.source()[span.end as usize..]
+                    .trim_start_matches(crate::formatter::source::is_source_horizontal_whitespace)
+                    .starts_with(['\r', '\n'])
+        });
         let mut prepared_text = Vec::new();
         // Plain ASCII text has no protected edges to coordinate.
         if prepare_text {
@@ -636,9 +636,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let edge = JsxContentEdge::NonText {
                     self_closing,
                     nested_jsx,
-                    braced_atom: expression.as_ref().is_some_and(|expression| {
-                        matches!(expression.kind, JsxChildExpressionKind::Atom)
-                    }),
                 };
                 let source = child.span(ast);
                 stream.boundary(edge, source, self, writer);
