@@ -169,6 +169,17 @@ impl DelimitedSequence {
         formatter: &Formatter<'ast, '_>,
         start: u32,
     ) -> Option<SequenceHead<'ast>> {
+        if !formatter.has_suppression && self.position.following_mode == ContentMode::Formatted {
+            return None;
+        }
+        self.verbatim_source_head(formatter, start)
+    }
+
+    fn verbatim_source_head<'ast>(
+        &self,
+        formatter: &Formatter<'ast, '_>,
+        start: u32,
+    ) -> Option<SequenceHead<'ast>> {
         let at_opening = self.position.separator.is_none();
         let source_gap = Span::new(self.source_end, start);
         let mode = if at_opening {
