@@ -1,8 +1,8 @@
 //! Source delimiter ownership and semantic boundaries.
 
 use swc_next_ecma_ast::{
-    Comment, CommentKind, Expr, ExprData, GetSpan, NodeId, NodeKindData, ParenthesizedExpression,
-    Span, UnaryExpression,
+    Argument, ArgumentData, Comment, CommentKind, Expr, ExprData, GetSpan, NodeId, NodeKindData,
+    ParenthesizedExpression, Span, UnaryExpression,
 };
 
 use super::{
@@ -4355,18 +4355,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             CommentRunLayout::Leading(inner_span.start)
         };
-        let terminal_owner = if mode == ContentMode::Formatted
-            && ignored_child.is_none()
-            && matches!(context.position, ExpressionPosition::Statement(_))
-            && context.parentheses_owner == ParenthesesOwner::Expression
-            && !self.expression_has_generated_head_frame(&content, context)
-        {
-            content.parentheses.and_then(|removed| {
-                self.statement_terminal_close_owner(removed.source.outer, removed.source.inner)
-            })
-        } else {
-            None
-        };
+        // A removed outer pair hands the document's last delimiter to the
+        // printed value. A generated or verbatim pair still owns its close.
+        let terminal_close = content.parentheses.and_then(|removed| {
+            let owner = self.released_terminal_close(removed.source.outer, removed.source.inner)?;
+            (mode == ContentMode::Formatted
+                && ignored_child.is_none()
+                // An operand returns its trailing packet to the surrounding
+                // expression. A complete statement owns that packet itself.
+                && (removed.tail.is_none() || matches!(context.position, ExpressionPosition::Statement(_)))
+                && context.parentheses_owner == ParenthesesOwner::Expression
+                && !self.expression_has_generated_head_frame(&content, context))
+            .then_some(owner)
+        });
         let binding = content
             .parentheses
             .map_or(CommentBinding::SourceBound, |removed| removed.head.binding);
@@ -4381,7 +4382,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             context.source_parentheses_tail = content.parentheses.and_then(|removed| removed.tail);
         }
-        let mut output = self.with_terminal_close_owner(terminal_owner, |formatter| {
+        let mut output = self.with_terminal_close(terminal_close, |formatter| {
             formatter.format_source_content_with_entry(
                 inner,
                 entry,
@@ -5988,8 +5989,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     /// A released diagnostic packet no longer belongs to the final list value.
-    pub(super) fn terminal_argument_content_span(&self, expression: Expr) -> Span {
-        let source = expression.span(self.ast);
+    pub(super) fn terminal_argument_content_span(&self, argument: Argument) -> Span {
+        let source = argument.span(self.ast);
+        let ArgumentData::Expr(expression) = self.ast.argument_data(argument) else {
+            return source;
+        };
         let content = self.expression_content(expression);
         let Some(removed) = content.parentheses else {
             return source;
@@ -5999,7 +6003,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         if removed.tail.is_none()
             && frontier
-                .split(self.comments.in_range(source))
+                .split(self.source_comments_in_range(source))
                 .is_some_and(|(prefix, _)| prefix.is_empty())
         {
             content.expression.span(self.ast)

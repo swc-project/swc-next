@@ -50,7 +50,8 @@ pub(crate) struct Formatter<'ast, 'source> {
     for_initializer_span: Option<Span>,
     comparison_lists: Vec<expressions::comparisons::ComparisonList>,
     label_chain_head: Option<LabelChainHead>,
-    terminal_close_owner: diagnostics::TerminalCloseOwner,
+    /// Actual final delimiter in the current diagnostic formatting scope.
+    terminal_close: Option<u32>,
     source_object_layout: SourceObjectLayout,
     signature_return_body: types::callable::SignatureReturnBody<'ast>,
     callable_type_continuation: Option<(Span, usize)>,
@@ -157,6 +158,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             has_file_directives,
         } = FileCommentAnalysis::new(ast);
         let has_suppression = lint_lines.has_suppressions();
+        let terminal_close = diagnostic_lines.document_close(ast.source());
         let mut formatter = Self {
             ast,
             allocator,
@@ -175,7 +177,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             for_initializer_span: None,
             comparison_lists: Vec::new(),
             label_chain_head: None,
-            terminal_close_owner: diagnostics::TerminalCloseOwner::Source,
+            terminal_close,
             source_object_layout: SourceObjectLayout::default(),
             signature_return_body: types::callable::SignatureReturnBody::Off,
             callable_type_continuation: None,

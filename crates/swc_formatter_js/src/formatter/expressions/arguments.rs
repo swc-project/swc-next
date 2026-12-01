@@ -2017,11 +2017,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let argument: Argument = ast.get_node_in_sub_range(id);
                 argument.span(ast).end
             });
-            let last = match ast.argument_data(last) {
-                ArgumentData::Expr(expression) => self.terminal_argument_content_span(expression),
-                ArgumentData::SpreadElement(_) => last.span(ast),
-            };
-            Some((last, head_start))
+            Some((self.terminal_argument_content_span(last), head_start))
         });
         let mut list = SourceArguments {
             arguments,
@@ -3028,13 +3024,65 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use swc_next_ecma_ast::{ExprData, Span};
+    use swc_next_ecma_ast::{CallExpression, ExprData, GetSpan, Span};
 
     use super::FollowingItem;
     use crate::document::Writer;
+    use crate::formatter::diagnostics::LineConstraint;
     use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
     use crate::formatter::suppression::ContentMode;
-    use crate::formatter::with_first_expression;
+    use crate::formatter::{Formatter, with_first_expression};
+
+    fn with_call_claims(source: &str, check: impl Fn(&mut Formatter<'_, '_>, CallExpression)) {
+        with_first_expression(source, |base, expression| {
+            let ast = base.ast;
+            let expression = match ast.expr_data(expression) {
+                ExprData::ChainExpression(chain) => chain.expression(ast),
+                _ => expression,
+            };
+            let ExprData::CallExpression(call) = ast.expr_data(expression) else {
+                panic!("expected a call")
+            };
+            for count in 0..=ast.comments().len() {
+                let mut formatter = Formatter::new(ast, base.options, base.allocator);
+                formatter.comments.claim(&ast.comments()[..count]).unwrap();
+                check(&mut formatter, call);
+            }
+        });
+    }
+
+    #[test]
+    fn covered_terminal_comments() {
+        let context = ExpressionContext::at(ExpressionPosition::Nested);
+        with_call_claims("// @ts-ignore\nrun<T>(value /* tail */);", |f, call| {
+            let list = f.source_call(call, &context).unwrap();
+            let end = list.first.unwrap().node.span(f.ast).end;
+            assert!(matches!(
+                f.terminal_close_constraint(list.closing, end),
+                LineConstraint::SameLine
+            ));
+        });
+
+        with_call_claims("// @ts-ignore\nrun<T>(value);", |f, call| {
+            let list = f.source_call(call, &context).unwrap();
+            let end = list.first.unwrap().node.span(f.ast).end;
+            assert!(matches!(
+                f.terminal_close_constraint(list.closing, end),
+                LineConstraint::Unconstrained
+            ));
+        });
+    }
+
+    #[test]
+    fn terminal_argument_diagnostic_head() {
+        let source = "run<T>((// @ts-ignore\nvalue));";
+        with_call_claims(source, |f, call| {
+            let item = f
+                .ast
+                .get_node_in_sub_range(call.arguments(f.ast).first().unwrap());
+            assert_eq!(f.source(f.terminal_argument_content_span(item)), "value");
+        });
+    }
 
     fn empty_call_is_protected(source: &str) -> (bool, bool) {
         with_first_expression(source, |formatter, expression| {
