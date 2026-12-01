@@ -94,9 +94,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         let modifiers = Span::new(start, property.parameter(self.ast).span(self.ast).start);
-        let comments = self.comments.in_range(modifiers);
+        let comments = self.source_comments_in_range(modifiers);
         if self.content_mode(comments) == ContentMode::Verbatim {
-            self.format_verbatim(Span::new(start, property.span(self.ast).end), writer)?;
+            self.format_remaining_verbatim(Span::new(start, property.span(self.ast).end), writer)?;
             return Ok(None);
         }
         let prefix = self.prepare_parameter_property_prefix(property, modifiers, comments)?;
@@ -197,5 +197,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             comments = following;
         }
         Ok(ParameterPropertyPrefix { leading, modifiers })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::formatter::test_support::assert_output_after_claims;
+
+    #[test]
+    fn modifier_comments() {
+        let ignored = "class C { constructor(public /* same */ /* prettier-ignore */ readonly /* same */ value  :  string) {} }";
+        assert_output_after_claims(ignored, "value  :  string");
+
+        let ordinary = "class C { constructor(public /* prettier-ignore reason */ readonly value  :  string) {} }";
+        assert_output_after_claims(ordinary, "value: string");
     }
 }
