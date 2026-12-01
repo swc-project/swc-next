@@ -2604,14 +2604,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let source_opening = if coverage.is_empty() {
                     None
                 } else {
-                    items.peek().copied().and_then(|first| {
-                        let start = self.sequence_statement_start(first);
-                        // Inserting a line between tokens sharing the opening line
-                        // can also change the counted range.
-                        (!statement_coverage_in(coverage, Span::new(content.start, start + 1))
-                            .is_empty())
-                        .then_some(Span::new(content.start, start))
-                    })
+                    items
+                        .peek()
+                        .map(|&first| {
+                            Span::new(content.start, self.sequence_statement_start(first))
+                        })
+                        .filter(|&gap| statement_gap_is_covered(coverage, gap))
                 };
                 if let Some(gap) = source_opening {
                     self.format_covered_statement_gap(gap, writer)?;
@@ -2667,6 +2665,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         self.format_braced_body(BodySource::Module(body), mode, &[], writer)
     }
+}
+
+/// The following token can share its covered line with the preceding gap.
+fn statement_gap_is_covered(ranges: &[Span], gap: Span) -> bool {
+    let first = ranges.partition_point(|line| line.end <= gap.start);
+    ranges.get(first).is_some_and(|line| line.start <= gap.end)
 }
 
 fn statement_coverage_in(ranges: &[Span], span: Span) -> &[Span] {

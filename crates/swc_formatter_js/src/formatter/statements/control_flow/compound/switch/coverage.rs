@@ -1,7 +1,7 @@
 //! Physical lines owned by coverage directives inside a switch.
 
 use super::Formatter;
-use crate::formatter::statements::statement_coverage_in;
+use crate::formatter::statements::{statement_coverage_in, statement_gap_is_covered};
 use crate::formatter::suppression::CommentDirective;
 use swc_next_ecma_ast::Span;
 
@@ -78,7 +78,7 @@ impl SwitchCoverage {
     }
 
     pub(super) fn retains_gap(&self, gap: Span) -> bool {
-        self.intersects(Span::new(gap.start, gap.end.saturating_add(1)))
+        statement_gap_is_covered(&self.lines, gap)
     }
 }
 

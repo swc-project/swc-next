@@ -686,7 +686,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     if !gap.comments.is_empty()
                         && !self.lint_line_intersects(block_span)
                         && !self.has_suppression_in(Span::new(block_span.end, span.end))
-                        && self.transfer_block_leading(&mut gap, &mut body)
+                        && self.transfer_block_leading(
+                            &mut gap,
+                            &mut body,
+                            coverage.ranges(block_span),
+                        )
                     {
                         prepared.body_leading = body.leading;
                     }
