@@ -1911,9 +1911,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.comments
                             .claim(self.comments.pending_suffix(packet.comments))?;
                     }
-                    if self.union_owns_opening_line(node, after.gap(), after.comments()) {
+                    if let Some(opening) =
+                        self.union_opening_line(node, after.gap(), after.comments())
+                    {
                         return self
-                            .format_union_on_opening_line(node, TypeContext::Root, None, writer)
+                            .format_union_on_opening_line(
+                                node,
+                                TypeContext::Root,
+                                None,
+                                opening,
+                                writer,
+                            )
                             .map(|output| output.pending);
                     }
                     let previous = self.callable_type_continuation;

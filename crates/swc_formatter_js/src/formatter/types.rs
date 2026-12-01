@@ -316,6 +316,7 @@ pub(super) struct BinaryTypeHead<'ast>(BinaryTypeHeadLayout<'ast>);
 
 enum BinaryTypeHeadLayout<'ast> {
     Direct,
+    UnionOpening(LineConstraint),
     /// Block packets with no separator breaks need no transferable type frontier.
     InlineNamed,
     /// A named RHS owns its complete block head without a continuation scope.
@@ -551,14 +552,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(PreparedAnnotation { content, prefix })
     }
 
-    fn union_owns_opening_line(
+    fn union_opening_line(
         &self,
         mut node: PreparedType,
         gap: CommentGap,
         comments: &[Comment],
-    ) -> bool {
-        if !matches!(gap, CommentGap::Source(LineConstraint::NewLine(_))) || !comments.is_empty() {
-            return false;
+    ) -> Option<LineConstraint> {
+        let CommentGap::Source(opening @ LineConstraint::NewLine(_)) = gap else {
+            return None;
+        };
+        if !comments.is_empty() {
+            return None;
         }
         // The opening belongs to the type we print after dropping transparent pairs.
         while let TsTypeData::TsParenthesizedType(pair) = node.data {
@@ -569,11 +573,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 TypeContext::Root,
             );
             if pair.source || !pair.leading_comments.is_empty() || !pair.trailing_unbound {
-                return false;
+                return None;
             }
             node = pair.child;
         }
-        self.union_has_clear_opening(node)
+        self.union_has_clear_opening(node).then_some(opening)
     }
 
     fn union_has_clear_opening(&self, node: PreparedType) -> bool {
@@ -595,16 +599,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         .is_empty()
     }
 
-    /// The annotation delimiter requires a line and the union owns its indent.
+    /// The delimiter supplies the opening and the union keeps one indent scope.
     fn format_union_on_opening_line(
         &mut self,
         node: PreparedType,
         context: TypeContext,
         continuation: Option<TypeContinuation>,
+        opening: LineConstraint,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
         writer.indent(|writer| {
-            writer.hard_line();
+            opening.write(writer, FlatSeparator::Empty, Writer::hard_line);
             let span = node.node.span(self.ast);
             // A generated continuation pair must use the same union layout as
             // the source pair on the next pass.
@@ -646,13 +651,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let before = before.pending(&self.comments);
                 self.format_annotation_colon(&before, writer)?;
                 if let AnnotationContent::Formatted(node) = content.content
-                    && self.union_owns_opening_line(node, after.gap(), after.comments())
+                    && let Some(opening) =
+                        self.union_opening_line(node, after.gap(), after.comments())
                 {
                     return self
                         .format_union_on_opening_line(
                             node,
                             TypeContext::Root,
                             continuation.then_some(TypeContinuation::Syntax),
+                            opening,
                             writer,
                         )
                         .map(|output| output.pending);
@@ -4987,13 +4994,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } => {
                 writer.text(self.source(colon));
                 if let AnnotationContent::Formatted(node) = annotation.content
-                    && self.union_owns_opening_line(node, CommentGap::Source(before), comments)
+                    && let Some(opening) =
+                        self.union_opening_line(node, CommentGap::Source(before), comments)
                 {
                     return self
                         .format_union_on_opening_line(
                             node,
                             TypeContext::Root,
                             continuation.then_some(TypeContinuation::Syntax),
+                            opening,
                             writer,
                         )
                         .map(|output| output.pending);
@@ -5373,6 +5382,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         after: &CommentBoundary<'ast>,
         operator_end: u32,
     ) -> BinaryTypeHead<'ast> {
+        if let Some(opening) = self.union_opening_line(node, after.gap(), after.comments()) {
+            return BinaryTypeHead(BinaryTypeHeadLayout::UnionOpening(opening));
+        }
         let projected = node
             .suppressed_projection()
             .and_then(|projection| self.projected_suppressed_type(projection));
@@ -5561,6 +5573,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         layout: TypeLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
+        if let BinaryTypeHeadLayout::UnionOpening(opening) = head.0 {
+            return self.format_union_on_opening_line(node, context, None, opening, writer);
+        }
         if matches!(head.0, BinaryTypeHeadLayout::InlineNamed) {
             self.format_comment_boundary_with_layout(
                 after,
@@ -5633,6 +5648,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         head: BinaryTypeHead<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
+        if let BinaryTypeHeadLayout::UnionOpening(opening) = head.0 {
+            return self
+                .format_union_on_opening_line(
+                    node,
+                    context,
+                    Some(TypeContinuation::Syntax),
+                    opening,
+                    writer,
+                )
+                .map(TypeOutput::into_expression);
+        }
         let span = node.node.span(self.ast);
         let layout = self.continuation_type_layout(span, TypeLayout::Root);
         if after.is_empty() && matches!(head.0, BinaryTypeHeadLayout::Direct) {

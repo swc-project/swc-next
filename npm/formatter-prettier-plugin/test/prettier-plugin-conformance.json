@@ -53615,6 +53615,26 @@
         "prettierNative": "// @ts-expect-error\nlet w5: A | B = v\n"
       }
     ],
+    "ts/type-union/directive-openings/satisfies-expression.ts": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\nconst value = missing satisfies\n\n  | FirstLongTypeName<WithGeneric>\n  | SecondLongTypeName<WithGeneric>\n  | Third;\n",
+        "prettierNative": "// @ts-expect-error\nconst value = missing satisfies\n  | FirstLongTypeName<WithGeneric>\n  | SecondLongTypeName<WithGeneric>\n  | Third;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\nconst value = missing satisfies\n\n  | FirstLongTypeName<WithGeneric>\n  | SecondLongTypeName<WithGeneric>\n  | Third\n",
+        "prettierNative": "// @ts-expect-error\nconst value = missing satisfies\n  | FirstLongTypeName<WithGeneric>\n  | SecondLongTypeName<WithGeneric>\n  | Third\n"
+      }
+    ],
     "ts/type-wrapped-call-arguments/narrow/wrapped-arrow-tail.ts": [
       {
         "options": {
