@@ -18,6 +18,30 @@ pub(super) enum Container {
     Item(ItemLayout),
 }
 
+/// The block's position when its inline content begins.
+#[derive(Clone, Copy)]
+pub(super) enum InlinePlacement<'a> {
+    DocumentStart,
+    Body,
+    Hanging(&'a str),
+}
+
+impl<'a> InlinePlacement<'a> {
+    pub(super) fn hanging_indent(self) -> &'a str {
+        match self {
+            Self::DocumentStart | Self::Body => "",
+            Self::Hanging(indent) => indent,
+        }
+    }
+
+    fn after_marker(self) -> Self {
+        match self {
+            Self::DocumentStart => Self::Body,
+            other => other,
+        }
+    }
+}
+
 impl<'a> Formatter<'a, '_, '_> {
     pub(super) fn blocks(
         &mut self,
@@ -171,21 +195,22 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         let first = previous.is_none();
-        let at_document_start = first && matches!(container, Container::Document);
+        let placement = match (container, first, alignment) {
+            (Container::Document, true, _) => InlinePlacement::DocumentStart,
+            (_, _, "") => InlinePlacement::Body,
+            _ => InlinePlacement::Hanging(alignment),
+        };
         match &block.kind {
             BlockKind::Paragraph(inlines) => {
                 self.inlines(
                     block,
                     self.document.inlines(*inlines),
                     self.options.prose_wrap,
-                    at_document_start,
-                    alignment,
+                    placement,
                     writer,
                 );
             }
-            BlockKind::Heading(heading) => {
-                self.heading(block, heading, at_document_start, alignment, writer)
-            }
+            BlockKind::Heading(heading) => self.heading(block, heading, placement, writer),
             BlockKind::ThematicBreak => {
                 let follows_paragraph =
                     previous.is_some_and(|block| matches!(block.kind, BlockKind::Paragraph(_)));
@@ -266,20 +291,12 @@ impl<'a> Formatter<'a, '_, '_> {
         &mut self,
         block: &Block,
         heading: &Heading,
-        at_document_start: bool,
-        alignment: &str,
+        placement: InlinePlacement<'_>,
         writer: &mut Writer<'a>,
     ) {
         let children = self.document.inlines(heading.children);
         if heading.opening.is_none() {
-            self.inlines(
-                block,
-                children,
-                self.options.prose_wrap,
-                at_document_start,
-                alignment,
-                writer,
-            );
+            self.inlines(block, children, self.options.prose_wrap, placement, writer);
             if let Some(underline) = heading.closing {
                 writer.hard_line();
                 writer.text(self.text(underline));
@@ -292,7 +309,13 @@ impl<'a> Formatter<'a, '_, '_> {
             return;
         };
         writer.space();
-        self.inlines(block, children, ProseWrap::Never, false, alignment, writer);
+        self.inlines(
+            block,
+            children,
+            ProseWrap::Never,
+            placement.after_marker(),
+            writer,
+        );
 
         // A final, space-separated run of literal hashes would become the closer.
         if let Some(closing) = heading.closing

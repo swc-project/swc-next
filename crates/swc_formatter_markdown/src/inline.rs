@@ -15,7 +15,7 @@ use swc_next_simd::{cmp::SimdPartialEq, u8x16};
 
 use crate::{
     Formatter, ProseWrap,
-    blocks::{write_inline_lines, write_source_lines},
+    blocks::{InlinePlacement, write_inline_lines, write_source_lines},
     link_text,
 };
 
@@ -490,10 +490,10 @@ impl<'a> Formatter<'a, '_, '_> {
         block: &Block,
         nodes: &[Inline],
         wrap: ProseWrap,
-        at_document_start: bool,
-        alignment: &str,
+        placement: InlinePlacement<'_>,
         writer: &mut Writer<'a>,
     ) {
+        let at_document_start = matches!(placement, InlinePlacement::DocumentStart);
         if wrap != ProseWrap::Always
             && let Some(text) = self.plain_inline_text(nodes)
         {
@@ -520,7 +520,7 @@ impl<'a> Formatter<'a, '_, '_> {
         let mut prose = Prose::new(
             &source,
             wrap,
-            alignment,
+            placement.hanging_indent(),
             std::mem::take(&mut self.prose_buffers),
             capacity,
         );
