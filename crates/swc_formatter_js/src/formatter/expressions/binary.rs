@@ -1514,6 +1514,37 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    /// A separate final identifier can keep its covered line in the ordinary
+    /// binary layout when the left operand has no covered lines of its own.
+    pub(super) fn binary_owns_covered_terminal_operand(
+        &self,
+        expression: Expr,
+        line: Span,
+    ) -> bool {
+        let Some(binary) = BinaryLike::from_data(self.ast.expr_data(expression), self.ast) else {
+            return false;
+        };
+        if !matches!(
+            self.ast.expr_data(binary.right),
+            ExprData::IdentifierReference(_)
+        ) {
+            return false;
+        }
+        let left = binary.left.span(self.ast);
+        let right = binary.right.span(self.ast);
+        left.end < line.start
+            && line.start <= right.start
+            && right.end <= line.end
+            && !self.lint_line_intersects(left)
+            && self
+                .source_comments_in_range(Span::new(left.end, right.start))
+                .last()
+                .is_some_and(|marker| {
+                    self.is_next_line_directive(marker.span)
+                        && self.source_line_breaks(marker.span.end, right.start) == 1
+                })
+    }
+
     /// Collect the visual continuation gaps owned by the enclosing binary layout.
     /// Keep the source lines unless the covered tail can use that same layout.
     pub(in crate::formatter) fn covered_binary_continuations(

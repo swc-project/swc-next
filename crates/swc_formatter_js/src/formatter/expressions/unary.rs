@@ -461,6 +461,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut source = self.prepare_unary_operand_source(unary);
         let span = unary.span(self.ast);
         if source.preserve_signed_operand_lines {
+            let operator_end = span.start + operator.as_str().len() as u32;
+            if !self.diagnostic_range_is_sensitive(span)
+                && let ExprData::ParenthesizedExpression(pair) =
+                    self.ast.expr_data(unary.argument(self.ast))
+                && !self
+                    .source_has_comment_in_range(Span::new(operator_end, pair.span(self.ast).start))
+                && self.source_line_breaks(operator_end, pair.span(self.ast).start) == 0
+                && let ExprData::NumericLiteral(magnitude) =
+                    self.ast.expr_data(pair.expression(self.ast))
+                && let Some(head) = source.leading.first()
+                && self.line_breaks(pair.span(self.ast).start + 1, head.span.start) != 0
+                && let Some(line) = self.lint_line_at(magnitude.span(self.ast).start)
+            {
+                // The pair supplies indentation while the covered literal keeps its spelling.
+                write_operator(writer);
+                self.format_lint_operand_parentheses(pair, source.context, line, writer)?;
+                return Ok(ExpressionOutput::closed(None));
+            }
             // The directive can also target the operand's original delimiters.
             self.format_remaining_verbatim(span, writer)?;
             return Ok(ExpressionOutput::closed(None));

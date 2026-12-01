@@ -24497,6 +24497,82 @@
         "prettierNative": "typeof (\n\t/* prettier-ignore */ first    +second\n);\n"
       }
     ],
+    "js/expressions/unary/lint-operand-layout/covered-binary-continuation.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 40,
+          "semicolons": "always"
+        },
+        "swcPlugin": "const flags = [\n  !(\n    items.some((item) => {\n      return item.enabled;\n    }) &&\n    // eslint-disable-next-line no-undef\n    missing),\n];\n",
+        "prettierNative": "const flags = [\n  !(\n    items.some((item) => {\n      return item.enabled;\n    }) &&\n    // eslint-disable-next-line no-undef\n    missing\n  ),\n];\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 40,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const flags = [\n  !(\n    items.some((item) => {\n      return item.enabled\n    }) &&\n    // eslint-disable-next-line no-undef\n    missing),\n]\n",
+        "prettierNative": "const flags = [\n  !(\n    items.some((item) => {\n      return item.enabled\n    }) &&\n    // eslint-disable-next-line no-undef\n    missing\n  ),\n]\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "always"
+        },
+        "swcPlugin": "const flags = [\n  !(\n    items.some((item) => {\n      return item.enabled;\n    }) &&\n    // eslint-disable-next-line no-undef\n    missing),\n];\n",
+        "prettierNative": "const flags = [\n  !(\n    items.some((item) => {\n      return item.enabled;\n    }) &&\n    // eslint-disable-next-line no-undef\n    missing\n  ),\n];\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const flags = [\n  !(\n    items.some((item) => {\n      return item.enabled\n    }) &&\n    // eslint-disable-next-line no-undef\n    missing),\n]\n",
+        "prettierNative": "const flags = [\n  !(\n    items.some((item) => {\n      return item.enabled\n    }) &&\n    // eslint-disable-next-line no-undef\n    missing\n  ),\n]\n"
+      }
+    ],
+    "js/expressions/unary/lint-operand-layout/covered-closer.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 40,
+          "semicolons": "always"
+        },
+        "swcPlugin": "const v = [\n  -(\n    function () {\n      foo();\n      bar();\n    } /* eslint-disable-next-line */\n  )];\n",
+        "prettierNative": "const v = [\n  -(\n    function () {\n      foo();\n      bar();\n    } /* eslint-disable-next-line */\n  ),\n];\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 40,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const v = [\n  -(\n    function () {\n      foo()\n      bar()\n    } /* eslint-disable-next-line */\n  )]\n",
+        "prettierNative": "const v = [\n  -(\n    function () {\n      foo()\n      bar()\n    } /* eslint-disable-next-line */\n  ),\n]\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "always"
+        },
+        "swcPlugin": "const v = [\n  -(\n    function () {\n      foo();\n      bar();\n    } /* eslint-disable-next-line */\n  )];\n",
+        "prettierNative": "const v = [\n  -(\n    function () {\n      foo();\n      bar();\n    } /* eslint-disable-next-line */\n  ),\n];\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const v = [\n  -(\n    function () {\n      foo()\n      bar()\n    } /* eslint-disable-next-line */\n  )]\n",
+        "prettierNative": "const v = [\n  -(\n    function () {\n      foo()\n      bar()\n    } /* eslint-disable-next-line */\n  ),\n]\n"
+      }
+    ],
     "js/expressions/unary/prepared-comment-frame/exterior-binary-shared-pair/input.js": [
       {
         "options": {
