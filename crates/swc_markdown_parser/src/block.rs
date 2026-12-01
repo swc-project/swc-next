@@ -744,6 +744,12 @@ fn definition_continuation(source: &str, line: SourceLine, following: Option<Sou
         })
 }
 
+/// Whether an unindented line can interrupt an open paragraph.
+pub fn interrupts_paragraph(text: &str) -> bool {
+    let line = SourceLine::new(Span::new(0, text.len()), Span::new(text.len(), text.len()));
+    interrupts(text, line)
+}
+
 /// Whether the contents of a single line can continue a link definition without opening a block.
 pub fn can_continue_link_definition(text: &str) -> bool {
     let line = SourceLine::new(Span::new(0, text.len()), Span::new(text.len(), text.len()));

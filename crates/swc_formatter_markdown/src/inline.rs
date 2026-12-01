@@ -8,8 +8,8 @@ use swc_next_formatter_core::Writer;
 use swc_next_markdown_parser::{
     Block, Definition, Dialect, Document, Inline, InlineKind, Link, LinkTarget, ReferenceKind,
     SourceLine, Span, can_continue_link_definition, html_interrupts_paragraph,
-    is_standalone_html_tag, is_table_delimiter_row, link_suffix_fields, liquid_block_delimiter,
-    starts_display_math, starts_footnote_definition,
+    interrupts_paragraph, is_standalone_html_tag, is_table_delimiter_row, link_suffix_fields,
+    liquid_block_delimiter, starts_display_math, starts_footnote_definition,
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
 
@@ -423,8 +423,28 @@ impl<'a> Prose<'a> {
         (end, prefix)
     }
 
+    fn write_definition_prefix(&self, blank: bool, writer: &mut Writer<'_>) {
+        let Some(first) = self.words.first() else {
+            return;
+        };
+        let line = first
+            .text(&self.buffer)
+            .split(['\r', '\n'])
+            .next()
+            .unwrap_or_default();
+        if interrupts_paragraph(line) {
+            writer.text("    ");
+            return;
+        }
+        let marker = line.split([' ', '\t']).next().unwrap_or_default();
+        if !blank || list_marker_can_interrupt(marker).is_some() {
+            return;
+        }
+        writer.hard_line();
+    }
+
     fn into_text(mut self) -> String {
-        self.finish();
+        self.finish(false);
         if let [word] = self.words.as_slice()
             && word.start == 0
             && word.prefix == LinePrefix::None
@@ -448,7 +468,7 @@ impl<'a> Prose<'a> {
         result
     }
 
-    fn finish(&mut self) {
+    fn finish(&mut self, after_definition: bool) {
         let wrap = self.wrap;
         if self.current.start != self.buffer.len() {
             self.finish_word();
@@ -463,6 +483,16 @@ impl<'a> Prose<'a> {
         // A group can grow as words join. Inspect only its last original word for Liquid.
         let mut previous_word = self.words[0];
         let mut join_through = protect_line_start(&mut self.words, &self.buffer, wrap, 0);
+        if after_definition
+            && list_marker_can_interrupt(previous_word.text(&self.buffer)) == Some(true)
+            && self
+                .words
+                .get(1)
+                .is_some_and(|word| word.before == Separation::Space)
+        {
+            // Keep the body with its marker so its paragraph indentation remains necessary after wrapping.
+            join_through = join_through.max(1);
+        }
         for index in 1..self.words.len() {
             let mut word = self.words[index];
             let value = word.text(&self.buffer);
@@ -536,7 +566,8 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
     ) {
         let at_document_start = matches!(placement, InlinePlacement::DocumentStart);
-        if wrap != ProseWrap::Always
+        if !matches!(placement, InlinePlacement::AfterDefinition { .. })
+            && wrap != ProseWrap::Always
             && let Some(text) = self.plain_inline_text(nodes)
         {
             if at_document_start {
@@ -566,11 +597,18 @@ impl<'a> Formatter<'a, '_, '_> {
             std::mem::take(&mut self.prose_buffers),
             capacity,
         );
-        let scope = EmphasisScope::new(self.document, nodes);
-        let context = scope.context();
-        self.collect_inlines(block, nodes, Separation::SourceLine, context, &mut prose);
-        prose.finish();
-        if at_document_start
+        let emphasis = EmphasisScope::new(self.document, nodes);
+        self.collect_inlines(
+            block,
+            nodes,
+            Separation::SourceLine,
+            emphasis.context(),
+            &mut prose,
+        );
+        prose.finish(matches!(placement, InlinePlacement::AfterDefinition { .. }));
+        if let InlinePlacement::AfterDefinition { blank, .. } = placement {
+            prose.write_definition_prefix(blank, writer);
+        } else if at_document_start
             && let Some(first) = prose.words.first()
             && first.prefix == LinePrefix::None
         {
@@ -1153,8 +1191,7 @@ fn protect_line_start(words: &mut [Word], buffer: &str, wrap: ProseWrap, index: 
     let text = words[index].text(buffer);
     if let Some(next) = words.get_mut(index + 1)
         && next.before == Separation::SourceLine
-        && (matches!(text, "+" | "-" | "*")
-            || ordered_marker(text).is_some_and(|digits| digits.trim_start_matches('0') == "1"))
+        && list_marker_can_interrupt(text) == Some(true)
     {
         // Only a list item with content can interrupt a paragraph.
         next.before = Separation::HardLine;
@@ -1209,6 +1246,14 @@ fn setext_marker(word: &str) -> bool {
 
 fn ends_with_unescaped_backslash(text: &str) -> bool {
     text.ends_with('\\') && text.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
+}
+
+// Only an unordered marker or the number one can interrupt when it gains item text.
+fn list_marker_can_interrupt(word: &str) -> Option<bool> {
+    if matches!(word, "+" | "-" | "*") {
+        return Some(true);
+    }
+    ordered_marker(word).map(|digits| digits.trim_start_matches('0') == "1")
 }
 
 fn ordered_marker(word: &str) -> Option<&str> {

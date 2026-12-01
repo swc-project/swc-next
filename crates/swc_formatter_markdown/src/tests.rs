@@ -457,6 +457,21 @@ fn definition_paragraphs() {
         let source = "> [a]: /u\n> <a>\n";
         assert_eq!(format(source, layout, syntax), source);
 
+        let source = "[ref]: /manual\n2. Step two\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "[ref]: /manual\n1.\ncontinued\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = " > [ref]: /manual\n >  \t# Example\n";
+        assert_eq!(
+            format(source, layout, syntax),
+            "> [ref]: /manual\n>     # Example\n"
+        );
+
+        let source = "- Read on.\n\n  [ref]: /manual\n  2) Step two\n";
+        assert_eq!(format(source, layout, syntax), source);
+
         let source = "[a]: /u\ntext\n";
         assert_eq!(format(source, layout, syntax), "[a]: /u\n\ntext\n");
     }

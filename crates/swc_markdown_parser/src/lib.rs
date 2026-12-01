@@ -10,8 +10,9 @@ mod reference;
 mod source;
 pub use block::{
     alert_label, can_continue_link_definition, front_matter_opener, html_interrupts_paragraph,
-    is_front_matter_closing_line, is_standalone_html_tag, is_table_delimiter_row,
-    liquid_block_delimiter, starts_display_math, starts_footnote_definition,
+    interrupts_paragraph, is_front_matter_closing_line, is_standalone_html_tag,
+    is_table_delimiter_row, liquid_block_delimiter, starts_display_math,
+    starts_footnote_definition,
 };
 pub use inline::{delimiter_flanking, emphasis_runs_match};
 pub use link::link_suffix_fields;

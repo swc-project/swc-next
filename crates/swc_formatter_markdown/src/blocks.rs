@@ -24,13 +24,14 @@ pub(super) enum InlinePlacement<'a> {
     DocumentStart,
     Body,
     Hanging(&'a str),
+    AfterDefinition { indent: &'a str, blank: bool },
 }
 
 impl<'a> InlinePlacement<'a> {
     pub(super) fn hanging_indent(self) -> &'a str {
         match self {
             Self::DocumentStart | Self::Body => "",
-            Self::Hanging(indent) => indent,
+            Self::Hanging(indent) | Self::AfterDefinition { indent, .. } => indent,
         }
     }
 
@@ -202,13 +203,25 @@ impl<'a> Formatter<'a, '_, '_> {
         };
         match &block.kind {
             BlockKind::Paragraph(inlines) => {
-                self.inlines(
-                    block,
-                    self.document.inlines(*inlines),
-                    self.options.prose_wrap,
-                    placement,
-                    writer,
-                );
+                let nodes = self.document.inlines(*inlines);
+                let placement = if let Some(before) = previous
+                    && matches!(before.kind, BlockKind::Definition(_))
+                    && !has_blank_line(&self.document.source[before.span.end..block.span.start])
+                {
+                    // A leading inline tag may stand alone after reflow. Tight items also keep the source gap.
+                    let html = nodes
+                        .first()
+                        .is_some_and(|first| matches!(first.kind, InlineKind::Html));
+                    let tight =
+                        matches!(container, Container::Item(ItemLayout { loose: false, .. }));
+                    InlinePlacement::AfterDefinition {
+                        indent: alignment,
+                        blank: !html && !tight,
+                    }
+                } else {
+                    placement
+                };
+                self.inlines(block, nodes, self.options.prose_wrap, placement, writer);
             }
             BlockKind::Heading(heading) => self.heading(block, heading, placement, writer),
             BlockKind::ThematicBreak => {
@@ -343,12 +356,9 @@ impl<'a> Formatter<'a, '_, '_> {
         let source_blank =
             || has_blank_line(&self.document.source[previous.span.end..next.span.start]);
         if matches!(previous.kind, BlockKind::Definition(_))
-            && let BlockKind::Paragraph(nodes) = next.kind
-            && let Some(first) = self.document.inlines(nodes).first()
-            && matches!(first.kind, InlineKind::Html)
+            && matches!(next.kind, BlockKind::Paragraph(_))
         {
-            // Reflow can put a leading inline tag on a line by itself. A new
-            // blank after the definition would let that tag open an HTML block.
+            // An attached paragraph chooses its separator from its printed opening.
             return source_blank();
         }
         if matches!(previous.kind, BlockKind::Definition(_))
