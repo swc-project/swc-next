@@ -575,6 +575,33 @@ fn member_statement_boundaries() {
 }
 
 #[test]
+fn comparison_arguments() {
+    let output = format_ts_as_needed("send((a < b), c > (// @ts-ignore\nx) + y);");
+    assert!(output.contains("(a < b),"));
+
+    let output = format_ts_as_needed("send((a < b), c > (// upper bound\nconfig).limit);");
+    assert!(output.contains("(a < b),"));
+
+    let output =
+        format_ts_as_needed("send((a < b), c > `a` + suffix /* prettier-ignore */ + extra);");
+    assert!(output.contains("send((a < b),"));
+
+    let output = format_ts_as_needed(
+        "send((a < b), c > /a/.test(name) + suffix /* prettier-ignore */ + extra);",
+    );
+    assert!(output.contains("send((a < b),"));
+
+    let output = format_ts_as_needed("send((a < b), c > (/* prettier-ignore */ threshold));");
+    assert_eq!(
+        output,
+        "send((a < b), c > /* prettier-ignore */ threshold)\n"
+    );
+
+    let output = format_ts_as_needed("send((a < b), c > config.limit);");
+    assert_eq!(output, "send(a < b, c > config.limit)\n");
+}
+
+#[test]
 fn operand_statement_boundaries() {
     let check = format_ts_as_needed;
 
@@ -629,6 +656,98 @@ fn operand_statement_boundaries() {
 
     let output = check("import alias = require;\n(fn)<T>;");
     assert_eq!(output, "import alias = require\nfn<T>\n");
+}
+
+#[test]
+fn export_default_expressions() {
+    let fmt = format_ts_as_needed;
+
+    let output = fmt("export default (// @ts-ignore\nclass {}) // prettier-ignore\n`q`;");
+    assert_eq!(
+        output,
+        "export default (// @ts-ignore\nclass {}) // prettier-ignore\n`q`\n"
+    );
+
+    let output = fmt("export default ((class {}) /*#__PURE__*/) // prettier-ignore\n`q`;");
+    assert_eq!(
+        output,
+        "export default (class {} /*#__PURE__*/ // prettier-ignore\n`q`)\n"
+    );
+
+    let output =
+        fmt("export default (// @ts-ignore\nfunction(){}.bind()) // prettier-ignore\n`q`;");
+    assert_eq!(
+        output,
+        "export default (// @ts-ignore\nfunction(){}.bind()) // prettier-ignore\n`q`\n"
+    );
+
+    let output = fmt("export default class Named {}");
+    assert_eq!(output, "export default class Named {}\n");
+
+    let output = fmt("export default function named() {}");
+    assert_eq!(output, "export default function named() {}\n");
+}
+
+#[test]
+fn restricted_operand_comments() {
+    let check = format_ts_as_needed;
+
+    let output = check("function* total() { yield (\n// subtotal\n1 + 2\n) + 3; }");
+    assert!(output.contains("yield (\n    // subtotal\n    1 + 2 + 3\n  )"));
+
+    let output = check("function f() { return (\n// fallback\na || b\n) || c; }");
+    assert!(output.contains("return (\n    // fallback\n    a || b || c\n  )"));
+
+    let output = check("function f() { throw (\n// fallback\na || b\n) || c; }");
+    assert!(output.contains("throw (\n    // fallback\n    a || b || c\n  )"));
+
+    let output = check("function f() { return (// @ts-ignore\ntag) // prettier-ignore\n`q`; }");
+    assert_eq!(
+        output,
+        "function f() {\n  return (\n    // @ts-ignore\n    tag // prettier-ignore\n`q`\n  )\n}\n"
+    );
+
+    let output = check("function f() { throw (// @ts-ignore\nx) /* prettier-ignore */ ? a : b; }");
+    assert_eq!(
+        output,
+        "function f() {\n  throw (\n    // @ts-ignore\n    x /* prettier-ignore */ ? a : b) }\n"
+    );
+
+    let output = check("function* f() { yield (// @ts-ignore\nx) /* prettier-ignore */ + 1; }");
+    assert_eq!(
+        output,
+        "function* f() {\n  yield (\n    // @ts-ignore\n    x /* prettier-ignore */ + 1) }\n"
+    );
+
+    let output = check("function f() { return (// @ts-ignore\ntag)`q`; }");
+    assert_eq!(
+        output,
+        "function f() {\n  return (// @ts-ignore\n    tag)`q` }\n"
+    );
+
+    let output = check("function* f() { yield* (// @ts-ignore\ntag) // prettier-ignore\n`q`; }");
+    assert_eq!(
+        output,
+        "function* f() {\n  yield* // @ts-ignore\n  tag // prettier-ignore\n`q`\n}\n"
+    );
+
+    let output = check("function f() { return (get() // tail\n) /* lookup */ .name; }");
+    assert_eq!(
+        output,
+        "function f() {\n  return (\n    get() // tail\n      /* lookup */\n      .name\n  )\n}\n"
+    );
+
+    let output = check("function f() { throw (x // tail\n) // lookup\n.name; }");
+    assert_eq!(
+        output,
+        "function f() {\n  throw (\n    x // tail\n      // lookup\n      .name\n  )\n}\n"
+    );
+
+    let output = check("function f() { return (x /* tail */) /* lookup */ .name; }");
+    assert_eq!(
+        output,
+        "function f() {\n  return x /* tail */ /* lookup */.name\n}\n"
+    );
 }
 
 #[test]

@@ -9,11 +9,11 @@ use super::comments::{CommentRunLayout, NodeHead};
 use super::diagnostics::{FlatSeparator, LineConstraint};
 use super::expressions::chains::PreparedChain;
 use super::expressions::parentheses::{
-    ExpressionContent, ResolvedExpressionHead, SourceParentheses,
+    ExpressionContent, ParenthesisInner, ResolvedExpressionHead, SourceParentheses,
 };
 use super::expressions::{
-    ExpressionContext, ExpressionOutput, ExpressionPosition, OperandIndent, SourceTailOwner,
-    TailOwner,
+    ExpressionContext, ExpressionHeadStep, ExpressionOutput, ExpressionPosition, OperandIndent,
+    SourceTailOwner, TailOwner,
 };
 use super::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
@@ -463,7 +463,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         loop {
             comments.before(expression.span(self.ast).end);
             let data = self.ast.expr_data(expression);
-            if context.is_verbatim() {
+            if context.is_verbatim() && !matches!(data, ExprData::ParenthesizedExpression(_)) {
                 break;
             }
             // A sequence emits its first member's leading comments before
@@ -498,51 +498,74 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 break;
             }
             expression = match data {
-                ExprData::ParenthesizedExpression(parenthesized) => {
-                    let child = parenthesized.expression(self.ast);
-                    let boundary = SourceParentheses {
-                        outer: parenthesized.span(self.ast),
-                        inner: child.span(self.ast),
-                        inner_target: super::expressions::parentheses::ParenthesisInner::Expression(
-                            child,
-                        ),
-                    };
-                    if !self.parentheses_are_removable_for_owner(boundary, None, Some(scope), None)
-                    {
-                        break;
+                ExprData::ParenthesizedExpression(pair) => {
+                    if context.is_verbatim() {
+                        let Some((child, mode)) =
+                            self.source_parentheses_head_operand(pair, context)
+                        else {
+                            break;
+                        };
+                        context = context.with_content_mode(mode);
+                        child
+                    } else {
+                        let child = pair.expression(self.ast);
+                        let boundary = SourceParentheses {
+                            outer: pair.span(self.ast),
+                            inner: child.span(self.ast),
+                            inner_target: ParenthesisInner::Expression(child),
+                        };
+                        if !self.parentheses_are_removable_for_owner(
+                            boundary,
+                            None,
+                            Some(scope),
+                            None,
+                        ) {
+                            break;
+                        }
+                        child
                     }
-                    let leading = comments.leading(boundary.inner.start);
-                    requires_envelope |=
-                        self.restricted_head_requires_envelope(leading, boundary.inner.start);
-                    if let Some(comment) = leading.last() {
-                        released_comment_end = Some(comment.span.end);
-                    }
-                    child
                 }
                 ExprData::MemberExpression(member) => {
-                    if matches!(grammar, RestrictedGrammar::ReturnOrThrow)
-                        && !member.computed(self.ast)
-                    {
-                        let gap = Span::new(
-                            member.object(self.ast).span(self.ast).end,
-                            member.property(self.ast).span(self.ast).start,
-                        );
-                        let comments = comments.lookup(gap);
-                        let token = if member.optional(self.ast) { "?." } else { "." };
-                        let Some(operator) = self.find_token(gap, comments, token) else {
-                            return Err(self.unsupported("member operator boundary", member));
-                        };
-                        let lookup = self.member_lookup_comments(comments, gap, operator, false);
-                        requires_envelope |= lookup.iter().any(|comment| {
-                            self.source_line_breaks(comment.span.start, comment.span.end) != 0
-                                || self.source_position_starts_line(comment.span.start)
-                        });
-                    }
                     let Some((child, child_context)) =
                         self.expression_head_operand(data, context)?
                     else {
                         break;
                     };
+                    if matches!(grammar, RestrictedGrammar::ReturnOrThrow)
+                        && !member.computed(self.ast)
+                    {
+                        let receiver_end = child.span(self.ast).end;
+                        let tail_start = if let ExprData::ParenthesizedExpression(pair) =
+                            self.ast.expr_data(child)
+                            && let Some((inner, _)) =
+                                self.source_parentheses_head_operand(pair, child_context)
+                        {
+                            inner.span(self.ast).end
+                        } else {
+                            receiver_end
+                        };
+                        let property_start = member.property(self.ast).span(self.ast).start;
+                        let comments = comments.lookup(Span::new(tail_start, property_start));
+                        // Only a comment inside the released pair extends the lookup packet.
+                        let source_end = if comments
+                            .first()
+                            .is_some_and(|c| c.span.start < receiver_end)
+                        {
+                            tail_start
+                        } else {
+                            receiver_end
+                        };
+                        let gap = Span::new(source_end, property_start);
+                        let token = if member.optional(self.ast) { "?." } else { "." };
+                        let Some(operator) = self.find_token(gap, comments, token) else {
+                            return Err(self.unsupported("member operator boundary", member));
+                        };
+                        let lookup = self.member_lookup_comments(comments, gap, operator, false);
+                        requires_envelope |= self.member_lookup_starts_line(source_end, lookup)
+                            || lookup.iter().any(|comment| {
+                                self.source_line_breaks(comment.span.start, comment.span.end) != 0
+                            });
+                    }
                     context = child_context;
                     child
                 }
@@ -574,8 +597,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .expression()
                 }
                 _ => {
-                    let Some((child, child_context)) =
-                        self.expression_head_operand(data, context)?
+                    let ExpressionHeadStep::Operand(child, child_context) =
+                        self.printed_operand_head_step(data, context)?
                     else {
                         break;
                     };
@@ -583,6 +606,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     child
                 }
             };
+            // Flattening a chain can expose comments from several released source pairs at once.
+            let start = expression.span(self.ast).start;
+            let leading = comments.leading(start);
+            requires_envelope |= self.restricted_head_requires_envelope(leading, start);
+            if let Some(comment) = leading.last() {
+                released_comment_end = Some(comment.span.end);
+            }
         }
         requires_envelope |= released_comment_end
             .is_some_and(|end| self.source_line_breaks(end, expression.span(self.ast).start) != 0);

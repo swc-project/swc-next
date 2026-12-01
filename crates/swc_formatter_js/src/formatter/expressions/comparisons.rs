@@ -5,6 +5,8 @@ use swc_next_ecma_ast::{
     CommentKind, Expr, ExprData, GetSpan, Span, UnaryOperator,
 };
 
+use swc_next_ecma_parser::{TokenReader, TokenTag};
+
 use super::binary::{BinaryLike, BinaryOperatorKind, OperandSide};
 use super::{ExpressionContext, ExpressionHeadStep, ExpressionPosition, Formatter};
 use crate::formatter::comments::CommentBinding;
@@ -241,9 +243,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return true;
         }
         let right_span = right.span(ast);
-        let comments = self
-            .comments
-            .in_range(Span::new(left.start, right_span.start));
+        let comments = self.source_comments_in_range(Span::new(left.start, right_span.start));
         if comments.is_empty() {
             return false;
         }
@@ -281,7 +281,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             greater.left(ast).span(ast).end,
             greater.right(ast).span(ast).start,
         );
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let token = greater.operator(ast).as_str();
         let Some(operator) = self.find_token(gap, comments, token) else {
             return false;
@@ -299,6 +299,35 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .is_some_and(|suppression| suppression.preceding == Some(item))
     }
 
+    // A copied comparison retains its RHS opening even when formatting that operand
+    // directly would release parentheses. Its first token can also belong to a chain.
+    fn copied_comparison_rhs_can_follow_type_arguments(&self, expression: Expr) -> bool {
+        let source = self.source(expression.span(self.ast));
+        match source.as_bytes() {
+            [b'(' | b'/' | b'`', ..] => true,
+            [b'a' | b's' | b'\\', ..] => {
+                TokenReader::new(self.ast.allocator(), source, self.ast.source_type())
+                    .read(0)
+                    .is_some_and(|token| matches!(token.tag(), TokenTag::As | TokenTag::Satisfies))
+            }
+            _ => false,
+        }
+    }
+
+    fn comparison_head_comments_require_fence(&self, start: u32, child: Expr) -> bool {
+        let target = child.span(self.ast);
+        let gap = Span::new(start, target.start);
+        let comments = self.source_comments_in_range(gap);
+        !comments.is_empty()
+            && (comments.iter().any(|comment| {
+                comment.kind == CommentKind::Line
+                    || self.source_line_breaks(comment.span.start, gap.end) != 0
+            }) || !matches!(
+                self.comment_binding(comments, gap, Some(target)),
+                CommentBinding::Unbound
+            ))
+    }
+
     // Even inline, these heads can follow a completed expression type list.
     fn comparison_rhs_can_follow_type_arguments(
         &self,
@@ -310,17 +339,32 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             side: OperandSide::Right,
         });
         let head = loop {
-            let data = self.expression_data_for_position(expression, context.position);
+            let data = self.ast.expr_data(expression);
+            if let ExprData::ParenthesizedExpression(pair) = data {
+                let Some((inner, mode)) = self.source_parentheses_head_operand(pair, context)
+                else {
+                    return true;
+                };
+                if self.comparison_head_comments_require_fence(pair.span(self.ast).start, inner) {
+                    return true;
+                }
+                context.content_mode = mode;
+                expression = inner;
+                continue;
+            }
             if self.expression_is_parenthesized(data, context) {
                 return true;
             }
-            match self.expression_head_step(data, context) {
+            if context.is_verbatim() {
+                return self.copied_comparison_rhs_can_follow_type_arguments(expression);
+            }
+            match self.printed_operand_head_step(data, context) {
                 Ok(ExpressionHeadStep::Operand(child, next)) => {
                     expression = child;
                     context = next;
                 }
                 Ok(ExpressionHeadStep::Verbatim(owner)) => {
-                    break self.source_chain_head(self.ast.expr_data(owner));
+                    return self.copied_comparison_rhs_can_follow_type_arguments(owner);
                 }
                 Ok(ExpressionHeadStep::Leaf) => break data,
                 Err(_) => return true,
