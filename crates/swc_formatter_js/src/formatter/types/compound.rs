@@ -17,7 +17,7 @@ use crate::formatter::comments::{
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
-    FormatError, IndentStyle,
+    FormatError, FormatOptions, IndentStyle,
     document::{BodyOpening, ConditionTarget, Fragment, Writer},
 };
 
@@ -1632,27 +1632,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             | TypeLayout::CallerIndented
             | TypeLayout::ConditionalConsequent
             | TypeLayout::ConditionalAlternate => content(writer),
-            TypeLayout::Root | TypeLayout::SignatureParameter | TypeLayout::OpeningProvided
-            | TypeLayout::TupleCheckOpening => {
-                writer.group(false, |writer| {
-                    writer.indent(|writer| {
-                        match layout {
-                            TypeLayout::OpeningProvided => {}
-                            TypeLayout::TupleCheckOpening if !preserve_lines => {
-                                let indent = match options.indent_style {
-                                    IndentStyle::Tab => "\t",
-                                    IndentStyle::Space => &"                                                                "
-                                        [..usize::from(options.indent_width.value())],
-                                };
-                                let opening = scoped_opening.expect("tuple check layout is scoped to its element");
-                                Self::write_tuple_check_opening(opening, indent, writer)?;
-                            }
-                            _ => opening.write(writer, FlatSeparator::Empty, Writer::soft_line),
+            TypeLayout::Root
+            | TypeLayout::SignatureParameter
+            | TypeLayout::OpeningProvided
+            | TypeLayout::TupleCheckOpening => writer.group(false, |writer| {
+                writer.indent(|writer| {
+                    match layout {
+                        TypeLayout::OpeningProvided => {}
+                        TypeLayout::TupleCheckOpening if !preserve_lines => {
+                            let opening = scoped_opening
+                                .expect("tuple check layout is scoped to its element");
+                            Self::write_tuple_check_opening(opening, options, writer)?;
                         }
-                        content(writer)
-                    })
+                        _ => opening.write(writer, FlatSeparator::Empty, Writer::soft_line),
+                    }
+                    content(writer)
                 })
-            }
+            }),
         }
     }
 
@@ -1661,14 +1657,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     /// indentation before the first bar. Later lines use the union's indent scope.
     fn write_tuple_check_opening(
         opening: TupleCheckOpening,
-        indentation: &'static str,
+        options: FormatOptions,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
+        let write_indent = |writer: &mut Writer<'ast>| match options.indent_style {
+            IndentStyle::Tab => writer.tab_indent_if_break(),
+            IndentStyle::Space => writer.if_break(
+                &"                                                                "
+                    [..usize::from(options.indent_width.value())],
+            ),
+        };
         match opening {
-            TupleCheckOpening::Line => writer.if_break(indentation),
+            TupleCheckOpening::Line => write_indent(writer),
             TupleCheckOpening::Group(group) => {
                 let (broken, ()) = writer.record_with_value(|writer| {
-                    writer.if_break(indentation);
+                    write_indent(writer);
                     Ok::<_, FormatError>(())
                 })?;
                 let (flat, ()) = writer.record_with_value(|writer| {

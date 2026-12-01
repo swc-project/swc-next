@@ -15,7 +15,9 @@ use super::{
 use crate::formatter::bindings::{
     BindingGroup, DefaultCommentPlacement, DefaultOwner, InitializerLayout,
 };
-use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
+use crate::formatter::comments::{
+    CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
+};
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::ExpressionContext;
 use crate::formatter::expressions::arguments::{
@@ -1323,6 +1325,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     );
                 }
                 if let FunctionReturnContent::Parenthesized(parentheses) = result.content {
+                    if matches!(continuation, Some(TypeContinuation::Body))
+                        && after.is_empty()
+                        && matches!(after.gap(), CommentGap::Source(LineConstraint::NewLine(_)))
+                        && self.union_has_clear_opening(parentheses.child)
+                    {
+                        // A continued return union starts at the same indent
+                        // whether its pair is generated or already in the source.
+                        return writer.indent(|writer| {
+                            self.format_prepared_parentheses_after_comments_body(
+                                parentheses,
+                                &after,
+                                context,
+                                TypeLayout::Root,
+                                writer,
+                            )
+                        });
+                    }
                     return self.format_prepared_parentheses_after_comments_body(
                         parentheses,
                         &after,

@@ -253,11 +253,12 @@ impl<'a> Instruction<'a> {
 
     pub(super) fn text_if_break(text: Text<'a>) -> Self {
         let (source, width) = text.into_parts();
-        if text.source() == "\t" {
-            Self::TabIfBreak { source, width }
-        } else {
-            Self::TextIfBreak { source, width }
-        }
+        Self::TextIfBreak { source, width }
+    }
+
+    pub(super) fn tab_indent_if_break() -> Self {
+        let (source, width) = Text::new("\t").into_parts();
+        Self::TabIfBreak { source, width }
     }
 
     pub(super) fn text_if_flat(text: Text<'a>) -> Self {

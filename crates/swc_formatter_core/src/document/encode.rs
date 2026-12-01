@@ -241,6 +241,9 @@ impl<'a> Encoder<'a> {
                     group(&mut output, Some(id));
                     output.extend([2, 1, 17, 8]);
                 }
+                Instruction::TabIfBreak { .. } if !PRETTIER => {
+                    output.push(super::wire::TAB_INDENT_IF_BREAK);
+                }
                 Instruction::TextIfBreak { source, .. }
                 | Instruction::TabIfBreak { source, .. }
                 | Instruction::TextIfFlat { source, .. } => {
