@@ -365,9 +365,6 @@ struct TickClosers {
 
 impl TickClosers {
     fn closing(&mut self, bytes: &[u8], start: usize, width: usize, end: usize) -> Option<usize> {
-        if start != 0 && bytes[start - 1] == b'\x60' {
-            return None;
-        }
         if self.pairs.is_none() && start >= self.scanned_to {
             let after = start + width;
             let next = memchr::memchr(b'\x60', &bytes[after..end]).map(|offset| after + offset);
@@ -394,7 +391,17 @@ impl TickClosers {
             while pos > 0 && bytes[pos - 1] == b'\x60' {
                 pos -= 1;
             }
-            if let Some(next) = last.insert(end - pos, pos) {
+            let width = end - pos;
+            // An escape can consume the first tick of an opener. Only complete
+            // runs can close it because code span contents are literal.
+            if width > 1
+                && pos > 0
+                && bytes[pos - 1] == b'\\'
+                && let Some(&next) = last.get(&(width - 1))
+            {
+                pairs.insert(pos + 1, next);
+            }
+            if let Some(next) = last.insert(width, pos) {
                 pairs.insert(pos, next);
             }
         }

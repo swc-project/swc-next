@@ -897,6 +897,46 @@ mod tests {
     }
 
     #[test]
+    fn code_spans() {
+        fn after_escape<'a>(doc: &'a Document<'_>, nodes: &[Inline]) -> (usize, &'a str) {
+            let [escape, span, ..] = nodes else { panic!() };
+            assert!(matches!(escape.kind, InlineKind::Escape));
+            let InlineKind::CodeSpan { width, value } = span.kind else {
+                panic!()
+            };
+            (width, doc.inline_text(value))
+        }
+
+        let doc = parse(r"Run \``*--help*` to inspect the options.");
+        assert_eq!(
+            after_escape(&doc, &paragraph(&doc, &doc.blocks[0])[1..]),
+            (1, "*--help*")
+        );
+
+        let doc = parse(r#"Show \``printf "``%s``"`."#);
+        assert_eq!(
+            after_escape(&doc, &paragraph(&doc, &doc.blocks[0])[1..]),
+            (1, r#"printf "``%s``""#)
+        );
+
+        let doc = parse(r"Use the [\``]`](/tokens) character.");
+        let InlineKind::Link(link) = paragraph(&doc, &doc.blocks[0])[1].kind else {
+            panic!()
+        };
+        assert_eq!(
+            after_escape(&doc, doc.inlines(doc.link(link).children)),
+            (1, "]")
+        );
+
+        let doc = parse(r"Read ``\`` middle`` after the command.");
+        let InlineKind::CodeSpan { width: 2, value } = paragraph(&doc, &doc.blocks[0])[1].kind
+        else {
+            panic!()
+        };
+        assert_eq!(doc.inline_text(value), "\\");
+    }
+
+    #[test]
     fn link_targets() {
         fn assert_shortcut(source: &str, options: ParseOptions, expected: &str, tail: &str) {
             let doc = parse_with_options(source, options);
