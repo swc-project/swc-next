@@ -72,6 +72,16 @@ enum ChainHeadMerge {
     BareComputed,
 }
 
+impl ChainHeadMerge {
+    fn joins(self, groups: usize, head: ExprData) -> bool {
+        match self {
+            Self::Separate => false,
+            Self::Attach => true,
+            Self::BareComputed => groups <= 2 || atomic_chain_head(head),
+        }
+    }
+}
+
 /// Reverse summaries of the head printer's two incoming `leading` states.
 /// Only source-clear chains can use topology in place of recorded boundary facts.
 #[derive(Clone, Copy, Default)]
@@ -320,6 +330,7 @@ enum ChainOperation<'ast> {
 }
 
 enum ChainArgumentLayout {
+    Short,
     ByWidth,
     Inspect,
     Complex,
@@ -460,11 +471,8 @@ impl<'ast> ChainGroups<'ast> {
         head_frame: MemberCalleeFrame<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<bool, FormatError> {
-        let merge_head = match merge_head {
-            ChainHeadMerge::Separate => false,
-            ChainHeadMerge::Attach => true,
-            ChainHeadMerge::BareComputed => self.tail.len() <= 1 || atomic_chain_head(head_data),
-        } && !self.head.facts.has_boundary_comments
+        let merge_head = merge_head.joins(self.tail.len() + 1, head_data)
+            && !self.head.facts.has_boundary_comments
             && self.tail.first().is_some_and(|group| {
                 !group.facts.has_boundary_comments && !group.facts.source_break
             });
@@ -1380,7 +1388,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 head_argument_frame: chain.head_argument_frame,
                 // Call count owns the complex-argument expansion rule. Group
                 // count only skips inspection on the shared short-chain path.
-                argument_layout: if chain.calls > 2 && chain.groups > 2 {
+                argument_layout: if chain.groups <= 2 {
+                    ChainArgumentLayout::Short
+                } else if chain.calls > 2 {
                     ChainArgumentLayout::Inspect
                 } else {
                     ChainArgumentLayout::ByWidth
@@ -1401,7 +1411,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // Merging the head leaves at most two groups in a short chain. Source
             // boundaries may split those groups, but already require expansion.
             if merge_head != ChainHeadMerge::Separate && chain.groups <= 3 {
-                source.argument_layout = ChainArgumentLayout::ByWidth;
+                source.argument_layout = if merge_head.joins(chain.groups, head_data) {
+                    ChainArgumentLayout::Short
+                } else {
+                    ChainArgumentLayout::ByWidth
+                };
             }
             let mut tail = Vec::new();
             while source.pending.is_some() || source.parts.peek().is_some() {
@@ -1853,6 +1867,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Comments owned by the actual arguments may move inside their opener.
         // Only an outside prefix is a boundary for both merging and expansion.
         facts.has_parent_call_group |= matches!(arguments.group, ArgumentGroup::ParentCall);
+        // Source boundaries can split a short chain, and a complex chain
+        // already expands. Neither choice depends on the arguments' layout.
+        let alternatives = match source.argument_layout {
+            ChainArgumentLayout::Short | ChainArgumentLayout::Complex => None,
+            ChainArgumentLayout::ByWidth | ChainArgumentLayout::Inspect => Some(alternatives),
+        };
         let recorded = source.head_argument_frame.write(writer, |writer| {
             self.format_chain_arguments(arguments, source.tail.take(), alternatives, writer)
         })?;
@@ -1983,7 +2003,12 @@ mod tests {
             let arguments = formatter.source_call(call, &context).unwrap();
             let mut writer = Writer::new(formatter.allocator);
             let recorded = formatter
-                .format_chain_arguments(arguments, None, CallAlternatives::Record, &mut writer)
+                .format_chain_arguments(
+                    arguments,
+                    None,
+                    Some(CallAlternatives::Record),
+                    &mut writer,
+                )
                 .unwrap();
             recorded.facts.source_expanded_object()
         })

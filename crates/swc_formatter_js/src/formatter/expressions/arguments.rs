@@ -1153,16 +1153,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         list: SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
-        alternatives: CallAlternatives,
+        alternatives: Option<CallAlternatives>,
         writer: &mut Writer<'ast>,
     ) -> Result<RecordedChainArguments<'ast>, FormatError> {
         let mut recording = ChainRecording {
-            alternatives,
+            alternatives: alternatives.unwrap_or(CallAlternatives::Omit),
             facts: ChainArgumentFacts::default(),
             candidate: None,
         };
-        let arguments =
-            self.format_observed_source_arguments(list, tail, Some(&mut recording), writer)?;
+        let arguments = self.format_observed_source_arguments(
+            list,
+            tail,
+            alternatives.map(|_| &mut recording),
+            writer,
+        )?;
         Ok(RecordedChainArguments {
             arguments,
             facts: recording.facts,
