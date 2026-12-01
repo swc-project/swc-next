@@ -69,6 +69,10 @@ enum LinePrefix {
 }
 
 impl Word {
+    fn is_empty(self) -> bool {
+        self.start == self.end
+    }
+
     fn join(&mut self, next: Self) {
         self.end = next.end;
         self.html_only &= next.html_only;
@@ -284,13 +288,27 @@ impl<'a> Prose<'a> {
         if text.is_empty() {
             return;
         }
-        let first = self.current.start == self.buffer.len();
-        if first {
-            self.current.starts_with_text = fragment == Fragment::Text;
+        if self.wrap != ProseWrap::Preserve {
+            let first = self.current.is_empty();
+            if first {
+                self.current.starts_with_text = fragment == Fragment::Text;
+            }
+            self.current.ends_with_text = fragment == Fragment::Text;
+            self.current.html_only =
+                fragment == Fragment::Html && (first || self.current.html_only);
         }
-        self.current.ends_with_text = fragment == Fragment::Text;
-        self.current.html_only = fragment == Fragment::Html && (first || self.current.html_only);
         self.buffer.push_str(text);
+        self.current.end = self.buffer.len();
+    }
+
+    fn groups_spaces(&self, first: Option<&u8>, html_only: bool) -> bool {
+        match self.wrap {
+            ProseWrap::Preserve => true,
+            // Punctuation-led words and HTML can affect the following source
+            // line. A plain text run can keep its interior spaces together.
+            ProseWrap::Never => !html_only && !first.is_some_and(u8::is_ascii_punctuation),
+            ProseWrap::Always => false,
+        }
     }
 
     fn atom(&mut self, text: &str) {
@@ -323,19 +341,58 @@ impl<'a> Prose<'a> {
     }
 
     fn text(&mut self, text: &str) {
-        let bytes = text.as_bytes();
-        if self.wrap == ProseWrap::Preserve && normalized_spaces(text) {
-            if text.starts_with(' ') {
-                self.separate(Separation::Space);
-            }
-            // A normalized run has at most one space at either edge.
-            let body = text.strip_prefix(' ').unwrap_or(text);
-            self.append(body.strip_suffix(' ').unwrap_or(body), Fragment::Text);
-            if text.ends_with(' ') {
-                self.separate(Separation::Space);
+        if !normalized_spaces(text) {
+            self.normalize_text(text);
+            return;
+        }
+        let body = text.strip_prefix(' ').unwrap_or(text);
+        if self.wrap == ProseWrap::Preserve {
+            // The whole run belongs to this line. A pending separator has
+            // already supplied the space at its leading edge.
+            let value = if self.current.is_empty() || self.current.end < self.buffer.len() {
+                body
+            } else {
+                text
+            };
+            if !value.is_empty() {
+                self.buffer.push_str(value);
+                self.current.end = self.buffer.len() - usize::from(value.ends_with(' '));
             }
             return;
         }
+        if text.starts_with(' ') {
+            self.separate(Separation::Space);
+        }
+        // A normalized run has at most one space at either edge.
+        let body = body.strip_suffix(' ').unwrap_or(body);
+        let start = self.buffer.len();
+        self.append(body, Fragment::Text);
+        if !self.groups_spaces(body.as_bytes().first(), false) {
+            // The normalized bytes already contain the separators. Record
+            // the words in that range without copying each one separately.
+            for offset in memchr::memchr_iter(b' ', body.as_bytes()) {
+                let end = start + offset;
+                self.words.push(Word {
+                    end,
+                    ..self.current
+                });
+                self.current = Word {
+                    before: Separation::Space,
+                    start: end + 1,
+                    end: self.buffer.len(),
+                    starts_with_text: true,
+                    ends_with_text: true,
+                    ..Word::default()
+                };
+            }
+        }
+        if text.ends_with(' ') {
+            self.separate(Separation::Space);
+        }
+    }
+
+    fn normalize_text(&mut self, text: &str) {
+        let bytes = text.as_bytes();
         let mut start = 0;
         for (index, &byte) in bytes.iter().enumerate() {
             let separator = match byte {
@@ -360,30 +417,30 @@ impl<'a> Prose<'a> {
     }
 
     fn separate(&mut self, separator: Separation) {
-        if self.current.start != self.buffer.len() {
-            self.finish_word();
-            // A later word can join this one by extending the earlier range.
+        if self.current.is_empty() {
+            if !self.words.is_empty() {
+                self.current.before = self.current.before.max(separator);
+            }
+            return;
+        }
+        if self.current.end == self.buffer.len() {
             self.buffer.push(' ');
-            self.current.start = self.buffer.len();
         }
-        if !self.words.is_empty() {
-            self.current.before = self.current.before.max(separator);
-        }
-    }
-
-    fn finish_word(&mut self) {
-        self.current.end = self.buffer.len();
-        let word = std::mem::take(&mut self.current);
-        // Preserved prose never breaks at an ordinary space. Keep the whole
-        // run together while recording source and forced breaks separately.
-        if self.wrap == ProseWrap::Preserve
-            && word.before == Separation::Space
-            && let Some(previous) = self.words.last_mut()
+        if separator == Separation::Space
+            && self.groups_spaces(
+                self.buffer.as_bytes().get(self.current.start),
+                self.current.html_only,
+            )
         {
-            previous.join(word);
-        } else {
-            self.words.push(word);
+            return;
         }
+        self.words.push(self.current);
+        self.current = Word {
+            before: separator,
+            start: self.buffer.len(),
+            end: self.buffer.len(),
+            ..Word::default()
+        };
     }
 
     fn starts_table_delimiter(&self, index: usize) -> bool {
@@ -470,10 +527,11 @@ impl<'a> Prose<'a> {
 
     fn finish(&mut self, after_definition: bool) {
         let wrap = self.wrap;
-        if self.current.start != self.buffer.len() {
-            self.finish_word();
+        if !self.current.is_empty() {
+            self.words.push(self.current);
         }
-        if self.words.is_empty() {
+        // Line-start protection and joining both act on a boundary between words.
+        if self.words.len() < 2 {
             return;
         }
         for suffix in &self.reference_suffixes {
@@ -482,13 +540,12 @@ impl<'a> Prose<'a> {
         let mut count = 1;
         // A group can grow as words join. Inspect only its last original word for Liquid.
         let mut previous_word = self.words[0];
-        let mut join_through = protect_line_start(&mut self.words, &self.buffer, wrap, 0);
+        let first = previous_word.text(&self.buffer);
+        let mut join_through =
+            protect_line_start(first, &mut self.words[1..], &self.buffer, wrap, true);
         if after_definition
-            && list_marker_can_interrupt(previous_word.text(&self.buffer)) == Some(true)
-            && self
-                .words
-                .get(1)
-                .is_some_and(|word| word.before == Separation::Space)
+            && self.words[1].before == Separation::Space
+            && list_marker_can_interrupt(first) == Some(true)
         {
             // Keep the body with its marker so its paragraph indentation remains necessary after wrapping.
             join_through = join_through.max(1);
@@ -496,11 +553,12 @@ impl<'a> Prose<'a> {
         for index in 1..self.words.len() {
             let mut word = self.words[index];
             let value = word.text(&self.buffer);
-            let ends_line = self
-                .words
-                .get(index + 1)
-                .is_none_or(|next| next.before >= Separation::SourceLine);
-            let setext = ends_line && setext_marker(value);
+            let setext = word.before >= Separation::SourceLine
+                && setext_marker(value)
+                && self
+                    .words
+                    .get(index + 1)
+                    .is_none_or(|next| next.before >= Separation::SourceLine);
             let join = word.before == Separation::SourceLine
                 && (value.starts_with('>') || word.prefix == LinePrefix::Indent && !setext);
             if join {
@@ -525,8 +583,14 @@ impl<'a> Prose<'a> {
                     if wrap == ProseWrap::Always && self.starts_table_delimiter(index) {
                         (join_through, word.prefix) = self.anchor_table_delimiter(index);
                     } else {
-                        join_through =
-                            protect_line_start(&mut self.words, &self.buffer, wrap, index);
+                        join_through = index
+                            + protect_line_start(
+                                value,
+                                &mut self.words[index + 1..],
+                                &self.buffer,
+                                wrap,
+                                false,
+                            );
                     }
                 }
             }
@@ -1186,57 +1250,76 @@ fn collapse_label(label: Cow<'_, str>) -> Cow<'_, str> {
     Cow::Owned(normalized)
 }
 
-// A mandatory line start can be prose precisely because of where its source line ends.
-fn protect_line_start(words: &mut [Word], buffer: &str, wrap: ProseWrap, index: usize) -> usize {
-    let text = words[index].text(buffer);
-    if let Some(next) = words.get_mut(index + 1)
-        && next.before == Separation::SourceLine
-        && list_marker_can_interrupt(text) == Some(true)
-    {
-        // Only a list item with content can interrupt a paragraph.
-        next.before = Separation::HardLine;
-    }
-
-    let first = text.as_bytes().first().copied();
-    if let Some(marker @ (b'*' | b'_' | b'-')) = first
-        && text.bytes().all(|byte| byte == marker)
-    {
-        let mut width = text.len();
-        for (i, next) in words.iter_mut().enumerate().skip(index + 1) {
-            let part = next.text(buffer).trim_end_matches([' ', '\t']);
-            let same_marker = part.bytes().all(|byte| byte == marker);
-            match (next.before, same_marker) {
-                (Separation::Space, true) => {
-                    width += part.len();
-                    continue;
-                }
-                // Include the first word that rules out a thematic break.
-                (Separation::Space, false) if width >= 3 => return i,
-                // Joining marker-only lines could make a thematic break.
-                (Separation::SourceLine, true) => next.before = Separation::HardLine,
-                _ => {}
-            }
-            break;
+// Return the number of following words that must stay on this line to keep it prose.
+fn protect_line_start(
+    text: &str,
+    following: &mut [Word],
+    buffer: &str,
+    wrap: ProseWrap,
+    paragraph_start: bool,
+) -> usize {
+    let Some(next) = following.first_mut() else {
+        return 0;
+    };
+    let fence = match text.as_bytes().first().copied() {
+        Some(b'+' | b'-' | b'*' | b'0'..=b'9')
+            if next.before == Separation::SourceLine
+                && list_marker_can_interrupt(text) == Some(true) =>
+        {
+            // Only a list item with content can interrupt a paragraph.
+            next.before = Separation::HardLine;
+            return 0;
         }
-        return index;
-    }
-
-    if wrap != ProseWrap::Always {
-        return index;
-    }
-    let marker = match first {
-        Some(b'$') if starts_display_math(text) => '$',
-        Some(b'`') if text.starts_with("```") && !text.trim_start_matches('`').contains('`') => '`',
+        Some(marker @ (b'*' | b'_' | b'-')) if text.bytes().all(|byte| byte == marker) => {
+            return protect_thematic_break(following, buffer, marker, text.len());
+        }
+        Some(b'$') if wrap == ProseWrap::Always && starts_display_math(text) => '$',
+        Some(b'`')
+            if wrap == ProseWrap::Always
+                && text.starts_with("```")
+                && !text.trim_start_matches('`').contains('`') =>
+        {
+            '`'
+        }
         // A complete tag alone on the first line would start an HTML block.
-        Some(b'<') if index == 0 && is_standalone_html_tag(text) => return 1,
-        _ => return index,
+        Some(b'<')
+            if paragraph_start && wrap == ProseWrap::Always && is_standalone_html_tag(text) =>
+        {
+            return 1;
+        }
+        _ => return 0,
     };
     // Another delimiter on this line rules out a math block or a backtick fence.
-    words[index + 1..]
+    following
         .iter()
         .take_while(|word| word.before == Separation::Space)
-        .position(|word| word.text(buffer).contains(marker))
-        .map_or(index, |offset| index + offset + 1)
+        .position(|word| word.text(buffer).contains(fence))
+        .map_or(0, |offset| offset + 1)
+}
+
+fn protect_thematic_break(
+    following: &mut [Word],
+    buffer: &str,
+    marker: u8,
+    mut width: usize,
+) -> usize {
+    for (offset, next) in following.iter_mut().enumerate() {
+        let part = next.text(buffer).trim_end_matches([' ', '\t']);
+        let same_marker = part.bytes().all(|byte| byte == marker);
+        match (next.before, same_marker) {
+            (Separation::Space, true) => {
+                width += part.len();
+                continue;
+            }
+            // Include the first word that rules out a thematic break.
+            (Separation::Space, false) if width >= 3 => return offset + 1,
+            // Joining marker-only lines could make a thematic break.
+            (Separation::SourceLine, true) => next.before = Separation::HardLine,
+            _ => {}
+        }
+        break;
+    }
+    0
 }
 
 fn setext_marker(word: &str) -> bool {

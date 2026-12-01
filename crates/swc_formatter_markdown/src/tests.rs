@@ -583,6 +583,12 @@ fn prose() {
         "今天天气很好。 你好。\n另一句。\n"
     );
 
+    let source = "<img src=\"logo.svg\"><br>\n<small> Caption text</small>\n";
+    assert_eq!(format(source, layout, never), source);
+
+    let source = "note\\\n_ _\n_ more\n";
+    assert_eq!(format(source, layout, never), source);
+
     let source = "alpha beta gamma delta\n";
     assert_eq!(format(source, layout, always), "alpha beta\ngamma delta\n");
 
