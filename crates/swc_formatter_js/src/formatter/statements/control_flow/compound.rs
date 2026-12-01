@@ -5,10 +5,11 @@ mod switch;
 
 use super::{ControlledBodyContent, ControlledBodyEnd, ControlledBodyRole};
 use crate::formatter::comments::CommentRunLayout;
+use crate::formatter::coverage::gap_is_covered;
 use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::statements::{
     BodySource, EmptyBlock, Formatter, IncomingStatement, PrintedStatement, StatementBodyLeading,
-    StatementItem, StatementPunctuation, statement_gap_is_covered,
+    StatementItem, StatementPunctuation,
 };
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{FormatError, document::Writer};
@@ -224,7 +225,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             });
             // A source-owned opening prints before the target's leading comments.
             // Keep exterior comments outside that opening to preserve source order.
-            if statement_gap_is_covered(coverage, Span::new(span.start + 1, target_start)) {
+            if gap_is_covered(coverage, Span::new(span.start + 1, target_start)) {
                 return false;
             }
         }
@@ -254,7 +255,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 control_header: body.control_header,
             },
             body.mode,
-            &[],
+            None,
             writer,
         )
     }

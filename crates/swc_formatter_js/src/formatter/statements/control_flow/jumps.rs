@@ -451,7 +451,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || comments.iter().any(|&comment| {
                 matches!(
                     self.comment_directive(comment),
-                    Some(CommentDirective::LintRange | CommentDirective::Coverage)
+                    Some(CommentDirective::LintRange | CommentDirective::Coverage(_))
                 )
             })
         {

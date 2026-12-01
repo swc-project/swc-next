@@ -25,6 +25,7 @@ use swc_next_ecma_ast::{
 
 use super::Formatter;
 use super::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
+use super::coverage::{gap_is_covered, ranges_in};
 use super::decorators::StatementDecorators;
 use super::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
 use super::expressions::{
@@ -249,6 +250,20 @@ enum StatementSourceGapKind {
 impl StatementSourceLine {
     fn owns(&self) -> bool {
         self.mode != StatementSourceLineMode::Formatted
+    }
+
+    fn can_format_flat(&self, formatter: &Formatter<'_, '_>, span: Span) -> bool {
+        match self.mode {
+            StatementSourceLineMode::WholeLintLine => true,
+            StatementSourceLineMode::Coverage if formatter.coverage_lines.intersects(span) => {
+                let following = formatter.ast.source()[span.end as usize..]
+                    .trim_start_matches(super::source::is_source_horizontal_whitespace);
+                formatter.layout_position_starts_line(span.start)
+                    && !formatter.source(span).contains(['\r', '\n'])
+                    && (following.is_empty() || following.starts_with(['\r', '\n']))
+            }
+            _ => false,
+        }
     }
 
     fn follows_lint_line(&self) -> bool {
@@ -737,7 +752,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             span,
             kind,
             has_lint_lines,
-            &[],
+            self.coverage_lines.ranges(span),
             writer,
         )
     }
@@ -908,9 +923,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 ContentMode::Formatted
             };
-            let flat_source = source_line.mode == StatementSourceLineMode::WholeLintLine
+            let flat_source = source_line.can_format_flat(self, statement_span)
                 && !protected
                 && !prologue.needs_barrier(statement, mode, ast);
+            // For a command on a preceding line, the surrounding statement
+            // sequence owns source punctuation along with the counted gaps.
+            let flat_terminator = flat_source
+                && (source_line.mode != StatementSourceLineMode::Coverage
+                    || self.lint_lines.has_coverage_command_in(statement_span));
             if check_shifts && previous.is_some_and(StatementBoundary::has_terminator) {
                 shift = boundary::ShiftContinuation::default();
             }
@@ -940,7 +960,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self,
                 mode,
                 source_line,
-                flat_source,
+                flat_terminator,
                 suppression_tail.as_ref(),
                 &mut shift,
             )?;
@@ -1070,7 +1090,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         && mode == ContentMode::Formatted
                         && let StmtData::BlockStatement(block) = ast.stmt_data(statement)
                     {
-                        let block_coverage = statement_coverage_in(coverage, block.span(ast));
+                        let block_coverage = ranges_in(coverage, block.span(ast));
                         let (incoming, has_leading) = match kind {
                             StatementSequenceKind::Case { incoming, .. } if first_statement => {
                                 let incoming = match incoming {
@@ -1112,7 +1132,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 control_header: None,
                             },
                             mode,
-                            coverage,
+                            Some(coverage),
                             writer,
                         )?;
                         StatementBoundary::SourceEnd {
@@ -1283,7 +1303,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some(first) = dangling.first()
             && !coverage.is_empty()
             && matches!(kind, StatementSequenceKind::Block { .. })
-            && !statement_coverage_in(coverage, Span::new(end, span.end + 1)).is_empty()
+            && !ranges_in(coverage, Span::new(end, span.end + 1)).is_empty()
         {
             // The closer only sees the gap after these comments. Keep the
             // counted lines between the last statement and each comment here.
@@ -1493,10 +1513,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             *ranges = remaining;
         }
-        // A directive inside a later line of the child belongs to that child.
+        // A child that crosses a counted line boundary owns its internal layout.
+        // A covered signature alone does not make its entire body verbatim.
         if ranges
             .first()
-            .is_some_and(|range| range.start <= span.start)
+            .is_some_and(|range| range.start <= span.start && span.end <= range.end)
         {
             source_line.mode = StatementSourceLineMode::Coverage;
         }
@@ -1555,7 +1576,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         for &comment in self.source_comments_in_range(gap) {
             if matches!(
                 self.comment_directive(comment),
-                Some(crate::formatter::lint_lines::CommentDirective::Coverage)
+                Some(crate::formatter::lint_lines::CommentDirective::Coverage(_))
             ) && let Some(previous) =
                 self.covered_gap_before_last_line(Span::new(start, comment.span.start))
             {
@@ -1681,7 +1702,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             },
             |printed| printed.pending.is_none() && printed.operator_tail.is_none(),
         );
-        if let Ok((printed, true)) = formatted {
+        if let Ok((mut printed, true)) = formatted {
+            let end = printed.boundary.end();
+            if end < span.end
+                && self
+                    .source(Span::new(end, span.end))
+                    .trim_matches(is_source_whitespace)
+                    == ";"
+            {
+                // This candidate already decided the terminator. A source-owned
+                // brace gap starts after its original spelling.
+                printed.boundary = printed.boundary.with_end(span.end);
+            }
             return Ok(printed);
         }
         self.format_prepared_statement(
@@ -2000,7 +2032,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         control_header: layout.control_header,
                     },
                     mode,
-                    &[],
+                    None,
                     writer,
                 )?;
                 Ok(StatementBoundary::SourceEnd {
@@ -2252,7 +2284,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_braced_body(
             BodySource::Function(body, incoming, leading, layout),
             mode,
-            &[],
+            None,
             writer,
         )
     }
@@ -2311,7 +2343,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 incoming,
             },
             ContentMode::Formatted,
-            &[],
+            None,
             writer,
         )
     }
@@ -2320,7 +2352,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         source: BodySource<'ast>,
         mode: ContentMode,
-        coverage: &[Span],
+        inherited_lines: Option<&[Span]>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let ast = self.ast;
@@ -2377,6 +2409,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 layout.braces,
             ),
         };
+        let coverage = inherited_lines.unwrap_or_else(|| self.coverage_lines.ranges(span));
         let content = Span::new(span.start + 1, span.end - 1);
         let (opening, empty) = match layout.unwrap_or_else(|| {
             self.prepare_braced_body_layout(content, directives, body, mode, leading)
@@ -2429,7 +2462,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .map(|&first| {
                             Span::new(content.start, self.sequence_statement_start(first))
                         })
-                        .filter(|&gap| statement_gap_is_covered(coverage, gap))
+                        .filter(|&gap| gap_is_covered(coverage, gap))
                 };
                 if let Some(gap) = source_opening {
                     self.format_covered_statement_gap(gap, writer)?;
@@ -2449,8 +2482,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // Removing lines before the closer can move a following statement
             // into an active counted coverage range.
             if !coverage.is_empty()
-                && !statement_coverage_in(coverage, Span::new(closing_gap.start, span.end))
-                    .is_empty()
+                && !ranges_in(coverage, Span::new(closing_gap.start, span.end)).is_empty()
             {
                 self.format_covered_statement_gap(closing_gap, writer)?;
                 writer.text("}");
@@ -2483,18 +2515,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mode: ContentMode,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.format_braced_body(BodySource::Module(body), mode, &[], writer)
+        self.format_braced_body(BodySource::Module(body), mode, None, writer)
     }
-}
-
-/// The following token can share its covered line with the preceding gap.
-fn statement_gap_is_covered(ranges: &[Span], gap: Span) -> bool {
-    let first = ranges.partition_point(|line| line.end <= gap.start);
-    ranges.get(first).is_some_and(|line| line.start <= gap.end)
-}
-
-fn statement_coverage_in(ranges: &[Span], span: Span) -> &[Span] {
-    let start = ranges.partition_point(|line| line.end <= span.start);
-    let end = ranges.partition_point(|line| line.start < span.end);
-    &ranges[start..end]
 }

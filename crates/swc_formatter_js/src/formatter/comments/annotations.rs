@@ -2,6 +2,7 @@
 
 use crate::formatter::{
     Formatter,
+    coverage::CoverageLines,
     diagnostics::{DiagnosticLines, is_diagnostic_directive},
     lint_lines::{LintCommentMarkers, LintLineCoverage},
     source::{is_directive_whitespace, is_source_whitespace},
@@ -22,7 +23,8 @@ bitflags::bitflags! {
 }
 
 /// Line coverage and annotation flags derived from the file's comments.
-pub(in crate::formatter) struct FileCommentAnalysis {
+pub(in crate::formatter) struct FileCommentAnalysis<'ast> {
+    pub(in crate::formatter) coverage_lines: CoverageLines<'ast>,
     pub(in crate::formatter) lint_lines: LintLineCoverage,
     pub(in crate::formatter) diagnostic_lines: DiagnosticLines,
     pub(in crate::formatter) has_type_casts: bool,
@@ -30,8 +32,11 @@ pub(in crate::formatter) struct FileCommentAnalysis {
     pub(in crate::formatter) has_file_directives: bool,
 }
 
-impl FileCommentAnalysis {
-    pub(in crate::formatter) fn new(ast: &Ast<'_>) -> Self {
+impl<'ast> FileCommentAnalysis<'ast> {
+    pub(in crate::formatter) fn new(
+        ast: &Ast<'_>,
+        allocator: &'ast swc_next_allocator::Allocator,
+    ) -> Self {
         let source = ast.source();
         let comments = ast.comments();
         let mut diagnostic_ends = Vec::new();
@@ -58,9 +63,11 @@ impl FileCommentAnalysis {
             let value = ast.get_utf8(comment.value(source.as_bytes()));
             lint_markers.record(comment, value);
         }
+        let coverage_lines = lint_markers.coverage_lines(source, allocator);
         let lint_lines = LintLineCoverage::new(source, lint_markers);
         let diagnostic_lines = DiagnosticLines::new(source, comments, diagnostic_ends);
         Self {
+            coverage_lines,
             lint_lines,
             diagnostic_lines,
             has_type_casts,

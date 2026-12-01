@@ -2,6 +2,7 @@
 
 use std::num::NonZeroU32;
 
+use super::coverage::{CoverageCommand, CoverageLines};
 use swc_next_ecma_ast::{Comment, CommentKind, Span};
 
 use super::Formatter;
@@ -120,7 +121,7 @@ pub(super) enum LintLineDirective {
 pub(super) enum CommentDirective {
     LintLine(LintLineDirective),
     LintRange,
-    Coverage,
+    Coverage(CoverageCommand),
 }
 
 fn eslint_directive(marker: &str) -> Option<CommentDirective> {
@@ -146,28 +147,6 @@ fn eslint_directive(marker: &str) -> Option<CommentDirective> {
         .next()
         .is_none_or(is_source_whitespace)
         .then_some(directive)
-}
-
-fn is_coverage_directive(value: &str) -> bool {
-    let (prefix, supports_next) = match value.as_bytes() {
-        [b' ', b'c', ..] => (" c8 ignore ", true),
-        [b' ', b'v', ..] => (" v8 ignore ", true),
-        // The coverage consumer's range pattern `[c|v]8` also accepts `|8`.
-        [b' ', b'|', ..] => (" |8 ignore ", false),
-        [b' ', b'n', ..] => {
-            return value.strip_prefix(" node:coverage ").is_some_and(|mode| {
-                mode.starts_with("ignore next")
-                    || mode.starts_with("disable")
-                    || mode.starts_with("enable")
-            });
-        }
-        _ => return false,
-    };
-    value.strip_prefix(prefix).is_some_and(|mode| {
-        supports_next && mode.starts_with("next")
-            || mode.starts_with("start")
-            || mode.starts_with("stop")
-    })
 }
 
 #[derive(Clone, Copy)]
@@ -207,9 +186,26 @@ pub(super) struct LintCommentMarkers {
 }
 
 impl LintCommentMarkers {
+    pub(super) fn coverage_lines<'ast>(
+        &self,
+        source: &str,
+        allocator: &'ast swc_next_allocator::Allocator,
+    ) -> CoverageLines<'ast> {
+        let markers = self
+            .directives
+            .iter()
+            .filter_map(|marker| match marker.kind {
+                CommentDirective::Coverage(command) => Some((marker.span.start, command)),
+                _ => None,
+            });
+        CoverageLines::new(source, markers, allocator)
+    }
+
     pub(super) fn record(&mut self, comment: Comment, value: &str) {
-        let kind = if comment.kind == CommentKind::Block && is_coverage_directive(value) {
-            CommentDirective::Coverage
+        let kind = if comment.kind == CommentKind::Block
+            && let Some(command) = CoverageCommand::parse(value)
+        {
+            CommentDirective::Coverage(command)
         } else {
             let marker = value.trim_start_matches(is_source_whitespace);
             match marker.as_bytes().first() {
@@ -404,6 +400,16 @@ impl LintLineCoverage {
     fn has_comment_directive_in(&self, span: Span) -> bool {
         self.first_directive_at_or_after(span.start)
             .is_some_and(|marker| marker.span.end <= span.end)
+    }
+
+    pub(super) fn has_coverage_command_in(&self, span: Span) -> bool {
+        let first = self
+            .directives
+            .partition_point(|marker| marker.span.start < span.start);
+        self.directives[first..]
+            .iter()
+            .take_while(|marker| marker.span.end <= span.end)
+            .any(|marker| matches!(marker.kind, CommentDirective::Coverage(_)))
     }
 
     fn has_suppression(&self, span: Span) -> bool {
@@ -771,7 +777,7 @@ mod tests {
         // SAFETY: All inspected comments come from this unmodified parsed AST.
         (
             source,
-            FileCommentAnalysis::new(unsafe { parsed.ast.ast() }).lint_lines,
+            FileCommentAnalysis::new(unsafe { parsed.ast.ast() }, &allocator).lint_lines,
         )
     }
 
@@ -794,7 +800,7 @@ mod tests {
         let ast = unsafe { parsed.ast.ast() };
         let span = ast.comments()[0].span;
         let mut cursor = CommentCursor::new(ast.comments());
-        let coverage = FileCommentAnalysis::new(ast).lint_lines;
+        let coverage = FileCommentAnalysis::new(ast, &allocator).lint_lines;
 
         assert!(coverage.has_line_directive_in(span));
         cursor.take(1);

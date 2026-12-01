@@ -15,6 +15,7 @@ mod bindings;
 mod candidates;
 mod classes;
 mod comments;
+mod coverage;
 mod decorators;
 mod diagnostics;
 mod es5_identifier;
@@ -57,6 +58,7 @@ pub(crate) struct Formatter<'ast, 'source> {
     comments: CommentCursor<'ast>,
     diagnostic_lines: diagnostics::DiagnosticLines,
     lint_lines: lint_lines::LintLineCoverage,
+    coverage_lines: coverage::CoverageLines<'ast>,
     external_opening_owners: expressions::parentheses::SourceOpenings,
     jsx_verbatim_attributes: std::cell::OnceCell<Vec<Span>>,
     has_suppression: bool,
@@ -164,11 +166,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Self {
         let FileCommentAnalysis {
             lint_lines,
+            coverage_lines,
             diagnostic_lines,
             has_type_casts,
             has_target_annotations,
             has_file_directives,
-        } = FileCommentAnalysis::new(ast);
+        } = FileCommentAnalysis::new(ast, allocator);
         let has_suppression = lint_lines.has_suppressions();
         let terminal_close = diagnostic_lines.document_close(ast.source());
         let mut formatter = Self {
@@ -178,6 +181,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             comments: CommentCursor::new(ast.comments()),
             diagnostic_lines,
             lint_lines,
+            coverage_lines,
             external_opening_owners: Default::default(),
             jsx_verbatim_attributes: std::cell::OnceCell::new(),
             has_suppression,

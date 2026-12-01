@@ -1238,6 +1238,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// An emitted line comment must end before any following token or comment.
     pub(super) fn comment_gap_after(&self, comment: Comment, end: u32, writer: &mut Writer<'ast>) {
+        if let Some(lines) = self
+            .coverage_lines
+            .counted_blank_lines(self.ast.source(), Span::new(comment.span.end, end))
+        {
+            for _ in 0..lines {
+                writer.hard_line();
+            }
+            return;
+        }
         self.comment_gap_after_constraint(comment, end)
             .write(writer, FlatSeparator::Space, |_| {});
     }

@@ -26,9 +26,7 @@ function render(kind) {
       );
       if (x) {
         /* c8 ignore next */
-        throw new Error(
-          "bad",
-        );
+        throw new Error("bad");
       }
       return x;
     }
@@ -47,9 +45,7 @@ function render(kind) {
       )
       if (x) {
         /* c8 ignore next */
-        throw new Error(
-          "bad",
-        )
+        throw new Error("bad");
       }
       return x
     }
@@ -81,7 +77,7 @@ function render(kind) {
       const x = compute(a, 1)
       if (x) {
         /* c8 ignore next */
-        throw new Error("bad")
+        throw new Error("bad");
       }
       return x
     }
