@@ -518,26 +518,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         // A test ending exactly at the source line's end still belongs to that
         // line, with or without a released closer.
-        if !self.lint_gap_is_covered(end.checked_sub(1)?, gap.end) {
+        let covered_edge = end.checked_sub(1)?;
+        if !self.lint_gap_is_covered(covered_edge, gap.end) {
             return None;
         }
-        let operator = self.find_source_token(gap, "?")?;
-        // A trailing comment may share the operator's line while the test
-        // still owns a different, covered line.
-        if self
-            .lint_line_at(end.checked_sub(1)?)
-            .is_some_and(|line| line.end < operator)
-        {
-            // A released closer does not occupy an output line. Count blank
-            // lines from the exterior gap while keeping the covered test separate.
-            return Some(LineConstraint::NewLine(
-                self.source_line_breaks(gap.start, operator).max(1),
-            ));
-        }
+        let source = prepared.question.source.as_ref();
+        let operator = source
+            .map(|source| source.operator_start)
+            .or_else(|| self.find_source_token(gap, "?"))?;
         let previous = self
             .source_comments_in_range(Span::new(end, operator))
             .last()
             .map_or(end, |last| last.span.end);
+        // A released closer cannot enforce the covered test's line break, but
+        // a source-bound tail already prints its own break before the operator.
+        if self
+            .lint_line_at(covered_edge)
+            .is_some_and(|line| line.end < operator)
+        {
+            let tail_breaks_line = source
+                .is_some_and(|source| !source.binding.allows_relocation(None))
+                && previous > gap.start
+                && self.line_breaks(gap.start, previous) != 0;
+            if !tail_breaks_line {
+                let remaining = self.source_line_breaks(gap.start.max(previous), operator);
+                return Some(LineConstraint::NewLine(remaining.max(1)));
+            }
+        }
         Some(self.source_line_constraint(previous, operator))
     }
 

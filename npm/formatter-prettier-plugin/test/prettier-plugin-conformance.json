@@ -3510,6 +3510,59 @@
         "prettierNative": "const result = /* eslint-disable-next-line no-undef */\ninjectedFlag\n  ? 1\n  : misspelledFallback\n"
       }
     ],
+    "js/comments/conditional-released-test-head/source-gap/next-line-after-test-tail.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const x = test /* eslint-disable-line no-undef */\n  // eslint-disable-next-line no-undef\n  ? first\n  : fallback;\n",
+        "prettierNative": "const x =\n  test /* eslint-disable-line no-undef */\n    ? // eslint-disable-next-line no-undef\n      first\n    : fallback;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const x = test /* eslint-disable-line no-undef */\n  // eslint-disable-next-line no-undef\n  ? first\n  : fallback\n",
+        "prettierNative": "const x =\n  test /* eslint-disable-line no-undef */\n    ? // eslint-disable-next-line no-undef\n      first\n    : fallback\n"
+      },
+      {
+        "options": {
+          "lineWidth": 50,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const x = test /* eslint-disable-line no-undef */\n  // eslint-disable-next-line no-undef\n  ? first\n  : fallback;\n",
+        "prettierNative": "const x = test /* eslint-disable-line no-undef */\n  ? // eslint-disable-next-line no-undef\n    first\n  : fallback;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 50,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const x = test /* eslint-disable-line no-undef */\n  // eslint-disable-next-line no-undef\n  ? first\n  : fallback\n",
+        "prettierNative": "const x = test /* eslint-disable-line no-undef */\n  ? // eslint-disable-next-line no-undef\n    first\n  : fallback\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const x = test /* eslint-disable-line no-undef */\n  // eslint-disable-next-line no-undef\n  ? first\n  : fallback;\n",
+        "prettierNative": "const x = test /* eslint-disable-line no-undef */\n  ? // eslint-disable-next-line no-undef\n    first\n  : fallback;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const x = test /* eslint-disable-line no-undef */\n  // eslint-disable-next-line no-undef\n  ? first\n  : fallback\n",
+        "prettierNative": "const x = test /* eslint-disable-line no-undef */\n  ? // eslint-disable-next-line no-undef\n    first\n  : fallback\n"
+      }
+    ],
     "js/comments/conditional-released-test-head/source-gap/next-line.js": [
       {
         "options": {
