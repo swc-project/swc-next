@@ -408,17 +408,41 @@ impl<'ast> SourceArguments<'ast> {
     }
 }
 
+/// A source-expanded object can affect the chain only when its argument
+/// frame has no independent reason to expand.
+#[derive(Clone, Copy, Default, Eq, Ord, PartialEq, PartialOrd)]
+enum ArgumentBreaks {
+    #[default]
+    ByWidth,
+    SourceObject,
+    Independent,
+}
+
 #[derive(Default)]
 pub(super) struct ChainArgumentFacts {
     pub(super) has_function: bool,
-    /// An argument contains source-expanded objects without intrinsic newlines.
-    pub(super) source_expanded_object: bool,
+    breaks: ArgumentBreaks,
 }
 
 impl ChainArgumentFacts {
-    fn observe_object_expansion(&mut self, expanded: bool, intrinsic_lines: bool) {
-        // Required body and comment breaks govern the argument on later passes too.
-        self.source_expanded_object |= expanded && !intrinsic_lines;
+    fn observe_value(&mut self, expanded: bool, value: Fragment<'_>) {
+        let breaks = if expanded && !value.has_intrinsic_lines() {
+            ArgumentBreaks::SourceObject
+        } else if value.preferred_breaks() {
+            ArgumentBreaks::Independent
+        } else {
+            ArgumentBreaks::ByWidth
+        };
+        self.breaks = self.breaks.max(breaks);
+    }
+
+    pub(super) fn source_expanded_object(&self) -> bool {
+        self.breaks == ArgumentBreaks::SourceObject
+    }
+
+    pub(super) fn merge(&mut self, other: Self) {
+        self.has_function |= other.has_function;
+        self.breaks = self.breaks.max(other.breaks);
     }
 }
 
@@ -753,13 +777,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Some(list)
     }
 
-    fn format_argument_with_chain_facts(
+    fn format_argument_with_context(
         &mut self,
         argument: Argument,
         mode: ContentMode,
         binary_indent: OperandIndent,
         jsx_call: Option<CallExpression>,
-        mut facts: Option<&mut ChainArgumentFacts>,
+        facts: Option<&mut ChainArgumentFacts>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         if binary_indent == OperandIndent::Expression
@@ -773,7 +797,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ArgumentData::Expr(expression) => Some(self.expression_content(expression)),
             ArgumentData::SpreadElement(_) => None,
         };
-        if let Some(facts) = facts.as_deref_mut() {
+        if let Some(facts) = facts {
             facts.has_function |= matches!(
                 content.as_ref().map(|content| content.data),
                 Some(ExprData::Function(_) | ExprData::ArrowFunctionExpression(_))
@@ -800,25 +824,45 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_content_mode(mode)
             .with_arrow_layout(super::arrows::ArrowLayout::Argument)
             .with_jsx_callback(jsx_callback);
-        let write = |formatter: &mut Self, writer: &mut Writer<'ast>| match data {
+        match data {
             ArgumentData::Expr(expression) => {
-                formatter.format_expression_prepared_output(expression, content, context, writer)
+                self.format_expression_prepared_output(expression, content, context, writer)
             }
             ArgumentData::SpreadElement(spread) => {
-                formatter.format_spread_element(spread, mode, None, writer)
+                self.format_spread_element(spread, mode, None, writer)
             }
+        }
+    }
+
+    fn record_argument_with_chain_facts(
+        &mut self,
+        argument: Argument,
+        mode: ContentMode,
+        binary_indent: OperandIndent,
+        jsx_call: Option<CallExpression>,
+        facts: Option<&mut ChainArgumentFacts>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(Fragment<'ast>, ExpressionOutput<'ast>), FormatError> {
+        let mut record = |formatter: &mut Self, facts: Option<&mut ChainArgumentFacts>| {
+            writer.record_with_value(|writer| {
+                formatter.format_argument_with_context(
+                    argument,
+                    mode,
+                    binary_indent,
+                    jsx_call,
+                    facts,
+                    writer,
+                )
+            })
         };
-        if let Some(facts) = facts
-            && !facts.source_expanded_object
-        {
-            let ((output, intrinsic_lines), expanded) =
-                self.observe_source_object_expansion(|formatter| {
-                    writer.write_with_intrinsic_lines(|writer| write(formatter, writer))
-                })?;
-            facts.observe_object_expansion(expanded, intrinsic_lines);
-            Ok(output)
-        } else {
-            write(self, writer)
+        match facts {
+            Some(facts) if facts.breaks != ArgumentBreaks::Independent => {
+                let ((value, output), expanded) = self
+                    .observe_source_object_expansion(|formatter| record(formatter, Some(facts)))?;
+                facts.observe_value(expanded, value);
+                Ok((value, output))
+            }
+            facts => record(self, facts),
         }
     }
 
@@ -1485,8 +1529,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     .with_angular_test_wrapper(wrapper),
                                 writer,
                             )
+                        } else if let Some(facts) = chain_facts.as_deref_mut()
+                            && facts.breaks != ArgumentBreaks::Independent
+                        {
+                            let (value, output) = formatter.record_argument_with_chain_facts(
+                                argument, item.mode, binary_indent, jsx_call, Some(facts), writer,
+                            )?;
+                            writer.write_fragment(value);
+                            Ok(output)
                         } else {
-                            formatter.format_argument_with_chain_facts(
+                            formatter.format_argument_with_context(
                                 argument,
                                 item.mode,
                                 binary_indent,
@@ -1526,7 +1578,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if (fixed_frame || expand)
             && let Some(facts) = chain_facts
         {
-            facts.source_expanded_object = false;
+            facts.breaks = ArgumentBreaks::Independent;
         }
         Ok(FormattedArguments {
             tail,

@@ -414,7 +414,7 @@ impl<'ast> ChainGroup<'ast> {
     }
 
     fn source_expanded(&self) -> bool {
-        self.facts.arguments.source_expanded_object && !self.doc.has_intrinsic_lines()
+        self.facts.arguments.source_expanded_object() && !self.doc.has_intrinsic_lines()
     }
 
     fn retain_source_layout(
@@ -1772,7 +1772,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         (None, Some((expanded, true)))
                     } else {
                         (
-                            call.filter(|_| facts.arguments.source_expanded_object),
+                            call.filter(|_| facts.arguments.source_expanded_object()),
                             None,
                         )
                     }
@@ -1856,8 +1856,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let recorded = source.head_argument_frame.write(writer, |writer| {
             self.format_chain_arguments(arguments, source.tail.take(), alternatives, writer)
         })?;
-        facts.arguments.has_function |= recorded.facts.has_function;
-        facts.arguments.source_expanded_object |= recorded.facts.source_expanded_object;
+        facts.arguments.merge(recorded.facts);
         facts.has_boundary_comments |= recorded.arguments.has_outside_prefix;
         facts.source_break |= recorded.arguments.has_outside_prefix;
         source.tail = recorded.arguments.tail;
@@ -1986,7 +1985,7 @@ mod tests {
             let recorded = formatter
                 .format_chain_arguments(arguments, None, CallAlternatives::Record, &mut writer)
                 .unwrap();
-            recorded.facts.source_expanded_object
+            recorded.facts.source_expanded_object()
         })
     }
 
