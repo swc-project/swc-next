@@ -20,8 +20,12 @@
   },
   "files": ["dist", "README.md", "LICENSE"],
   "scripts": {
-    "build:js": "pnpm -w exec rslib build --lib walker",
+    "build:js": "rslib build",
     "prepack": "pnpm build:js"
+  },
+  "devDependencies": {
+    "@rslib/core": "catalog:",
+    "typescript": "catalog:"
   },
   "publishConfig": {
     "access": "public",
