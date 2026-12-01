@@ -711,7 +711,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 let (entry, result) = writer.fill_entry_with_handle(|writer| {
                     if ignored {
-                        return self.format_verbatim(child.span(ast), writer);
+                        return self.format_verbatim_with_comments(
+                            source,
+                            self.source_comments_in_range(source),
+                            writer,
+                        );
                     }
                     match data {
                         JsxChildData::JsxText(_) => {
@@ -773,7 +777,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 JsxChildExpressionKind::Template
             }
             ExprData::StringLiteral(literal)
-                if self.comments.in_range(container.span(self.ast)).is_empty()
+                if self
+                    .source_comments_in_range(container.span(self.ast))
+                    .is_empty()
                     && !matches!(
                         self.line_constraint(
                             container.span(self.ast).start,
@@ -797,5 +803,55 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             content,
             kind,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::with_first_statement_in;
+    use swc_next_ecma_ast::Lang;
+
+    fn check_child_comments(source: &str, check: impl Fn(&str)) {
+        with_first_statement_in(source, Lang::Tsx, |formatter, _| {
+            let ast = formatter.ast;
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let mut writer = Writer::new(formatter.allocator);
+                f.format_program(&mut writer).unwrap();
+                let out = writer.finish().print(formatter.options.into());
+                for (i, comment) in comments.iter().enumerate() {
+                    assert_eq!(
+                        out.matches(formatter.source(comment.span)).count(),
+                        usize::from(i >= claimed)
+                    );
+                }
+                check(&out);
+            }
+        });
+    }
+
+    #[test]
+    fn whitespace_expressions() {
+        check_child_comments(
+            "<Item>{/* first */ ' ' /* prettier-ignore */}</Item>;",
+            |out| {
+                assert!(out.contains('{'));
+            },
+        );
+
+        check_child_comments("<Item>{' '}</Item>;", |out| assert!(!out.contains('{')));
+    }
+
+    #[test]
+    fn ignored_siblings() {
+        check_child_comments(
+            "<Box>{/* prettier-ignore */}<Item   x = {/* guarded */ value} /></Box>;",
+            |out| {
+                assert!(out.contains("<Item   x = "));
+            },
+        );
     }
 }
