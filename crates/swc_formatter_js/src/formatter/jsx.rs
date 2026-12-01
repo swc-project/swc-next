@@ -24,11 +24,6 @@ use crate::{
     document::{Fragment, Writer},
 };
 
-#[derive(Default)]
-struct JsxOpeningLayout {
-    multiple_attributes: bool,
-}
-
 #[derive(Clone, Copy)]
 enum JsxBraceRole {
     Attribute,
@@ -141,11 +136,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_jsx_opening(opening, writer)?;
             return self.format_jsx_closing(closing, writer);
         }
+        let multiple_opening_attributes = opening.attributes(ast).len() > 1;
         let opening_doc = self.record_jsx_opening(opening, writer)?;
         self.format_jsx_paired_children(
             children,
             (opening.span(ast), closing.span(ast)),
             opening_doc,
+            multiple_opening_attributes,
             writer,
             |formatter, writer| formatter.format_jsx_closing(closing, writer),
         )
@@ -193,14 +190,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_jsx_fragment_opening(opening, writer)?;
             return self.format_jsx_fragment_closing(closing, writer);
         }
-        let opening_doc = writer.record_with_value(|writer| {
-            self.format_jsx_fragment_opening(opening, writer)?;
-            Ok::<_, FormatError>(JsxOpeningLayout::default())
-        })?;
+        let (opening_doc, ()) =
+            writer.record_with_value(|writer| self.format_jsx_fragment_opening(opening, writer))?;
         self.format_jsx_paired_children(
             node.children(ast),
             (opening, closing),
             opening_doc,
+            false,
             writer,
             |formatter, writer| formatter.format_jsx_fragment_closing(closing, writer),
         )
@@ -210,7 +206,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         children: SubRange<JsxChild>,
         (opening, closing): (Span, Span),
-        (opening_doc, opening_layout): (Fragment<'ast>, JsxOpeningLayout),
+        opening_doc: Fragment<'ast>,
+        multiple_opening_attributes: bool,
         writer: &mut Writer<'ast>,
         write_closing: impl FnOnce(&mut Self, &mut Writer<'ast>) -> Result<(), FormatError>,
     ) -> Result<(), FormatError> {
@@ -235,9 +232,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return write_closing(self, writer);
         }
         let expand = layout.has_content
-            && (opening_layout.multiple_attributes
-                || layout.contains_tag
-                || layout.multiple_expressions);
+            && (multiple_opening_attributes || layout.contains_tag || layout.multiple_expressions);
         writer.group_with_id(expand.into(), layout.group, |writer| {
             writer.write_fragment(opening_doc);
             if layout.has_content {
@@ -347,7 +342,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             return Ok(());
         }
-        let (opening, _) = self.record_jsx_opening(node, writer)?;
+        let opening = self.record_jsx_opening(node, writer)?;
         writer.write_fragment(opening);
         Ok(())
     }
@@ -356,19 +351,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         node: JsxOpeningElement,
         writer: &mut Writer<'ast>,
-    ) -> Result<(Fragment<'ast>, JsxOpeningLayout), FormatError> {
-        writer.record_with_value(|writer| {
+    ) -> Result<Fragment<'ast>, FormatError> {
+        let (opening, ()) = writer.record_with_value(|writer| {
             writer.group(false, |writer| {
                 self.format_jsx_opening_content(node, writer)
             })
-        })
+        })?;
+        Ok(opening)
     }
 
     fn format_jsx_opening_content(
         &mut self,
         node: JsxOpeningElement,
         writer: &mut Writer<'ast>,
-    ) -> Result<JsxOpeningLayout, FormatError> {
+    ) -> Result<(), FormatError> {
         let ast = self.ast;
         let name = node.name(ast);
         let name_span = name.span(ast);
@@ -481,7 +477,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     });
                 writer.text(">");
             }
-            return Ok(JsxOpeningLayout::default());
+            return Ok(());
         }
         let format_attributes = |writer: &mut Writer<'ast>| {
             let mut after_attribute = false;
@@ -600,10 +596,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer.soft_line();
                 }
             });
-        self.format_jsx_opening_end(closing, greater_than, writer)?;
-        Ok(JsxOpeningLayout {
-            multiple_attributes: attributes.len() > 1,
-        })
+        self.format_jsx_opening_end(closing, greater_than, writer)
     }
 
     fn format_jsx_opening_end(
