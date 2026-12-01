@@ -23,7 +23,18 @@ enum Separation {
     SourceLine,
     HardLine,
     ExplicitLine,
-    LiteralLine,
+    SoftLineAfterBackslash,
+    SpaceHardBreak,
+}
+
+impl Separation {
+    fn trailing_spaces(self) -> &'static str {
+        match self {
+            Self::SoftLineAfterBackslash => " ",
+            Self::SpaceHardBreak => "  ",
+            _ => "",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -363,7 +374,10 @@ impl<'a> Prose<'a> {
             match part.before {
                 Separation::None => {}
                 Separation::Space => result.push(' '),
-                _ => result.push('\n'),
+                _ => {
+                    result.push_str(part.before.trailing_spaces());
+                    result.push('\n');
+                }
             }
             result.push_str(&part.value(&self.buffer));
         }
@@ -437,9 +451,7 @@ impl<'a> Prose<'a> {
             } else {
                 if word.before == Separation::HardLine && ends_with_unescaped_backslash(left) {
                     // A single trailing space keeps the source newline a soft break.
-                    // Include the space stored after every word and preserve it in the Doc.
-                    self.words[count - 1].end += 1;
-                    word.before = Separation::LiteralLine;
+                    word.before = Separation::SoftLineAfterBackslash;
                 }
                 self.words[count] = word;
                 count += 1;
@@ -592,8 +604,7 @@ impl<'a> Formatter<'a, '_, '_> {
                         prose.atom("\\");
                         Separation::ExplicitLine
                     } else {
-                        prose.atom("  ");
-                        Separation::LiteralLine
+                        Separation::SpaceHardBreak
                     };
                     prose.separate(separation);
                     if let Some(prefix) = prose
@@ -912,7 +923,10 @@ fn write_separator(writer: &mut Writer<'_>, separation: Separation) {
         Separation::SourceLine | Separation::HardLine | Separation::ExplicitLine => {
             writer.hard_line()
         }
-        Separation::LiteralLine => writer.literal_line_with_indent(),
+        Separation::SoftLineAfterBackslash | Separation::SpaceHardBreak => {
+            writer.text(separation.trailing_spaces());
+            writer.literal_line_with_indent();
+        }
     }
 }
 

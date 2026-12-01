@@ -424,6 +424,11 @@ fn prose() {
     let source = "alpha  \nbeta\\\ngamma\n";
     assert_eq!(format(source, layout, never), source);
 
+    for syntax in [preserve, always, never] {
+        let source = "first line\t  \ncity\n";
+        assert_eq!(format(source, layout, syntax), "first line  \ncity\n");
+    }
+
     let source = "alpha\\ \nbeta\n";
     assert_eq!(format(source, layout, preserve), source);
 
@@ -528,6 +533,9 @@ fn prose_wrap_boundaries() {
 
     let source = "one alpha\\ beta\n";
     assert_eq!(wrap(source), "one\nalpha\\ beta\n");
+
+    let source = "part #  \nvalue\n";
+    assert_eq!(wrap(source), source);
 
     let source = "alpha\\\\ beta\n";
     assert_eq!(wrap(source), "alpha\\\\\nbeta\n");
