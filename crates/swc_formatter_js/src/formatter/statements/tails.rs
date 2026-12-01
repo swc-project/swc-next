@@ -1,8 +1,11 @@
-//! Statement-owned suppression tails and their actual following relation.
+//! Source ownership of suppression and annotation packets at statement boundaries.
 
-use swc_next_ecma_ast::{Comment, Decl, DeclData, GetSpan, Span, StmtData};
+mod trailing_comments;
+
+use swc_next_ecma_ast::{Comment, CommentKind, Decl, DeclData, GetSpan, Span, StmtData};
 
 use super::{Formatter, StatementItem, StatementSourceTerminator};
+use crate::formatter::comments::CommentBinding;
 use crate::formatter::line_layout::LineConstraint;
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
@@ -26,6 +29,20 @@ pub(super) struct StatementTailModes {
     pub(super) current: ContentMode,
     pub(super) following: ContentMode,
     pub(super) enclosing: ContentMode,
+}
+
+pub(super) struct StatementAnnotationTail<'ast> {
+    pub(super) comments: &'ast [Comment],
+    pub(super) end: u32,
+    pub(super) suppression: StatementTailModes,
+    pub(super) following_gap: Option<LineConstraint>,
+}
+
+pub(super) struct OmittedStatementTail<'ast> {
+    comments: &'ast [Comment],
+    binding: CommentBinding,
+    pub(super) source_gap: Span,
+    has_following_comments: bool,
 }
 
 /// Retains an empty statement after the preceding statement's source span.
@@ -182,10 +199,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source_terminator.filter(|_| self.content_mode(before) == ContentMode::Verbatim);
         let following_gap = match (modes.following, after.is_empty(), terminator, relation) {
             (ContentMode::Verbatim, true, Some(terminator), StatementTailRelation::Statement) => {
-                Some(match self.source_line_breaks(terminator.start + 1, limit) {
-                    0 => LineConstraint::SameLine,
-                    count => LineConstraint::NewLine(count),
-                })
+                Some(self.source_line_constraint(terminator.start + 1, limit))
             }
             _ => None,
         };
@@ -238,13 +252,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let end = remaining
             .rfind(';')
             .map_or(previous, |offset| previous + offset as u32 + 1);
-        let following = match self.source_line_breaks(end, limit) {
-            0 => LineConstraint::SameLine,
-            count => LineConstraint::NewLine(count),
-        };
         Some(StatementSourcePacket {
             span: Span::new(content_end, end),
-            following,
+            following: self.source_line_constraint(end, limit),
         })
     }
 
@@ -409,13 +419,103 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .then_some(StatementSourceTerminator { start })
     }
 
-    /// Resolve each line and punctuation packet before its comments are claimed.
-    pub(super) fn statement_annotation_tail_modes(
+    pub(super) fn prepare_statement_annotation_tail(
         &self,
-        comments: &[Comment],
-        following_start: u32,
-    ) -> StatementTailModes {
-        self.statement_tail_modes(comments, following_start, StatementTailRelation::Statement)
+        statement: StatementItem,
+        statement_span: Span,
+        following: Option<StatementItem>,
+    ) -> Option<StatementAnnotationTail<'ast>> {
+        let following = following?;
+        let following_start = following.span(self.ast).start;
+        let comments =
+            self.source_comments_in_range(Span::new(statement_span.end, following_start));
+        if comments.is_empty() {
+            return None;
+        }
+        let before_empty = !following.is_nonempty(self.ast);
+        if before_empty {
+            if !self.has_suppression {
+                return None;
+            }
+        } else if !matches!(
+            self.statement_content(statement),
+            StatementContent::Semicolon(_)
+        ) {
+            return None;
+        }
+        let span = Span::new(statement_span.end, self.sequence_statement_start(following));
+        let comments = if span.end < following_start {
+            &comments[..comments.partition_point(|comment| comment.span.end <= span.end)]
+        } else {
+            comments
+        };
+        let mut end = span.start;
+        let mut count = 0;
+        for &comment in comments {
+            let gap = self.source(Span::new(end, comment.span.start));
+            if before_empty && self.source_line_breaks(end, comment.span.start) != 0
+                || !gap.chars().all(is_source_whitespace)
+            {
+                break;
+            }
+            end = comment.span.end;
+            count += 1;
+            if before_empty && comment.kind == CommentKind::Line {
+                break;
+            }
+        }
+        let comments = &comments[..count];
+        let suppression = if before_empty {
+            let current = self.content_mode(comments);
+            if current == ContentMode::Formatted
+                && (!self.has_target_annotations
+                    || !comments
+                        .iter()
+                        .any(|&comment| self.comment_has_target_annotation(comment)))
+            {
+                return None;
+            }
+            StatementTailModes {
+                current,
+                following: ContentMode::Formatted,
+                enclosing: ContentMode::Formatted,
+            }
+        } else {
+            self.statement_tail_modes(comments, span.end, StatementTailRelation::Statement)
+        };
+        let previous_ignore = before_empty || suppression.current == ContentMode::Verbatim;
+        // Following-owned ignore packets and block annotations stay with the
+        // next statement's head, so its ASI guard precedes the entire packet.
+        if !previous_ignore
+            && (suppression.following == ContentMode::Verbatim
+                || comments
+                    .iter()
+                    .all(|comment| comment.kind == CommentKind::Block)
+                || !comments
+                    .iter()
+                    .any(|&comment| self.comment_is_optimizer_annotation(comment)))
+        {
+            return None;
+        }
+
+        if !previous_ignore
+            && let StatementItem::Statement(statement) = following
+            && let StmtData::ExpressionStatement(statement) = self.ast.stmt_data(statement)
+            && let Some(cast) = self.source_cast_head_owner(statement.expression(self.ast))
+            && comments.contains(&cast.annotation)
+        {
+            // The complete following cast head owns its annotation packet.
+            return None;
+        }
+
+        let following_gap = (suppression.following == ContentMode::Verbatim)
+            .then(|| self.source_line_constraint(end, following_start));
+        Some(StatementAnnotationTail {
+            comments,
+            end,
+            suppression,
+            following_gap,
+        })
     }
 
     fn statement_tail_modes(
@@ -481,26 +581,41 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ContentMode, Formatter, StatementItem, StatementTailRelation};
-    use crate::formatter::test_support::with_first_statement;
+    use super::{ContentMode, StatementItem, StatementTailRelation};
+    use crate::formatter::test_support::{assert_output_after_claims, with_statement_claims};
+    use swc_next_ecma_ast::GetSpan;
 
     #[test]
     fn statement_gap_comments() {
         let source = "a;\n/* prettier-ignore */ [ 1 ];";
-        with_first_statement(source, |formatter, statement| {
+        with_statement_claims(source, |formatter, statement| {
             let limit = source.find('[').unwrap() as u32;
-            let following_is_ignored = |f: &Formatter<'_, '_>| {
-                f.prepare_statement_suppression_tail(
+            let tail = formatter
+                .prepare_statement_suppression_tail(
                     StatementItem::Statement(statement),
                     limit,
                     StatementTailRelation::Statement,
                 )
-                .is_some_and(|tail| tail.modes.following == ContentMode::Verbatim)
-            };
-
-            assert!(following_is_ignored(formatter));
-            formatter.comments.claim(formatter.ast.comments()).unwrap();
-            assert!(following_is_ignored(formatter));
+                .unwrap();
+            assert!(tail.modes.following == ContentMode::Verbatim);
         });
+
+        let source = "a; /* tail */ ; /* @__PURE__ */ call();";
+        with_statement_claims(source, |formatter, statement| {
+            let ast = formatter.ast;
+            let body = ast.root_program().body(ast);
+            let omitted = body.get_node(ast, 1).unwrap().span(ast);
+            let following = body.get_node(ast, 2).unwrap().span(ast);
+            let tail = formatter.prepare_omitted_statement_tail(
+                statement.span(ast).end,
+                omitted,
+                Some(following.start),
+                following.end,
+            );
+            assert_eq!(tail.comments, &ast.comments()[..1]);
+            assert!(tail.has_following_comments);
+        });
+
+        assert_output_after_claims("call(); /* note */ // @__PURE__\nnext();", "next();");
     }
 }

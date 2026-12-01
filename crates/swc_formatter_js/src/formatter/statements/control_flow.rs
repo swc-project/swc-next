@@ -18,7 +18,6 @@ use super::{
 };
 use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
-    StatementCommentBoundary,
 };
 use crate::formatter::expressions::{
     ControlCondition, ExpressionContext, ExpressionPosition, ExpressionStart, StringStatement,
@@ -1081,20 +1080,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if printed.pending.is_some() {
                 return Ok(printed);
             }
-            let (end, _) = self.format_trailing_comments(
-                Span::new(
-                    printed.boundary.end(),
-                    trailing_limit.max(printed.boundary.end()),
-                ),
-                StatementCommentBoundary {
-                    source_end: span.end,
-                    terminator: printed.boundary.comment_terminator_placement(),
-                },
+            let limit = trailing_limit.max(printed.boundary.end());
+            self.format_statement_tail(
+                &mut printed,
+                span.end,
+                limit,
                 end.has_following(),
                 None,
                 writer,
             )?;
-            printed.boundary = printed.boundary.with_end(end);
             Ok(printed)
         };
         if matches!(shape, ControlledBodyShape::Block) || adjacent && !leading_line || empty {

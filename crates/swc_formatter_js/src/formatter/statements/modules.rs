@@ -1056,7 +1056,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let comments = self.comments.in_range(span);
                 let inner_count =
                     comments.partition_point(|comment| comment.span.end < list.span.end);
-                let trailing = self.trailing_comment_prefix(comments, span, last.end, false);
+                let trailing = self.inline_comment_prefix(comments, last.end);
                 let protected_target = self.content_mode(trailing) == ContentMode::Verbatim;
                 let target_matches = !protected_target
                     || source_relation.is_some_and(|boundary| {

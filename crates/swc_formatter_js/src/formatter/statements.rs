@@ -13,7 +13,9 @@ mod tails;
 
 pub(in crate::formatter) use self::boundary::StatementSourceTail;
 use self::boundary::{ContinuationBoundary, FollowingSyntax, StatementEnding, StatementGap};
-use self::tails::{StatementContent, StatementTailModes, StatementTailRelation, VerbatimContent};
+use self::tails::{
+    StatementAnnotationTail, StatementContent, StatementTailRelation, VerbatimContent,
+};
 
 use swc_next_ecma_ast::{
     Ast, BlockStatement, Comment, CommentKind, Decl, DeclData, Directive, EmptyStatement,
@@ -22,10 +24,7 @@ use swc_next_ecma_ast::{
 };
 
 use super::Formatter;
-use super::comments::{
-    CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
-    StatementCommentBoundary, StatementTerminatorPlacement,
-};
+use super::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
 use super::decorators::StatementDecorators;
 use super::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
 use super::expressions::{
@@ -223,21 +222,6 @@ pub(super) enum BracedBodyLayout {
     Verbatim,
     Empty(LineConstraint),
     Nonempty(LineConstraint),
-}
-
-struct StatementAnnotationTail<'ast> {
-    comments: &'ast [Comment],
-    end: u32,
-    suppression: StatementTailModes,
-    following_gap: Option<LineConstraint>,
-}
-
-#[derive(Clone, Copy)]
-struct OmittedStatementTail<'ast> {
-    comments: &'ast [Comment],
-    binding: CommentBinding,
-    source_gap: Span,
-    has_following_comments: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -682,14 +666,6 @@ impl StatementBoundary {
         }
     }
 
-    fn comment_terminator_placement(self) -> StatementTerminatorPlacement {
-        if self.has_terminator() {
-            StatementTerminatorPlacement::BeforeTail
-        } else {
-            StatementTerminatorPlacement::Adjacent
-        }
-    }
-
     fn guards_expression(self) -> bool {
         // An empty body's semicolon does not consume the next printed head's guard.
         // Source packets and grammar-closed statements guard the next head.
@@ -814,7 +790,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let mut first_statement = true;
         let mut previous_span_end = hashbang_end.unwrap_or(span.start);
-        let mut previous_omitted: Option<OmittedStatementTail<'ast>> = None;
+        let mut previous_omitted_gap: Option<Span> = None;
         let mut preparation = StatementPreparation {
             end: hashbang_end.unwrap_or(span.start),
             source_line: StatementSourceLine::default(),
@@ -1011,8 +987,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     constraint.write(writer, separator, Writer::hard_line);
                 }
                 if constraint == LineConstraint::Unconstrained {
-                    let empty_line = if let Some(tail) = previous_omitted {
-                        self.next_line_is_empty(tail.source_gap.start, tail.source_gap.end)
+                    let empty_line = if let Some(gap) = previous_omitted_gap {
+                        self.next_line_is_empty(gap.start, gap.end)
                     } else {
                         let gap_start = previous_span_end.max(boundary.end());
                         let before_separator = boundary.end() < gap_start
@@ -1208,16 +1184,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 following.unwrap_or(span.end)
             };
             printed.retain_pending_before(tail_limit);
-            let operator_tail = printed.operator_tail;
-            let (mut boundary, pending_tail) =
-                if source_packet.is_some() || annotation_tail.is_some() {
-                    (self.flush_statement_tail(printed, writer)?, None)
-                } else {
-                    (printed.boundary, printed.pending)
-                };
+            if source_packet.is_some() || annotation_tail.is_some() {
+                printed = self.flush_statement_tail(printed, writer)?.into();
+            }
             first_statement = false;
-            let trailing_start = if let Some(packet) = source_packet {
-                let start = packet.span.start.max(boundary.end());
+            if let Some(packet) = source_packet {
+                let start = packet.span.start.max(printed.boundary.end());
                 let gap = Span::new(start, packet.span.end);
                 if source_line.has_coverage_gap() {
                     self.format_covered_statement_gap(gap, writer)?;
@@ -1227,21 +1199,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if let Some(next) = pending.as_mut() {
                     next.source_gap = Some(packet.following);
                 }
-                boundary = if source_line.has_coverage_gap() {
-                    boundary.with_end(packet.span.end)
+                printed.boundary = if source_line.has_coverage_gap() {
+                    printed.boundary.with_end(packet.span.end)
                 } else {
-                    boundary.with_source_packet(packet.span.end)
+                    printed.boundary.with_source_packet(packet.span.end)
                 };
-                packet.span.end
             } else if let Some(tail) = annotation_tail {
-                if boundary.end() < statement_span.end {
+                if printed.boundary.end() < statement_span.end {
                     let comments = self
                         .comments
-                        .between(Span::new(boundary.end(), statement_span.end))?;
+                        .between(Span::new(printed.boundary.end(), statement_span.end))?;
                     self.comments.claim(comments)?;
                     self.format_comment_run(
                         comments,
-                        CommentRunLayout::SourceLineTail(boundary.end()),
+                        CommentRunLayout::SourceLineTail(printed.boundary.end()),
                         writer,
                     )?;
                 }
@@ -1251,40 +1222,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     next.mode = ContentMode::Verbatim;
                     next.source_gap = tail.following_gap;
                 }
-                self.comments.claim(tail.comments)?;
-                self.format_comment_run(
-                    tail.comments,
-                    CommentRunLayout::SourceAfter(statement_span.end),
-                    writer,
-                )?;
-                tail.end
-            } else {
-                boundary.end()
-            };
-            let (end, following_gap) = if let Some(tail) = omitted
-                && source_packet.is_none()
-            {
-                self.format_omitted_statement_tail(
-                    tail,
-                    trailing_start,
-                    pending_tail,
-                    following.is_some(),
-                    operator_tail,
-                    writer,
-                )?
-            } else {
-                self.format_trailing_comments_with_operator(
-                    Span::new(trailing_start, following.unwrap_or(span.end)),
-                    StatementCommentBoundary {
-                        source_end: statement_span.end,
-                        terminator: boundary.comment_terminator_placement(),
-                    },
-                    following.is_some(),
-                    pending_tail,
-                    operator_tail,
-                    writer,
-                )?
-            };
+                let end = self.comments.claimed_end().max(statement_span.end);
+                let comments = self.comments.claim_pending(tail.comments)?;
+                self.format_comment_run(comments, CommentRunLayout::SourceAfter(end), writer)?;
+                printed.boundary = printed.boundary.with_end(tail.end);
+            }
+            let following_gap = self.format_statement_tail(
+                &mut printed,
+                statement_span.end,
+                following.unwrap_or(span.end),
+                following.is_some(),
+                omitted.as_ref().filter(|_| source_packet.is_none()),
+                writer,
+            )?;
             if let Some(LineConstraint::NewLine(required)) = following_gap
                 && let Some(next) = pending.as_mut()
             {
@@ -1296,9 +1246,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 next.source_gap = Some(LineConstraint::NewLine(count));
             }
             previous_span_end = statement_span.end;
-            previous = Some(boundary.with_end(end));
+            previous = Some(printed.boundary);
             closing_gap = following_gap;
-            previous_omitted = omitted;
+            previous_omitted_gap = omitted.map(|tail| tail.source_gap);
         }
         let layout = match (previous, kind) {
             (
@@ -1371,113 +1321,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .filter(|comment| comment.kind == CommentKind::Line),
             end: dangling.last().map_or(end, |comment| comment.span.end),
         })
-    }
-
-    fn prepare_omitted_statement_tail(
-        &self,
-        start: u32,
-        statements: Span,
-        following: Option<u32>,
-        end: u32,
-    ) -> OmittedStatementTail<'ast> {
-        let limit = following.unwrap_or(end);
-        let comments = self.comments.in_range(Span::new(start, limit));
-        let mut gap_start = start;
-        for comment in comments {
-            if self.line_breaks(gap_start, comment.span.start) != 0 {
-                break;
-            }
-            gap_start = comment.span.end;
-        }
-        let before = comments.partition_point(|comment| comment.span.end <= statements.end);
-        let after = self.trailing_comment_prefix(
-            &comments[before..],
-            Span::new(statements.end, limit),
-            statements.end,
-            following.is_some(),
-        );
-        let mut count = 0;
-        let mut previous = start;
-        for comment in &comments[..before + after.len()] {
-            if following.is_some()
-                && self.has_target_annotations
-                && self.comment_has_target_annotation(*comment)
-            {
-                break;
-            }
-            let gap = self.source(Span::new(previous, comment.span.start));
-            if gap
-                .rsplit_once(['\n', '\r'])
-                .is_some_and(|(_, line)| line.chars().all(is_source_whitespace))
-            {
-                break;
-            }
-            previous = comment.span.end;
-            count += 1;
-        }
-        let has_following_comments = count < comments.len();
-        let comments = &comments[..count];
-        let end = comments.last().map_or(start, |comment| comment.span.end);
-        OmittedStatementTail {
-            comments,
-            binding: self.comment_binding(comments, Span::new(start, end), None),
-            source_gap: Span::new(gap_start, limit),
-            has_following_comments,
-        }
-    }
-
-    fn format_omitted_statement_tail(
-        &mut self,
-        tail: OmittedStatementTail<'ast>,
-        start: u32,
-        pending: Option<ExpressionTail<'ast>>,
-        has_following: bool,
-        operator_tail: Option<&DeferredOperatorTail<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(u32, Option<LineConstraint>), FormatError> {
-        let source_end = pending.as_ref().map_or(start, |pending| pending.source_end);
-        let end = tail
-            .comments
-            .last()
-            .map_or(start, |comment| start.max(comment.span.end));
-        let end = pending
-            .as_ref()
-            .and_then(|pending| pending.comments.last())
-            .map_or(end, |comment| end.max(comment.span.end));
-        let comments = self.comments.between(Span::new(source_end, end))?;
-        if operator_tail.is_none() {
-            self.comments.claim(comments)?;
-        }
-        let following_gap = comments.last().and_then(|comment| {
-            (pending.is_some()
-                && (!has_following || tail.has_following_comments)
-                && comment.kind == CommentKind::Line)
-                .then(|| self.line_suffix_following_gap(comment.span.end))
-        });
-        let binding =
-            tail.binding
-                .combine(self.comment_binding(comments, Span::new(source_end, end), None));
-        if let Some(operator) = operator_tail {
-            self.format_operator_tail_with_pending(
-                operator,
-                (!comments.is_empty()).then_some(ExpressionTail {
-                    source_end,
-                    comments,
-                }),
-                writer,
-            )?;
-        } else if pending.is_some() {
-            self.format_comment_run(
-                comments,
-                CommentRunLayout::StatementTail(source_end),
-                writer,
-            )?;
-        } else if !binding.allows_relocation(None) {
-            self.format_comment_run(comments, CommentRunLayout::SourceAfter(source_end), writer)?;
-        } else {
-            self.format_inline_trailing_comments(comments, writer)?;
-        }
-        Ok((end, following_gap))
     }
 
     #[cold]
@@ -1749,124 +1592,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 },
             )
         }))
-    }
-
-    fn prepare_statement_annotation_tail(
-        &self,
-        statement: StatementItem,
-        statement_span: Span,
-        following: Option<StatementItem>,
-    ) -> Option<StatementAnnotationTail<'ast>> {
-        let following = following?;
-        let following_start = following.span(self.ast).start;
-        let comments =
-            self.source_comments_in_range(Span::new(statement_span.end, following_start));
-        if comments.is_empty() {
-            return None;
-        }
-        let target = if following.is_nonempty(self.ast) {
-            if !matches!(
-                self.statement_content(statement),
-                StatementContent::Semicolon(_)
-            ) {
-                return None;
-            }
-            None
-        } else {
-            if !self.has_suppression {
-                return None;
-            }
-            Some(statement_span)
-        };
-        let following_span = match following {
-            StatementItem::Statement(node) => self
-                .statement_decorators(node)
-                .map_or_else(|| node.span(self.ast), |(span, _)| span),
-            StatementItem::Directive(node) => node.span(self.ast),
-        };
-        let span = Span::new(statement_span.end, following_span.start);
-        let comments = if following_span.start < following_start {
-            &comments[..comments.partition_point(|comment| comment.span.end <= span.end)]
-        } else {
-            comments
-        };
-        let mut end = span.start;
-        let mut count = 0;
-        for &comment in comments {
-            let gap = self.source(Span::new(end, comment.span.start));
-            if target.is_some() && self.source_line_breaks(end, comment.span.start) != 0
-                || !gap.chars().all(is_source_whitespace)
-            {
-                break;
-            }
-            end = comment.span.end;
-            count += 1;
-            if target.is_some() && comment.kind == CommentKind::Line {
-                break;
-            }
-        }
-        let comments = &comments[..count];
-        let suppression = if target.is_some() {
-            StatementTailModes {
-                current: self.content_mode(comments),
-                following: ContentMode::Formatted,
-                enclosing: ContentMode::Formatted,
-            }
-        } else {
-            self.statement_annotation_tail_modes(comments, span.end)
-        };
-        let previous_ignore = target.is_some() || suppression.current == ContentMode::Verbatim;
-        // Following-owned ignore packets and block annotations stay with the
-        // next statement's head, so its ASI guard precedes the entire packet.
-        if !previous_ignore
-            && (suppression.following == ContentMode::Verbatim
-                || comments
-                    .iter()
-                    .all(|comment| comment.kind == CommentKind::Block)
-                || !comments
-                    .iter()
-                    .any(|&comment| self.comment_is_optimizer_annotation(comment)))
-        {
-            return None;
-        }
-
-        if !previous_ignore
-            && let StatementItem::Statement(statement) = following
-            && let StmtData::ExpressionStatement(statement) = self.ast.stmt_data(statement)
-            && let Some(cast) = self.source_cast_head_owner(statement.expression(self.ast))
-            && comments.contains(&cast.annotation)
-        {
-            // The complete following cast head owns its annotation packet.
-            return None;
-        }
-
-        let binding = self.comment_run_binding(comments.iter().copied(), |comment| {
-            let roles = self.comment_roles(comment);
-            if roles.intersects(CommentRoles::SUPPRESSION | CommentRoles::TARGET_ANNOTATION) {
-                CommentBinding::SourceBound
-            } else {
-                CommentBinding::Unbound
-            }
-        });
-        if binding.allows_relocation(None) {
-            return None;
-        }
-        let following_gap = if suppression.following == ContentMode::Verbatim {
-            Some(
-                match self.source_line_breaks(end, following.span(self.ast).start) {
-                    0 => LineConstraint::SameLine,
-                    count => LineConstraint::NewLine(count),
-                },
-            )
-        } else {
-            None
-        };
-        Some(StatementAnnotationTail {
-            comments,
-            end,
-            suppression,
-            following_gap,
-        })
     }
 
     fn format_statement(
