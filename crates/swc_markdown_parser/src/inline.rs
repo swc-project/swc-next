@@ -605,21 +605,6 @@ impl<'a> Parser<'a> {
                     crate::reference::length(&self.input.text[p..end])
                         .map(|n| (p, p + n, InlineKind::Extension(InlineExtension::Entity)))
                 }
-                b'[' if self.options.dialect == Dialect::Extended
-                    && bytes.get(p + 1) == Some(&b'^') =>
-                {
-                    self.find(p + 2, end, "]")
-                        .filter(|&c| c > p + 2 && !self.input.text[p + 2..c].contains(['[', '\n']))
-                        .map(|c| {
-                            (
-                                p,
-                                c + 1,
-                                InlineKind::Extension(InlineExtension::Footnote {
-                                    label: self.input.span(p + 2, c),
-                                }),
-                            )
-                        })
-                }
                 b'$' if self.options.dialect == Dialect::Extended => {
                     let width = run(bytes, p, end);
                     let matched = self.math(p, end, width, &mut no_single_math_closer);
@@ -632,10 +617,9 @@ impl<'a> Parser<'a> {
                 b'!' if p + 1 < end && bytes[p + 1] == b'[' => {
                     self.link(p, end, depth, true, &openings, autolinks)
                 }
-                b'[' if bytes.get(p + 1) == Some(&b'[') => self
-                    .wiki_link(p, end)
+                b'[' => self
+                    .bracket_extension(p, end)
                     .or_else(|| self.link(p, end, depth, false, &openings, autolinks)),
-                b'[' => self.link(p, end, depth, false, &openings, autolinks),
                 b'<' => self.angle(p, end).map(|(next, kind)| {
                     let kind = match kind {
                         AngleKind::Html => InlineKind::Html,
@@ -730,6 +714,35 @@ impl<'a> Parser<'a> {
         self.work = self.work.saturating_sub(hit.map_or(limit, |n| n + 1));
         hit.map(|n| start + n)
     }
+
+    fn bracket_extension(
+        &mut self,
+        start: usize,
+        end: usize,
+    ) -> Option<(usize, usize, InlineKind)> {
+        let bytes = self.input.text.as_bytes();
+        match &bytes[start..end] {
+            [b'[', b'[', ..] => self.wiki_link(start, end),
+            [b'[', b'^', ..] if self.options.dialect == Dialect::Extended => {
+                let body = start + 2;
+                let limit = end.min(body.saturating_add(self.work));
+                let scanned = crate::footnote::scan_label(&bytes[body..limit]);
+                self.work -= match scanned {
+                    Ok(length) | Err(length) => length,
+                };
+                let next = body + scanned.ok()?;
+                Some((
+                    start,
+                    next,
+                    InlineKind::Extension(InlineExtension::Footnote {
+                        label: self.input.span(body, next - 1),
+                    }),
+                ))
+            }
+            _ => None,
+        }
+    }
+
     fn wiki_link(&mut self, start: usize, end: usize) -> Option<(usize, usize, InlineKind)> {
         let body = start + 2;
         if body >= end {

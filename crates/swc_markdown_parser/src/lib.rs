@@ -1,6 +1,7 @@
 //! Parse Markdown into ordered blocks, inline nodes, and ranges into the original UTF-8 source.
 
 mod block;
+mod footnote;
 mod inline;
 mod inline_store;
 pub use inline_store::{InlineNodes, InlineText, LinkId};
@@ -1210,6 +1211,45 @@ mod tests {
         assert_eq!(
             doc.text(tree.children()[0].children()[2].span),
             "second\ncontinued"
+        );
+    }
+
+    #[test]
+    fn footnote_references() {
+        fn link_fields(source: &str) -> (&str, &str) {
+            let doc = parse_extended(source);
+            let [_, node, _] = paragraph(&doc, &doc.blocks[0]) else {
+                panic!()
+            };
+            let InlineKind::Link(id) = node.kind else {
+                panic!()
+            };
+            let link = doc.link(id);
+            let LinkTarget::Inline { destination, .. } = link.target else {
+                panic!()
+            };
+            (link.label.text(source), destination.text(source))
+        }
+
+        let fields = link_fields("See [^operator [a-z]](/regex) for details.");
+        assert_eq!(fields, ("^operator [a-z]", "/regex"));
+
+        let fields = link_fields("See [^ and $](/anchors) for details.");
+        assert_eq!(fields, ("^ and $", "/anchors"));
+
+        let fields = link_fields("See [^](/anchors) for details.");
+        assert_eq!(fields, ("^", "/anchors"));
+
+        let doc = parse_extended("Read the note[^error\\]code].\n\n[^error\\]code]: A note.");
+        let nodes = paragraph(&doc, &doc.blocks[0]);
+        let InlineKind::Extension(InlineExtension::Footnote { label }) = nodes[1].kind else {
+            panic!()
+        };
+        assert_eq!(doc.text(label), "error\\]code");
+        assert!(
+            doc.syntax()
+                .descendants()
+                .any(|n| n.kind == SyntaxKind::FootnoteDefinition)
         );
     }
 

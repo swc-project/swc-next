@@ -898,25 +898,8 @@ pub fn starts_footnote_definition(text: &str) -> bool {
 
 fn footnote_label(text: &str) -> Option<&str> {
     let rest = text.strip_prefix("[^")?;
-    let mut bytes = rest.bytes().enumerate();
-    while let Some((i, byte)) = bytes.next() {
-        match byte {
-            b'\\'
-                if rest
-                    .as_bytes()
-                    .get(i + 1)
-                    .is_some_and(|b| matches!(b, b'[' | b']' | b'\\')) =>
-            {
-                bytes.next();
-            }
-            b']' => {
-                return (i > 0 && rest.as_bytes().get(i + 1) == Some(&b':')).then(|| &rest[..i]);
-            }
-            b'[' | b' ' | b'\t' => return None,
-            _ => {}
-        }
-    }
-    None
+    let after = crate::footnote::scan_label(rest.as_bytes()).ok()?;
+    (rest.as_bytes().get(after) == Some(&b':')).then(|| &rest[..after - 1])
 }
 
 /// The closing delimiter for a potential Liquid block at the start of the text.
