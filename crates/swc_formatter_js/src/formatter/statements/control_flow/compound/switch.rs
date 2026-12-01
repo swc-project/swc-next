@@ -9,11 +9,11 @@ use crate::formatter::expressions::{
     ExpressionContext, ExpressionPosition, StringStatement, TailOwner,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
+use crate::formatter::lint_lines::{CommentDirective, LintLineDirective};
 use crate::formatter::statements::{
     CaseIncoming, EmptyBlock, IncomingStatement, StatementBodyLeading, StatementBoundary,
     StatementItem, StatementSequenceKind,
 };
-use crate::formatter::lint_lines::{CommentDirective, LintLineDirective};
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{FormatError, document::Writer};
 use coverage::SwitchCoverage;
