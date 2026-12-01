@@ -7,31 +7,21 @@ do { work(); } while ((read(value) /* eslint-disable-line no-undef */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
-do {
-  work();
-} while (
-  read(value) /* eslint-disable-line no-undef */
+do { work(); } while (read(value) /* eslint-disable-line no-undef */
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-do {
-  work()
-} while (
-  read(value) /* eslint-disable-line no-undef */
+do { work() } while (read(value) /* eslint-disable-line no-undef */
 )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-do {
-  work();
-} while (read(value) /* eslint-disable-line no-undef */);
+do { work(); } while (read(value) /* eslint-disable-line no-undef */);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-do {
-  work()
-} while (read(value) /* eslint-disable-line no-undef */)
+do { work() } while (read(value) /* eslint-disable-line no-undef */)

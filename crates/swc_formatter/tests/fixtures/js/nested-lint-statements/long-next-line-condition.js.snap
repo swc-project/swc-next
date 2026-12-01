@@ -1,0 +1,49 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+export function f(a) {
+  // eslint-disable-next-line no-undef
+  if (typeof window !== "undefined" && window.someVeryLongPropertyName && a.anotherProperty) {
+    a.run();
+  }
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"always"}
+---------- Output ----------
+export function f(a) {
+  // eslint-disable-next-line no-undef
+  if (typeof window !== "undefined" && window.someVeryLongPropertyName && a.anotherProperty) {
+    a.run();
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+export function f(a) {
+  // eslint-disable-next-line no-undef
+  if (typeof window !== "undefined" && window.someVeryLongPropertyName && a.anotherProperty) {
+    a.run()
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+export function f(a) {
+  // eslint-disable-next-line no-undef
+  if (typeof window !== "undefined" && window.someVeryLongPropertyName && a.anotherProperty) {
+    a.run();
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+export function f(a) {
+  // eslint-disable-next-line no-undef
+  if (typeof window !== "undefined" && window.someVeryLongPropertyName && a.anotherProperty) {
+    a.run()
+  }
+}

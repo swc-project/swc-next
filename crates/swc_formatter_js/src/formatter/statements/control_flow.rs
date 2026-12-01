@@ -358,13 +358,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else {
                     self.content_mode(leading)
                 };
-                let covered = self
-                    .lint_line_at(opening)
-                    .is_some_and(|line| closing < line.end);
                 let inline = before_opening.is_empty()
                     && leading.is_empty()
                     && trailing.is_empty()
-                    && (covered || self.condition_is_inline(expression));
+                    && self.condition_is_inline(expression);
                 let header = ConditionHeader::Canonical {
                     keyword_end,
                     opening,
@@ -506,14 +503,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             inline,
         } = condition;
         let span = expression.span(self.ast);
-        let opening_constraint = match header {
+        let (opening_constraint, covered_contents) = match header {
             ConditionHeader::Source(source) => {
-                self.format_delimited_source_gap(
-                    source,
-                    crate::formatter::suppression::DelimitedFollowing::Node,
-                    writer,
-                )?
-                .following
+                let opening = self
+                    .format_delimited_source_gap(
+                        source,
+                        crate::formatter::suppression::DelimitedFollowing::Node,
+                        writer,
+                    )?
+                    .following;
+                (opening, None)
             }
             ConditionHeader::Canonical {
                 keyword_end,
@@ -525,9 +524,59 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let first = leading
                     .first()
                     .map_or(span.start, |comment| comment.span.start.max(opening + 1));
-                self.line_constraint(opening + 1, first)
+                let covered_line = self.lint_line_at(opening);
+                let constraint = if covered_line.is_some() {
+                    self.source_line_constraint(opening + 1, first)
+                } else {
+                    self.line_constraint(opening + 1, first)
+                };
+                let covered = covered_line
+                    .filter(|line| closing < line.end)
+                    .map(|_| Span::new(opening + 1, closing));
+                (constraint, covered)
             }
         };
+        let write_operand = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+            let leading = formatter.comments.claim_pending(leading)?;
+            let tail = formatter.format_expression_with_leading_comments(
+                expression,
+                NodeHead {
+                    comments: leading,
+                    content_start: span.start,
+                    layout: CommentRunLayout::GroupedLeading(span.start),
+                    gap_end: None,
+                },
+                ExpressionContext::at(position)
+                    .with_content_mode(mode)
+                    .with_tail_owner(TailOwner::ParentOperation),
+                None,
+                writer,
+            )?;
+            let tail = formatter.capture_expression_tail(Span::new(span.end, closing), tail)?;
+            let last = tail.as_ref().and_then(|tail| tail.comments.last());
+            let end = last.map_or(span.end, |comment| comment.span.end);
+            formatter.format_expression_tail(tail, writer)?;
+            Ok::<_, FormatError>((
+                end,
+                last.is_some_and(|comment| comment.kind == CommentKind::Line),
+            ))
+        };
+        if let Some(contents) = covered_contents.filter(|_| suffix.is_none()) {
+            // A line directive covers the complete test. Its optional breaks
+            // cannot change which tokens share the source line.
+            let checkpoint = self.comments.clone();
+            let generation = self.source_object_layout.generation;
+            let (operand, _) = writer.record_with_value(|writer| write_operand(self, writer))?;
+            if let Some(flat) = operand.try_flat() {
+                writer.write_flat_fragment(flat);
+            } else {
+                self.comments = checkpoint;
+                self.source_object_layout.generation = generation;
+                self.format_remaining_verbatim(contents, writer)?;
+            }
+            writer.text(")");
+            return Ok(());
+        }
         if let Some(suffix) = suffix {
             self.format_condition_line_suffix(suffix, writer)?;
         }
@@ -536,29 +585,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if !inline {
                     opening_constraint.write(writer, FlatSeparator::Empty, Writer::soft_line);
                 }
-                let leading = self.comments.claim_pending(leading)?;
-                let tail = self.format_expression_with_leading_comments(
-                    expression,
-                    NodeHead {
-                        comments: leading,
-                        content_start: span.start,
-                        layout: CommentRunLayout::GroupedLeading(span.start),
-                        gap_end: None,
-                    },
-                    ExpressionContext::at(position)
-                        .with_content_mode(mode)
-                        .with_tail_owner(TailOwner::ParentOperation),
-                    None,
-                    writer,
-                )?;
-                let tail = self.capture_expression_tail(Span::new(span.end, closing), tail)?;
-                let last = tail.as_ref().and_then(|tail| tail.comments.last());
-                let end = last.map_or(span.end, |comment| comment.span.end);
-                self.format_expression_tail(tail, writer)?;
-                Ok::<_, FormatError>((
-                    end,
-                    last.is_some_and(|comment| comment.kind == CommentKind::Line),
-                ))
+                write_operand(self, writer)
             };
             let (end, line_comment) = if inline {
                 write_contents(writer)?
@@ -566,15 +593,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.indent(write_contents)?
             };
             if !inline {
-                covered_close
-                    .unwrap_or_else(|| self.line_constraint(end, closing))
-                    .write(writer, FlatSeparator::Empty, |writer| {
-                        if line_comment {
-                            writer.hard_line();
-                        } else {
-                            writer.soft_line();
-                        }
-                    });
+                let closing_gap =
+                    covered_close.unwrap_or_else(|| self.line_constraint(end, closing));
+                closing_gap.write(writer, FlatSeparator::Empty, |writer| {
+                    if line_comment {
+                        writer.hard_line();
+                    } else {
+                        writer.soft_line();
+                    }
+                });
             }
             writer.text(")");
             Ok(())
@@ -928,7 +955,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 start: ExpressionStart::StatementBody,
                 string_statement: StringStatement::Bare,
                 empty_block,
-                control_header: Some(head),
+                control_header: Some(match end {
+                    ControlledBodyEnd::LoopCondition(keyword) => Span::new(head.start, keyword.end),
+                    _ => head,
+                }),
                 source_candidate: if matches!(
                     punctuation,
                     StatementPunctuation::Canonical(Semicolons::AsNeeded)

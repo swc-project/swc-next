@@ -10,8 +10,7 @@ try { check(); } catch (error) { if ((flag // eslint-disable-line no-undef
 try {
   check();
 } catch (error) {
-  if (
-    flag // eslint-disable-line no-undef
+  if (flag // eslint-disable-line no-undef
   )
     throw error;
 }
@@ -22,8 +21,7 @@ try {
 try {
   check()
 } catch (error) {
-  if (
-    flag // eslint-disable-line no-undef
+  if (flag // eslint-disable-line no-undef
   )
     throw error
 }
@@ -34,8 +32,7 @@ try {
 try {
   check();
 } catch (error) {
-  if (
-    flag // eslint-disable-line no-undef
+  if (flag // eslint-disable-line no-undef
   )
     throw error;
 }
@@ -46,8 +43,7 @@ try {
 try {
   check()
 } catch (error) {
-  if (
-    flag // eslint-disable-line no-undef
+  if (flag // eslint-disable-line no-undef
   )
     throw error
 }

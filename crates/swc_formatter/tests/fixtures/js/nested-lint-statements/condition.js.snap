@@ -7,35 +7,23 @@ do { check(); } while ((flag // eslint-disable-line no-undef
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
-do {
-  check();
-} while (
-  flag // eslint-disable-line no-undef
+do { check(); } while (flag // eslint-disable-line no-undef
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-do {
-  check()
-} while (
-  flag // eslint-disable-line no-undef
+do { check() } while (flag // eslint-disable-line no-undef
 )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-do {
-  check();
-} while (
-  flag // eslint-disable-line no-undef
+do { check(); } while (flag // eslint-disable-line no-undef
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-do {
-  check()
-} while (
-  flag // eslint-disable-line no-undef
+do { check() } while (flag // eslint-disable-line no-undef
 )

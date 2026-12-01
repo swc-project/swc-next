@@ -626,10 +626,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         }
         let line = self.lint_line_at(last.end.checked_sub(1)?)?;
-        if line.start > last.start
-            || line.end <= close
-            || !self.has_line_directive_in(Span::new(close + 1, line.end))
-        {
+        if line.end <= close || !self.has_line_directive_in(Span::new(close + 1, line.end)) {
             return None;
         }
         Some(DelimitedClose::CoveredRuntimeLine {

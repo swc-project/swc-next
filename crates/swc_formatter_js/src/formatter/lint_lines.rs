@@ -494,10 +494,13 @@ impl Formatter<'_, '_> {
             return gap.is_empty()
                 || covers_adjacent
                     && (gap == ","
-                        || control_header.is_some()
-                            && gap.strip_prefix("else").is_some_and(|rest| {
-                                rest.trim_matches(super::source::is_source_whitespace) == "{"
-                            }));
+                        || control_header.is_some_and(|owner| {
+                            // A do body and its while test can share a covered line.
+                            body.end < owner.end && owner.end <= marker.start
+                                || gap.strip_prefix("else").is_some_and(|rest| {
+                                    rest.trim_matches(super::source::is_source_whitespace) == "{"
+                                })
+                        }));
         }
         let child_contains_marker = adjacent.is_some_and(|item| {
             item.start <= marker.start
