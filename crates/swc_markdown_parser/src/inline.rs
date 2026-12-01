@@ -11,6 +11,7 @@ use swc_next_simd::memchr::AsciiByteSet;
 use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCategory};
 
 use crate::inline_store::{Checkpoint, InlineStore};
+use crate::link;
 use crate::{
     Dialect, Inline, InlineExtension, InlineKind, InlineNodes, Link, LinkTarget, ParseOptions,
     RecoveryReason, ReferenceKind, SourceLine, Span,
@@ -1243,7 +1244,7 @@ impl<'a> Parser<'a> {
         if suffix == Some(&b'(') {
             let begin = after + 1;
             let limit = end.min(begin.saturating_add(self.work));
-            match destination_and_title(text, begin, limit, true) {
+            match link::inline_target(&text.as_bytes()[..limit], begin) {
                 Ok((finish, dest, title)) => {
                     self.work -= finish - begin;
                     return Some((
@@ -1275,19 +1276,27 @@ impl<'a> Parser<'a> {
             (after, None, ReferenceKind::Shortcut)
         };
         let raw = &text[raw];
-        link_label_has_text(raw).then(|| {
-            (
-                next,
-                LinkTarget::Reference {
-                    label,
-                    identifier: self.store.push_identifier(raw),
-                    kind,
-                },
-            )
-        })
+        let (next, label, raw, kind) = match link::check_label(raw) {
+            Ok(()) => (next, label, raw, kind),
+            Err(link::LabelError::TooLong) if kind == ReferenceKind::Full => {
+                let first = &text[label_start..close];
+                link::check_label(first).ok()?;
+                (after, None, first, ReferenceKind::Shortcut)
+            }
+            Err(_) => return None,
+        };
+        Some((
+            next,
+            LinkTarget::Reference {
+                label,
+                identifier: self.store.push_identifier(raw),
+                kind,
+            },
+        ))
     }
 
     fn reference_label_end(&mut self, mut pos: usize, end: usize) -> Option<usize> {
+        let end = end.min(pos.saturating_add(link::MAX_LABEL_BYTES + 1));
         let bytes = self.input.text.as_bytes();
         while pos < end {
             self.work = self.work.checked_sub(1)?;
@@ -1380,12 +1389,6 @@ fn merged_text(nodes: &mut [Inline]) -> &[Inline] {
         }
     }
     &nodes[..=last]
-}
-
-pub(crate) fn link_label_has_text(label: &str) -> bool {
-    label
-        .bytes()
-        .any(|byte| !matches!(byte, b' ' | b'\t' | b'\n' | b'\r'))
 }
 
 pub(crate) fn starts_html_declaration(source: &str) -> bool {
@@ -1527,91 +1530,4 @@ pub(crate) fn run(bytes: &[u8], start: usize, end: usize) -> usize {
         .iter()
         .take_while(|&&b| b == bytes[start])
         .count()
-}
-
-pub(crate) fn destination_and_title(
-    text: &str,
-    start: usize,
-    end: usize,
-    link: bool,
-) -> Result<(usize, Span, Option<Span>), usize> {
-    let bytes = text.as_bytes();
-    let spaces = |mut p: usize| {
-        while p < end && bytes[p].is_ascii_whitespace() {
-            p += 1;
-        }
-        p
-    };
-    let begin = spaces(start);
-    let mut p = begin;
-    if p < end && bytes[p] == b'<' {
-        p += 1;
-        while p < end {
-            match bytes[p] {
-                b'\\' if p + 1 < end => p += 2,
-                b'<' | b'\n' => return Err(p),
-                b'>' => break,
-                _ => p += 1,
-            }
-        }
-        if p == end {
-            return Err(p);
-        }
-        p += 1;
-    } else {
-        const DELIMITERS: AsciiByteSet = AsciiByteSet::new(b"\\() \t\n\x0c\r");
-        let mut level = 0;
-        while p < end {
-            let Some(offset) = DELIMITERS.find(&bytes[p..end]) else {
-                p = end;
-                break;
-            };
-            p += offset;
-            match bytes[p] {
-                b'\\' if p + 1 < end => {
-                    p += 2;
-                    continue;
-                }
-                b'(' => level += 1,
-                b')' if level == 0 => break,
-                b')' => level -= 1,
-                b if b.is_ascii_whitespace() => break,
-                _ => {}
-            }
-            p += 1;
-        }
-        if level > 0 || !link && p == begin {
-            return Err(p);
-        }
-    }
-    let dest = Span::new(begin, p);
-    let before = p;
-    p = spaces(p);
-    let title = if p < end && p != before && matches!(bytes[p], b'\'' | b'"' | b'(') {
-        let title_start = p;
-        let close = if bytes[p] == b'(' { b')' } else { bytes[p] };
-        p += 1;
-        while p < end && bytes[p] != close {
-            if bytes[p] == b'\\' && p + 1 < end {
-                p += 1;
-            }
-            p += 1;
-        }
-        if p == end {
-            return Err(p);
-        }
-        p += 1;
-        let title = Span::new(title_start, p);
-        p = spaces(p);
-        Some(title)
-    } else {
-        None
-    };
-    if link {
-        (p < end && bytes[p] == b')')
-            .then_some((p + 1, dest, title))
-            .ok_or(p)
-    } else {
-        (p == end).then_some((p, dest, title)).ok_or(p)
-    }
 }

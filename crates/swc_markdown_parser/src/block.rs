@@ -12,7 +12,7 @@ use crate::ItemBlocks;
 use crate::{
     Block, BlockExtension, BlockKind, Code, Definition, DefinitionEntry, Description,
     DescriptionEntry, Dialect, Fence, FrontMatter, Heading, Ignore, ParseOptions, RecoveryReason,
-    SourceLine, SourceLines, Span, Task, identifier, inline,
+    SourceLine, SourceLines, Span, Task, inline, link,
 };
 use std::sync::Arc;
 
@@ -744,6 +744,8 @@ pub fn can_continue_link_definition(text: &str) -> bool {
     definition_continuation(text, line, None)
 }
 
+const DEFINITION_LOOKAHEAD: usize = 32;
+
 fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Definition)> {
     let first_text = lines[0]
         .content
@@ -760,7 +762,10 @@ fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Defini
     let start = input.text.len() - input.text.trim_start_matches([' ', '\t']).len();
     let mut close = start + 1;
     let mut n = 1;
-    while close - start <= 4000 {
+    loop {
+        if close - (start + 1) > link::MAX_LABEL_BYTES {
+            return None;
+        }
         let bytes = input.text.as_bytes();
         match bytes.get(close) {
             Some(b'\\') if close + 1 < bytes.len() => close += 2,
@@ -768,66 +773,97 @@ fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Defini
             Some(b']') => break,
             Some(_) => close += 1,
             None => {
-                let line = (n < 32).then(|| continuation(n)).flatten()?;
+                let line = continuation(n).filter(|_| n < DEFINITION_LOOKAHEAD)?;
                 input.push_line(source, lines[0], line);
                 n += 1;
             }
         }
     }
-    if close - start > 4000
-        || input.text.as_bytes().get(close + 1) != Some(&b':')
-        || !inline::link_label_has_text(&input.text[start + 1..close])
+    if input.text.as_bytes().get(close + 1) != Some(&b':')
+        || link::check_label(&input.text[start + 1..close]).is_err()
     {
         return None;
     }
 
     let after = close + 2;
-    loop {
-        let following = continuation(n);
-        let candidate = inline::destination_and_title(&input.text, after, input.text.len(), false);
-        if let Ok((_, destination, title)) = candidate {
-            let mut definition = Definition {
-                brackets: [input.span(start, start + 1), input.span(close, close + 1)],
-                separator: input.span(close + 1, after),
-                label: input.span(start + 1, close),
-                identifier: identifier(&input.text[start + 1..close]),
-                destination: input.span(destination.start, destination.end),
-                title: title.map(|t| input.span(t.start, t.end)),
-            };
-            if title.is_none()
-                && following.is_some_and(|l| {
-                    l.content
-                        .text(source)
-                        .trim_start()
-                        .starts_with(['\'', '"', '('])
-                })
-            {
-                for index in n..n + 32 {
-                    let Some(line) = continuation(index) else {
-                        break;
-                    };
-                    input.push_line(source, lines[0], line);
-                    let title =
-                        inline::destination_and_title(&input.text, after, input.text.len(), false);
-                    if let Ok((_, _, Some(title))) = title {
-                        definition.title = Some(input.span(title.start, title.end));
-                        return Some((index + 1, definition));
-                    }
-                }
-            }
-            return Some((n, definition));
-        }
-        let following = following.filter(|_| n < 32)?;
-        let tail = input.text[after..].trim();
-        let may_continue = tail.is_empty()
-            || tail
-                .split_once(char::is_whitespace)
-                .is_some_and(|(_, title)| title.trim_start().starts_with(['\'', '"', '(']));
-        if !may_continue {
-            return None;
-        }
-        input.push_line(source, lines[0], following);
+    let mut begin = link::skip_space(input.text.as_bytes(), after);
+    if begin == input.text.len() {
+        let line = continuation(n).filter(|_| n < DEFINITION_LOOKAHEAD)?;
+        input.push_line(source, lines[0], line);
         n += 1;
+        begin = link::skip_space(input.text.as_bytes(), begin);
+    }
+    let destination = link::destination(input.text.as_bytes(), begin).ok()?;
+    if destination.is_empty() {
+        return None;
+    }
+    let (used, title) = definition_title(
+        source,
+        lines[0],
+        &mut input,
+        destination.end,
+        n,
+        continuation,
+    )?;
+    Some((
+        used,
+        Definition {
+            brackets: [input.span(start, start + 1), input.span(close, close + 1)],
+            separator: input.span(close + 1, after),
+            label: input.span(start + 1, close),
+            identifier: link::identifier(&input.text[start + 1..close]),
+            destination: input.span(destination.start, destination.end),
+            title,
+        },
+    ))
+}
+
+fn definition_title<'a>(
+    source: &'a str,
+    first: SourceLine,
+    input: &mut inline::Input<'a>,
+    destination_end: usize,
+    mut used: usize,
+    continuation: impl Fn(usize) -> Option<SourceLine>,
+) -> Option<(usize, Option<Span>)> {
+    let mut start = link::skip_space(input.text.as_bytes(), destination_end);
+    // Only a title starting on a later line can fail without rejecting the definition.
+    let fallback = (start == input.text.len()).then_some((used, None));
+    let limit = if fallback.is_some() {
+        let Some(line) = continuation(used).filter(|line| {
+            line.first_content_byte(source)
+                .and_then(link::title_closer)
+                .is_some()
+        }) else {
+            return fallback;
+        };
+        let limit = used + DEFINITION_LOOKAHEAD;
+        input.push_line(source, first, line);
+        used += 1;
+        start = link::skip_space(input.text.as_bytes(), start);
+        limit
+    } else if start != destination_end {
+        DEFINITION_LOOKAHEAD
+    } else {
+        return None;
+    };
+    let close = link::title_closer(*input.text.as_bytes().get(start)?)?;
+    let mut following = (used..limit).map_while(continuation);
+    let mut pos = start + 1;
+    loop {
+        let bytes = input.text.as_bytes();
+        match link::delimited_end(bytes, pos, close) {
+            Ok(end) if link::skip_space(bytes, end) == bytes.len() => {
+                return Some((used, Some(input.span(start, end))));
+            }
+            Err(at) if at == bytes.len() => pos = at,
+            _ => return fallback,
+        }
+        let Some(line) = following.next() else {
+            return fallback;
+        };
+        input.push_line(source, first, line);
+        used += 1;
     }
 }
 

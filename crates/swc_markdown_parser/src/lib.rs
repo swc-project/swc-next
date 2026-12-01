@@ -5,6 +5,7 @@ mod footnote;
 mod inline;
 mod inline_store;
 pub use inline_store::{InlineNodes, InlineText, LinkId};
+mod link;
 mod reference;
 mod source;
 pub use block::{
@@ -131,37 +132,8 @@ impl<'a> Document<'a> {
     /// Resolve a reference using its label or its normalized identifier. The first definition wins.
     pub fn definition(&self, label: &str) -> Option<&DefinitionEntry> {
         self.first_definitions
-            .get(&identifier(label))
+            .get(&link::identifier(label))
             .map(|&index| &self.definitions[index])
-    }
-}
-
-fn identifier(label: &str) -> String {
-    let mut normalized = String::with_capacity(label.len());
-    append_identifier(&mut normalized, label);
-    normalized
-}
-
-fn append_identifier(normalized: &mut String, label: &str) {
-    let start = normalized.len();
-    if label.bytes().all(|byte| matches!(byte, b'!'..=b'~')) {
-        normalized.push_str(label);
-        normalized[start..].make_ascii_lowercase();
-        return;
-    }
-    for word in label.split_whitespace() {
-        if normalized.len() != start {
-            normalized.push(' ');
-        }
-        normalized.push_str(word);
-    }
-    if normalized[start..].is_ascii() {
-        normalized[start..].make_ascii_lowercase();
-    } else {
-        // TODO: Use `str::to_casefold_unnormalized` once stable (rust-lang/rust#157000).
-        let folded = unicase::UniCase::unicode(&normalized[start..]).to_folded_case();
-        normalized.truncate(start);
-        normalized.push_str(&folded);
     }
 }
 
@@ -876,6 +848,55 @@ mod tests {
     }
 
     #[test]
+    fn reference_labels() {
+        let doc = parse("[guide\u{a0}!]: /french\n[guide !]: /plain");
+        assert_eq!(
+            doc.text(
+                doc.definition("Guide\u{a0}!")
+                    .unwrap()
+                    .definition
+                    .destination
+            ),
+            "/french"
+        );
+        assert_eq!(
+            doc.text(doc.definition("Guide !").unwrap().definition.destination),
+            "/plain"
+        );
+
+        let label = "🌱".repeat(999);
+        let source = format!("[{label}]: /url\n\n[{label}]");
+        let doc = parse(&source);
+        assert!(doc.definition(&label).is_some());
+
+        let label = "🌱".repeat(1000);
+        let source = format!("[{label}]: /url");
+        assert!(parse(&source).definitions.is_empty());
+
+        let padding = " ".repeat(998);
+        let source = format!("[a{padding}b][]\n\n[a b]: /url");
+        let doc = parse(&source);
+        assert!(
+            !doc.syntax()
+                .descendants()
+                .any(|node| matches!(node.kind, SyntaxKind::Link { .. }))
+        );
+
+        let source = format!("[read][a{padding}b]\n\n[read]: /fallback\n[a b]: /url");
+        let doc = parse(&source);
+        let first = paragraph(&doc, &doc.blocks[0])[0];
+        assert!(matches!(first.kind, InlineKind::Link(_)));
+        assert_eq!(doc.text(first.span), "[read]");
+
+        let source = format!("[{label}][guide]\n\n[guide]: /url");
+        let doc = parse(&source);
+        assert!(matches!(
+            paragraph(&doc, &doc.blocks[0])[0].kind,
+            InlineKind::Link(_)
+        ));
+    }
+
+    #[test]
     fn inline_values() {
         let doc = parse("` first ` [x][ẞ] `second\nline`");
         let nodes = paragraph(&doc, &doc.blocks[0]);
@@ -1010,6 +1031,50 @@ mod tests {
                 InlineKind::Extension(InlineExtension::WikiLink)
             ));
         }
+    }
+
+    #[test]
+    fn link_fields() {
+        fn inline_target(source: &str) -> Option<(&str, Option<&str>)> {
+            let doc = parse(source);
+            paragraph(&doc, &doc.blocks[0]).iter().find_map(|node| {
+                let InlineKind::Link(id) = node.kind else {
+                    return None;
+                };
+                let LinkTarget::Inline { destination, title } = doc.link(id).target else {
+                    return None;
+                };
+                Some((doc.text(destination), title.map(|span| doc.text(span))))
+            })
+        }
+
+        assert_eq!(inline_target(r"[guide](Getting\ Started.md)"), None);
+
+        assert_eq!(
+            inline_target(r#"[guide](docs\ "Install")"#),
+            Some((r"docs\", Some(r#""Install""#)))
+        );
+
+        assert_eq!(inline_target("[guide](docs (Install (Windows)))"), None);
+
+        assert_eq!(
+            inline_target(r"[guide](docs (Install \(Windows\)))"),
+            Some(("docs", Some(r"(Install \(Windows\))")))
+        );
+
+        let doc = parse("[guide]: <Getting Started.md> \"Install on\nWindows\"");
+        let definition = &doc.definition("guide").unwrap().definition;
+        assert_eq!(
+            doc.text(definition.title.unwrap()),
+            "\"Install on\nWindows\""
+        );
+
+        let doc = parse("[guide]: docs (Install (Windows)");
+        assert!(doc.definitions.is_empty());
+
+        let doc = parse("[guide]: docs\n(Install (Windows)");
+        assert!(doc.definition("guide").unwrap().definition.title.is_none());
+        assert!(matches!(doc.blocks[1].kind, BlockKind::Paragraph(_)));
     }
 
     #[test]
