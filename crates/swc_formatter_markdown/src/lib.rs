@@ -121,6 +121,7 @@ fn format_document<'a, 'doc>(
         options,
         slots,
         prefix_columns: 0,
+        blank_code_indent: BlankCodeIndent::default(),
         lists_aligned: true,
         original_item_widths: true,
         prose_buffers: inline::ProseBuffers::default(),
@@ -134,9 +135,44 @@ struct Formatter<'a, 'services, 'slots> {
     options: SyntaxOptions,
     slots: Option<&'slots mut Vec<EmbeddedBlock>>,
     prefix_columns: usize,
+    blank_code_indent: BlankCodeIndent,
     lists_aligned: bool,
     original_item_widths: bool,
     prose_buffers: inline::ProseBuffers,
+}
+
+#[derive(Clone, Copy)]
+enum Prefix<'a> {
+    Indent(&'a str),
+    Quote(&'a str),
+    Footnote,
+}
+
+#[derive(Clone, Copy, Default)]
+struct BlankCodeIndent {
+    // Alignment levels starting at the first footnote after the innermost quote.
+    scopes: usize,
+    retained_spaces: usize,
+}
+
+impl BlankCodeIndent {
+    fn without_footnote_prefixes<'a>(
+        self,
+        writer: &mut Writer<'a>,
+        write: impl FnOnce(&mut Writer<'a>),
+    ) {
+        if self.scopes == 0 {
+            writer.align(self.retained_spaces, write);
+        } else {
+            writer.dedent(|writer| {
+                Self {
+                    scopes: self.scopes - 1,
+                    ..self
+                }
+                .without_footnote_prefixes(writer, write);
+            });
+        }
+    }
 }
 
 impl<'a> Formatter<'a, '_, '_> {
@@ -173,16 +209,32 @@ impl<'a> Formatter<'a, '_, '_> {
 
     fn aligned<T>(
         &mut self,
-        prefix: &'a str,
+        prefix: Prefix<'a>,
         writer: &mut Writer<'a>,
         render: impl FnOnce(&mut Self, &mut Writer<'a>) -> T,
     ) -> T {
-        if prefix.is_empty() {
+        let text = match prefix {
+            Prefix::Indent(text) | Prefix::Quote(text) => text,
+            Prefix::Footnote => "    ",
+        };
+        if text.is_empty() {
             return render(self, writer);
         }
-        self.prefix_columns += prefix.len();
-        let result = writer.align_text(prefix, |writer| render(self, writer));
-        self.prefix_columns -= prefix.len();
+        let indent = self.blank_code_indent;
+        match prefix {
+            Prefix::Footnote => self.blank_code_indent.scopes += 1,
+            // A quote marker prevents the row from being blank to outer footnotes.
+            Prefix::Quote(_) => self.blank_code_indent = BlankCodeIndent::default(),
+            Prefix::Indent(_) if indent.scopes != 0 => {
+                self.blank_code_indent.scopes += 1;
+                self.blank_code_indent.retained_spaces += text.len();
+            }
+            Prefix::Indent(_) => {}
+        }
+        self.prefix_columns += text.len();
+        let result = writer.align_text(text, |writer| render(self, writer));
+        self.prefix_columns -= text.len();
+        self.blank_code_indent = indent;
         result
     }
 }

@@ -444,6 +444,37 @@ fn definition_paragraphs() {
 }
 
 #[test]
+fn footnote_code() {
+    let layout = PrintOptions::default();
+    let syntax = SyntaxOptions::default();
+
+    let source = "[^note]:\n    ```\n      \n    ```\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "[^note]:\n    ~~~~unknown\n    first  \n    \t\n    last\n    ~~~~\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(
+        result,
+        "[^note]:\n    ```unknown\n    first  \n    \t\n    last\n    ```\n"
+    );
+
+    let source = "[^note]:\n        code\n      \n        more\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- [^note]:\n      ```\n        \n      ```\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "[^note]:\n    - ```\n        \n      ```\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "> [^note]:\n>     ```\n>       \n>     ```\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "[^note]:\n    > ```\n    >   \n    > ```\n";
+    assert_eq!(format(source, layout, syntax), source);
+}
+
+#[test]
 fn prose() {
     fn assert_bracketed_reference(source: &str) {
         use swc_next_markdown_parser::{LinkTarget, ReferenceKind};
@@ -1615,4 +1646,16 @@ fn fence_body_lines() {
     assert_fallback("```unknown\n\n```\n", 1);
 
     assert_fallback("```unknown\nbody\n```\n", 1);
+
+    let mut document = parse("```\nbody\n```\n");
+    let BlockKind::Fence(fence) = &mut document.blocks[0].kind else {
+        panic!("expected a fenced code block");
+    };
+    fence.code.value.push_str("\nnew line");
+    let session = FormatSession::default();
+    let doc = ast_to_doc(&document, session.context(), SyntaxOptions::default()).unwrap();
+    assert_eq!(
+        doc.print(session.print_options()),
+        "```\nbody\nnew line\n```\n"
+    );
 }

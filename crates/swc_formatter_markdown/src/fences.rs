@@ -4,7 +4,7 @@ use swc_next_formatter_core::{Doc, LabelId, LineEnding, Writer};
 use swc_next_formatter_host::{EmbeddedError, EmbeddedOutcome, InputKind};
 use swc_next_markdown_parser::{Block, Code, Fence};
 
-use crate::{EmbeddedBlock, FenceSlot, Formatter, link_text};
+use crate::{EmbeddedBlock, FenceSlot, Formatter, Prefix, link_text};
 
 #[derive(Clone, Copy)]
 struct FenceInfo<'source> {
@@ -23,6 +23,12 @@ impl<'a> FenceInfo<'a> {
         };
         Self { head, meta, marker }
     }
+}
+
+#[derive(Clone, Copy)]
+enum CodeLayout {
+    Fence,
+    Indented,
 }
 
 impl<'a> Formatter<'a, '_, '_> {
@@ -94,6 +100,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 let minimum = self.guest_maximum_run(&guest, info.marker) + 1;
                 writer.mark_as_root(|writer| {
                     self.write_fence(writer, info, minimum, |writer| {
+                        writer.hard_line();
                         writer.write_doc(&guest);
                         writer.hard_line();
                     });
@@ -135,7 +142,14 @@ impl<'a> Formatter<'a, '_, '_> {
     fn source_fence(&self, writer: &mut Writer<'a>, info: FenceInfo<'a>, code: &Code) {
         let minimum = maximum_run(&code.value, info.marker) + 1;
         self.write_fence(writer, info, minimum, |writer| {
-            write_code_lines(writer, code, true)
+            self.write_code_lines(writer, code, CodeLayout::Fence)
+        });
+    }
+
+    pub(super) fn indented_code(&mut self, code: &Code, writer: &mut Writer<'a>) {
+        writer.text("    ");
+        self.aligned(Prefix::Indent("    "), writer, |formatter, writer| {
+            formatter.write_code_lines(writer, code, CodeLayout::Indented);
         });
     }
 
@@ -165,27 +179,50 @@ impl<'a> Formatter<'a, '_, '_> {
             writer.space();
             writer.text(meta);
         }
-        writer.hard_line();
         body(writer);
         writer.text(delimiter);
     }
+
+    fn write_code_lines(&self, writer: &mut Writer<'a>, code: &Code, layout: CodeLayout) {
+        let fenced = matches!(layout, CodeLayout::Fence);
+        let mut lines = code.value.split('\n');
+        // Zero lines and one blank line have the same cooked value.
+        if code.value.is_empty() && code.lines.is_empty() {
+            let _ = lines.next();
+        }
+        let mut previous = None;
+        for line in lines {
+            if fenced || previous.is_some() {
+                self.line_before_code(writer, previous.unwrap_or_default(), line);
+            }
+            writer.text_copied(line);
+            previous = Some(line);
+        }
+        if fenced {
+            line_after_code(writer, previous.unwrap_or_default());
+        }
+    }
+
+    fn line_before_code(&self, writer: &mut Writer<'a>, previous: &str, line: &str) {
+        let indent = self.blank_code_indent;
+        // The parser keeps the footnote columns on a whitespace-only row. Its
+        // cooked value already includes those columns, so replay only the other prefixes.
+        if indent.scopes != 0 && !line.is_empty() && line.bytes().all(|b| matches!(b, b' ' | b'\t'))
+        {
+            indent.without_footnote_prefixes(writer, |writer| line_after_code(writer, previous));
+        } else {
+            line_after_code(writer, previous);
+        }
+    }
 }
 
-// Empty logical lines have no container padding of their own. Preserve
-// trailing whitespace that actually belongs to an unformatted code line.
-pub(super) fn write_code_lines(writer: &mut Writer<'_>, code: &Code, trailing_line: bool) {
-    // Zero lines and one blank line have the same cooked value.
-    let mut lines = code.value.split('\n').take(code.lines.len()).peekable();
-    while let Some(line) = lines.next() {
-        writer.text_copied(line);
-        if !trailing_line && lines.peek().is_none() {
-            break;
-        }
-        if line.is_empty() {
-            writer.hard_line();
-        } else {
-            writer.literal_line_with_indent();
-        }
+// Empty logical lines have no padding of their own. Preserve trailing whitespace
+// that belongs to the preceding code line.
+fn line_after_code(writer: &mut Writer<'_>, previous: &str) {
+    if previous.is_empty() {
+        writer.hard_line();
+    } else {
+        writer.literal_line_with_indent();
     }
 }
 

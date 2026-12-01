@@ -2,7 +2,7 @@ use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
 use swc_next_markdown_parser::{Block, BlockKind, Dialect, SourceLine, Span};
 
-use crate::{Formatter, ProseWrap, blocks::Container};
+use crate::{Formatter, Prefix, ProseWrap, blocks::Container};
 
 impl<'a> Formatter<'a, '_, '_> {
     pub(super) fn footnote(
@@ -22,7 +22,7 @@ impl<'a> Formatter<'a, '_, '_> {
         };
         writer.space();
         let wrap = self.options.prose_wrap;
-        self.aligned("    ", writer, |formatter, writer| {
+        self.aligned(Prefix::Footnote, writer, |formatter, writer| {
             if let BlockKind::Paragraph(nodes) = &first.kind
                 && children.next().is_none()
                 && wrap != ProseWrap::Always

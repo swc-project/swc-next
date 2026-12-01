@@ -7,7 +7,7 @@ use swc_next_markdown_parser::{
     SourceLine, Span, Task, alert_label,
 };
 
-use crate::{Formatter, ProseWrap};
+use crate::{Formatter, Prefix, ProseWrap};
 
 #[derive(Clone, Copy)]
 pub(super) enum Container {
@@ -200,7 +200,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 render(self, writer)?;
             } else {
                 writer.text(quote_prefix);
-                self.aligned(quote_prefix, writer, render)?;
+                self.aligned(Prefix::Quote(quote_prefix), writer, render)?;
             }
             ignore_next = !ignore_next && matches!(block.kind, BlockKind::Ignore(Ignore::Next));
             previous = Some(block);
@@ -246,7 +246,7 @@ impl<'a> Formatter<'a, '_, '_> {
             }
             _ => "",
         };
-        self.aligned(alignment, writer, |formatter, writer| {
+        self.aligned(Prefix::Indent(alignment), writer, |formatter, writer| {
             if first && matches!(container, Container::Footnote) {
                 // Indented code needs its own line to retain its code-block indentation.
                 let must_break = matches!(block.kind, BlockKind::IndentedCode(_));
@@ -317,7 +317,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     let prefix = if per_block_indent { "" } else { "> " };
                     let quote = Container::Quote { per_block_indent };
                     writer.text(prefix);
-                    self.aligned(prefix, writer, |formatter, writer| {
+                    self.aligned(Prefix::Quote(prefix), writer, |formatter, writer| {
                         formatter.blocks(children, quote, writer)
                     })?;
                 } else {
@@ -336,10 +336,7 @@ impl<'a> Formatter<'a, '_, '_> {
             BlockKind::IndentedCode(code) => {
                 let spelling = self.text(block.span);
                 if spelling.starts_with("    ") || spelling.starts_with('\t') {
-                    writer.text("    ");
-                    writer.align_text("    ", |writer| {
-                        super::fences::write_code_lines(writer, code, false);
-                    });
+                    self.indented_code(code, writer);
                 } else {
                     self.unlabelled_fence(code, writer);
                 }
@@ -537,7 +534,7 @@ impl<'a> Formatter<'a, '_, '_> {
         if !replay_prefix && !omit_prefix {
             writer.text(quote_prefix);
         }
-        self.aligned(quote_prefix, writer, |formatter, writer| {
+        self.aligned(Prefix::Quote(quote_prefix), writer, |formatter, writer| {
             if replay_prefix {
                 writer.text(formatter.text(opening.raw));
                 let body = Span::new(opening.content.end, block.span.end);
@@ -737,7 +734,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 if changed_width {
                     self.original_item_widths = false;
                 }
-                let result = self.aligned(prefix, writer, |formatter, writer| {
+                let result = self.aligned(Prefix::Indent(prefix), writer, |formatter, writer| {
                     if starts_on_next_line {
                         writer.hard_line();
                     }
