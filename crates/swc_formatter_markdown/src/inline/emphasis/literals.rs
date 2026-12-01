@@ -1,0 +1,127 @@
+use swc_next_markdown_parser::{
+    Document, Inline, InlineKind, Link, LinkTarget, Span, delimiter_flanking,
+};
+
+use super::{bit, source_marker, unresolved_reference};
+
+#[derive(Default)]
+pub(super) struct LiteralRuns {
+    open: u8,
+    conflicts: u8,
+    count: usize,
+    pairs: usize,
+}
+
+impl LiteralRuns {
+    pub(super) fn any(&self) -> bool {
+        self.count != 0
+    }
+
+    pub(super) fn can_open(&self, mark: char) -> bool {
+        self.open & bit(mark) != 0
+    }
+
+    pub(super) fn conflicts_with(&self, mark: char) -> bool {
+        self.conflicts & bit(mark) != 0
+    }
+
+    pub(super) fn isolated(&self) -> bool {
+        self.count == 1 && self.pairs == 1
+    }
+
+    pub(super) fn in_scope(document: &Document<'_>, nodes: &[Inline]) -> Self {
+        let mut runs = Self::default();
+        runs.collect(document, nodes, false);
+        runs
+    }
+
+    fn collect(&mut self, document: &Document<'_>, nodes: &[Inline], in_reference: bool) {
+        for node in nodes {
+            match node.kind {
+                InlineKind::Text => {
+                    for (mark, flanks) in marker_runs(document.source, node.span) {
+                        self.record(mark, flanks, in_reference);
+                    }
+                }
+                InlineKind::Emphasis(children) | InlineKind::Strong(children) => {
+                    self.pairs += 1;
+                    if in_reference {
+                        self.reference_pair(document.source, node);
+                        self.collect(document, document.inlines(children), true);
+                    }
+                }
+                InlineKind::Delete(children) => {
+                    self.collect(document, document.inlines(children), in_reference)
+                }
+                InlineKind::Link(id) | InlineKind::Image(id) => {
+                    self.reference(document, document.link(id));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn reference(&mut self, document: &Document<'_>, link: &Link) {
+        if !unresolved_reference(document, link) {
+            return;
+        }
+        self.collect(document, document.inlines(link.children), true);
+        // A full reference's second label has no inline nodes of its own.
+        if let LinkTarget::Reference {
+            label: Some(span), ..
+        } = link.target
+        {
+            for (mark, flanks) in marker_runs(document.source, span) {
+                self.record(mark, flanks, true);
+            }
+        }
+    }
+
+    fn reference_pair(&mut self, source: &str, node: &Inline) {
+        // An opener inside literal brackets can close an enclosing emphasis.
+        let marker = source_marker(source, node);
+        let mark = char::from(marker.as_bytes()[0]);
+        let opening = Span::new(node.span.start, node.span.start + marker.len());
+        let closing = Span::new(node.span.end - marker.len(), node.span.end);
+        if source_flanking(source, opening, mark).1 || source_flanking(source, closing, mark).0 {
+            self.record(mark, (true, true), true);
+        }
+    }
+
+    fn record(&mut self, mark: char, (opens, closes): (bool, bool), in_reference: bool) {
+        if opens {
+            self.open |= bit(mark);
+        }
+        if opens || closes {
+            // Literal brackets can expose a marker to either the source or
+            // proposed delimiter, including inside an unresolved full label.
+            self.conflicts |= if in_reference {
+                bit('*') | bit('_')
+            } else {
+                bit(mark)
+            };
+        }
+        self.count += 1;
+    }
+}
+
+fn marker_runs(source: &str, span: Span) -> impl Iterator<Item = (char, (bool, bool))> + '_ {
+    let mut rest = span.text(source);
+    std::iter::from_fn(move || {
+        let run = &rest[rest.find(['*', '_'])?..];
+        let mark = char::from(run.as_bytes()[0]);
+        rest = run.trim_start_matches(mark);
+        let run = Span::new(span.end - run.len(), span.end - rest.len());
+        Some((mark, source_flanking(source, run, mark)))
+    })
+}
+
+fn source_flanking(source: &str, span: Span, mark: char) -> (bool, bool) {
+    // A leftover beside emphasis still has the flanks of its full source run.
+    let left = source[..span.start]
+        .trim_end_matches(mark)
+        .chars()
+        .next_back();
+    let right = source[span.end..].trim_start_matches(mark).chars().next();
+    delimiter_flanking(mark, left, right)
+}

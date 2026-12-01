@@ -946,6 +946,30 @@ fn inline_markers() {
     };
     assert_eq!(document.text(document.inlines(children)[0].span), "b] c");
 
+    let source = "Use *[name_]* here.\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "**See *![name_]* here.**\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "*See [name][ref_]* here.\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "*[name_]*\n\n[name_]: /url\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "_[name_]_\n\n[name_]: /url\n"
+    );
+
+    let source = "snake _case ~~*(x)*~~\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "snake _case ~~see *(x)* here~~\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "snake _case ~~see _(x)_ here~~\n"
+    );
+
     let source = "*a*_b_\n";
     assert_eq!(format(source, layout, syntax), source);
 

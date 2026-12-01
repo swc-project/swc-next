@@ -514,7 +514,8 @@ impl<'a> Formatter<'a, '_, '_> {
             std::mem::take(&mut self.prose_buffers),
             capacity,
         );
-        self.collect_inlines(block, nodes, wrap, Emphasis::default(), &mut prose);
+        let emphasis = EmphasisScope::new(self.document, nodes);
+        self.collect_inlines(block, nodes, wrap, emphasis.context(), &mut prose);
         prose.finish();
         if at_document_start
             && let Some(first) = prose.words.first()
@@ -597,7 +598,8 @@ impl<'a> Formatter<'a, '_, '_> {
         }
         let source = InlineSource::new(self.document, block, nodes);
         let mut prose = Prose::new(&source, ProseWrap::Never, "", ProseBuffers::default(), 0);
-        self.collect_inlines(block, nodes, prose.wrap, Emphasis::default(), &mut prose);
+        let scope = EmphasisScope::new(self.document, nodes);
+        self.collect_inlines(block, nodes, prose.wrap, scope.context(), &mut prose);
         Cow::Owned(prose.into_text())
     }
 
@@ -606,11 +608,9 @@ impl<'a> Formatter<'a, '_, '_> {
         block: &Block,
         nodes: &[Inline],
         wrap: ProseWrap,
-        context: Emphasis,
+        context: Emphasis<'_>,
         prose: &mut Prose<'_>,
     ) {
-        let inline_end = prose.source.nodes.last().map_or(0, |node| node.span.end);
-        let emphasis = EmphasisScope::new(self.document, nodes, inline_end);
         for (index, node) in nodes.iter().enumerate() {
             match &node.kind {
                 InlineKind::Text => prose.text(self.text(node.span)),
@@ -656,7 +656,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
                 InlineKind::Emphasis(children) | InlineKind::Strong(children) => {
                     let children = self.document.inlines(*children);
-                    let (marker, context) = emphasis.pair(index, children, context);
+                    let (marker, context) = context.pair(nodes, index, children);
                     self.inline_container(block, children, wrap, marker, context, prose);
                 }
                 InlineKind::Delete(children) => {
@@ -670,7 +670,6 @@ impl<'a> Formatter<'a, '_, '_> {
                     self.inline_container(block, children, wrap, marker, context, prose);
                 }
                 InlineKind::Link(link) | InlineKind::Image(link) => {
-                    let context = context.inside_link();
                     self.link(block, node, self.document.link(*link), wrap, context, prose);
                 }
             }
@@ -696,7 +695,7 @@ impl<'a> Formatter<'a, '_, '_> {
         children: &[Inline],
         wrap: ProseWrap,
         marker: &str,
-        context: Emphasis,
+        context: Emphasis<'_>,
         prose: &mut Prose<'_>,
     ) {
         prose.atom(marker);
@@ -720,7 +719,7 @@ impl<'a> Formatter<'a, '_, '_> {
         node: &Inline,
         link: &Link,
         wrap: ProseWrap,
-        context: Emphasis,
+        context: Emphasis<'_>,
         prose: &mut Prose<'_>,
     ) {
         let children = self.document.inlines(link.children);
@@ -767,7 +766,13 @@ impl<'a> Formatter<'a, '_, '_> {
             {
                 // With no definitions, formatting a multiline unresolved label
                 // cannot make it refer to a different destination.
-                self.collect_inlines(block, children, wrap, context, prose);
+                self.collect_inlines(
+                    block,
+                    children,
+                    wrap,
+                    context.inside_unresolved_reference(),
+                    prose,
+                );
             } else {
                 prose.atom(&label);
             }
@@ -813,7 +818,14 @@ impl<'a> Formatter<'a, '_, '_> {
                 0,
             );
             label.atom("[");
-            self.collect_inlines(block, children, label_wrap, context, &mut label);
+            let scope = EmphasisScope::new(self.document, children);
+            self.collect_inlines(
+                block,
+                children,
+                label_wrap,
+                context.inside_link(&scope, link),
+                &mut label,
+            );
             label.atom("]");
             prose.atom(&label.into_text());
         }
