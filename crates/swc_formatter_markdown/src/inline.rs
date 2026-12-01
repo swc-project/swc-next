@@ -359,18 +359,6 @@ impl<'a> Prose<'a> {
         (end, prefix)
     }
 
-    // At a required line start, keep the later dollar sign that made this line prose.
-    fn anchor_math_opener(&self, index: usize) -> usize {
-        if !starts_display_math(self.words[index].text(&self.buffer)) {
-            return index;
-        }
-        self.words[index + 1..]
-            .iter()
-            .take_while(|word| word.before == Separation::Space)
-            .position(|word| word.text(&self.buffer).contains('$'))
-            .map_or(index, |offset| index + offset + 1)
-    }
-
     fn into_text(mut self) -> String {
         self.finish();
         if let [word] = self.words.as_slice()
@@ -407,12 +395,7 @@ impl<'a> Prose<'a> {
         let mut count = 1;
         // A group can grow as words join. Inspect only its last original word for Liquid.
         let mut previous_word = self.words[0];
-        let mut join_through = match wrap {
-            // A complete tag alone on the first line would start an HTML block.
-            ProseWrap::Always if is_standalone_html_tag(previous_word.text(&self.buffer)) => 1,
-            ProseWrap::Always => self.anchor_math_opener(0),
-            _ => 0,
-        };
+        let mut join_through = protect_line_start(&mut self.words, &self.buffer, wrap, 0);
         for index in 1..self.words.len() {
             let mut word = self.words[index];
             let value = word.text(&self.buffer);
@@ -441,11 +424,12 @@ impl<'a> Prose<'a> {
             if word.before >= Separation::HardLine {
                 if setext {
                     word.prefix = LinePrefix::Escape;
-                } else if wrap == ProseWrap::Always && word.prefix == LinePrefix::None {
-                    if self.starts_table_delimiter(index) {
+                } else if word.prefix == LinePrefix::None {
+                    if wrap == ProseWrap::Always && self.starts_table_delimiter(index) {
                         (join_through, word.prefix) = self.anchor_table_delimiter(index);
                     } else {
-                        join_through = self.anchor_math_opener(index);
+                        join_through =
+                            protect_line_start(&mut self.words, &self.buffer, wrap, index);
                     }
                 }
             }
@@ -1079,6 +1063,60 @@ fn collapse_label(label: Cow<'_, str>) -> Cow<'_, str> {
     Cow::Owned(normalized)
 }
 
+// A mandatory line start can be prose precisely because of where its source line ends.
+fn protect_line_start(words: &mut [Word], buffer: &str, wrap: ProseWrap, index: usize) -> usize {
+    let text = words[index].text(buffer);
+    if let Some(next) = words.get_mut(index + 1)
+        && next.before == Separation::SourceLine
+        && (matches!(text, "+" | "-" | "*")
+            || ordered_marker(text).is_some_and(|digits| digits.trim_start_matches('0') == "1"))
+    {
+        // Only a list item with content can interrupt a paragraph.
+        next.before = Separation::HardLine;
+    }
+
+    let first = text.as_bytes().first().copied();
+    if let Some(marker @ (b'*' | b'_' | b'-')) = first
+        && text.bytes().all(|byte| byte == marker)
+    {
+        let mut width = text.len();
+        for (i, next) in words.iter_mut().enumerate().skip(index + 1) {
+            let part = next.text(buffer).trim_end_matches([' ', '\t']);
+            let same_marker = part.bytes().all(|byte| byte == marker);
+            match (next.before, same_marker) {
+                (Separation::Space, true) => {
+                    width += part.len();
+                    continue;
+                }
+                // Include the first word that rules out a thematic break.
+                (Separation::Space, false) if width >= 3 => return i,
+                // Joining marker-only lines could make a thematic break.
+                (Separation::SourceLine, true) => next.before = Separation::HardLine,
+                _ => {}
+            }
+            break;
+        }
+        return index;
+    }
+
+    if wrap != ProseWrap::Always {
+        return index;
+    }
+    let marker = match first {
+        Some(b'$') if starts_display_math(text) => '$',
+        Some(b'`') if text.starts_with("```") && !text.trim_start_matches('`').contains('`') => '`',
+        // A complete tag alone on the first line would start an HTML block.
+        Some(b'<') if index == 0 && is_standalone_html_tag(text) => return 1,
+        _ => return index,
+    };
+    // Another delimiter on this line rules out a math block or a backtick fence.
+    words[index + 1..]
+        .iter()
+        .take_while(|word| word.before == Separation::Space)
+        .position(|word| word.text(buffer).contains(marker))
+        .map_or(index, |offset| index + offset + 1)
+}
+
 fn setext_marker(word: &str) -> bool {
     let first = word.as_bytes().first().copied();
     matches!(first, Some(b'-' | b'=')) && word.bytes().all(|byte| Some(byte) == first)
@@ -1086,6 +1124,12 @@ fn setext_marker(word: &str) -> bool {
 
 fn ends_with_unescaped_backslash(text: &str) -> bool {
     text.ends_with('\\') && text.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
+}
+
+fn ordered_marker(word: &str) -> Option<&str> {
+    word.strip_suffix(['.', ')']).filter(|digits| {
+        !digits.is_empty() && digits.len() <= 9 && digits.bytes().all(|byte| byte.is_ascii_digit())
+    })
 }
 
 fn requires_prefix_word(word: &str, dialect: Dialect) -> bool {
@@ -1106,9 +1150,7 @@ fn requires_prefix_word(word: &str, dialect: Dialect) -> bool {
         Some(b'=' | b'-' | b'*' | b'_') => word
             .bytes()
             .all(|byte| matches!(byte, b'=' | b'-' | b'*' | b'_')),
-        Some(b'0'..=b'9') => word.strip_suffix(['.', ')']).is_some_and(|digits| {
-            digits.len() <= 9 && digits.bytes().all(|byte| byte.is_ascii_digit())
-        }),
+        Some(b'0'..=b'9') => ordered_marker(word).is_some(),
         _ => false,
     }
 }

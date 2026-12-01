@@ -699,6 +699,30 @@ fn prose_wrap_boundaries() {
     let source = "hello <div> world\n";
     assert_eq!(wrap(source), "hello <div>\nworld\n");
 
+    let source = "*** separator follows\n";
+    assert_eq!(wrap(source), "*** separator\nfollows\n");
+
+    let source = "** separator follows\n";
+    assert_eq!(wrap(source), "**\nseparator\nfollows\n");
+
+    let source = "``` `long example` ends here\n";
+    assert_eq!(wrap(source), "``` `long example`\nends\nhere\n");
+
+    for prose_wrap in [ProseWrap::Always, ProseWrap::Never] {
+        let syntax = SyntaxOptions {
+            prose_wrap,
+            ..syntax
+        };
+        let source = "a  \n*\nb\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "**\n**\n";
+        assert_eq!(format(source, layout, syntax), source);
+    }
+
+    let source = "Intro\n1.\n    > note\n";
+    assert_eq!(format(source, layout, SyntaxOptions::default()), source);
+
     let source = "看看 `npm` 说明\n";
     assert_eq!(wrap(source), "看看\n`npm`\n说明\n");
 
@@ -1608,7 +1632,7 @@ fn front_matter_boundary() {
 
     let source = "\n--- notes\n# Title\n\n---\n";
     let output = format_body(source, markdown, narrow, wrap);
-    assert!(output.starts_with("\\---\nnotes\n"));
+    assert_eq!(output, "\n--- notes\n\n# Title\n\n---\n");
 }
 
 #[test]
