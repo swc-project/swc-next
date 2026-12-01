@@ -147,7 +147,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     }
                     Ok(())
                 } else {
-                    formatter.present_block(block, container, previous.is_none(), list, writer)
+                    formatter.present_block(block, container, previous, list, writer)
                 }
             };
             if quote_prefix.is_empty() {
@@ -167,10 +167,11 @@ impl<'a> Formatter<'a, '_, '_> {
         &mut self,
         block: &Block,
         container: Container,
-        first: bool,
+        previous: Option<&Block>,
         list: ListLayout,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
+        let first = previous.is_none();
         let alignment = match container {
             Container::Item {
                 task: Some(task), ..
@@ -203,10 +204,10 @@ impl<'a> Formatter<'a, '_, '_> {
                 let must_break = matches!(block.kind, BlockKind::IndentedCode(_));
                 writer.group(must_break, |writer| {
                     writer.soft_line();
-                    formatter.block(block, container, first, list, writer)
+                    formatter.block(block, container, previous, list, writer)
                 })
             } else {
-                formatter.block(block, container, first, list, writer)
+                formatter.block(block, container, previous, list, writer)
             }
         })
     }
@@ -215,10 +216,11 @@ impl<'a> Formatter<'a, '_, '_> {
         &mut self,
         block: &Block,
         container: Container,
-        first: bool,
+        previous: Option<&Block>,
         list_layout: ListLayout,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
+        let first = previous.is_none();
         match &block.kind {
             BlockKind::Paragraph(inlines) => {
                 self.inlines(
@@ -229,14 +231,20 @@ impl<'a> Formatter<'a, '_, '_> {
                 );
             }
             BlockKind::Heading(heading) => self.heading(block, heading, writer),
-            BlockKind::ThematicBreak => writer.text(match container {
-                Container::Document if first => "***",
-                Container::Item {
-                    alternate_marker: false,
-                    ..
-                } => "***",
-                _ => "---",
-            }),
+            BlockKind::ThematicBreak => {
+                let follows_paragraph =
+                    previous.is_some_and(|block| matches!(block.kind, BlockKind::Paragraph(_)));
+                writer.text(match container {
+                    Container::Document if first => "***",
+                    Container::Item {
+                        alternate_marker: false,
+                        ..
+                    } => "***",
+                    // Dashes after a paragraph in a tight item would form a Setext heading.
+                    Container::Item { loose: false, .. } if follows_paragraph => "***",
+                    _ => "---",
+                });
+            }
             BlockKind::BlockQuote(children) => {
                 if children
                     .iter()
@@ -492,7 +500,7 @@ impl<'a> Formatter<'a, '_, '_> {
         let tab_width = usize::from(self.context.print_options().indent_width.value());
         for (index, item) in list.items.iter().enumerate() {
             if let Some((end, loose)) = previous {
-                writer.hard_line();
+                writer.literal_line_with_indent();
                 if loose || has_blank_line(&self.document.source[end..item.span.start]) {
                     writer.hard_line();
                 }
@@ -503,7 +511,12 @@ impl<'a> Formatter<'a, '_, '_> {
                 .filter(|block| !matches!(block.kind, BlockKind::Blank));
             let first = children.next();
             let mut loose = false;
-            let mut minimum_indent = layout.minimum_indent;
+            // The blank line before a sibling block ends an empty item.
+            let mut minimum_indent = if first.is_some() {
+                layout.minimum_indent
+            } else {
+                0
+            };
             let mut may_replay_html = first.is_some_and(|child| formats_children(&child.kind));
             if let Some(mut before) = first {
                 for child in children {
@@ -532,11 +545,27 @@ impl<'a> Formatter<'a, '_, '_> {
                     start.saturating_add(index as u64).min(999_999_999)
                 }
             };
-            let (max_padding, math_starts_on_next_line) = match first.map(|block| &block.kind) {
-                None | Some(BlockKind::IndentedCode(_)) => (1, false),
-                Some(BlockKind::Extension(BlockExtension::Math { body, .. }))
-                    if self.document.dialect() == Dialect::Extended =>
+            let (max_padding, starts_on_next_line) = match first {
+                None
+                | Some(Block {
+                    kind: BlockKind::IndentedCode(_),
+                    ..
+                }) => (1, false),
+                Some(Block {
+                    kind: BlockKind::Html,
+                    lines,
+                    ..
+                }) if lines
+                    .first()
+                    .is_some_and(|line| line.indent(self.document.source) != 0) =>
                 {
+                    // On the marker line, the HTML's indentation would count as item padding.
+                    (1, true)
+                }
+                Some(Block {
+                    kind: BlockKind::Extension(BlockExtension::Math { body, .. }),
+                    ..
+                }) if self.document.dialect() == Dialect::Extended => {
                     let padding = self.math_padding(body);
                     let widest_marker = if list.ordered {
                         item.marker
@@ -610,7 +639,7 @@ impl<'a> Formatter<'a, '_, '_> {
             writer.text(&"   "[..leading]);
             writer.text(marker);
             if let Some(first) = first {
-                if !math_starts_on_next_line {
+                if !starts_on_next_line {
                     writer.text(&"    "[..padding]);
                 }
                 // Parsed items fit three leading spaces, nine digits, a delimiter and four
@@ -633,7 +662,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     self.original_item_widths = false;
                 }
                 let result = self.aligned(prefix, writer, |formatter, writer| {
-                    if math_starts_on_next_line {
+                    if starts_on_next_line {
                         writer.hard_line();
                     }
                     formatter.blocks(blocks, container, writer)

@@ -79,6 +79,15 @@ fn blocks() {
     let source = "* first\n\n- second\n";
     assert_eq!(format(source, layout, syntax), "- first\n\n* second\n");
 
+    let source = "- a\n\n* b\n  ***\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "1. a\n\n1) b\n   ***\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- a\n\n* ---\n";
+    assert_eq!(format(source, layout, syntax), source);
+
     let source = "- para\n   <div>\n   body\n   </div>\n";
     assert_eq!(format(source, layout, syntax), source);
 
@@ -128,7 +137,10 @@ fn blocks() {
 
     let source = "   -\n\n    separate code block\n";
     let result = format(source, layout, syntax);
-    assert_eq!(result, source);
+    assert_eq!(result, "-\n\n    separate code block\n");
+
+    let source = "1. a\n\n-\n\n    separate code block\n";
+    assert_eq!(format(source, layout, syntax), source);
 
     let source = "$$$$ formula\n$$\nx\n$$$$\n";
     let result = format(source, layout, syntax);
@@ -230,6 +242,26 @@ fn list_html() {
 
     let source = "1.  one\n2.  two\n\n  <div>Note</div>\n";
     assert_eq!(format(source, layout, syntax), source);
+
+    let source = "-\n   <pre>\n   note\n   </pre>\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "-\n   <div>\n\n   paragraph\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "-\n   <div>\n\n  paragraph\n");
+    let document = parse(&result);
+    let mut children = item(&document.blocks)
+        .iter()
+        .filter(|block| !matches!(block.kind, BlockKind::Blank));
+    assert!(matches!(
+        children.next().map(|block| &block.kind),
+        Some(BlockKind::Html)
+    ));
+    assert!(matches!(
+        children.next().map(|block| &block.kind),
+        Some(BlockKind::Paragraph(_))
+    ));
+    assert!(children.next().is_none());
 }
 
 #[test]
@@ -859,6 +891,17 @@ fn verbatim() {
     let source = ">     a  \n>\n>     b\t \n";
     let result = format(source, layout, SyntaxOptions::default());
     assert_eq!(result, ">     a  \r\n>\r\n>     b\t \r\n");
+
+    let source = "- first\n\n      code  \n- next\n";
+    let result = format(source, layout, SyntaxOptions::default());
+    assert_eq!(result, "- first\r\n\r\n      code  \r\n\r\n- next\r\n");
+
+    let source = "- outer\n  - inner\n\n        code\t\n- next\n";
+    let result = format(source, layout, SyntaxOptions::default());
+    assert_eq!(
+        result,
+        "- outer\r\n  - inner\r\n\r\n        code\t\r\n- next\r\n"
+    );
 }
 
 #[test]
