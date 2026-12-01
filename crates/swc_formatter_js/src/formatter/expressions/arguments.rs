@@ -464,8 +464,16 @@ pub(super) struct RecordedChainArguments<'ast> {
     pub(super) alternative: Option<CallArgumentAlternative<'ast>>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum LastArgumentObservation {
+    AllBreaks,
+    /// No later value in the chain group can supply a competing source layout.
+    SourceObject,
+}
+
 struct ChainRecording<'ast> {
     alternatives: CallAlternatives,
+    last_argument: LastArgumentObservation,
     facts: ChainArgumentFacts,
     candidate: Option<CallArgumentAlternative<'ast>>,
 }
@@ -1154,10 +1162,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         list: SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
         alternatives: Option<CallAlternatives>,
+        last_argument: LastArgumentObservation,
         writer: &mut Writer<'ast>,
     ) -> Result<RecordedChainArguments<'ast>, FormatError> {
         let mut recording = ChainRecording {
             alternatives: alternatives.unwrap_or(CallAlternatives::Omit),
+            last_argument,
             facts: ChainArgumentFacts::default(),
             candidate: None,
         };
@@ -1195,17 +1205,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         list: SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
-        recording: Option<&mut ChainRecording<'ast>>,
+        mut recording: Option<&mut ChainRecording<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<FormattedArguments<'ast>, FormatError> {
-        let (mut chain_facts, candidate) = match recording {
-            Some(recording) => (
-                Some(&mut recording.facts),
-                (recording.alternatives == CallAlternatives::Record)
-                    .then_some(&mut recording.candidate),
-            ),
-            None => (None, None),
-        };
+        let alternatives = recording
+            .as_ref()
+            .map_or(CallAlternatives::Omit, |recording| recording.alternatives);
         let ast = self.ast;
         let SourceArguments {
             arguments,
@@ -1357,7 +1362,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Ok::<_, FormatError>((content_start, has_outside_prefix))
         };
         let ((content_start, has_outside_prefix), call_prefix) =
-            if carries_operator && candidate.is_some() {
+            if carries_operator && alternatives == CallAlternatives::Record {
                 let (prefix, opening) =
                     writer.record_with_value(|writer| write_prefix(self, writer))?;
                 writer.write_fragment(prefix);
@@ -1407,7 +1412,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
         let format_selected = |formatter: &mut Self,
                                selected: SelectedArgument,
-                               chain_facts: Option<&mut ChainArgumentFacts>,
+                               mut recording: Option<&mut ChainRecording<'ast>>,
                                writer: &mut Writer<'ast>| {
             let expansion = formatter.format_selected_arguments(
                 SelectedArgumentSequence {
@@ -1426,16 +1431,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     binary_indent,
                 },
                 selected,
-                chain_facts,
-                if candidate.is_some() {
-                    CallAlternatives::Record
-                } else {
-                    CallAlternatives::Omit
-                },
+                recording
+                    .as_deref_mut()
+                    .map(|recording| &mut recording.facts),
+                alternatives,
                 writer,
             )?;
-            if let (Some(slot), Some(expansion)) = (candidate, expansion) {
-                *slot = Some(CallArgumentAlternative {
+            if let (Some(recording), Some(expansion)) = (recording, expansion) {
+                recording.candidate = Some(CallArgumentAlternative {
                     prefix: call_prefix,
                     expansion,
                 });
@@ -1452,7 +1455,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && callee_mode == ContentMode::Formatted
             && prefix_mode == ContentMode::Formatted;
         if formatted_selection && let Some(selected) = self.select_argument_layout(arguments) {
-            return format_selected(self, selected, chain_facts, writer);
+            return format_selected(self, selected, recording, writer);
         }
         let hugged = fixed_frame
             || source_opening.is_none()
@@ -1470,7 +1473,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && !hugged
             && let Some(selected) = self.select_argument_layout(arguments)
         {
-            return format_selected(self, selected, chain_facts, writer);
+            return format_selected(self, selected, recording, writer);
         }
         let policy = CallArgumentPolicy {
             trailing_comma: !hugged && self.options.trailing_commas == TrailingCommas::All,
@@ -1519,8 +1522,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         if let Some(callback) = frame.test_callback()
                             && callback.argument == argument && item.mode == ContentMode::Formatted
                         {
-                            if let Some(facts) = chain_facts.as_deref_mut() {
-                                facts.has_function = true;
+                            if let Some(recording) = recording.as_deref_mut() {
+                                recording.facts.has_function = true;
                             }
                             formatter.format_test_callback(callback, jsx_call, writer)
                         } else if let Some((wrapper_expression, wrapper)) = frame.angular_wrapper()
@@ -1533,21 +1536,42 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     .with_angular_test_wrapper(wrapper),
                                 writer,
                             )
-                        } else if let Some(facts) = chain_facts.as_deref_mut()
-                            && facts.breaks != ArgumentBreaks::Independent
+                        } else if let Some(recording) = recording.as_deref_mut()
+                            && recording.facts.breaks != ArgumentBreaks::Independent
                         {
-                            let (value, output) = formatter.record_argument_with_chain_facts(
-                                argument, item.mode, binary_indent, jsx_call, Some(facts), writer,
-                            )?;
-                            writer.write_fragment(value);
-                            Ok(output)
+                            let facts = &mut recording.facts;
+                            if recording.last_argument == LastArgumentObservation::SourceObject && arguments.peek().is_none()
+                                && facts.breaks == ArgumentBreaks::ByWidth
+                            {
+                                // Independent breaks matter only alongside a source-expanded
+                                // sibling. This last value can report its own source layout.
+                                let mut write = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+                                    formatter.format_argument_with_context(
+                                        argument, item.mode, binary_indent, jsx_call, Some(facts), writer,
+                                    )
+                                };
+                                let ((output, intrinsic), expanded) =
+                                    formatter.observe_source_object_expansion(|formatter| {
+                                        writer.write_with_intrinsic_lines(|writer| write(formatter, writer))
+                                    })?;
+                                if expanded && !intrinsic {
+                                    facts.breaks = ArgumentBreaks::SourceObject;
+                                }
+                                Ok(output)
+                            } else {
+                                let (value, output) = formatter.record_argument_with_chain_facts(
+                                    argument, item.mode, binary_indent, jsx_call, Some(facts), writer,
+                                )?;
+                                writer.write_fragment(value);
+                                Ok(output)
+                            }
                         } else {
                             formatter.format_argument_with_context(
                                 argument,
                                 item.mode,
                                 binary_indent,
                                 jsx_call,
-                                chain_facts.as_deref_mut(),
+                                recording.as_deref_mut().map(|recording| &mut recording.facts),
                                 writer,
                             )
                         }
@@ -1580,9 +1604,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // A fixed or structurally expanded argument frame already owns its
         // collection preferences; they must not expand the enclosing chain.
         if (fixed_frame || expand)
-            && let Some(facts) = chain_facts
+            && let Some(recording) = recording
         {
-            facts.breaks = ArgumentBreaks::Independent;
+            recording.facts.breaks = ArgumentBreaks::Independent;
         }
         Ok(FormattedArguments {
             tail,

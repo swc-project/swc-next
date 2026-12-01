@@ -9,7 +9,7 @@ use swc_next_ecma_ast::{
 
 use super::arguments::{
     ArgumentGroup, CallAlternatives, CallArgumentAlternative, ChainArgumentExpansion,
-    ChainArgumentFacts, SourceArguments,
+    ChainArgumentFacts, LastArgumentObservation, SourceArguments,
 };
 use super::members::{
     MemberBoundary, MemberCalleeFrame, MemberLookupLayout, MemberLookupOwner, PreparedMember,
@@ -177,6 +177,12 @@ struct ChainMember {
     lookup_owner: MemberLookupOwner,
     numeric: bool,
     next_part_is_member: bool,
+}
+
+impl ChainMember {
+    fn starts_group_after_call(&self) -> bool {
+        !self.numeric
+    }
 }
 
 enum ChainPart<'ast> {
@@ -1699,7 +1705,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 match operation {
                     ChainOperation::Member(member) => {
                         if has_parts
-                            && (saw_call && !member.member.numeric || member.source_break())
+                            && (saw_call && member.member.starts_group_after_call()
+                                || member.source_break())
                         {
                             source.pending = Some(member);
                             break;
@@ -1873,8 +1880,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ChainArgumentLayout::Short | ChainArgumentLayout::Complex => None,
             ChainArgumentLayout::ByWidth | ChainArgumentLayout::Inspect => Some(alternatives),
         };
+        let last_argument = if alternatives.is_some()
+            && !facts.arguments.source_expanded_object()
+            && match source.parts.peek() {
+                None => true,
+                Some(ChainPart::Member(member)) => member.starts_group_after_call(),
+                _ => false,
+            } {
+            LastArgumentObservation::SourceObject
+        } else {
+            LastArgumentObservation::AllBreaks
+        };
         let recorded = source.head_argument_frame.write(writer, |writer| {
-            self.format_chain_arguments(arguments, source.tail.take(), alternatives, writer)
+            self.format_chain_arguments(
+                arguments,
+                source.tail.take(),
+                alternatives,
+                last_argument,
+                writer,
+            )
         })?;
         facts.arguments.merge(recorded.facts);
         facts.has_boundary_comments |= recorded.arguments.has_outside_prefix;
@@ -2007,6 +2031,7 @@ mod tests {
                     arguments,
                     None,
                     Some(CallAlternatives::Record),
+                    LastArgumentObservation::SourceObject,
                     &mut writer,
                 )
                 .unwrap();
