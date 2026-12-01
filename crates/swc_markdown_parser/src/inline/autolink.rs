@@ -3,43 +3,43 @@ use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 use super::LiteralAutolinks;
 use crate::Dialect;
 
-pub(super) fn angle(text: &str, dialect: Dialect, work: &mut usize) -> Option<usize> {
+pub(super) fn angle(text: &str, work: &mut usize) -> Option<usize> {
     debug_assert!(text.starts_with('<'));
     let bytes = &text.as_bytes()[1..text.len().min(work.saturating_add(1))];
     let closing = bytes
         .iter()
-        .position(|byte| matches!(byte, b'<' | b'>' | b' ' | b'\t' | b'\r' | b'\n'));
+        .position(|&byte| matches!(byte, 0..=b' ' | b'<' | b'>' | 0x7f));
     *work = work.saturating_sub(closing.map_or(bytes.len(), |index| index + 1));
     let closing = closing.filter(|&index| bytes[index] == b'>')?;
     let value = &text[1..1 + closing];
-    let scheme = value.split_once(':').is_some_and(|(key, _)| {
-        (2..=32).contains(&key.len())
-            && key.as_bytes()[0].is_ascii_alphabetic()
-            && key
+    (is_angle_uri(value) || is_angle_email(value)).then_some(closing + 2)
+}
+
+fn is_angle_uri(value: &str) -> bool {
+    value.split_once(':').is_some_and(|(scheme, _)| {
+        (2..=32).contains(&scheme.len())
+            && scheme.as_bytes()[0].is_ascii_alphabetic()
+            && scheme
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"+.-".contains(&b))
-    });
-    let extended = dialect == Dialect::Extended;
-    let email = value.split_once('@').is_some_and(|(local, domain)| {
+    })
+}
+
+fn is_angle_email(value: &str) -> bool {
+    value.split_once('@').is_some_and(|(local, domain)| {
         !local.is_empty()
-            && if extended {
-                local
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-/=?^_`{|}~.".contains(&b))
-                    && domain.split('.').all(|label| {
-                        (1..=63).contains(&label.len())
-                            && !label.starts_with('-')
-                            && !label.ends_with('-')
-                            && label
-                                .bytes()
-                                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-                    })
-            } else {
-                domain.contains('.')
-            }
-    });
-    let auto = (scheme || email) && !value.chars().any(|c| c.is_whitespace() || c == '<');
-    auto.then_some(closing + 2)
+            && local
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-/=?^_`{|}~.".contains(&b))
+            && domain.split('.').all(|label| {
+                (1..=63).contains(&label.len())
+                    && !label.starts_with('-')
+                    && !label.ends_with('-')
+                    && label
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+    })
 }
 
 fn email_character(byte: u8) -> bool {

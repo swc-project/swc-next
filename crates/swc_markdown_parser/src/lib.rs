@@ -933,7 +933,7 @@ mod tests {
     }
 
     #[test]
-    fn literal_autolinks() {
+    fn autolinks() {
         fn links(source: &str, options: ParseOptions) -> Vec<&str> {
             let doc = parse_with_options(source, options);
             doc.syntax()
@@ -1008,6 +1008,17 @@ mod tests {
             assert!(links("install typescript@4.9.5", options).is_empty());
 
             assert_eq!(links("mail user@a.1b.", options), ["user@a.1b"]);
+
+            assert_eq!(links("<admin@localhost>", options), ["<admin@localhost>"]);
+
+            assert!(links(r"<admin\+tag@example.test>", options).is_empty());
+
+            let uri = "<https://example.test/Coût\u{a0}total.pdf>";
+            assert_eq!(links(uri, options), [uri]);
+
+            assert!(links("<urn:product\u{1f}id>", options).is_empty());
+
+            assert!(links("<urn:product\u{7f}id>", options).is_empty());
         }
     }
 

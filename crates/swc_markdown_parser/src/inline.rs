@@ -855,8 +855,7 @@ impl<'a> Parser<'a> {
             Err(inspected) => self.work = self.work.saturating_sub(inspected.saturating_sub(1)),
         }
 
-        autolink::angle(src, self.options.dialect, &mut self.work)
-            .map(|length| (p + length, AngleKind::Autolink))
+        autolink::angle(src, &mut self.work).map(|length| (p + length, AngleKind::Autolink))
     }
     fn delimiter(
         &mut self,
