@@ -1,58 +1,21 @@
-use std::borrow::Cow;
-
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
 use swc_next_markdown_parser::{
-    Block, BlockExtension, BlockKind, Dialect, Heading, Ignore, InlineKind, List, ListItem,
-    SourceLine, Span, Task, alert_label,
+    Block, BlockExtension, BlockKind, Dialect, Heading, Ignore, InlineKind, SourceLine, Span,
+    alert_label,
 };
 
+use self::list::{ItemLayout, ListLayout};
 use crate::{Formatter, Prefix, ProseWrap};
+
+mod list;
 
 #[derive(Clone, Copy)]
 pub(super) enum Container {
     Document,
-    Quote {
-        per_block_indent: bool,
-    },
+    Quote { per_block_indent: bool },
     Footnote,
-    Item {
-        loose: bool,
-        alternate_marker: bool,
-        opening_bullets: BulletRun,
-        continuation_indent: &'static str,
-        task: Option<Task>,
-    },
-}
-
-#[derive(Clone, Copy)]
-struct ListLayout {
-    alternate_marker: bool,
-    minimum_indent: usize,
-    empty_item_minimum_indent: usize,
-    opening_bullets: BulletRun,
-}
-
-/// Equal bullet markers already printed on the opening line of an item.
-#[derive(Clone, Copy, Default)]
-pub(super) struct BulletRun {
-    alternate: bool,
-    count: usize,
-}
-
-impl BulletRun {
-    fn push(self, alternate: bool) -> Self {
-        let count = if self.alternate == alternate {
-            self.count + 1
-        } else {
-            1
-        };
-        Self { alternate, count }
-    }
-
-    fn forms_thematic_break(self, alternate: bool) -> bool {
-        self.count >= 2 && self.alternate == alternate
-    }
+    Item(ItemLayout),
 }
 
 impl<'a> Formatter<'a, '_, '_> {
@@ -83,27 +46,15 @@ impl<'a> Formatter<'a, '_, '_> {
                 continue;
             }
 
-            let (minimum_indent, empty_item_minimum_indent) = if let BlockKind::List(list) =
-                &block.kind
-                && let Some((next_index, next)) = blocks
-                    .iter()
-                    .enumerate()
-                    .skip(index + 1)
-                    .find(|(_, block)| !matches!(block.kind, BlockKind::Blank))
-            {
-                let indent = minimum_list_indent_before(list, next, self.document.source);
-                // A blank line closes an empty item before the following block.
-                let empty_indent = if indent != 0
-                    && self.needs_blank_line(&blocks[..next_index], block, next, container)
-                {
-                    0
-                } else {
-                    indent
-                };
-                (indent, empty_indent)
-            } else {
-                (0, 0)
-            };
+            let list = self.list_layout(
+                blocks,
+                index,
+                previous,
+                container,
+                alternate_list,
+                ignore_next,
+            );
+            alternate_list = list.alternate_marker;
             if matches!(
                 container,
                 Container::Quote {
@@ -112,54 +63,20 @@ impl<'a> Formatter<'a, '_, '_> {
             ) {
                 // Keep the sibling code on the same quote margin as its list.
                 if !matches!(block.kind, BlockKind::IndentedCode(_)) || quote_prefix.is_empty() {
-                    quote_prefix = self.quote_prefix(block, minimum_indent);
+                    quote_prefix = self.quote_prefix(block, list.minimum_indent);
                 }
             }
-            let opening_bullets = match container {
-                Container::Item {
-                    opening_bullets, ..
-                } if previous.is_none() => opening_bullets,
-                _ => BulletRun::default(),
-            };
-            alternate_list = match &block.kind {
-                BlockKind::List(list) if ignore_next => list
-                    .items
-                    .first()
-                    .is_some_and(|item| self.text(item.marker).ends_with(['*', ')'])),
-                BlockKind::List(list) => {
-                    let alternate = !alternate_list && previous.is_some_and(|before| {
-                        matches!(&before.kind, BlockKind::List(other) if other.ordered == list.ordered)
-                    });
-                    // An empty first item can complete a thematic break before
-                    // the parser reaches this list. Choose one marker for the
-                    // whole list so the later items and siblings stay separate.
-                    if !list.ordered
-                        && opening_bullets.forms_thematic_break(alternate)
-                        && list.items.first().is_some_and(|item| {
-                            item.blocks
-                                .iter()
-                                .all(|block| matches!(block.kind, BlockKind::Blank))
-                        })
-                    {
-                        !alternate
-                    } else {
-                        alternate
-                    }
-                }
-                BlockKind::Html
-                    if !ignore_next
-                        && let Some(before) = previous
-                        && let Some(opening) = lazy_html_opening(before, block) =>
-                {
-                    let blank = self.needs_blank_line(&blocks[..index], before, block, container);
-                    self.lazy_html_block(block, opening, blank, container, quote_prefix, writer);
-                    alternate_list = false;
-                    previous = Some(block);
-                    index += 1;
-                    continue;
-                }
-                _ => false,
-            };
+            if !ignore_next
+                && matches!(block.kind, BlockKind::Html)
+                && let Some(before) = previous
+                && let Some(opening) = lazy_html_opening(before, block)
+            {
+                let blank = self.needs_blank_line(&blocks[..index], before, block, container);
+                self.lazy_html_block(block, opening, blank, container, quote_prefix, writer);
+                previous = Some(block);
+                index += 1;
+                continue;
+            }
             if let Some(before) = previous {
                 writer.literal_line_with_indent();
                 if !ignore_next && self.needs_blank_line(&blocks[..index], before, block, container)
@@ -187,12 +104,6 @@ impl<'a> Formatter<'a, '_, '_> {
                 index = last + 1;
                 continue;
             }
-            let list = ListLayout {
-                alternate_marker: alternate_list,
-                minimum_indent,
-                opening_bullets,
-                empty_item_minimum_indent,
-            };
             let render = |formatter: &mut Self, writer: &mut Writer<'a>| {
                 if ignore_next {
                     formatter.raw_block(block, container, writer);
@@ -232,26 +143,7 @@ impl<'a> Formatter<'a, '_, '_> {
     ) -> Result<(), EmbeddedError> {
         let first = previous.is_none();
         let (opening, alignment) = match container {
-            Container::Item {
-                task: Some(task), ..
-            } if first && matches!(block.kind, BlockKind::Paragraph(_)) => {
-                (if task.checked { "[x] " } else { "[ ] " }, "    ")
-            }
-            Container::Item {
-                continuation_indent,
-                ..
-            } if !first => match &block.kind {
-                // Verbatim blocks carry their source indent. Indented code and
-                // display math establish their own content columns.
-                kind if prints_verbatim(kind) => ("", ""),
-                BlockKind::IndentedCode(_) | BlockKind::Extension(BlockExtension::Math { .. }) => {
-                    ("", "")
-                }
-                // Footnotes strip four body columns from the enclosing item,
-                // regardless of the optional indent before the footnote marker.
-                BlockKind::Extension(BlockExtension::Footnote { .. }) => (continuation_indent, ""),
-                _ => (continuation_indent, continuation_indent),
-            },
+            Container::Item(item) => item.block_prefix(&block.kind, first),
             _ => ("", ""),
         };
         writer.text(opening);
@@ -299,12 +191,12 @@ impl<'a> Formatter<'a, '_, '_> {
                     previous.is_some_and(|block| matches!(block.kind, BlockKind::Paragraph(_)));
                 writer.text(match container {
                     Container::Document if first => "***",
-                    Container::Item {
+                    Container::Item(ItemLayout {
                         alternate_marker: false,
                         ..
-                    } => "***",
+                    }) => "***",
                     // Dashes after a paragraph in a tight item would form a Setext heading.
-                    Container::Item { loose: false, .. } if follows_paragraph => "***",
+                    Container::Item(ItemLayout { loose: false, .. }) if follows_paragraph => "***",
                     _ => "---",
                 });
             }
@@ -333,14 +225,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     writer.text(">");
                 }
             }
-            BlockKind::List(list) => {
-                let parent_aligned = self.lists_aligned;
-                self.lists_aligned =
-                    parent_aligned && list_layout.minimum_indent == 0 && self.is_aligned_list(list);
-                let result = self.list(list, list_layout, alignment.len(), writer);
-                self.lists_aligned = parent_aligned;
-                result?;
-            }
+            BlockKind::List(list) => self.list(list, list_layout, alignment.len(), writer)?,
             BlockKind::Fence(fence) => self.fence(block, fence, writer)?,
             BlockKind::IndentedCode(code) => {
                 let spelling = self.text(block.span);
@@ -359,10 +244,7 @@ impl<'a> Formatter<'a, '_, '_> {
             }
             BlockKind::Extension(BlockExtension::Math { meta, body, .. }) => {
                 let continuation = match container {
-                    Container::Item {
-                        continuation_indent,
-                        ..
-                    } if !first => continuation_indent,
+                    Container::Item(item) if !first => item.continuation_indent,
                     _ => "",
                 };
                 self.display_math(block, *meta, body, continuation, writer);
@@ -475,11 +357,11 @@ impl<'a> Formatter<'a, '_, '_> {
         {
             return source_blank();
         }
-        if let Container::Item { loose, .. } = container {
+        if let Container::Item(item) = container {
             if matches!(next.kind, BlockKind::List(_)) {
                 return source_blank() && !matches!(previous.kind, BlockKind::List(_));
             }
-            if !loose {
+            if !item.loose {
                 return source_blank();
             }
         }
@@ -554,215 +436,6 @@ impl<'a> Formatter<'a, '_, '_> {
         });
     }
 
-    fn list(
-        &mut self,
-        list: &List,
-        layout: ListLayout,
-        before_marker: usize,
-        writer: &mut Writer<'a>,
-    ) -> Result<(), EmbeddedError> {
-        let start = list.start.unwrap_or(1);
-        let item_number = |item: &ListItem| {
-            self.text(item.marker)
-                .trim_end_matches(['.', ')'])
-                .parse::<u64>()
-                .ok()
-        };
-        let use_ones = list.ordered
-            && list.items.get(1).and_then(item_number) == Some(1)
-            && (start != 0 || list.items.get(2).and_then(item_number) == Some(1));
-        let tab_width = usize::from(self.context.print_options().indent_width.value());
-        for (index, item) in list.items.iter().enumerate() {
-            let blocks = item.blocks.as_slice();
-            let mut children = blocks
-                .iter()
-                .filter(|block| !matches!(block.kind, BlockKind::Blank));
-            let first = children.next();
-            let next = list.items.get(index + 1);
-            let mut loose = next.is_some_and(|next| {
-                has_blank_line(&self.document.source[item.span.end..next.span.start])
-            });
-            let mut minimum_indent = if first.is_some() {
-                layout.minimum_indent
-            } else {
-                layout.empty_item_minimum_indent
-            };
-            let mut may_replay_html = first.is_some_and(|child| formats_children(&child.kind));
-            if let Some(mut before) = first {
-                for child in children {
-                    loose = loose
-                        || has_blank_line(&self.document.source[before.span.end..child.span.start]);
-                    if matches!(child.kind, BlockKind::Html)
-                        && let Some(line) = lazy_html_opening(before, child)
-                    {
-                        if line.starts_lazy_html(self.document.source) {
-                            // The opening must fall short of the item's continuation indent.
-                            minimum_indent =
-                                minimum_indent.max(line.indent(self.document.source) + 1);
-                        } else {
-                            may_replay_html = true;
-                        }
-                    } else if formats_children(&child.kind) {
-                        may_replay_html = true;
-                    }
-                    before = child;
-                }
-            }
-            let number = || {
-                if use_ones && index != 0 {
-                    1
-                } else {
-                    start.saturating_add(index as u64).min(999_999_999)
-                }
-            };
-            let (max_padding, starts_on_next_line) = match first {
-                None
-                | Some(Block {
-                    kind: BlockKind::IndentedCode(_),
-                    ..
-                }) => (1, false),
-                Some(Block {
-                    kind: BlockKind::Html,
-                    lines,
-                    ..
-                }) if lines
-                    .first()
-                    .is_some_and(|line| line.indent(self.document.source) != 0) =>
-                {
-                    // On the marker line, the HTML's indentation would count as item padding.
-                    (1, true)
-                }
-                Some(Block {
-                    kind: BlockKind::Extension(BlockExtension::Math { body, .. }),
-                    ..
-                }) if self.document.dialect() == Dialect::Extended => {
-                    let padding = self.math_padding(body);
-                    let widest_marker = if list.ordered {
-                        item.marker
-                            .len()
-                            .max(number().checked_ilog10().unwrap_or(0) as usize + 2)
-                    } else {
-                        1
-                    };
-                    if padding == [0; 4] {
-                        (4, false)
-                    } else if index + 1 == list.items.len()
-                        && minimum_indent > 3 + widest_marker + 1
-                        && let Some(indent) = inline_math_width(
-                            padding,
-                            self.prefix_columns,
-                            minimum_indent,
-                            widest_marker,
-                        )
-                    {
-                        // An empty marker gets one separator column. Keep the opener
-                        // on its marker line at a width that protects literal "$$" lines.
-                        minimum_indent = indent;
-                        (4, false)
-                    } else {
-                        (1, true)
-                    }
-                }
-                _ => (4, false),
-            };
-            let marker = if list.ordered {
-                let number = number();
-                let delimiter = if layout.alternate_marker { ')' } else { '.' };
-                // Only the final nonempty item can absorb a following code block.
-                // Keep enough digits when three leading spaces, the delimiter,
-                // and the permitted separator still fall short.
-                let digits = if index + 1 == list.items.len() && first.is_some() {
-                    minimum_indent
-                        .saturating_sub(3 + 1 + max_padding)
-                        .min(item.marker.len().saturating_sub(1))
-                } else {
-                    0
-                };
-                Cow::Owned(format!("{number:0digits$}{delimiter}"))
-            } else if layout.alternate_marker {
-                Cow::Borrowed("*")
-            } else {
-                Cow::Borrowed("-")
-            };
-            let aligned_padding = if list.ordered && self.lists_aligned && tab_width != 0 {
-                let extra = (tab_width - (marker.len() + 1) % tab_width) % tab_width;
-                if extra <= 3 { 1 + extra } else { 1 }
-            } else {
-                1
-            };
-            let padding = minimum_indent
-                .saturating_sub(marker.len())
-                .max(aligned_padding)
-                .min(max_padding);
-            let leading = minimum_indent.saturating_sub(marker.len() + padding).min(3);
-            let marker_end = leading + marker.len();
-            let hanging = tab_width.saturating_sub(marker_end + padding).min(3);
-            let starts_with_list =
-                first.is_some_and(|child| matches!(child.kind, BlockKind::List(_)));
-            let (padding, continuation) = if starts_with_list {
-                // The opening child list sets the column for its siblings. Only
-                // spaces that fit in the outer marker padding belong to that column.
-                ((padding + hanging).min(max_padding), 0)
-            } else {
-                (padding, hanging)
-            };
-            let indent = marker_end + padding;
-            writer.text(&"   "[..leading]);
-            writer.text(marker);
-            if let Some(first) = first {
-                if !starts_on_next_line {
-                    writer.text(&"    "[..padding]);
-                }
-                // Parsed items fit three leading spaces, nine digits, a delimiter and four
-                // spaces of padding. A caller-edited marker can require a wider prefix.
-                const ITEM_INDENT: &str = "                 ";
-                let prefix = ITEM_INDENT
-                    .get(..indent)
-                    .unwrap_or_else(|| self.context.allocator().alloc_str(&" ".repeat(indent)));
-                let preceding_bullets = if index == 0 {
-                    layout.opening_bullets
-                } else {
-                    BulletRun::default()
-                };
-                let opening_bullets = if list.ordered {
-                    BulletRun::default()
-                } else {
-                    preceding_bullets.push(layout.alternate_marker)
-                };
-                let container = Container::Item {
-                    loose,
-                    alternate_marker: layout.alternate_marker,
-                    opening_bullets,
-                    continuation_indent: &"   "[..continuation],
-                    task: item.task,
-                };
-                let changed_width = may_replay_html
-                    && self.original_item_widths
-                    && !self.item_width_matches(item, first, before_marker + indent);
-                if changed_width {
-                    self.original_item_widths = false;
-                }
-                let result = self.aligned(Prefix::Indent(prefix), writer, |formatter, writer| {
-                    if starts_on_next_line {
-                        writer.hard_line();
-                    }
-                    formatter.blocks(blocks, container, writer)
-                });
-                if changed_width {
-                    self.original_item_widths = true;
-                }
-                result?;
-            }
-            if next.is_some() {
-                writer.literal_line_with_indent();
-                if loose {
-                    writer.hard_line();
-                }
-            }
-        }
-        Ok(())
-    }
-
     fn starts_with_alert_label(&self, block: &Block) -> bool {
         let Some(line) = block.lines.first() else {
             return false;
@@ -820,66 +493,6 @@ impl<'a> Formatter<'a, '_, '_> {
         }
         "> "
     }
-
-    fn item_width_matches(&self, item: &ListItem, first: &Block, width: usize) -> bool {
-        let Some(body) = first.lines.first() else {
-            return false;
-        };
-        let end = item
-            .task
-            .map_or(body.content.start, |task| task.marker.start);
-        // A tab can straddle the original container boundary. Rebuild the
-        // prefix when its column width cannot be read from the marker's bytes.
-        body.raw.start <= item.marker.start
-            && self
-                .document
-                .source
-                .as_bytes()
-                .get(item.span.start..end)
-                .is_some_and(|prefix| prefix.len() == width && !prefix.contains(&b'\t'))
-    }
-
-    fn is_aligned_list(&self, list: &List) -> bool {
-        if !list.ordered {
-            return true;
-        }
-        // The first two items distinguish deliberate column alignment from a
-        // single space after every marker. Use original positions, before renumbering.
-        let position = |item: &ListItem| {
-            let block = item
-                .blocks
-                .iter()
-                .find(|b| !matches!(b.kind, BlockKind::Blank))?;
-            let gap = &self.document.source[item.marker.end..block.span.start];
-            let padded = gap
-                .as_bytes()
-                .get(..2)
-                .is_some_and(|bytes| bytes.iter().all(u8::is_ascii_whitespace));
-            Some((self.content_column(block)?, padded))
-        };
-        let Some((first, padded)) = list.items.first().and_then(position) else {
-            return false;
-        };
-        if padded {
-            return true;
-        }
-        let width = usize::from(self.context.print_options().indent_width.value());
-        let on_tab_stop = width != 0 && first.is_multiple_of(width);
-        match list.items.get(1) {
-            None => on_tab_stop,
-            Some(second) => position(second)
-                .is_some_and(|(column, padded)| column == first && (on_tab_stop || padded)),
-        }
-    }
-
-    fn content_column(&self, block: &Block) -> Option<usize> {
-        let line = block.lines.first()?;
-        let text = self.text(line.content);
-        Some(
-            line.content.start - line.raw.start
-                + (text.len() - text.trim_start_matches([' ', '\t']).len()),
-        )
-    }
 }
 
 fn inline_math_width(
@@ -896,44 +509,6 @@ fn lazy_html_opening<'b>(previous: &Block, html: &'b Block) -> Option<&'b Source
         BlockKind::Paragraph(_) => html.lines.first().filter(|line| line.lazy),
         _ => None,
     }
-}
-
-fn formats_children(kind: &BlockKind) -> bool {
-    matches!(
-        kind,
-        BlockKind::List(_)
-            | BlockKind::BlockQuote(_)
-            | BlockKind::Extension(BlockExtension::Footnote { .. })
-    )
-}
-
-fn prints_verbatim(kind: &BlockKind) -> bool {
-    matches!(
-        kind,
-        BlockKind::Html
-            | BlockKind::Ignore(_)
-            | BlockKind::Raw
-            | BlockKind::Recovery(_)
-            | BlockKind::Extension(
-                BlockExtension::Liquid { .. }
-                    | BlockExtension::Alert { .. }
-                    | BlockExtension::DescriptionList { .. }
-            )
-    )
-}
-
-fn minimum_list_indent_before(list: &List, block: &Block, source: &str) -> usize {
-    if prints_verbatim(&block.kind) {
-        // A verbatim sibling must fall short of the preceding item's body.
-        let indent = block.lines.first().map_or(0, |line| line.indent(source));
-        let shortest_item = if list.ordered { 3 } else { 2 };
-        return if indent < shortest_item {
-            0
-        } else {
-            indent + 1
-        };
-    }
-    indentation_before_code(block)
 }
 
 fn indentation_before_code(block: &Block) -> usize {
