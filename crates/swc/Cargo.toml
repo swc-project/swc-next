@@ -21,6 +21,7 @@ js_transformer_v1 = ["js_transformer", "dep:swc_next_ecma_transformer_v1", "dep:
 js_transformer_v2 = ["js_transformer", "dep:swc_next_ecma_transformer", "dep:serde_json"]
 native_transform_plugins = ["js_transformer_v1", "swc_next_ecma_ast/internal_ffi2", "dep:libloading", "dep:swc_next_plugin"]
 wasm_transform_plugins = ["js_transformer_v1", "swc_next_ecma_ast/internal_ffi2", "dep:wasmtime", "dep:swc_next_plugin"]
+js_callback_plugins = ["js_transformer_v1"]
 transform_plugin_timing = []
 
 [dependencies]

@@ -3,11 +3,10 @@
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 use swc_next_ecma_ast::{AstCtx, ffi::ast};
 
-use super::{
-    bridge,
-    v1::{self, Hooks, Stage},
-};
-use crate::js::{CommentsOption, JsOutput};
+#[cfg(feature = "bridge")]
+use super::bridge;
+use super::v1::{self, Hooks, Stage};
+use crate::js::{CommentsOption, JsOutput, JsTransformApiOptions};
 
 const AFTER_PARSE: u32 = 1;
 const BEFORE_CODEGEN: u32 = 2;
@@ -79,11 +78,44 @@ impl<E, F: FnMut(u32, Vec<u8>) -> Result<Vec<u8>, E>, M: Fn(String) -> E> Plugin
     }
 }
 
+/// Run the v1 pipeline with a caller-supplied JS AST hook callback and Rust options.
+///
+/// # Safety
+/// The callback must return a valid `ffi::ast` transfer encoded with the same original source.
+pub unsafe fn transform_js_with_callback(
+    source: &str,
+    options: JsTransformApiOptions,
+    stages: u32,
+    callback: impl FnMut(u32, Vec<u8>) -> Result<Vec<u8>, String>,
+) -> Result<JsOutput, String> {
+    if options.source_map.unwrap_or(false) {
+        return Err("sourceMap is unsupported with JavaScript plugins".to_owned());
+    }
+    let output_comments = options.comments.unwrap_or(CommentsOption::All);
+    let source_utf16_len = if source.is_ascii() {
+        source.len()
+    } else {
+        source.encode_utf16().count()
+    };
+    v1::transform_with_hooks::<true, _>(
+        source,
+        options,
+        &mut PluginHooks {
+            stages,
+            source_utf16_len,
+            output_comments,
+            callback,
+            make_error: |e| e,
+        },
+    )
+}
+
 /// Run the existing v1 pipeline with a caller-supplied AST hook callback.
 ///
 /// # Safety
 /// The source must be valid UTF-8 with the supplied UTF-16 length. The callback
 /// must return a valid AST transfer encoded with that same original source.
+#[cfg(feature = "bridge")]
 pub unsafe fn transform_with_callback(
     source: &[u8],
     source_utf16_len: u32,
@@ -99,6 +131,7 @@ pub unsafe fn transform_with_callback(
 /// # Safety
 /// The source must be valid UTF-8 with the supplied UTF-16 length. The callback
 /// must return a valid AST transfer encoded with that same original source.
+#[cfg(feature = "bridge")]
 unsafe fn run_v1_pipeline<E>(
     source: &[u8],
     source_utf16_len: u32,
@@ -130,10 +163,10 @@ unsafe fn run_v1_pipeline<E>(
     )
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(feature = "bridge", not(target_family = "wasm")))]
 pub use native::{NativePluginCallback, NativePluginOutput, transform_to_node_output};
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(feature = "bridge", not(target_family = "wasm")))]
 mod native {
     use swc_next_bridge::{
         NativeAbi,
@@ -182,7 +215,7 @@ mod native {
     }
 }
 
-#[cfg(target_family = "wasm")]
+#[cfg(all(feature = "bridge", target_family = "wasm"))]
 /// # Safety
 /// Source must be valid UTF-8 with the specified UTF-16 length. The host
 /// callback must return a matching AST transfer with the original source.

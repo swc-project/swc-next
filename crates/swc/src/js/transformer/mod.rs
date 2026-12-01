@@ -16,7 +16,7 @@ pub mod native_plugins;
 #[cfg(all(feature = "transform_plugin_timing", not(target_family = "wasm")))]
 #[doc(hidden)]
 pub mod plugin_timing;
-#[cfg(all(feature = "bridge", feature = "js_transformer_v1"))]
+#[cfg(all(any(feature = "bridge", feature = "js_callback_plugins"), feature = "js_transformer_v1"))]
 #[doc(hidden)]
 pub mod plugins;
 #[cfg(feature = "js_transformer_v1")]

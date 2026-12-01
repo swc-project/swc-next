@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="690" height="142" viewBox="-4 -4 690 142" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
+<rect x="-4" y="-4" width="690" height="142" fill="#ffffff"/>
+<text x="16" y="18" font-size="12.5" font-weight="600" fill="#1f2329">Warm build (Real Rspack p50) · ms</text>
+<text x="118" y="45" font-size="11.5" fill="#4b5563" text-anchor="end">No plugin</text>
+<rect x="126" y="32" width="130.7" height="17" rx="4" fill="#80868b"/>
+<text x="262.7" y="45" font-size="11.5" fill="#374151">631.8</text>
+<text x="118" y="69" font-size="11.5" fill="#4b5563" text-anchor="end">JS (Rspack)</text>
+<rect x="126" y="56" width="165.0" height="17" rx="4" fill="#3b82f6"/>
+<text x="297.0" y="69" font-size="11.5" fill="#374151">797.5</text>
+<text x="118" y="93" font-size="11.5" fill="#4b5563" text-anchor="end">Native (Rspack)</text>
+<rect x="126" y="80" width="115.4" height="17" rx="4" fill="#22c55e"/>
+<text x="247.4" y="93" font-size="11.5" fill="#374151">557.9</text>
+<text x="118" y="117" font-size="11.5" fill="#4b5563" text-anchor="end">Wasm (Rspack)</text>
+<rect x="126" y="104" width="119.0" height="17" rx="4" fill="#a855f7"/>
+<text x="251.0" y="117" font-size="11.5" fill="#374151">575.2</text>
+<text x="356" y="18" font-size="12.5" font-weight="600" fill="#1f2329">Cold build (Real Rspack p50) · ms</text>
+<text x="458" y="45" font-size="11.5" fill="#4b5563" text-anchor="end">No plugin</text>
+<rect x="466" y="32" width="124.8" height="17" rx="4" fill="#80868b"/>
+<text x="596.8" y="45" font-size="11.5" fill="#374151">579.1</text>
+<text x="458" y="69" font-size="11.5" fill="#4b5563" text-anchor="end">JS (Rspack)</text>
+<rect x="466" y="56" width="165.0" height="17" rx="4" fill="#3b82f6"/>
+<text x="637.0" y="69" font-size="11.5" fill="#374151">765.8</text>
+<text x="458" y="93" font-size="11.5" fill="#4b5563" text-anchor="end">Native (Rspack)</text>
+<rect x="466" y="80" width="126.1" height="17" rx="4" fill="#22c55e"/>
+<text x="598.1" y="93" font-size="11.5" fill="#374151">585.3</text>
+<text x="458" y="117" font-size="11.5" fill="#4b5563" text-anchor="end">Wasm (Rspack)</text>
+<rect x="466" y="104" width="130.1" height="17" rx="4" fill="#a855f7"/>
+<text x="602.1" y="117" font-size="11.5" fill="#374151">603.7</text>
+</svg>

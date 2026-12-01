@@ -1,0 +1,15 @@
+{
+  "measuredAt": "2026-12-01T07:08:46.450Z",
+  "platform": "darwin",
+  "release": "25.6.0",
+  "arch": "arm64",
+  "cpu": "Apple M5 Max",
+  "logicalCpus": 18,
+  "memoryGiB": 64,
+  "node": "v24.20.0",
+  "modules": 20201,
+  "totalBytes": 10822680,
+  "rounds": 5,
+  "warmup": 1,
+  "coldProcesses": 5
+}
