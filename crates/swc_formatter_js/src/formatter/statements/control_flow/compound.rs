@@ -43,6 +43,7 @@ struct CompoundBlock<'ast> {
     mode: ContentMode,
     incoming: Option<IncomingStatement>,
     empty: EmptyBlock,
+    control_header: Option<Span>,
     leading: StatementBodyLeading<'ast>,
 }
 
@@ -53,6 +54,7 @@ impl CompoundBlock<'_> {
             mode: ContentMode::Formatted,
             incoming: None,
             empty,
+            control_header: None,
             leading: StatementBodyLeading::empty(),
         }
     }
@@ -247,7 +249,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 incoming: body.incoming,
                 leading: body.leading,
                 empty: body.empty,
-                control_header: None,
+                control_header: body.control_header,
             },
             body.mode,
             writer,
