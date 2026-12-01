@@ -6,7 +6,8 @@ mod layout;
 use super::calls::CallCallee;
 use super::typescript::ExpressionTypeArguments;
 use super::{
-    AccessKind, ExpressionContext, ExpressionPosition, Formatter, JsxCallbackContext, OperandIndent,
+    AccessKind, ExpressionContext, ExpressionOutput, ExpressionPosition, Formatter,
+    JsxCallbackContext, OperandIndent,
 };
 use crate::formatter::comments::{
     CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
@@ -755,17 +756,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn format_argument_with_chain_facts(
         &mut self,
         argument: Argument,
-        mode: ContentMode,
+        item: &PreparedItem,
         binary_indent: OperandIndent,
         jsx_call: Option<CallExpression>,
         mut facts: Option<&mut ChainArgumentFacts>,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
+        let mode = item.mode;
+        let terminal_line = if self.has_lint_line_directives() {
+            self.runtime_terminal_line(item)
+        } else {
+            None
+        };
         if binary_indent == OperandIndent::Expression
             && facts.is_none()
             && (jsx_call.is_none() || mode == ContentMode::Verbatim)
         {
-            return self.format_argument(argument, mode, writer);
+            return self.format_argument(argument, mode, terminal_line, writer);
         }
         let data = self.ast.argument_data(argument);
         let content = match data {
@@ -800,22 +807,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_arrow_layout(super::arrows::ArrowLayout::Argument)
             .with_jsx_callback(jsx_callback);
         let write = |formatter: &mut Self, writer: &mut Writer<'ast>| match data {
-            ArgumentData::Expr(expression) => {
-                formatter.format_expression_prepared(expression, content, context, writer)
-            }
+            ArgumentData::Expr(expression) => formatter.format_runtime_item_expression(
+                expression,
+                content,
+                context,
+                terminal_line,
+                writer,
+            ),
             ArgumentData::SpreadElement(spread) => {
-                formatter.format_spread_element(spread, mode, None, writer)
+                formatter.format_spread_element(spread, mode, None, terminal_line, writer)
             }
         };
         if let Some(facts) = facts
             && !facts.source_expanded_object
         {
-            let ((tail, intrinsic_lines), expanded) =
+            let ((output, intrinsic_lines), expanded) =
                 self.observe_source_object_expansion(|formatter| {
                     writer.write_with_intrinsic_lines(|writer| write(formatter, writer))
                 })?;
             facts.observe_object_expansion(expanded, intrinsic_lines);
-            Ok(tail)
+            Ok(output)
         } else {
             write(self, writer)
         }
@@ -1472,17 +1483,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     if previous.is_none() && first_mode == ContentMode::Verbatim {
                         item.set_leading_mode(first_mode);
                     }
-                    let tail = if let Some(callback) = frame.test_callback()
+                    let output = if let Some(callback) = frame.test_callback()
                         && callback.argument == argument && item.mode == ContentMode::Formatted
                     {
                         if let Some(facts) = chain_facts.as_deref_mut() {
                             facts.has_function = true;
                         }
-                        self.format_test_callback(callback, jsx_call, writer)?
+                        ExpressionOutput::closed(self.format_test_callback(callback, jsx_call, writer)?)
                     } else if let Some((wrapper_expression, wrapper)) = frame.angular_wrapper()
                         && matches!(ast.argument_data(argument), ArgumentData::Expr(expression) if expression == wrapper_expression)
                     {
-                        self.format_expression(
+                        self.format_expression_output(
                             wrapper_expression,
                             ExpressionContext::at(ExpressionPosition::Nested)
                                 .with_content_mode(item.mode)
@@ -1492,7 +1503,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     } else {
                         self.format_argument_with_chain_facts(
                             argument,
-                            item.mode,
+                            &item,
                             binary_indent,
                             jsx_call,
                             chain_facts.as_deref_mut(),
@@ -1501,7 +1512,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     };
                     previous = Some(self.finish_runtime_argument(
                         item,
-                        tail,
+                        output,
                         closing,
                         protect_runtime_items,
                         writer,

@@ -451,7 +451,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     } else {
                                         None
                                     };
-                                    self.format_spread_element(spread, mode, frame, writer)?
+                                    self.format_spread_element(spread, mode, frame, None, writer)?
+                                        .pending
                                 }
                             }
                         };

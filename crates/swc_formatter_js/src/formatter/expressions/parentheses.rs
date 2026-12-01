@@ -125,7 +125,6 @@ pub(super) enum PreparedExpressionPlan<'plan, 'ast> {
         following_unary: Option<&'plan super::unary::PreparedUnaryOperand<'ast>>,
     },
     Unary(&'plan super::unary::PreparedUnaryOperand<'ast>),
-    LintUnary(&'plan super::unary::PreparedLintUnaryOperand<'ast>),
     Annotation(&'plan PreparedAnnotationParentheses),
 }
 

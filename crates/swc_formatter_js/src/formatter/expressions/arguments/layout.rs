@@ -13,7 +13,7 @@ use crate::formatter::expressions::arrays::{
 use crate::formatter::expressions::objects::RecordedObject;
 use crate::formatter::expressions::parentheses::ExpressionContent;
 use crate::formatter::expressions::{
-    ExpressionContext, ExpressionLayout, ExpressionPosition, Formatter,
+    ExpressionContext, ExpressionLayout, ExpressionOutput, ExpressionPosition, Formatter,
 };
 use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::lists::PreparedItem;
@@ -683,7 +683,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             let selection = selected
                 .take_if(|_| argument == selected_argument && item.mode == ContentMode::Formatted);
-            let (value, tail) = if let Some(selection) = selection
+            let (value, output) = if let Some(selection) = selection
                 && selection.can_use_selected_layout(self, &item)
             {
                 let mut facts = argument_facts.as_deref_mut();
@@ -717,7 +717,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     RecordedValue::Ordinary(normal)
                                 }
                             };
-                            (value, tail)
+                            (value, ExpressionOutput::closed(tail))
                         }
                         SelectedArgument::FinalObject(selected) => {
                             let object = formatter.record_object_argument(
@@ -728,7 +728,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             outcome = SelectionOutcome::FinalObject {
                                 has_forced: object.forced.is_some(),
                             };
-                            (RecordedValue::FinalObject(object), None)
+                            (
+                                RecordedValue::FinalObject(object),
+                                ExpressionOutput::closed(None),
+                            )
                         }
                         SelectedArgument::FinalArray(selected) => {
                             match formatter.record_array_argument(
@@ -741,16 +744,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     outcome = SelectionOutcome::FinalArray {
                                         has_forced: array.forced.is_some(),
                                     };
-                                    (RecordedValue::FinalArray(array), None)
+                                    (
+                                        RecordedValue::FinalArray(array),
+                                        ExpressionOutput::closed(None),
+                                    )
                                 }
-                                RecordedArrayArgument::Ordinary(value) => {
-                                    (RecordedValue::Ordinary(value), None)
-                                }
+                                RecordedArrayArgument::Ordinary(value) => (
+                                    RecordedValue::Ordinary(value),
+                                    ExpressionOutput::closed(None),
+                                ),
                             }
                         }
                         SelectedArgument::TypeWrapped(selected) => {
-                            let (value, tail) = writer.record_with_value(|writer| {
-                                formatter.format_expression_prepared(
+                            let (value, output) = writer.record_with_value(|writer| {
+                                formatter.format_expression_prepared_output(
                                     selected.expression,
                                     Some(selected.content),
                                     ExpressionContext::at(ExpressionPosition::Nested),
@@ -760,37 +767,37 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             outcome = SelectionOutcome::TypeWrapped {
                                 has_forced: !value.preferred_breaks(),
                             };
-                            (RecordedValue::TypeWrapped(value), tail)
+                            (RecordedValue::TypeWrapped(value), output)
                         }
                     })
                 };
                 if let Some(facts) = facts
                     && !facts.source_expanded_object
                 {
-                    let ((value, tail), expanded) =
+                    let ((value, output), expanded) =
                         self.observe_source_object_expansion(record_value)?;
                     facts.observe_object_expansion(expanded, value.normal().has_intrinsic_lines());
-                    (value, tail)
+                    (value, output)
                 } else {
                     record_value(self)?
                 }
             } else {
-                let (value, tail) = writer.record_with_value(|writer| {
+                let (value, output) = writer.record_with_value(|writer| {
                     self.format_argument_with_chain_facts(
                         argument,
-                        item.mode,
+                        &item,
                         head.binary_indent,
                         head.jsx_call,
                         argument_facts.as_deref_mut(),
                         writer,
                     )
                 })?;
-                (RecordedValue::Ordinary(value), tail)
+                (RecordedValue::Ordinary(value), output)
             };
             let (suffix, boundary) = writer.record_with_value(|writer| {
                 self.finish_runtime_argument(
                     item,
-                    tail,
+                    output,
                     head.closing,
                     protect_runtime_items,
                     writer,

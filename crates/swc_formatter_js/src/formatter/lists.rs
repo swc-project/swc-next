@@ -93,6 +93,13 @@ pub(super) enum DelimitedClose {
 }
 
 impl DelimitedClose {
+    fn terminal(self) -> Option<TerminalCloseBoundary> {
+        match self {
+            Self::Terminal(boundary) | Self::SourceComma(boundary) => Some(boundary),
+            Self::Source | Self::Fixed(_) | Self::Lint { .. } => None,
+        }
+    }
+
     pub(super) fn constraint(
         self,
         formatter: &Formatter<'_, '_>,

@@ -729,6 +729,14 @@ impl CopiedRawOwner {
     }
 }
 
+/// Closing parentheses on the same covered line can expose the same last
+/// operand after formatting. Every other token ends that association.
+#[derive(Clone, Copy)]
+pub(super) struct CoveredItemEnd {
+    line: Span,
+    endpoints: Span,
+}
+
 /// The boundary actually emitted by the expression, before a parent adds punctuation.
 pub(super) enum ExpressionRightEdge {
     Closed,
@@ -2105,9 +2113,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             ExprData::UnaryExpression(unary) => {
                 let prepared = match entry.plan() {
-                    Some(PreparedExpressionPlan::LintUnary(plan)) if plan.owner == unary => {
-                        return self.format_lint_unary_operand(plan, writer);
-                    }
                     Some(PreparedExpressionPlan::Unary(unary)) => Some(*unary),
                     _ => None,
                 };
@@ -2174,22 +2179,49 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    fn format_runtime_item_expression(
+        &mut self,
+        expression: Expr,
+        content: Option<ExpressionContent>,
+        context: ExpressionContext<'ast>,
+        terminal_line: Option<Span>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
+        let Some(line) = terminal_line else {
+            return self.format_expression_prepared_output(expression, content, context, writer);
+        };
+        let end = expression.span(self.ast).end;
+        let prefix = self
+            .source(Span::new(line.start, end))
+            .trim_end_matches(|c| c == ')' || super::source::is_source_horizontal_whitespace(c));
+        let endpoints = Span::new(line.start + prefix.len() as u32, end);
+        let previous = self
+            .covered_item_end
+            .replace(CoveredItemEnd { line, endpoints });
+        let result = self.format_expression_prepared_output(expression, content, context, writer);
+        self.covered_item_end = previous;
+        result
+    }
+
     fn format_argument(
         &mut self,
         argument: Argument,
         mode: ContentMode,
+        terminal_line: Option<Span>,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
         match self.ast.argument_data(argument) {
-            ArgumentData::Expr(expression) => self.format_expression(
+            ArgumentData::Expr(expression) => self.format_runtime_item_expression(
                 expression,
+                None,
                 ExpressionContext::at(ExpressionPosition::Nested)
                     .with_content_mode(mode)
                     .with_arrow_layout(arrows::ArrowLayout::Argument),
+                terminal_line,
                 writer,
             ),
             ArgumentData::SpreadElement(spread) => {
-                self.format_spread_element(spread, mode, None, writer)
+                self.format_spread_element(spread, mode, None, terminal_line, writer)
             }
         }
     }
@@ -2199,11 +2231,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         spread: swc_next_ecma_ast::SpreadElement,
         mode: ContentMode,
         frame: Option<parentheses::SourceOpeningPacket<'ast>>,
+        terminal_line: Option<Span>,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
         if mode == ContentMode::Verbatim {
             self.format_verbatim(spread.span(self.ast), writer)?;
-            return Ok(None);
+            return Ok(ExpressionOutput::closed(None));
         }
         let argument = spread.argument(self.ast);
         writer.text("...");
@@ -2221,8 +2254,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExpressionContext::at(ExpressionPosition::SpreadArgument).with_content_mode(mode);
         if let Some(frame) = frame {
             self.format_source_opening_packet(frame, context, writer)
+                .map(ExpressionOutput::closed)
         } else {
-            self.format_expression(argument, context, writer)
+            self.format_runtime_item_expression(argument, None, context, terminal_line, writer)
         }
     }
 }

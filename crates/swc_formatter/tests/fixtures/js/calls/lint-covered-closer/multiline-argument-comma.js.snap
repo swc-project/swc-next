@@ -1,0 +1,29 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+load(
+  defaults,
+  {
+    retries: 3,
+  }, // eslint-disable-line comma-dangle
+);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40}
+---------- Output ----------
+load(
+  defaults,
+  {
+    retries: 3,
+  }, // eslint-disable-line comma-dangle
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed","trailingCommas":"none"}
+---------- Output ----------
+load(
+  defaults,
+  {
+    retries: 3
+  }, // eslint-disable-line comma-dangle
+)

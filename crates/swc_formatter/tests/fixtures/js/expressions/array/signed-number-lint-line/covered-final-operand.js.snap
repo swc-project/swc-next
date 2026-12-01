@@ -1,0 +1,31 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const offsets = [
+  - /* eslint-disable-next-line comma-dangle */
+  getOffset( )
+];
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed","trailingCommas":"none"}
+---------- Output ----------
+const offsets = [
+  - /* eslint-disable-next-line comma-dangle */
+  getOffset()
+]
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"always","trailingCommas":"all"}
+---------- Output ----------
+const offsets = [
+  - /* eslint-disable-next-line comma-dangle */
+  getOffset()
+];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"always","trailingCommas":"all"}
+---------- Output ----------
+const offsets = [
+  - /* eslint-disable-next-line comma-dangle */
+  getOffset()
+];

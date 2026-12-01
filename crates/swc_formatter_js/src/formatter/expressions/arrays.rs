@@ -5,12 +5,10 @@ use swc_next_ecma_ast::{
     UnaryOperator,
 };
 
-use super::parentheses::{NumericContentView, PreparedExpressionPlan, ResolvedExpressionHead};
-use super::{ExpressionContext, ExpressionPosition, ExpressionRightEdge, Formatter};
+use super::parentheses::NumericContentView;
+use super::{ExpressionOutput, ExpressionRightEdge, Formatter};
 use crate::formatter::array_slots::{ArrayItem, ArrayListLayout, array_slots};
-use crate::formatter::comments::{
-    ArrayCommentOwner, CommentBinding, CommentRunLayout, ExpressionTail, NodeHead,
-};
+use crate::formatter::comments::{ArrayCommentOwner, CommentRunLayout};
 use crate::formatter::diagnostics::TerminalCloseBoundary;
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lint_lines::RuntimeListLint;
@@ -505,7 +503,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer,
         )?;
         item.set_leading_mode(slot.mode);
-        let (tail, placement) = if lint.protect_items {
+        let (output, placement) = if lint.protect_items {
             self.protect_runtime_item(&mut item);
             self.format_runtime_array_item_expression(slot.value, &item, closing, writer)?
         } else {
@@ -517,7 +515,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some(owner) = array_comments.as_deref_mut() {
             owner.finish_claimed(self);
         }
-        self.finish_array_item(item, tail, array_comments, placement, closing, writer)
+        self.finish_array_item(item, output, array_comments, placement, closing, writer)
     }
 
     #[inline]
@@ -526,9 +524,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         argument: Argument,
         item: &PreparedItem,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
         item.write_array_element(writer, |writer| {
-            self.format_argument(argument, item.mode, writer)
+            self.format_argument(argument, item.mode, None, writer)
         })
     }
 
@@ -539,48 +537,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         item: &PreparedItem,
         closing: Option<TerminalCloseBoundary>,
         writer: &mut Writer<'ast>,
-    ) -> Result<(Option<ExpressionTail<'ast>>, Option<DelimitedClose>), FormatError> {
-        let (tail, planned) = if let Some(line) = self.runtime_terminal_line(item)
-            && let ArgumentData::Expr(expression) = self.ast.argument_data(argument)
-            && let Some(unary) = self.prepare_lint_unary_operand(expression, line)
-        {
-            let plan = PreparedExpressionPlan::LintUnary(&unary);
-            let span = expression.span(self.ast);
-            let write = |writer: &mut Writer<'ast>| {
-                self.format_expression_leading_with_plan(
-                    expression,
-                    None,
-                    ResolvedExpressionHead {
-                        head: NodeHead {
-                            comments: &[],
-                            content_start: span.start,
-                            layout: CommentRunLayout::Leading(span.start),
-                            gap_end: None,
-                        },
-                        binding: CommentBinding::Unbound,
-                    },
-                    ExpressionContext::at(ExpressionPosition::Nested)
-                        .with_arrow_layout(super::arrows::ArrowLayout::Argument),
-                    &plan,
-                    writer,
-                )
-            };
-            let output = item.write_array_element(writer, write)?;
-            let placement = match output.right_edge {
-                ExpressionRightEdge::CoveredClosing(end) => {
-                    self.runtime_terminal_packet(item, end, line)
-                }
-                _ => None,
-            };
-            (output.pending, placement)
-        } else {
-            (
-                self.format_array_item_expression(argument, item, writer)?,
-                None,
-            )
+    ) -> Result<(ExpressionOutput<'ast>, Option<DelimitedClose>), FormatError> {
+        let line = self.runtime_terminal_line(item);
+        let output = item.write_array_element(writer, |writer| {
+            self.format_argument(argument, item.mode, line, writer)
+        })?;
+        let planned = match (line, &output.right_edge) {
+            (Some(line), ExpressionRightEdge::CoveredClosing(end)) => {
+                self.runtime_terminal_packet(item, *end, line)
+            }
+            _ => None,
         };
-        let placement = self.runtime_array_item_close(item, tail.as_ref(), planned, closing);
-        Ok((tail, placement))
+        let placement =
+            self.runtime_array_item_close(item, output.pending.as_ref(), planned, closing);
+        Ok((output, placement))
     }
 
     fn format_array_items(
