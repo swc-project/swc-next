@@ -1576,6 +1576,9 @@ fn front_matter_boundary() {
     let source = "\n---yaml\n---\n";
     assert_eq!(format_body(source, markdown, layout, syntax), source);
 
+    let source = "\n+++\n";
+    assert_eq!(format_body(source, markdown, layout, syntax), "+++\n");
+
     let source = "---yaml\nkey: value\n---\n";
     assert_eq!(format_body(source, markdown, layout, syntax), source);
 
@@ -1590,6 +1593,10 @@ fn front_matter_boundary() {
     let source = "---yaml notes\n# Title\n\n---\n";
     let output = format_body(source, markdown, narrow, wrap);
     assert!(output.starts_with("\n---yaml\nnotes\n"));
+
+    let source = "+++ notes +++\n";
+    let output = format_body(source, markdown, narrow, wrap);
+    assert_eq!(output, "\n+++\nnotes\n+++\n");
 
     let source = "\n--- notes\n# Title\n\n---\n";
     let output = format_body(source, markdown, narrow, wrap);
