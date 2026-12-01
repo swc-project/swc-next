@@ -29,6 +29,7 @@ pub(super) enum Container {
 struct ListLayout {
     alternate_marker: bool,
     minimum_indent: usize,
+    empty_item_minimum_indent: usize,
     opening_bullets: BulletRun,
 }
 
@@ -82,15 +83,26 @@ impl<'a> Formatter<'a, '_, '_> {
                 continue;
             }
 
-            let minimum_indent = if let BlockKind::List(list) = &block.kind {
-                blocks[index + 1..]
+            let (minimum_indent, empty_item_minimum_indent) = if let BlockKind::List(list) =
+                &block.kind
+                && let Some((next_index, next)) = blocks
                     .iter()
-                    .find(|block| !matches!(block.kind, BlockKind::Blank))
-                    .map_or(0, |next| {
-                        minimum_list_indent_before(list, next, self.document.source)
-                    })
+                    .enumerate()
+                    .skip(index + 1)
+                    .find(|(_, block)| !matches!(block.kind, BlockKind::Blank))
+            {
+                let indent = minimum_list_indent_before(list, next, self.document.source);
+                // A blank line closes an empty item before the following block.
+                let empty_indent = if indent != 0
+                    && self.needs_blank_line(&blocks[..next_index], block, next, container)
+                {
+                    0
+                } else {
+                    indent
+                };
+                (indent, empty_indent)
             } else {
-                0
+                (0, 0)
             };
             if matches!(
                 container,
@@ -179,6 +191,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 alternate_marker: alternate_list,
                 minimum_indent,
                 opening_bullets,
+                empty_item_minimum_indent,
             };
             let render = |formatter: &mut Self, writer: &mut Writer<'a>| {
                 if ignore_next {
@@ -573,11 +586,10 @@ impl<'a> Formatter<'a, '_, '_> {
             let mut loose = next.is_some_and(|next| {
                 has_blank_line(&self.document.source[item.span.end..next.span.start])
             });
-            // The blank line before a sibling block ends an empty item.
             let mut minimum_indent = if first.is_some() {
                 layout.minimum_indent
             } else {
-                0
+                layout.empty_item_minimum_indent
             };
             let mut may_replay_html = first.is_some_and(|child| formats_children(&child.kind));
             if let Some(mut before) = first {

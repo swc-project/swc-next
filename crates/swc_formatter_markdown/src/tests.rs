@@ -142,6 +142,9 @@ fn blocks() {
     let source = "1. a\n\n-\n\n    separate code block\n";
     assert_eq!(format(source, layout, syntax), source);
 
+    let source = "- # Parent\n     -\n      code\n";
+    assert_eq!(format(source, layout, syntax), source);
+
     let source = "$$$$ formula\n$$\nx\n$$$$\n";
     let result = format(source, layout, syntax);
     assert_eq!(result, "$$$ formula\n$$\nx\n$$$\n");
