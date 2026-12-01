@@ -133,6 +133,26 @@ pub(in crate::formatter) struct PreparedItem {
 }
 
 impl PreparedItem {
+    pub(in crate::formatter) fn suffix_end(&self) -> u32 {
+        self.following
+            .node()
+            .map_or(self.span.end, |next| next.start)
+    }
+
+    /// The comma list keeps its inline line comment when an initializer considers moving another.
+    pub(in crate::formatter) fn owns_trailing_line(&self, formatter: &Formatter<'_, '_>) -> bool {
+        let gap = Span::new(self.item_span.end, self.suffix_end());
+        let comments = formatter.source_comments_in_range(gap);
+        if comments.is_empty() {
+            return false;
+        }
+        let following = self.following.node().map(|next| next.start);
+        let (owned, _) = formatter.delimited_comment_owners(gap, comments, following);
+        owned
+            .last()
+            .is_some_and(|comment| comment.kind == CommentKind::Line)
+    }
+
     pub(in crate::formatter) fn set_canonical_separator_spacing(&mut self) {
         self.separator_spacing = SeparatorSpacing::Canonical;
     }
@@ -301,6 +321,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ArgumentLayout::Fill => write(writer),
         }?;
         self.finish_delimited_item_with_boundary(item, tail, array_comments, None, closing, writer)
+    }
+
+    fn delimited_comment_owners(
+        &self,
+        gap: Span,
+        comments: &'ast [Comment],
+        following_start: Option<u32>,
+    ) -> (&'ast [Comment], &'ast [Comment]) {
+        let before_separator = self
+            .find_comma(gap, comments)
+            .map_or(comments.len(), |comma| {
+                comments.partition_point(|comment| comment.span.end <= comma)
+            });
+        self.split_separator_comments(comments, before_separator, gap.start, following_start)
     }
 
     pub(in crate::formatter) fn prepare_delimited_item(
@@ -2347,16 +2381,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let gap = Span::new(span.end, following_start.unwrap_or(list.delimiters.end - 1));
             let trailing = self.comments.in_range(gap);
             if !trailing.is_empty() {
-                let comma = self.find_comma(gap, trailing);
-                let before_separator = comma.map_or(trailing.len(), |comma| {
-                    trailing.partition_point(|comment| comment.span.end <= comma)
-                });
-                let (owned, _) = self.split_separator_comments(
-                    trailing,
-                    before_separator,
-                    span.end,
-                    following_start,
-                );
+                let (owned, _) = self.delimited_comment_owners(gap, trailing, following_start);
                 if following.is_none() || !owned.is_empty() {
                     return CallArgumentFrame::Ordinary;
                 }
@@ -2959,13 +2984,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if item.has_leading_comments {
             return true;
         }
-        let end = item
-            .following
-            .node()
-            .map_or(item.span.end, |span| span.start);
         !self
             .comments
-            .in_range(Span::new(item.item_span.end, end))
+            .in_range(Span::new(item.item_span.end, item.suffix_end()))
             .is_empty()
     }
 
@@ -2976,11 +2997,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if item.has_leading_comments {
             return true;
         }
-        let end = item
-            .following
-            .node()
-            .map_or(item.span.end, |span| span.start);
-        let gap = Span::new(item.item_span.end, end);
+        let gap = Span::new(item.item_span.end, item.suffix_end());
         let comments = self.comments.in_range(gap);
         let Some(comment) = comments.first() else {
             return false;
@@ -3011,8 +3028,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use swc_next_ecma_ast::ExprData;
+    use swc_next_ecma_ast::{ExprData, Span};
 
+    use super::FollowingItem;
+    use crate::document::Writer;
     use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
     use crate::formatter::suppression::ContentMode;
     use crate::formatter::with_first_expression;
@@ -3036,6 +3055,39 @@ mod tests {
                 after == ContentMode::Verbatim,
             )
         })
+    }
+
+    fn list_owns_line(source: &str) -> (bool, bool) {
+        with_first_expression(source, |formatter, _| {
+            let first = source.find("first").unwrap() as u32;
+            let second = source.find("second").unwrap() as u32;
+            let item = formatter
+                .prepare_delimited_item(
+                    Span::new(first, first + 5),
+                    FollowingItem::Node(Span::new(second, second + 6)),
+                    Span::new(first, second),
+                    false,
+                    None,
+                    &mut Writer::new(formatter.allocator),
+                )
+                .unwrap();
+            let before = item.owns_trailing_line(formatter);
+            formatter.comments.claim(formatter.ast.comments()).unwrap();
+            (before, item.owns_trailing_line(formatter))
+        })
+    }
+
+    #[test]
+    fn list_item_line_ownership() {
+        assert_eq!(
+            list_owns_line("run(first, // value\nsecond);"),
+            (true, true)
+        );
+
+        assert_eq!(
+            list_owns_line("run(first,\n// next\nsecond);"),
+            (false, false)
+        );
     }
 
     #[test]

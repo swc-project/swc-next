@@ -24,7 +24,9 @@ pub(super) use self::generics::TypeArgumentOwner;
 pub(super) use self::output::TypeOutput;
 
 use super::Formatter;
-use super::bindings::{BindingGroup, BindingInitializerOwner, DefiniteMarker, InitializerLayout};
+use super::bindings::{
+    BindingGroup, BindingInitializerOwner, DefiniteMarker, InitializerGap, InitializerLayout,
+};
 use super::comments::{
     CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRunLayout, ExpressionTail,
     PreparedTrailingRun, SourceCommentText,
@@ -40,7 +42,7 @@ use super::suppression::{
     ContentMode, DelimitedFollowing, DelimitedSourceGap, SuppressionPosition,
     is_suppression_comment,
 };
-use super::variables::{VariableContext, VariableDeclaratorOutput};
+use super::variables::{PreparedVariableDeclarator, VariableContext, VariableDeclaratorOutput};
 use crate::{
     FormatError,
     document::{BodyOpening, Fragment, Writer},
@@ -511,12 +513,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let node = annotation.type_annotation(ast);
         let gap = Span::new(preceding_end, node.span(ast).start);
-        let comments = self.comments.in_range(gap);
-        let Some(colon_start) = self.find_token(gap, comments, ":") else {
+        let Some(geometry) = self.annotation_geometry(gap) else {
             return Err(self.unsupported("type annotation colon", annotation));
         };
-        let colon = Span::new(colon_start, colon_start + 1);
-        let geometry = self.annotation_geometry(gap, colon, comments);
         let content = if geometry.before_mode == ContentMode::Verbatim {
             AnnotationContent::Source(annotation)
         } else {
@@ -558,7 +557,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
             TypeBoundaryLayout::Formatted { before, after } => {
+                let before = before.pending(&self.comments);
                 self.format_annotation_colon(&before, writer)?;
+                let after = after.pending(&self.comments);
                 if let AnnotationContent::Formatted(node) = content.content {
                     if continuation
                         && (after.is_empty()
@@ -825,7 +826,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         match content {
             AnnotationContent::Source(annotation) => {
-                self.format_verbatim(annotation.span(self.ast), writer)?;
+                self.format_remaining_verbatim(annotation.span(self.ast), writer)?;
                 Ok(None)
             }
             AnnotationContent::Formatted(type_node) => {
@@ -4774,15 +4775,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_recorded_type_head_body(recorded, context, layout, writer)
     }
 
-    fn annotation_geometry(
-        &self,
-        gap: Span,
-        colon: Span,
-        comments: &'ast [Comment],
-    ) -> AnnotationGeometry<'ast> {
+    fn annotation_geometry(&self, gap: Span) -> Option<AnnotationGeometry<'ast>> {
+        let comments = self.source_comments_in_range(gap);
+        let start = self.find_token(gap, comments, ":")?;
+        let colon = Span::new(start, start + 1);
         let split = comments.partition_point(|comment| comment.span.end <= colon.start);
         let (before, after) = comments.split_at(split);
-        AnnotationGeometry {
+        Some(AnnotationGeometry {
             gap,
             colon,
             before,
@@ -4792,7 +4791,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 ContentMode::Formatted
             },
-        }
+        })
     }
 
     fn annotation_source_prefix(
@@ -4820,12 +4819,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<PreparedBindingAnnotation<'ast>, FormatError> {
         let node = annotation.type_annotation(self.ast);
         let gap = Span::new(preceding_end, node.span(self.ast).start);
-        let comments = self.comments.in_range(gap);
-        let Some(colon_start) = self.find_token(gap, comments, ":") else {
+        let Some(geometry) = self.annotation_geometry(gap) else {
             return Err(self.unsupported("type annotation colon", annotation));
         };
-        let colon_span = Span::new(colon_start, colon_start + 1);
-        let geometry = self.annotation_geometry(gap, colon_span, comments);
         let leading = geometry.before;
         let colon = geometry.colon.start;
         let before_leading = self.line_constraint(
@@ -4892,24 +4888,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         continuation: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        if !annotation.leading.is_empty() {
+        let leading = self.comments.pending_suffix(annotation.leading);
+        if !leading.is_empty() {
             annotation
                 .before_leading
                 .write(writer, FlatSeparator::Space, Writer::space);
-            self.comments.claim(annotation.leading)?;
+            self.comments.claim(leading)?;
             let layout = if annotation.leading_source_gap.is_some() {
                 CommentRunLayout::Source
             } else {
                 CommentRunLayout::FlatLeading(annotation.colon)
             };
-            self.format_comment_run(annotation.leading, layout, writer)?;
+            self.format_comment_run(leading, layout, writer)?;
             if let Some(gap) = annotation.leading_source_gap {
                 gap.write(writer, FlatSeparator::Space, Writer::space);
             }
         }
         let layout = match annotation.prefix {
             BindingAnnotationPrefix::Source(span) => {
-                self.format_verbatim(span, writer)?;
+                self.format_remaining_verbatim(span, writer)?;
                 TypeLayout::OpeningProvided
             }
             BindingAnnotationPrefix::Formatted {
@@ -4919,6 +4916,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 end,
             } => {
                 writer.text(self.source(colon));
+                let comments = self.comments.pending_suffix(comments);
                 let candidate = match &annotation.content {
                     AnnotationContent::Formatted(node)
                         if node.source_owner.is_none()
@@ -5064,9 +5062,42 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    fn typed_initializer_modes(&self, equals: &InitializerGap<'_>) -> (ContentMode, ContentMode) {
+        let mut left = ContentMode::Formatted;
+        let mut right = ContentMode::Formatted;
+        if self.has_suppression && !equals.comments.is_empty() {
+            let split = equals
+                .comments
+                .partition_point(|comment| comment.span.end <= equals.operator.start);
+            let (before, after) = equals.comments.split_at(split);
+            for (packet, end) in [(before, equals.operator.start), (after, equals.span.end)] {
+                for (run, position) in self.suppressed_comment_runs(packet, end) {
+                    for &comment in run {
+                        if !is_suppression_comment(self.ast, comment) {
+                            continue;
+                        }
+                        let binds_to_left = match position {
+                            SuppressionPosition::Inline => {
+                                comment.span.end <= equals.operator.start
+                            }
+                            SuppressionPosition::EndOfLine => comment.kind == CommentKind::Line,
+                            SuppressionPosition::OwnLine => false,
+                        };
+                        if binds_to_left {
+                            left = ContentMode::Verbatim;
+                        } else {
+                            right = ContentMode::Verbatim;
+                        }
+                    }
+                }
+            }
+        }
+        (left, right)
+    }
+
     pub(super) fn format_typed_variable_declarator(
         &mut self,
-        declarator: VariableDeclarator,
+        prepared: PreparedVariableDeclarator<'_>,
         annotation: Option<TsTypeAnnotation>,
         context: VariableContext,
         definition_owner: Option<VariableDeclarator>,
@@ -5074,6 +5105,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<VariableDeclaratorOutput<'ast>, FormatError> {
         let ast = self.ast;
+        let declarator = prepared.node;
         let pattern = declarator.id(ast);
         let pattern_span = pattern.span(ast);
         let is_definite = declarator.definite(ast);
@@ -5109,43 +5141,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let Some(equals) = self.initializer_gap(gap) else {
             return Err(self.unsupported("typed variable initializer boundary", declarator));
         };
-        let comments = equals.comments;
-        let operator = equals.operator.start;
-        let split = comments.partition_point(|comment| comment.span.end <= operator);
-        let (before, after) = comments.split_at(split);
-        let mut left_mode = ContentMode::Formatted;
-        let mut right_mode = ContentMode::Formatted;
-        if self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim {
-            for (run, position) in self.suppressed_comment_runs(before, operator) {
-                for &comment in run {
-                    if !is_suppression_comment(ast, comment) {
-                        continue;
-                    }
-                    if matches!(position, SuppressionPosition::Inline)
-                        || matches!(position, SuppressionPosition::EndOfLine)
-                            && comment.kind == CommentKind::Line
-                    {
-                        left_mode = ContentMode::Verbatim;
-                    } else {
-                        right_mode = ContentMode::Verbatim;
-                    }
-                }
-            }
-            for (run, position) in self.suppressed_comment_runs(after, gap.end) {
-                for &comment in run {
-                    if !is_suppression_comment(ast, comment) {
-                        continue;
-                    }
-                    if matches!(position, SuppressionPosition::EndOfLine)
-                        && comment.kind == CommentKind::Line
-                    {
-                        left_mode = ContentMode::Verbatim;
-                    } else {
-                        right_mode = ContentMode::Verbatim;
-                    }
-                }
-            }
-        }
+        let (left_mode, right_mode) = self.typed_initializer_modes(&equals);
         let mut context = self
             .variable_initializer_context(right, context)
             .with_operator_tail_destination(operator_tail_destination);
@@ -5202,11 +5198,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 context = context
                     .with_decorated_function_call(self.decorated_function_call_content(&content));
             }
-            let rhs = self.assignment_rhs(right, &content);
+            let rhs = self
+                .assignment_rhs(right, &content)
+                .in_list_item(prepared.item);
             let boundary = self.prepare_initializer_boundary(
                 owner,
                 &rhs,
-                Span::new(operator, operator + 1),
+                equals.operator,
                 InitializerSource::VALUE,
                 context,
             )?;
@@ -5238,7 +5236,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         group.with_initializer_group(writer, |writer| {
             if left_mode == ContentMode::Verbatim {
-                self.format_verbatim(owner, writer)?;
+                self.format_remaining_verbatim(owner, writer)?;
             } else {
                 if is_definite && definite.is_none() {
                     definite = Some(self.variable_definite_marker(declarator, annotation));
@@ -5617,7 +5615,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .find_source_token(gap, "!")
             .map(|marker| Span::new(marker, marker + 1));
         let prefix = Span::new(gap.start, source.map_or(gap.start, |span| span.start));
-        let comments = self.comments.in_range(prefix);
+        let comments = self.source_comments_in_range(prefix);
         let movable = !comments.is_empty()
             && self
                 .comment_binding(comments, prefix, None)
@@ -5851,24 +5849,85 @@ mod tests {
     use crate::formatter::with_first_expression;
 
     #[test]
+    fn member_annotations() {
+        use crate::formatter::assert_output_after_claims;
+        assert_output_after_claims(
+            "type Box = { item /* : */ : /* prettier-ignore */ N  .  Type };",
+            "N  .  Type",
+        );
+        assert_output_after_claims(
+            "class C { field /* prettier-ignore */ : N  .  Value; }",
+            "N  .  Value",
+        );
+    }
+
+    #[test]
+    fn binding_annotations() {
+        use crate::formatter::assert_output_after_claims;
+        assert_output_after_claims(
+            "let value /* : */ : /* prettier-ignore */ N  .  Type;",
+            "N  .  Type",
+        );
+        assert_output_after_claims(
+            "let value /* prettier-ignore */ : N  .  Value;",
+            "N  .  Value",
+        );
+        assert_output_after_claims("let value /* : */ : /* type */ N . Type;", "N.Type");
+    }
+
+    #[test]
+    fn definite_markers() {
+        use crate::formatter::{assert_output_after_claims, with_first_statement};
+        use swc_next_ecma_ast::{DeclData, StmtData};
+
+        with_first_statement("let name /* ! */ /* note */ !;", |formatter, stmt| {
+            let ast = formatter.ast;
+            let StmtData::Declaration(decl) = ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let DeclData::VariableDeclaration(var) = ast.decl_data(decl) else {
+                panic!()
+            };
+            let binding = ast.get_node_in_sub_range(var.declarators(ast).first().unwrap());
+            let original = formatter.variable_definite_marker(binding, None);
+            assert!(original.movable);
+            formatter.comments.claim(ast.comments()).unwrap();
+            let claimed = formatter.variable_definite_marker(binding, None);
+            assert_eq!(original.source, claimed.source);
+            assert!(claimed.movable);
+        });
+        assert_output_after_claims("let name /* ! */ /* note */ !;", "name!");
+    }
+
+    #[test]
+    fn typed_initializer_owners() {
+        use crate::formatter::assert_output_after_claims;
+        assert_output_after_claims(
+            "const value: N /* inner */ .  Type /* prettier-ignore */ = make();",
+            ".  Type",
+        );
+        assert_output_after_claims(
+            "const value: T = /* prettier-ignore */ N  .  make();",
+            "N  .  make()",
+        );
+    }
+
+    #[test]
     fn type_operator_ownership() {
-        use crate::formatter::assert_type_output_after_claims;
-        assert_type_output_after_claims(
+        use crate::formatter::assert_output_after_claims;
+        assert_output_after_claims(
             r"value as N /* fake . */ . /* prettier-ignore */ \u0054ype;",
             r"\u0054ype",
         );
-        assert_type_output_after_claims(
+        assert_output_after_claims(
             "value as N . Outer /* prettier-ignore */ . Member;",
             "N . Outer",
         );
-        assert_type_output_after_claims(
+        assert_output_after_claims(
             "import alias = /* prettier-ignore */ N /* inner */ . Thing;",
             ". Thing",
         );
-        assert_type_output_after_claims(
-            "type Label = /* prettier-ignore */ N . Label;",
-            "N . Label",
-        );
+        assert_output_after_claims("type Label = /* prettier-ignore */ N . Label;", "N . Label");
     }
 
     pub(super) fn with_asserted_type<T>(

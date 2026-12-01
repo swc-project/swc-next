@@ -988,19 +988,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::Span;
-    use crate::formatter::{assert_type_output_after_claims, with_first_statement};
+    use crate::formatter::{assert_output_after_claims, with_first_statement};
 
     #[test]
     fn mapped_key_ownership() {
-        assert_type_output_after_claims(
+        assert_output_after_claims(
             "value as { [K in /* prettier-ignore */ N . Keys]: V };",
             "N . Keys",
         );
-        assert_type_output_after_claims(
+        assert_output_after_claims(
             "value as { [K in Keys as /* prettier-ignore */ N . Alias]: V };",
             "N . Alias",
         );
-        assert_type_output_after_claims(
+        assert_output_after_claims(
             "value as { [K /* in */ in N . Keys as N . Alias]: V };",
             "N.Keys as N.Alias",
         );
@@ -1008,19 +1008,19 @@ mod tests {
 
     #[test]
     fn mapped_value_ownership() {
-        assert_type_output_after_claims(
+        assert_output_after_claims(
             "value as { [K in Keys]: /* prettier-ignore */ N . Value };",
             "N . Value",
         );
-        assert_type_output_after_claims(
+        assert_output_after_claims(
             "value as { [K in Keys /* ] */]: /* prettier-ignore */ N . Value };",
             "N . Value",
         );
-        assert_type_output_after_claims(
+        assert_output_after_claims(
             "value as { [K in Keys]: N . Value /* prettier-ignore */; };",
             "N . Value",
         );
-        assert_type_output_after_claims(
+        assert_output_after_claims(
             "value as { /* prettier-ignore */ [ K in Keys ]:  Value };",
             "[ K in Keys ]:  Value",
         );

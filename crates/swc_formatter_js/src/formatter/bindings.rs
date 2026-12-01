@@ -318,18 +318,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )?;
             self.format_expression_tail(tail, writer)?;
             if let Some(marker) = definite {
-                if marker.movable && annotation.is_none() {
-                    writer.text("!");
-                    let pattern_end = pattern.span(self.ast).end;
-                    let marker_start = marker.source.map_or(pattern_end, |span| span.start);
-                    return Ok(Some(ExpressionTail {
-                        source_end: pattern_end,
-                        comments: self.comments.in_range(Span::new(pattern_end, marker_start)),
-                    }));
-                }
                 if annotation.is_none() {
                     let pattern_end = pattern.span(self.ast).end;
                     let marker_start = marker.source.map_or(pattern_end, |span| span.start);
+                    if marker.movable {
+                        writer.text("!");
+                        return Ok(Some(ExpressionTail {
+                            source_end: pattern_end,
+                            comments: self.comments.in_range(Span::new(pattern_end, marker_start)),
+                        }));
+                    }
                     self.format_source_token_gap(pattern_end, marker_start, false, writer)?;
                 }
                 writer.text("!");
@@ -565,7 +563,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         if mode == ContentMode::Verbatim {
-            self.format_verbatim(pattern.span(self.ast), writer)?;
+            self.format_remaining_verbatim(pattern.span(self.ast), writer)?;
             return Ok(None);
         }
         match self.ast.binding_pattern_data(pattern) {
@@ -867,7 +865,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } = default;
         let (layout, left_mode, head) = match owner {
             DefaultOwner::Whole => {
-                self.format_verbatim(span, writer)?;
+                self.format_remaining_verbatim(span, writer)?;
                 return Ok(None);
             }
             DefaultOwner::Bound {
@@ -1056,7 +1054,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let (boundary, rhs_layout) = match layout {
             InitializerLayout::Bound { gap, right_mode } => {
-                self.format_verbatim(gap, writer)?;
+                self.format_remaining_verbatim(gap, writer)?;
                 let span = right.span(self.ast);
                 return self.format_expression_with_leading_comments_and_raw_end(
                     right,
@@ -1208,7 +1206,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             );
         let mut slots = array_slots(elements).peekable();
         if slots.peek().is_none() && self.source_content_mode(content) == ContentMode::Verbatim {
-            return self.format_verbatim(span, writer);
+            return self.format_remaining_verbatim(span, writer);
         }
         let has_content = slots.peek().is_some() || !self.comments.in_range(content).is_empty();
         writer.group(false, |writer| {
@@ -1305,13 +1303,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|id| ast.get_node_in_sub_range(id))
             .peekable();
         let rest = object.rest(ast);
-        let comments = self.comments.in_range(content);
         if properties.peek().is_none()
             && rest.is_none()
-            && self.content_mode(comments) == ContentMode::Verbatim
+            && self.source_content_mode(content) == ContentMode::Verbatim
         {
-            return self.format_verbatim(span, writer);
+            return self.format_remaining_verbatim(span, writer);
         }
+        let comments = self.comments.in_range(content);
         let write = |writer: &mut Writer<'ast>| {
             writer.text("{");
             let has_items = properties.peek().is_some() || rest.is_some();
@@ -1495,7 +1493,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             key.span(ast).end
         };
         let gap = Span::new(key_end, value_span.start);
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let Some(colon) = self.find_token(gap, comments, ":") else {
             return Err(self.unsupported("binding property colon", property));
         };
@@ -1509,7 +1507,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             after
         };
         let key_trailing = if self.has_suppression && property.computed(ast) {
-            self.comments.in_range(Span::new(key.span(ast).end, colon))
+            self.source_comments_in_range(Span::new(key.span(ast).end, colon))
         } else {
             before
         };
@@ -1523,7 +1521,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             value_start,
         );
         if suppression.enclosing == ContentMode::Verbatim {
-            self.format_verbatim(property_span, writer)?;
+            self.format_remaining_verbatim(property_span, writer)?;
             return Ok(None);
         }
         let mode = suppression.value;
@@ -1541,8 +1539,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer.group(false, |writer| {
             let clean_width = writer.write_with_clean_text_width(|writer| {
                 self.format_property_key(key, computed, suppression.key, quoting, writer)?;
-                self.comments.claim(before)?;
-                self.format_comment_run(before, CommentRunLayout::SourceAfter(key_end), writer)?;
+                let pending = self.comments.pending_suffix(before);
+                self.comments.claim(pending)?;
+                self.format_comment_run(pending, CommentRunLayout::SourceAfter(key_end), writer)?;
                 let end = before.last().map_or(key_end, |comment| comment.span.end);
                 if before
                     .last()
@@ -1578,6 +1577,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     });
                 },
                 |writer| {
+                    let after = self.comments.pending_suffix(after);
                     self.comments.claim(after)?;
                     self.format_comment_run(
                         after,
@@ -1594,7 +1594,47 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::Span;
-    use crate::formatter::with_first_statement;
+    use crate::formatter::{assert_output_after_claims, with_first_statement};
+
+    #[test]
+    fn binding_defaults() {
+        assert_output_after_claims(
+            "const [item = /* prettier-ignore */ N  .  value] = list;",
+            "N  .  value",
+        );
+        assert_output_after_claims(
+            "const [item\n/* prettier-ignore */\n= N  .  value] = list;",
+            "N  .  value",
+        );
+    }
+
+    #[test]
+    fn binding_property_owners() {
+        assert_output_after_claims(
+            r"const { key /* : */ : /* prettier-ignore */ \u0061lias } = source;",
+            r"\u0061lias",
+        );
+        assert_output_after_claims(
+            "const { key: /* prettier-ignore */ { /* member */ a   : b } } = source;",
+            "a   : b",
+        );
+        assert_output_after_claims(
+            "const { [ Id  .  key /* inner */ ] /* prettier-ignore */ : text } = source;",
+            "Id  .  key",
+        );
+    }
+
+    #[test]
+    fn empty_binding_patterns() {
+        assert_output_after_claims(
+            "const { /* note */ /* prettier-ignore */   } = source;",
+            "   }",
+        );
+        assert_output_after_claims(
+            "const [ /* note */ /* prettier-ignore */   ] = source;",
+            "   ]",
+        );
+    }
 
     #[test]
     fn initializer_operators() {

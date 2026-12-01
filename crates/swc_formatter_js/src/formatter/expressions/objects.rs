@@ -1426,7 +1426,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             enclosing: ContentMode::Formatted,
         };
         if let Some(span) = key_leading {
-            let leading = self.comments.in_range(span);
+            let leading = self.source_comments_in_range(span);
             if self
                 .suppression_positions(leading, span.end)
                 .any(|position| matches!(position, SuppressionPosition::EndOfLine))
@@ -1711,7 +1711,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(());
         }
         if mode == ContentMode::Verbatim {
-            return self.format_verbatim(key_span, writer);
+            return self.format_remaining_verbatim(key_span, writer);
         }
         match ast.property_key_data(key) {
             PropertyKeyData::IdentifierName(identifier) => {

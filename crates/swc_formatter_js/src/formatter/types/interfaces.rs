@@ -398,23 +398,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use crate::formatter::assert_type_output_after_claims;
+    use crate::formatter::assert_output_after_claims;
 
     #[test]
     fn interface_ownership() {
-        assert_type_output_after_claims(
+        assert_output_after_claims(
             r"interface /* prettier-ignore */ \u004eame {}",
             r"\u004eame",
         );
-        assert_type_output_after_claims(
+        assert_output_after_claims(
             "interface Name /* prettier-ignore */ <T  extends  N . Type> {}",
             "T  extends  N . Type",
         );
-        assert_type_output_after_claims(
+        assert_output_after_claims(
             "interface Name /* fake extends */ extends /* prettier-ignore */ N . Base {}",
             "N . Base",
         );
-        assert_type_output_after_claims(
+        assert_output_after_claims(
             "interface Name /* prettier-ignore */ { /* member */ name   : N . T }",
             "name   : N . T",
         );

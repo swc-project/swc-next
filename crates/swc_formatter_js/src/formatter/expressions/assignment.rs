@@ -2,6 +2,7 @@
 
 use std::ops::ControlFlow;
 
+use super::arguments::PreparedItem;
 use super::binary::BinaryLike;
 use super::chains::RhsCallChainOwnership;
 use super::parentheses::{
@@ -44,6 +45,14 @@ struct AssignmentExpressionHead<'ast> {
 pub(in crate::formatter) struct AssignmentRhs<'content> {
     expression: Expr,
     content: &'content ExpressionContent,
+    list_item: Option<&'content PreparedItem>,
+}
+
+impl<'content> AssignmentRhs<'content> {
+    pub(in crate::formatter) fn in_list_item(mut self, item: &'content PreparedItem) -> Self {
+        self.list_item = Some(item);
+        self
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -247,14 +256,22 @@ impl<'ast> AssignmentBoundary<'ast> {
         self
     }
 
+    fn left_ends_in_line_comment(&self) -> bool {
+        self.before
+            .last()
+            .is_some_and(|comment| comment.kind == CommentKind::Line)
+    }
+
+    pub(in crate::formatter) fn operator_line_has_suffix(&self) -> bool {
+        !self.operator_line.is_empty()
+            || self.left_ends_in_line_comment()
+                && !matches!(self.before_operator, LineConstraint::NewLine(_))
+    }
+
     pub(in crate::formatter) fn rhs_requires_line(&self) -> bool {
         self.rhs_starts_on_own_line()
             || !self.operator_line.is_empty()
-            // A retained left-side suffix must finish before any RHS layout starts.
-            || self
-                .before
-                .last()
-                .is_some_and(|comment| comment.kind == CommentKind::Line)
+            || self.left_ends_in_line_comment()
     }
 
     fn rhs_starts_on_own_line(&self) -> bool {
@@ -1174,6 +1191,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         AssignmentRhs {
             expression,
             content,
+            list_item: None,
         }
     }
 
@@ -1914,7 +1932,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && matches!(
                     self.comment_binding(tail, span, None),
                     CommentBinding::Unbound
-                );
+                )
+                && !rhs
+                    .list_item
+                    .is_some_and(|item| item.owns_trailing_line(self));
             let source = if ordinary_tail_candidate && release_candidate {
                 self.prepare_released_rhs_pair(
                     rhs.expression,
@@ -2280,7 +2301,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if boundary.value_tail_operator_prefix
             || boundary.head_gap_requires_group()
             || boundary.rhs_starts_on_own_line()
-            || !boundary.operator_line.is_empty()
+            || boundary.operator_line_has_suffix()
             || matches!(boundary.cast_leading, Some(CastLeadingLayout::Break))
         {
             return RhsLayout::BreakAfterOperator;

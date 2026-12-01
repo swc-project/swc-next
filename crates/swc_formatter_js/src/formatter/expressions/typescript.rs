@@ -2271,11 +2271,11 @@ mod tests {
 
     #[test]
     fn assertion_type_heads() {
-        crate::formatter::assert_type_output_after_claims(
+        crate::formatter::assert_output_after_claims(
             "< /* prettier-ignore */ N . Type>value;",
             "N . Type",
         );
-        crate::formatter::assert_type_output_after_claims("< /* note */ N . Type>value;", "N.Type");
+        crate::formatter::assert_output_after_claims("< /* note */ N . Type>value;", "N.Type");
     }
 
     #[test]
