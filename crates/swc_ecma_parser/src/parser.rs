@@ -10023,9 +10023,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         } else {
             // SAFETY: The lexer validated the string; removing its ASCII quotes
             // preserves the in-bounds range and UTF-8 boundaries.
-            unsafe {
-                AstWtf8::from_source_range(self.source, token.start() + 1, token.end() - 1)
-            }
+            unsafe { AstWtf8::from_source_range(self.source, token.start() + 1, token.end() - 1) }
         };
         // SAFETY: The lexer provides an in-bounds token range at UTF-8 boundaries.
         let raw = unsafe { AstUtf8::from_source_range(self.source, token.start(), token.end()) };

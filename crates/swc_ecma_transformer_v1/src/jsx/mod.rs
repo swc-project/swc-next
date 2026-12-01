@@ -21,11 +21,11 @@ use jsx_self::JsxSelfCtx;
 use jsx_src::JsxSrc;
 use pure_annotations::PureAnnotations;
 use static_check::should_use_create_element;
-use swc_next_ecma_ast::jsx::decode_jsx_entity;
 use swc_next_allocator::{
     vec::ArenaVec,
     wtf8::{Wtf8, Wtf8Buf},
 };
+use swc_next_ecma_ast::jsx::decode_jsx_entity;
 
 /// SWC's React JSX runtime selection. The default runtime is classic.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
