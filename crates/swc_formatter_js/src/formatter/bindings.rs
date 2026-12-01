@@ -1069,7 +1069,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 });
         };
         let content = if boundary.mode == ContentMode::Formatted {
-            Some(self.expression_content(right))
+            Some(self.expression_content_for_position(right, context.position()))
         } else {
             None
         };

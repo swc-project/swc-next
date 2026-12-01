@@ -2328,10 +2328,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             let head = Span::new(pair.span(self.ast).start, operand.span(self.ast).start);
             // On reparse, a directive on the operator's line can attach to the left side.
-            boundary.own_line = self
-                .source_comments_in_range(head)
-                .first()
-                .is_some_and(|comment| self.layout_line_starts_line(comment.span.start));
+            boundary.own_line =
+                self.source_comments_in_range(head)
+                    .first()
+                    .is_some_and(|comment| {
+                        self.layout_line_starts_line(comment.span.start)
+                            && self.source_line_breaks(comment.span.end, head.end) != 0
+                    });
         }
         // A unary operand needs the final mode chosen by its actual initializer owner.
         if let ExprData::UnaryExpression(unary) = rhs.content.data

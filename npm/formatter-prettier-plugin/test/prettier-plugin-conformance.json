@@ -45866,6 +45866,26 @@
         "prettierNative": "class Registry {\n  readonly [\n    /* opening */ key: string\n  ]: number\n}\n"
       }
     ],
+    "ts/initializers/released-ignore/enum-sequence.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "enum E {\n  A = (\n    // @ts-ignore\n    a, b\n  ),\n}\n",
+        "prettierNative": "enum E {\n  A = // @ts-ignore\n  (a, b),\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "enum E {\n  A = (\n    // @ts-ignore\n    a, b\n  ),\n}\n",
+        "prettierNative": "enum E {\n  A = // @ts-ignore\n  (a, b),\n}\n"
+      }
+    ],
     "ts/instantiation-expression/angle-list-owner.ts": [
       {
         "options": {

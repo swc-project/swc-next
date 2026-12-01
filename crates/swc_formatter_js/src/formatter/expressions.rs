@@ -392,6 +392,10 @@ impl<'ast> ExpressionContext<'ast> {
         )
     }
 
+    pub(super) fn position(self) -> ExpressionPosition {
+        self.position
+    }
+
     pub(super) fn is_verbatim(self) -> bool {
         self.content_mode == ContentMode::Verbatim
     }
