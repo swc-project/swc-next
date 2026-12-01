@@ -268,6 +268,18 @@ impl<'a> ChunkBuilder<'a> {
                 .is_none_or(|line| (original_loc as i32) < line.byte_offset_to_start_of_line)
         {
             previous_line
+        } else if self.has_prev_state
+            && self
+                .line_offset_tables
+                .get(previous_line + 1)
+                .is_some_and(|line| line.byte_offset_to_start_of_line <= original_loc as i32)
+            && self
+                .line_offset_tables
+                .get(previous_line + 2)
+                .is_none_or(|line| (original_loc as i32) < line.byte_offset_to_start_of_line)
+        {
+            // Sequential source lines do not need a search through the whole table.
+            previous_line + 1
         } else {
             self.line_offset_tables
                 .partition_point(|line| line.byte_offset_to_start_of_line <= original_loc as i32)
