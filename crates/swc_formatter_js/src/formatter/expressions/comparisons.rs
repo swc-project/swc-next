@@ -106,7 +106,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 angles += self.comparison_open_angles(less);
                 opening = Some(less);
-            } else if opening.is_some() && !self.comparison_type_spelling(item) {
+            } else if opening.is_some()
+                && !self.comparison_type_spelling(item, ContentMode::Formatted)
+            {
                 opening = None;
                 angles = 0;
             }
@@ -149,7 +151,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 return None;
             }
-            if let Some(node) = self.comparison_at_list_edge(data, side) {
+            if let Some(node) = self.comparison_at_list_edge(data, side, mode) {
                 return Some((node, mode));
             }
             if closing
@@ -214,6 +216,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         data: ExprData,
         side: OperandSide,
+        mode: ContentMode,
     ) -> Option<BinaryExpression> {
         let ExprData::BinaryExpression(node) = data else {
             return None;
@@ -224,7 +227,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             OperandSide::Right if node.operator(ast) == BinaryOperator::LessThan => node.right(ast),
             _ => return None,
         };
-        self.comparison_type_spelling(operand).then_some(node)
+        self.comparison_type_spelling(operand, mode).then_some(node)
     }
 
     fn closing_comparison_in_type_operators(
@@ -237,7 +240,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut following = Vec::new();
         loop {
             let data = self.expression_data(expression);
-            if let Some(node) = self.comparison_at_list_edge(data, OperandSide::Left) {
+            if let Some(node) = self.comparison_at_list_edge(data, OperandSide::Left, mode) {
                 return Some((node, mode));
             }
             if let ExprData::BinaryExpression(binary) = data
@@ -258,7 +261,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else if let ExprData::ParenthesizedExpression(pair) = data {
                 expression = pair.expression(ast);
             } else {
-                if !self.comparison_type_spelling(expression) {
+                if !self.comparison_type_spelling(expression, mode) {
                     return None;
                 }
                 (expression, mode) = following.pop()?;
@@ -270,7 +273,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut angles = 1;
         while let ExprData::BinaryExpression(left) = self.expression_data(expression.left(self.ast))
             && left.operator(self.ast) == BinaryOperator::LessThan
-            && self.comparison_type_spelling(left.right(self.ast))
+            && self.comparison_type_spelling(left.right(self.ast), ContentMode::Formatted)
         {
             angles += 1;
             expression = left;
@@ -280,19 +283,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     // Recognize expression spellings that can also occupy a type argument.
     // Ordinary calls and arithmetic already rule out a speculative type list.
-    fn comparison_type_spelling(&self, mut expression: Expr) -> bool {
+    fn comparison_type_spelling(&self, mut expression: Expr, mode: ContentMode) -> bool {
         let ast = self.ast;
         // A type query takes a qualified name, while an import type takes a type argument.
         let mut type_query = false;
+        let mut non_null_type = false;
         loop {
             match self.expression_data(expression) {
                 ExprData::IdentifierReference(_)
                 | ExprData::ThisExpression(_)
-                | ExprData::Super(_)
                 | ExprData::BooleanLiteral(_)
                 | ExprData::NullLiteral(_)
                 | ExprData::ArrayExpression(_)
                 | ExprData::TsInstantiationExpression(_) => return true,
+                ExprData::Super(_) => return type_query || non_null_type,
                 ExprData::NumericLiteral(_)
                 | ExprData::BigIntLiteral(_)
                 | ExprData::StringLiteral(_)
@@ -302,7 +306,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     return comparison_type_operator(binary.operator(ast));
                 }
                 ExprData::MemberExpression(member)
-                    if self.comparison_type_access(member, type_query) =>
+                    if self.comparison_type_access(member, type_query, mode) =>
                 {
                     expression = member.object(ast);
                 }
@@ -324,7 +328,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     expression = unary.argument(ast);
                     match unary.operator(ast) {
                         UnaryOperator::Typeof => type_query = true,
-                        UnaryOperator::LogicalNot => {}
+                        UnaryOperator::LogicalNot => non_null_type = true,
                         UnaryOperator::Negate => {
                             return matches!(
                                 self.expression_data(expression),
@@ -339,7 +343,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn comparison_type_access(&self, member: MemberExpression, type_query: bool) -> bool {
+    fn comparison_type_access(
+        &self,
+        member: MemberExpression,
+        type_query: bool,
+        mode: ContentMode,
+    ) -> bool {
         let ast = self.ast;
         if member.optional(ast) {
             return false;
@@ -370,7 +379,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             )
                         })
                 }
-                ExprData::NewExpression(_) | ExprData::ChainExpression(_) => false,
+                // The formatted index spells an argument list even when the
+                // source contained a bare `new` expression.
+                ExprData::NewExpression(_) => mode == ContentMode::Verbatim,
+                ExprData::ChainExpression(_) => false,
                 _ => true,
             };
         }
