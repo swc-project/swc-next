@@ -6,83 +6,91 @@ const cb = vi.fn<{ [Key in ObjectKeys]: ChoiceMap<ReallyLongName, OtherName, Las
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":30}
 ---------- Output ----------
-const cb = vi.fn<{
-  [
-    Key in ObjectKeys
-  ]: ChoiceMap<
-    ReallyLongName,
-    OtherName,
-    LastName
-  >;
-}>();
+const cb =
+  vi.fn<{
+    [
+      Key in ObjectKeys
+    ]: ChoiceMap<
+      ReallyLongName,
+      OtherName,
+      LastName
+    >;
+  }>();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":30,"semicolons":"as-needed"}
 ---------- Output ----------
-const cb = vi.fn<{
-  [
-    Key in ObjectKeys
-  ]: ChoiceMap<
-    ReallyLongName,
-    OtherName,
-    LastName
-  >
-}>()
+const cb =
+  vi.fn<{
+    [
+      Key in ObjectKeys
+    ]: ChoiceMap<
+      ReallyLongName,
+      OtherName,
+      LastName
+    >
+  }>()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-const cb = vi.fn<{
-  [Key in ObjectKeys]: ChoiceMap<
-    ReallyLongName,
-    OtherName,
-    LastName
-  >;
-}>();
+const cb =
+  vi.fn<{
+    [Key in ObjectKeys]: ChoiceMap<
+      ReallyLongName,
+      OtherName,
+      LastName
+    >;
+  }>();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
-const cb = vi.fn<{
-  [Key in ObjectKeys]: ChoiceMap<
-    ReallyLongName,
-    OtherName,
-    LastName
-  >
-}>()
+const cb =
+  vi.fn<{
+    [Key in ObjectKeys]: ChoiceMap<
+      ReallyLongName,
+      OtherName,
+      LastName
+    >
+  }>()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":60}
 ---------- Output ----------
-const cb = vi.fn<{
-  [Key in ObjectKeys]: ChoiceMap<
-    ReallyLongName,
-    OtherName,
-    LastName
-  >;
-}>();
+const cb =
+  vi.fn<{
+    [Key in ObjectKeys]: ChoiceMap<
+      ReallyLongName,
+      OtherName,
+      LastName
+    >;
+  }>();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":60,"semicolons":"as-needed"}
 ---------- Output ----------
-const cb = vi.fn<{
-  [Key in ObjectKeys]: ChoiceMap<
-    ReallyLongName,
-    OtherName,
-    LastName
-  >
-}>()
+const cb =
+  vi.fn<{
+    [Key in ObjectKeys]: ChoiceMap<
+      ReallyLongName,
+      OtherName,
+      LastName
+    >
+  }>()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const cb = vi.fn<{
-  [Key in ObjectKeys]: ChoiceMap<ReallyLongName, OtherName, LastName>;
-}>();
+const cb =
+  vi.fn<{
+    [Key in ObjectKeys]: ChoiceMap<ReallyLongName, OtherName, LastName>;
+  }>();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const cb = vi.fn<{
-  [Key in ObjectKeys]: ChoiceMap<ReallyLongName, OtherName, LastName>
-}>()
+const cb =
+  vi.fn<{
+    [Key in ObjectKeys]: ChoiceMap<ReallyLongName, OtherName, LastName>
+  }>()

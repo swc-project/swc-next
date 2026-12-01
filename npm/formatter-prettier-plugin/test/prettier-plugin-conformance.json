@@ -53758,76 +53758,6 @@
         "prettierNative": "function f() {\n  const cb =\n    vi.fn<\n      (data: { id: number; text: string }, variables: { text: string }) => void\n    >()\n}\n"
       }
     ],
-    "ts/call-type-arguments/rhs-layout/mapped-type-argument.ts": [
-      {
-        "options": {
-          "lineWidth": 30,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const cb = vi.fn<{\n  [\n    Key in ObjectKeys\n  ]: ChoiceMap<\n    ReallyLongName,\n    OtherName,\n    LastName\n  >;\n}>();\n",
-        "prettierNative": "const cb =\n  vi.fn<{\n    [\n      Key in ObjectKeys\n    ]: ChoiceMap<\n      ReallyLongName,\n      OtherName,\n      LastName\n    >;\n  }>();\n"
-      },
-      {
-        "options": {
-          "lineWidth": 30,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const cb = vi.fn<{\n  [\n    Key in ObjectKeys\n  ]: ChoiceMap<\n    ReallyLongName,\n    OtherName,\n    LastName\n  >\n}>()\n",
-        "prettierNative": "const cb =\n  vi.fn<{\n    [\n      Key in ObjectKeys\n    ]: ChoiceMap<\n      ReallyLongName,\n      OtherName,\n      LastName\n    >\n  }>()\n"
-      },
-      {
-        "options": {
-          "lineWidth": 40,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const cb = vi.fn<{\n  [Key in ObjectKeys]: ChoiceMap<\n    ReallyLongName,\n    OtherName,\n    LastName\n  >;\n}>();\n",
-        "prettierNative": "const cb =\n  vi.fn<{\n    [Key in ObjectKeys]: ChoiceMap<\n      ReallyLongName,\n      OtherName,\n      LastName\n    >;\n  }>();\n"
-      },
-      {
-        "options": {
-          "lineWidth": 40,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const cb = vi.fn<{\n  [Key in ObjectKeys]: ChoiceMap<\n    ReallyLongName,\n    OtherName,\n    LastName\n  >\n}>()\n",
-        "prettierNative": "const cb =\n  vi.fn<{\n    [Key in ObjectKeys]: ChoiceMap<\n      ReallyLongName,\n      OtherName,\n      LastName\n    >\n  }>()\n"
-      },
-      {
-        "options": {
-          "lineWidth": 60,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const cb = vi.fn<{\n  [Key in ObjectKeys]: ChoiceMap<\n    ReallyLongName,\n    OtherName,\n    LastName\n  >;\n}>();\n",
-        "prettierNative": "const cb =\n  vi.fn<{\n    [Key in ObjectKeys]: ChoiceMap<\n      ReallyLongName,\n      OtherName,\n      LastName\n    >;\n  }>();\n"
-      },
-      {
-        "options": {
-          "lineWidth": 60,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const cb = vi.fn<{\n  [Key in ObjectKeys]: ChoiceMap<\n    ReallyLongName,\n    OtherName,\n    LastName\n  >\n}>()\n",
-        "prettierNative": "const cb =\n  vi.fn<{\n    [Key in ObjectKeys]: ChoiceMap<\n      ReallyLongName,\n      OtherName,\n      LastName\n    >\n  }>()\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const cb = vi.fn<{\n  [Key in ObjectKeys]: ChoiceMap<ReallyLongName, OtherName, LastName>;\n}>();\n",
-        "prettierNative": "const cb =\n  vi.fn<{\n    [Key in ObjectKeys]: ChoiceMap<ReallyLongName, OtherName, LastName>;\n  }>();\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const cb = vi.fn<{\n  [Key in ObjectKeys]: ChoiceMap<ReallyLongName, OtherName, LastName>\n}>()\n",
-        "prettierNative": "const cb =\n  vi.fn<{\n    [Key in ObjectKeys]: ChoiceMap<ReallyLongName, OtherName, LastName>\n  }>()\n"
-      }
-    ],
     "ts/call-type-arguments/rhs-layout/parenthesized-assignment.ts": [
       {
         "options": {
@@ -53898,44 +53828,14 @@
         "prettierNative": "cb =\n  vi.fn<\n    (data: { id: number; text: string }, variables: { text: string }) => void\n  >()\n"
       }
     ],
-    "ts/call-type-arguments/rhs-layout/deep-continuation/mock/input.ts": [
-      {
-        "options": {
-          "lineWidth": 40,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "if (allowed) {\n  if (allowed) {\n    if (allowed) {\n      if (allowed) {\n        if (allowed) {\n          if (allowed) {\n            const cb = vi.fn<\n              Array<{\n                a: A;\n                b: B;\n                c: C;\n              }>\n            >();\n          }\n        }\n      }\n    }\n  }\n}\n",
-        "prettierNative": "if (allowed) {\n  if (allowed) {\n    if (allowed) {\n      if (allowed) {\n        if (allowed) {\n          if (allowed) {\n            const cb =\n              vi.fn<\n                Array<{\n                  a: A;\n                  b: B;\n                  c: C;\n                }>\n              >();\n          }\n        }\n      }\n    }\n  }\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 40,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "if (allowed) {\n  if (allowed) {\n    if (allowed) {\n      if (allowed) {\n        if (allowed) {\n          if (allowed) {\n            const cb = vi.fn<\n              Array<{\n                a: A\n                b: B\n                c: C\n              }>\n            >()\n          }\n        }\n      }\n    }\n  }\n}\n",
-        "prettierNative": "if (allowed) {\n  if (allowed) {\n    if (allowed) {\n      if (allowed) {\n        if (allowed) {\n          if (allowed) {\n            const cb =\n              vi.fn<\n                Array<{\n                  a: A\n                  b: B\n                  c: C\n                }>\n              >()\n          }\n        }\n      }\n    }\n  }\n}\n"
-      }
-    ],
-    "ts/call-type-arguments/rhs-layout/deep-continuation/state/input.ts": [
+    "ts/expressions/assignment/call-priority/expanded-type.ts": [
       {
         "options": {
           "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
+          "indentStyle": "space"
         },
-        "swcPlugin": "if (allowed) {\n  if (allowed) {\n    if (allowed) {\n      if (allowed) {\n        if (allowed) {\n          if (allowed) {\n            if (allowed) {\n              const cb = useState<\n                Array<{ id: number; text: string; xxxxxxxxxxxxxxxxx: boolean }>\n              >(null);\n            }\n          }\n        }\n      }\n    }\n  }\n}\n",
-        "prettierNative": "if (allowed) {\n  if (allowed) {\n    if (allowed) {\n      if (allowed) {\n        if (allowed) {\n          if (allowed) {\n            if (allowed) {\n              const cb =\n                useState<\n                  Array<{\n                    id: number;\n                    text: string;\n                    xxxxxxxxxxxxxxxxx: boolean;\n                  }>\n                >(null);\n            }\n          }\n        }\n      }\n    }\n  }\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "if (allowed) {\n  if (allowed) {\n    if (allowed) {\n      if (allowed) {\n        if (allowed) {\n          if (allowed) {\n            if (allowed) {\n              const cb = useState<\n                Array<{ id: number; text: string; xxxxxxxxxxxxxxxxx: boolean }>\n              >(null)\n            }\n          }\n        }\n      }\n    }\n  }\n}\n",
-        "prettierNative": "if (allowed) {\n  if (allowed) {\n    if (allowed) {\n      if (allowed) {\n        if (allowed) {\n          if (allowed) {\n            if (allowed) {\n              const cb =\n                useState<\n                  Array<{\n                    id: number\n                    text: string\n                    xxxxxxxxxxxxxxxxx: boolean\n                  }>\n                >(null)\n            }\n          }\n        }\n      }\n    }\n  }\n}\n"
+        "swcPlugin": "const assignedValueName =\n  receiver.branch.method<\n    Box<{\n      a: A;\n    }>\n  >();\n",
+        "prettierNative": "const assignedValueName = receiver.branch.method<\n  Box<{\n    a: A;\n  }>\n>();\n"
       }
     ]
   }

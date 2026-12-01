@@ -27,8 +27,9 @@ const assignedValueName =
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const assignedValueName = receiver.branch.method<
-  Box<{
-    a: A;
-  }>
->();
+const assignedValueName =
+  receiver.branch.method<
+    Box<{
+      a: A;
+    }>
+  >();

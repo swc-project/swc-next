@@ -33,6 +33,7 @@ use crate::{
 pub(in crate::formatter) enum CallTypeArgumentLayout {
     OwnBody,
     Candidates,
+    Continuation,
 }
 
 #[derive(Clone, Copy)]
@@ -1974,13 +1975,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         }
         let projected = super::context::type_without_parentheses(data, self.ast);
-        // A sole mapped type keeps its brace group at the call, like a type
-        // literal. Releasing a type pair preserves its projected layout owner.
-        if call_type_is_noncompact(projected) || matches!(projected, TsTypeData::TsMappedType(_)) {
+        if matches!(projected, TsTypeData::TsMappedType(_)) {
+            return Some(CallTypeArgumentLayout::Continuation);
+        }
+        if call_type_is_noncompact(projected) {
             return Some(CallTypeArgumentLayout::OwnBody);
         }
+        // Callable groups can expand independently of the type list. Other
+        // type arguments use the actual assignment group to measure the call.
+        let layout = if matches!(projected, TsTypeData::TsFunctionType(_)) {
+            CallTypeArgumentLayout::Candidates
+        } else {
+            CallTypeArgumentLayout::Continuation
+        };
         self.call_type_arguments_have_break(first, TypeArgumentBreakBasis::WidthSensitiveBody)
-            .then_some(CallTypeArgumentLayout::Candidates)
+            .then_some(layout)
     }
 
     fn single_call_type_argument(&self, node: TsTypeParameterInstantiation) -> Option<TsType> {
