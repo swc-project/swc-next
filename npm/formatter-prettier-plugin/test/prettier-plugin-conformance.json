@@ -26047,6 +26047,44 @@
         "prettierNative": "do {\n  work()\n} while ( // eslint-disable-next-line no-undef\n  sentinelReceiver(sentinelArg)\n)\n"
       }
     ],
+    "js/nested-lint-statements/covered-object-comment-utf8.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const obj = { a: missing, // eslint-disable-line no-undef -- 未定义\n  b: 1,\n};\n",
+        "prettierNative": "const obj = {\n  a: missing, // eslint-disable-line no-undef -- 未定义\n  b: 1,\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const obj = { a: missing, // eslint-disable-line no-undef -- 未定义\n  b: 1,\n}\n",
+        "prettierNative": "const obj = {\n  a: missing, // eslint-disable-line no-undef -- 未定义\n  b: 1,\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const obj = { a: missing, // eslint-disable-line no-undef -- 未定义\n  b: 1,\n};\n",
+        "prettierNative": "const obj = {\n  a: missing, // eslint-disable-line no-undef -- 未定义\n  b: 1,\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const obj = { a: missing, // eslint-disable-line no-undef -- 未定义\n  b: 1,\n}\n",
+        "prettierNative": "const obj = {\n  a: missing, // eslint-disable-line no-undef -- 未定义\n  b: 1,\n}\n"
+      }
+    ],
     "js/nested-lint-statements/covered-object-properties.js": [
       {
         "options": {

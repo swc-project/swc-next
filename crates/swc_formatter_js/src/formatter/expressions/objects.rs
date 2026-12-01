@@ -559,17 +559,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             }
                             if !terminal {
                                 let source = boundary.separator;
-                                let constraint = self
-                                    .lint_gap_constraint(source.start.saturating_sub(1), source.end)
-                                    .unwrap_or_else(|| {
-                                        self.line_constraint(source.start, source.end)
-                                    });
+                                // The previous token or comment may end at the covered line's edge.
+                                let covered = self.lint_gap_is_covered(
+                                    source.start.saturating_sub(1),
+                                    source.end,
+                                );
+                                let constraint = if covered {
+                                    self.source_line_constraint(source.start, source.end)
+                                } else {
+                                    self.line_constraint(source.start, source.end)
+                                };
                                 constraint.write(writer, FlatSeparator::Space, Writer::line);
                                 if constraint == LineConstraint::Unconstrained
-                                    && self.next_line_is_empty(
-                                        boundary.separator.start,
-                                        boundary.separator.end,
-                                    )
+                                    && self.next_line_is_empty(source.start, source.end)
                                 {
                                     writer.hard_line();
                                 }
