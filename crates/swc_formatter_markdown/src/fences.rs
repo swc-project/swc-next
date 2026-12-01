@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use swc_next_formatter_core::{Doc, LabelId, LineEnding, Writer};
 use swc_next_formatter_host::{EmbeddedError, EmbeddedOutcome, InputKind};
-use swc_next_markdown_parser::{Block, Fence};
+use swc_next_markdown_parser::{Block, Code, Fence};
 
 use crate::{EmbeddedBlock, FenceSlot, Formatter, link_text};
 
@@ -33,21 +33,23 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         let mut keep_spelling = false;
-        let mut decode = |span, is_language| match link_text::decoded(self.text(span)).value {
-            Cow::Borrowed(text) => text,
-            Cow::Owned(text) => {
-                // Fields are split and trimmed before character references and escapes are decoded.
-                let padding = [' ', '\t'];
-                let changes_field = if is_language {
-                    text.contains(padding)
-                } else {
-                    text.starts_with(padding) || text.ends_with(padding)
-                };
-                keep_spelling |= changes_field
-                    || text.contains(['\r', '\n'])
-                    || matches!(link_text::decoded(&text).value, Cow::Owned(_));
-                self.context.allocator().alloc_str(&text)
-            }
+        let mut decode = |span, is_language| {
+            let field = link_text::decoded(self.text(span));
+            let text = match field.value {
+                Cow::Borrowed(text) => return text,
+                Cow::Owned(text) => text,
+            };
+            // The parser splits and trims fields before decoding escapes and references.
+            let padding = [' ', '\t'];
+            let changes_field = if is_language {
+                text.contains(padding)
+            } else {
+                text.starts_with(padding) || text.ends_with(padding)
+            };
+            keep_spelling |= field.requires_source_spelling
+                || changes_field
+                || matches!(link_text::decoded(&text).value, Cow::Owned(_));
+            self.context.allocator().alloc_str(&text)
         };
         let language = fence.lang.map_or("", |span| decode(span, true));
         let meta = fence.meta.map(|span| decode(span, false));
@@ -59,13 +61,10 @@ impl<'a> Formatter<'a, '_, '_> {
             Some(raw) => FenceInfo::new(raw, None),
             None => FenceInfo::new(language, meta),
         };
-        let code = &fence.code.value;
-        let minimum = maximum_run(code, info.marker) + 1;
+        let code = &fence.code;
 
         if language.is_empty() {
-            self.write_fence(writer, info, minimum, |writer| {
-                write_code_lines(writer, code, true)
-            });
+            self.source_fence(writer, info, code);
             return Ok(());
         }
 
@@ -77,20 +76,19 @@ impl<'a> Formatter<'a, '_, '_> {
                 language: language.to_string(),
                 meta: meta.map(str::to_string),
                 source_info: source_info.map(str::to_owned),
-                body: code.clone(),
+                body: code.value.clone(),
             }));
             writer.label(id, |writer| {
-                self.write_fence(writer, info, minimum, |writer| {
-                    write_code_lines(writer, code, true)
-                });
+                self.source_fence(writer, info, code);
             });
             return Ok(());
         }
 
         match self
             .context
-            .embed_with(language, InputKind::Document, |arena| arena.alloc_str(code))?
-        {
+            .embed_with(language, InputKind::Document, |arena| {
+                arena.alloc_str(&code.value)
+            })? {
             EmbeddedOutcome::Formatted(guest) => {
                 let guest = guest.strip_trailing_hardline().replace_end_of_line();
                 let minimum = self.guest_maximum_run(&guest, info.marker) + 1;
@@ -102,9 +100,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 });
             }
             EmbeddedOutcome::PreserveOriginal(_) => {
-                self.write_fence(writer, info, minimum, |writer| {
-                    write_code_lines(writer, code, true)
-                });
+                self.source_fence(writer, info, code);
             }
         }
         Ok(())
@@ -132,9 +128,13 @@ impl<'a> Formatter<'a, '_, '_> {
         projected(options.line_width).max(projected(u16::MAX))
     }
 
-    pub(super) fn unlabelled_fence(&self, code: &str, writer: &mut Writer<'a>) {
-        let info = FenceInfo::new("", None);
-        self.write_fence(writer, info, maximum_run(code, info.marker) + 1, |writer| {
+    pub(super) fn unlabelled_fence(&self, code: &Code, writer: &mut Writer<'a>) {
+        self.source_fence(writer, FenceInfo::new("", None), code);
+    }
+
+    fn source_fence(&self, writer: &mut Writer<'a>, info: FenceInfo<'a>, code: &Code) {
+        let minimum = maximum_run(&code.value, info.marker) + 1;
+        self.write_fence(writer, info, minimum, |writer| {
             write_code_lines(writer, code, true)
         });
     }
@@ -173,8 +173,9 @@ impl<'a> Formatter<'a, '_, '_> {
 
 // Empty logical lines have no container padding of their own. Preserve
 // trailing whitespace that actually belongs to an unformatted code line.
-pub(super) fn write_code_lines(writer: &mut Writer<'_>, code: &str, trailing_line: bool) {
-    let mut lines = code.split('\n').peekable();
+pub(super) fn write_code_lines(writer: &mut Writer<'_>, code: &Code, trailing_line: bool) {
+    // Zero lines and one blank line have the same cooked value.
+    let mut lines = code.value.split('\n').take(code.lines.len()).peekable();
     while let Some(line) = lines.next() {
         writer.text_copied(line);
         if !trailing_line && lines.peek().is_none() {

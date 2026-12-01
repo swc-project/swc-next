@@ -278,6 +278,51 @@ fn footnotes() {
 
     let source = "[^n]: first\n    2. second\n";
     assert_eq!(format(source, layout, syntax), "[^n]: first 2. second\n");
+
+    let narrow = PrintOptions {
+        line_width: 12,
+        ..layout
+    };
+    let preserve = SyntaxOptions::default();
+    let source = "[^n]: [abcdef](\n/u)\n";
+    assert_eq!(format(source, narrow, preserve), "[^n]: [abcdef](/u)\n");
+
+    let source = "[^n]: [abcdef](\n/u)\nnext\n";
+    assert_eq!(
+        format(source, narrow, preserve),
+        "[^n]:\n    [abcdef](/u)\n    next\n"
+    );
+
+    let source = "[^n]: [a](/u\n    \"long title\")\n";
+    assert_eq!(
+        format(source, narrow, preserve),
+        "[^n]: [a](/u \"long title\")\n"
+    );
+}
+
+#[test]
+fn definition_paragraphs() {
+    let layout = PrintOptions::default();
+    for prose_wrap in [ProseWrap::Preserve, ProseWrap::Always, ProseWrap::Never] {
+        let syntax = SyntaxOptions {
+            prose_wrap,
+            ..Default::default()
+        };
+        let source = "[//]: # \"x\"\n<img src=\"a\"/>\ntext **b**\n";
+        let result = format(source, layout, syntax);
+        let document = parse(&result);
+        let [definition, paragraph] = document.blocks.as_slice() else {
+            panic!()
+        };
+        assert!(matches!(definition.kind, BlockKind::Definition(_)));
+        assert!(matches!(paragraph.kind, BlockKind::Paragraph(_)));
+
+        let source = "> [a]: /u\n> <a>\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "[a]: /u\ntext\n";
+        assert_eq!(format(source, layout, syntax), "[a]: /u\n\ntext\n");
+    }
 }
 
 #[test]
@@ -546,6 +591,12 @@ fn inline_links() {
     assert_eq!(format(source, layout, options), source);
 
     let source = "[x](foo&amp;#10;bar)\n";
+    assert_eq!(format(source, layout, options), source);
+
+    let source = "[x](/path&#150;segment 'note &#xFFFE;')\n";
+    assert_eq!(format(source, layout, options), source);
+
+    let source = "[ref]: /path&#1; \"&#127;\"\n\n[ref]\n";
     assert_eq!(format(source, layout, options), source);
 
     let source = "[ref]: <a&#xD;b> 'a&NewLine;&NewLine;b'\n\n[ref]\n";
@@ -1055,6 +1106,15 @@ fn fence_dispatch() {
     let source = "```plain&#10;note\nbody\n```\n";
     assert_eq!(format(source, session.print_options(), options), source);
 
+    let source = "```plain&#150;x note\nbody\n```\n";
+    assert_eq!(format(source, session.print_options(), options), source);
+
+    let source = "```short note=&#xFDD0;\nbody\n```\n";
+    let result = ast_to_doc(&parse(source), context, options)
+        .unwrap()
+        .print(context.print_options());
+    assert_eq!(result, "```short note=&#xFDD0;\nshort\n```\n");
+
     let source = "```unknown note=&amp;copy;\nbody\n```\n";
     assert_eq!(format(source, session.print_options(), options), source);
 
@@ -1163,4 +1223,29 @@ fn fence_slots() {
         formatted,
         "λ\n\n> ```short flags\n> α\n> ```\n\n<!-- prettier-ignore -->\n~~~short\nignored\n~~~\n"
     );
+}
+
+#[test]
+fn fence_body_lines() {
+    fn assert_fallback(source: &str, lines: usize) {
+        let session = FormatSession::default();
+        let options = SyntaxOptions::default();
+        let result = format(source, session.print_options(), options);
+        assert_eq!(result, source);
+        let document = parse(&result);
+        let BlockKind::Fence(fence) = &document.blocks[0].kind else {
+            panic!()
+        };
+        assert_eq!(fence.code.lines.len(), lines);
+        let (fallback, _) = plugin_document(&document, session.context(), options).unwrap();
+        assert_eq!(fallback.print(session.print_options()), result);
+    }
+
+    assert_fallback("```\n```\n", 0);
+
+    assert_fallback("```unknown\n```\n", 0);
+
+    assert_fallback("```unknown\n\n```\n", 1);
+
+    assert_fallback("```unknown\nbody\n```\n", 1);
 }

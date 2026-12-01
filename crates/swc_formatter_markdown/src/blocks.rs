@@ -3,8 +3,8 @@ use std::borrow::Cow;
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
 use swc_next_markdown_parser::{
-    Block, BlockExtension, BlockKind, Dialect, Heading, Ignore, List, ListItem, SourceLine, Span,
-    Task,
+    Block, BlockExtension, BlockKind, Dialect, Heading, Ignore, InlineKind, List, ListItem,
+    SourceLine, Span, Task,
 };
 
 use crate::{Formatter, ProseWrap};
@@ -277,10 +277,10 @@ impl<'a> Formatter<'a, '_, '_> {
                 if spelling.starts_with("    ") || spelling.starts_with('\t') {
                     writer.text("    ");
                     writer.align_text("    ", |writer| {
-                        super::fences::write_code_lines(writer, &code.value, false);
+                        super::fences::write_code_lines(writer, code, false);
                     });
                 } else {
-                    self.unlabelled_fence(&code.value, writer);
+                    self.unlabelled_fence(code, writer);
                 }
             }
             BlockKind::Definition(definition) => self.definition(block, definition, writer),
@@ -354,6 +354,15 @@ impl<'a> Formatter<'a, '_, '_> {
         }
         let source_blank =
             || has_blank_line(&self.document.source[previous.span.end..next.span.start]);
+        if matches!(previous.kind, BlockKind::Definition(_))
+            && let BlockKind::Paragraph(nodes) = next.kind
+            && let Some(first) = self.document.inlines(nodes).first()
+            && matches!(first.kind, InlineKind::Html)
+        {
+            // Reflow can put a leading inline tag on a line by itself. A new
+            // blank after the definition would let that tag open an HTML block.
+            return source_blank();
+        }
         if matches!(previous.kind, BlockKind::Definition(_))
             && matches!(&next.kind, BlockKind::Heading(heading) if heading.opening.is_none())
         {
