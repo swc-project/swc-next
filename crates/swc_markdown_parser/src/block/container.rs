@@ -5,8 +5,8 @@ use crate::ItemBlocks;
 use std::ops::Range;
 
 use super::{
-    FenceMark, HtmlEnd, Marker, ParagraphContinuation, Parser, can_continue, complete_html_tag,
-    extent, fence_close, fence_open, html_mode, lazy_candidate, list_marker,
+    FenceMark, HtmlEnd, Marker, ParagraphContinuation, Parser, alert_label, can_continue,
+    complete_html_tag, extent, fence_close, fence_open, html_mode, lazy_candidate, list_marker,
     paragraph_continuation, quote, table_row, thematic, visible,
 };
 use crate::{
@@ -23,7 +23,7 @@ impl Parser<'_> {
         parent: Option<ContainerCursor<'_>>,
     ) -> (usize, BlockKind) {
         let label = if self.options.dialect == Dialect::Extended {
-            alert_label(self.source, first)
+            alert_label_span(self.source, first)
         } else {
             None
         };
@@ -210,7 +210,8 @@ impl Parser<'_> {
             };
             // A tab's width depends on the original column. An alert consumes its label.
             if source.as_bytes()[line.content.start..inner.content.start].contains(&b'\t')
-                || self.options.dialect == Dialect::Extended && alert_label(source, inner).is_some()
+                || self.options.dialect == Dialect::Extended
+                    && alert_label_span(source, inner).is_some()
             {
                 break;
             }
@@ -270,21 +271,13 @@ impl Parser<'_> {
     }
 }
 
-fn alert_label(source: &str, line: SourceLine) -> Option<Span> {
+fn alert_label_span(source: &str, line: SourceLine) -> Option<Span> {
     if line.virtual_spaces != 0 {
         return None;
     }
-    let (name, tail) = line
-        .content
-        .text(source)
-        .strip_prefix("[!")?
-        .split_once(']')?;
-    (matches!(name, "NOTE" | "TIP" | "CAUTION" | "WARNING" | "IMPORTANT")
-        && tail
-            .as_bytes()
-            .first()
-            .is_none_or(|b| matches!(b, b' ' | b'\t')))
-    .then(|| Span::new(line.content.start + 2, line.content.start + 2 + name.len()))
+    let label = alert_label(line.content.text(source))?;
+    let start = line.content.start + 2;
+    Some(Span::new(start, start + label.len()))
 }
 
 impl Marker {

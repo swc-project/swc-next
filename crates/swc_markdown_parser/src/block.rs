@@ -954,6 +954,17 @@ pub fn starts_display_math(text: &str) -> bool {
         && math_open(text.split(['\r', '\n']).next().unwrap_or_default()).is_some()
 }
 
+/// The label at the start of a line immediately after a block quote marker in Extended Markdown.
+pub fn alert_label(text: &str) -> Option<&str> {
+    let (name, tail) = text.strip_prefix("[!")?.split_once(']')?;
+    (matches!(name, "NOTE" | "TIP" | "CAUTION" | "WARNING" | "IMPORTANT")
+        && tail
+            .as_bytes()
+            .first()
+            .is_none_or(|b| matches!(b, b' ' | b'\t')))
+    .then_some(name)
+}
+
 /// Whether the line content begins with a footnote definition marker such as `[^label]:`.
 pub fn starts_footnote_definition(text: &str) -> bool {
     footnote_label(text).is_some()

@@ -4,7 +4,7 @@ use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
 use swc_next_markdown_parser::{
     Block, BlockExtension, BlockKind, Dialect, Heading, Ignore, InlineKind, List, ListItem,
-    SourceLine, Span, Task,
+    SourceLine, Span, Task, alert_label,
 };
 
 use crate::{Formatter, ProseWrap};
@@ -246,11 +246,17 @@ impl<'a> Formatter<'a, '_, '_> {
                 });
             }
             BlockKind::BlockQuote(children) => {
-                if children
+                if let Some(first) = children
                     .iter()
-                    .any(|block| !matches!(block.kind, BlockKind::Blank))
+                    .find(|block| !matches!(block.kind, BlockKind::Blank))
                 {
-                    let per_block_indent = self.document.dialect() == Dialect::Extended
+                    let extended = self.document.dialect() == Dialect::Extended;
+                    // A leading empty quote line prevents a literal alert label from being consumed.
+                    if extended && self.starts_with_alert_label(first) {
+                        writer.text(">");
+                        writer.hard_line();
+                    }
+                    let per_block_indent = extended
                         && self.text(block.span).contains('\t')
                         && self.text(block.span).contains("$$")
                         && self.needs_variable_quote_indent(children);
@@ -675,6 +681,27 @@ impl<'a> Formatter<'a, '_, '_> {
             previous = Some((item.span.end, loose));
         }
         Ok(())
+    }
+
+    fn starts_with_alert_label(&self, block: &Block) -> bool {
+        let Some(line) = block.lines.first() else {
+            return false;
+        };
+        let content = self.text(line.content);
+        let opening = match block.kind {
+            BlockKind::Paragraph(_) | BlockKind::Heading(_) => {
+                content.trim_start_matches([' ', '\t'])
+            }
+            BlockKind::Extension(BlockExtension::DescriptionList { .. })
+            | BlockKind::Recovery(_)
+            | BlockKind::Raw
+                if line.virtual_spaces == 0 =>
+            {
+                content
+            }
+            _ => return false,
+        };
+        alert_label(opening).is_some()
     }
 
     fn needs_variable_quote_indent(&self, children: &[Block]) -> bool {

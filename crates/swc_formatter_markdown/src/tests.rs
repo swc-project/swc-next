@@ -966,6 +966,28 @@ fn format_extended(source: &str, layout: PrintOptions, syntax: SyntaxOptions) ->
 }
 
 #[test]
+fn block_quotes() {
+    let layout = PrintOptions::default();
+    let syntax = SyntaxOptions::default();
+
+    let source = ">  [!NOTE] text\n";
+    assert_eq!(
+        format_extended(source, layout, syntax),
+        ">\n> [!NOTE] text\n"
+    );
+    assert_eq!(format(source, layout, syntax), "> [!NOTE] text\n");
+
+    let source = ">\n> [!NOTE] explains the label.\n\n[!NOTE]: /docs\n";
+    assert_eq!(format_extended(source, layout, syntax), source);
+
+    let source = "> [!NOTE] Text inside an alert.\n";
+    assert_eq!(format_extended(source, layout, syntax), source);
+
+    let source = ">     [!NOTE] text in a code block\n";
+    assert_eq!(format_extended(source, layout, syntax), source);
+}
+
+#[test]
 fn description_lists() {
     let layout = PrintOptions {
         line_width: 7,
