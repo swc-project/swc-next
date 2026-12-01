@@ -232,6 +232,14 @@ fn list_markers() {
         "- - *\n    * Add an example\n    - Review the draft\n"
     );
 
+    let wide = PrintOptions {
+        indent_width: 8.try_into().unwrap(),
+        ..layout
+    };
+    let source = "- - child\n  + sibling\n";
+    let result = format(source, wide, syntax);
+    assert_eq!(result, "-    - child\n     * sibling\n");
+
     let source = "- Notes\n\n+ - -\n";
     let result = format(source, layout, syntax);
     assert_eq!(result, "- Notes\n\n* - -\n");

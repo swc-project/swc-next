@@ -690,22 +690,23 @@ impl<'a> Formatter<'a, '_, '_> {
             } else {
                 1
             };
-            let mut padding = minimum_indent
+            let padding = minimum_indent
                 .saturating_sub(marker.len())
                 .max(aligned_padding)
                 .min(max_padding);
             let leading = minimum_indent.saturating_sub(marker.len() + padding).min(3);
-            let mut indent = leading + marker.len() + padding;
-            if first.is_some_and(|child| matches!(child.kind, BlockKind::List(_))) {
-                // Spaces before a nested marker on the opening line all contribute
-                // to the outer item's width, including on its later HTML lines.
-                let extra = tab_width
-                    .saturating_sub(indent)
-                    .min(3)
-                    .min(max_padding - padding);
-                indent += extra;
-                padding += extra;
-            }
+            let marker_end = leading + marker.len();
+            let hanging = tab_width.saturating_sub(marker_end + padding).min(3);
+            let starts_with_list =
+                first.is_some_and(|child| matches!(child.kind, BlockKind::List(_)));
+            let (padding, continuation) = if starts_with_list {
+                // The opening child list sets the column for its siblings. Only
+                // spaces that fit in the outer marker padding belong to that column.
+                ((padding + hanging).min(max_padding), 0)
+            } else {
+                (padding, hanging)
+            };
+            let indent = marker_end + padding;
             writer.text(&"   "[..leading]);
             writer.text(marker);
             if let Some(first) = first {
@@ -718,7 +719,6 @@ impl<'a> Formatter<'a, '_, '_> {
                 let prefix = ITEM_INDENT
                     .get(..indent)
                     .unwrap_or_else(|| self.context.allocator().alloc_str(&" ".repeat(indent)));
-                let continuation = tab_width.saturating_sub(indent).min(3);
                 let preceding_bullets = if index == 0 {
                     layout.opening_bullets
                 } else {
