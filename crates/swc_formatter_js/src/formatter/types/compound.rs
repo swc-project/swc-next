@@ -806,6 +806,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 next.node.span(self.ast).start,
             );
             let mut boundary = self.prepare_intersection_boundary(gap, &mut current, &mut next)?;
+            if current_object != next_object
+                && let IntersectionBoundary::Formatted {
+                    after,
+                    leading_own_line,
+                    ..
+                } = &mut boundary
+                && after.is_empty()
+                && !*leading_own_line
+            {
+                // A removable type frame can expose the same head that the
+                // separator will see directly after reparsing the output.
+                *leading_own_line = self
+                    .type_movable_head(next, TypeContext::CompoundMember)
+                    .is_some_and(|head| {
+                        let first = head.comments[0];
+                        let last = head.comments.last().unwrap();
+                        self.layout_line_starts_line(first.span.start)
+                            && self.line_breaks(last.span.end, head.next_start) != 0
+                    });
+            }
             let own_line = matches!(
                 &boundary,
                 IntersectionBoundary::Source {
