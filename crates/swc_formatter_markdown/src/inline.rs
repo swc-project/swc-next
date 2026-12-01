@@ -334,6 +334,27 @@ impl<'a> Prose<'a> {
             .map_or(index, |offset| index + offset + 1)
     }
 
+    fn into_text(mut self) -> String {
+        self.finish();
+        if let [word] = self.words.as_slice()
+            && word.start == 0
+            && word.prefix == LinePrefix::None
+        {
+            self.buffer.truncate(word.end);
+            return self.buffer;
+        }
+        let mut result = String::with_capacity(self.buffer.len());
+        for part in self.words {
+            match part.before {
+                Separation::None => {}
+                Separation::Space => result.push(' '),
+                _ => result.push('\n'),
+            }
+            result.push_str(&part.value(&self.buffer));
+        }
+        result
+    }
+
     fn finish(&mut self) {
         let wrap = self.wrap;
         if self.current.start != self.buffer.len() {
@@ -523,43 +544,10 @@ impl<'a> Formatter<'a, '_, '_> {
         if let Some(text) = self.plain_inline_text(nodes) {
             return Cow::Borrowed(text);
         }
-        Cow::Owned(self.collect_inline_text(
-            block,
-            nodes,
-            ProseWrap::Never,
-            Emphasis::default(),
-            &InlineSource::new(self.document, block, nodes),
-        ))
-    }
-
-    fn collect_inline_text(
-        &self,
-        block: &Block,
-        nodes: &[Inline],
-        wrap: ProseWrap,
-        context: Emphasis,
-        source: &InlineSource<'_>,
-    ) -> String {
-        let mut prose = Prose::new(source, wrap, ProseBuffers::default(), 0);
-        self.collect_inlines(block, nodes, wrap, context, &mut prose);
-        prose.finish();
-        if let [word] = prose.words.as_slice()
-            && word.start == 0
-            && word.prefix == LinePrefix::None
-        {
-            prose.buffer.truncate(word.end);
-            return prose.buffer;
-        }
-        let mut result = String::with_capacity(prose.buffer.len());
-        for part in prose.words {
-            match part.before {
-                Separation::None => {}
-                Separation::Space => result.push(' '),
-                _ => result.push('\n'),
-            }
-            result.push_str(&part.value(&prose.buffer));
-        }
-        result
+        let source = InlineSource::new(self.document, block, nodes);
+        let mut prose = Prose::new(&source, ProseWrap::Never, ProseBuffers::default(), 0);
+        self.collect_inlines(block, nodes, prose.wrap, Emphasis::default(), &mut prose);
+        Cow::Owned(prose.into_text())
     }
 
     fn collect_inlines(
@@ -683,103 +671,92 @@ impl<'a> Formatter<'a, '_, '_> {
     ) {
         let children = self.document.inlines(link.children);
         let image = matches!(node.kind, InlineKind::Image(_));
-        let brackets = if image { "![" } else { "[" };
+        let wrap_label = !image
+            && wrap == ProseWrap::Always
+            && matches!(link.target, LinkTarget::Reference { .. })
+            && children.iter().all(|child| {
+                matches!(
+                    child.kind,
+                    InlineKind::Text | InlineKind::SoftBreak | InlineKind::Escape
+                )
+            });
         if let LinkTarget::Reference {
             kind: kind @ (ReferenceKind::Collapsed | ReferenceKind::Shortcut),
-            ref identifier,
+            identifier,
             ..
         } = link.target
         {
-            // The visible label supplies the definition lookup key. Keep its
-            // syntax and normalize only its whitespace when it is resolved.
-            let resolved = self.document.reference_definition(*identifier).is_some();
-            if resolved && self.reference_label_can_fold(children) {
-                let label = self.inline_source(block, link.label);
-                let preserve_break = !image
-                    && self.reference_label_would_form_wiki_link(
-                        &label,
-                        kind,
-                        node.span.end,
-                        &prose.buffer[prose.current.start..],
-                    );
-                let label = if preserve_break {
-                    label
-                } else {
-                    collapse_label(label)
-                };
-                prose.atom(brackets);
-                if !preserve_break
-                    && !image
-                    && wrap == ProseWrap::Always
-                    && children.iter().all(|child| {
-                        matches!(
-                            child.kind,
-                            InlineKind::Text | InlineKind::SoftBreak | InlineKind::Escape
-                        )
-                    })
-                {
+            // A shortcut or collapsed reference uses its visible label as the lookup key.
+            let label = self.inline_source(block, link.label);
+            let resolved = self.document.reference_definition(identifier).is_some();
+            let fold = wrap_label || resolved && self.reference_label_can_fold(children);
+            let preserve_break = !image
+                && self.reference_label_would_form_wiki_link(
+                    &label,
+                    kind,
+                    node.span.end,
+                    &prose.buffer[prose.current.start..],
+                );
+            prose.atom(if image { "![" } else { "[" });
+            if fold && !preserve_break {
+                let label = collapse_label(label);
+                if wrap_label {
                     prose.text(&label);
                 } else {
                     prose.atom(&label);
                 }
-                prose.atom(if kind == ReferenceKind::Collapsed {
-                    "][]"
-                } else {
-                    "]"
-                });
             } else if !resolved
+                && !preserve_break
                 && !image
                 && self.document.definitions.is_empty()
-                && self.text(link.label).contains(['\r', '\n'])
+                && label.contains('\n')
             {
-                // Unresolved brackets are prose. With no definitions, reflow
-                // and inline formatting cannot make them into a reference.
-                prose.atom(brackets);
+                // With no definitions, formatting a multiline unresolved label
+                // cannot make it refer to a different destination.
                 self.collect_inlines(block, children, wrap, context, prose);
-                prose.atom(if kind == ReferenceKind::Collapsed {
-                    "][]"
-                } else {
-                    "]"
-                });
             } else {
-                self.raw_inline(block, node.span, prose);
+                prose.atom(&label);
             }
+            prose.atom(if kind == ReferenceKind::Collapsed {
+                "][]"
+            } else {
+                "]"
+            });
             return;
         }
 
-        prose.atom(brackets);
-        if image {
-            self.raw_inline(block, link.label, prose);
+        if wrap_label {
+            prose.atom("[");
+            self.collect_inlines(block, children, wrap, context, prose);
+            prose.atom("]");
+        } else if image
+            || matches!(
+                children,
+                [Inline {
+                    kind: InlineKind::Text,
+                    ..
+                }]
+            ) && normalized_spaces(self.text(link.label))
+        {
+            self.raw_inline(
+                block,
+                Span::new(node.span.start, link.brackets[1].end),
+                prose,
+            );
         } else {
-            let label_wrap = if wrap == ProseWrap::Preserve {
-                wrap
-            } else {
+            // The brackets bound the inline layout. They retain spaces and breaks
+            // at both edges, including a hard break immediately before the closer.
+            let label_wrap = if wrap == ProseWrap::Always {
                 ProseWrap::Never
-            };
-            let label = match self.plain_inline_text(children) {
-                Some(text) => Cow::Borrowed(text),
-                None => Cow::Owned(self.collect_inline_text(
-                    block,
-                    children,
-                    label_wrap,
-                    context,
-                    prose.source,
-                )),
-            };
-            if matches!(link.target, LinkTarget::Reference { .. }) {
-                let raw = self.text(link.label).as_bytes();
-                if raw.first().is_some_and(u8::is_ascii_whitespace) {
-                    prose.atom(" ");
-                }
-                prose.atom(&label);
-                if raw.last().is_some_and(u8::is_ascii_whitespace) && !label.is_empty() {
-                    prose.atom(" ");
-                }
             } else {
-                prose.atom(&label);
-            }
+                wrap
+            };
+            let mut label = Prose::new(prose.source, label_wrap, ProseBuffers::default(), 0);
+            label.atom("[");
+            self.collect_inlines(block, children, label_wrap, context, &mut label);
+            label.atom("]");
+            prose.atom(&label.into_text());
         }
-        prose.atom("]");
         match &link.target {
             LinkTarget::Reference {
                 label: Some(label), ..

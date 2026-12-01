@@ -672,6 +672,18 @@ fn inline_links() {
         prose_wrap: ProseWrap::Always,
         ..SyntaxOptions::default()
     };
+    let source = "See [the short guide][g].\n\n[g]: url\n";
+    assert_eq!(
+        format(source, narrow, wrap),
+        "See [the\nshort\nguide][g].\n\n[g]: url\n"
+    );
+
+    let source = "Some [not a reference][] end\n";
+    assert_eq!(
+        format(source, narrow, wrap),
+        "Some [not a\nreference][]\nend\n"
+    );
+
     let source = "[top]: # \"long title\"\n\n[top]\n";
     let result = format(source, narrow, wrap);
     assert_eq!(result, "[top]: #\n  \"long title\"\n\n[top]\n");
@@ -688,6 +700,21 @@ fn inline_links() {
             prose_wrap,
             ..options
         };
+
+        let source = "a[  text  ](u)b\n";
+        assert_eq!(format(source, layout, syntax), "a[ text ](u)b\n");
+
+        let source = "[ [x] ](u)\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "[[first\nword]](u)\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "x [a\\\n](u) y\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "[a  \n][ref]\n\n[ref]: target\n";
+        assert_eq!(format(source, layout, syntax), source);
 
         let source = "[hello  \nworld][]\n\n[hello world]: target\n";
         assert_eq!(format(source, layout, syntax), source);
