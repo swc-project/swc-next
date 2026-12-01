@@ -1,7 +1,7 @@
 //! Actual runtime parameter boundaries and receiver/formal/rest ownership.
 
 use swc_next_ecma_ast::{
-    Ast, BindingPattern, Comment, Decorator, FormalParameter, FormalParameterItemData,
+    Ast, BindingPattern, Comment, Decorator, ExprData, FormalParameter, FormalParameterItemData,
     FormalParameterPatternData, FormalParameterRest, FormalParameters, FunctionBody, GetSpan,
     MethodDefinition, Span, SubRange, TsParameterProperty, TsThisParameter,
 };
@@ -752,6 +752,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     if protect_runtime_items {
                         self.protect_runtime_item(&mut item);
+                        if terminal_lint_owner == Some(span)
+                            && let RuntimeParameter::Callable(CallableParameter::Formal(formal)) =
+                                parameter.node
+                            && let Some(init) = formal.initializer(ast)
+                            && let ExprData::ParenthesizedExpression(pair) = ast.expr_data(init)
+                            && self.has_line_directive_in(Span::new(
+                                init.span(ast).start,
+                                pair.expression(ast).span(ast).start,
+                            ))
+                        {
+                            // Unwrapping the initializer must not put its next-line marker
+                            // after the value that shares the signature's closing line.
+                            item.set_leading_mode(ContentMode::Verbatim);
+                        }
                     }
                     let hug = if has_previous { None } else { hugged_parameter };
                     let prepared = if has_previous {

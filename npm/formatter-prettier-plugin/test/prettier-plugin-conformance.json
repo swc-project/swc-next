@@ -25250,6 +25250,82 @@
         "prettierNative": "function value() {}\nexport {\n  /* @ts-ignore */ /* eslint-disable-next-line semi */ // prettier-ignore\n  value,\n}\n"
       }
     ],
+    "js/nested-lint-parameters/next-line-block-tail.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function lookup(\n  value = read(\n    key,\n  ) /* eslint-disable-next-line no-undef */,\n) { return fallback; }\n",
+        "prettierNative": "function lookup(\n  value = read(\n    key,\n  ) /* eslint-disable-next-line no-undef */,\n) {\n  return fallback;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function lookup(\n  value = read(\n    key,\n  ) /* eslint-disable-next-line no-undef */,\n) { return fallback }\n",
+        "prettierNative": "function lookup(\n  value = read(\n    key,\n  ) /* eslint-disable-next-line no-undef */,\n) {\n  return fallback\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function lookup(\n  value = read(key) /* eslint-disable-next-line no-undef */,\n) { return fallback; }\n",
+        "prettierNative": "function lookup(value = read(key) /* eslint-disable-next-line no-undef */) {\n  return fallback;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function lookup(\n  value = read(key) /* eslint-disable-next-line no-undef */,\n) { return fallback }\n",
+        "prettierNative": "function lookup(value = read(key) /* eslint-disable-next-line no-undef */) {\n  return fallback\n}\n"
+      }
+    ],
+    "js/nested-lint-parameters/next-line-tail.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function lookup(\n  value = read(key), // eslint-disable-next-line no-undef\n) { return fallback; }\n",
+        "prettierNative": "function lookup(\n  value = read(key), // eslint-disable-next-line no-undef\n) {\n  return fallback;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function lookup(\n  value = read(key), // eslint-disable-next-line no-undef\n) { return fallback }\n",
+        "prettierNative": "function lookup(\n  value = read(key), // eslint-disable-next-line no-undef\n) {\n  return fallback\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function lookup(\n  value = read(key), // eslint-disable-next-line no-undef\n) { return fallback; }\n",
+        "prettierNative": "function lookup(\n  value = read(key), // eslint-disable-next-line no-undef\n) {\n  return fallback;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function lookup(\n  value = read(key), // eslint-disable-next-line no-undef\n) { return fallback }\n",
+        "prettierNative": "function lookup(\n  value = read(key), // eslint-disable-next-line no-undef\n) {\n  return fallback\n}\n"
+      }
+    ],
     "js/nested-lint-parameters/object-arrow.js": [
       {
         "options": {
@@ -25898,6 +25974,44 @@
         "prettierNative": "export const handlers = {\n  onClick(event) {\n    return true\n  }, // eslint-disable-line no-unused-vars\n}\n"
       }
     ],
+    "js/nested-lint-statements/parameter-default-callback.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function f(\n  cb = () => {\n    // eslint-disable-next-line no-undef\n    missing(); }) { body; }\n",
+        "prettierNative": "function f(\n  cb = () => {\n    // eslint-disable-next-line no-undef\n    missing();\n  },\n) {\n  body;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function f(\n  cb = () => {\n    // eslint-disable-next-line no-undef\n    missing(); }) { body }\n",
+        "prettierNative": "function f(\n  cb = () => {\n    // eslint-disable-next-line no-undef\n    missing()\n  },\n) {\n  body\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function f(\n  cb = () => {\n    // eslint-disable-next-line no-undef\n    missing(); }) { body; }\n",
+        "prettierNative": "function f(\n  cb = () => {\n    // eslint-disable-next-line no-undef\n    missing();\n  },\n) {\n  body;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function f(\n  cb = () => {\n    // eslint-disable-next-line no-undef\n    missing(); }) { body }\n",
+        "prettierNative": "function f(\n  cb = () => {\n    // eslint-disable-next-line no-undef\n    missing()\n  },\n) {\n  body\n}\n"
+      }
+    ],
     "js/nested-lint-statements/wrapped-covered-condition-control.js": [
       {
         "options": {
@@ -26144,6 +26258,158 @@
         },
         "swcPlugin": "// eslint-disable-next-line no-undef\nif (missing) { absent() }\n",
         "prettierNative": "// eslint-disable-next-line no-undef\nif (missing) {\n  absent()\n}\n"
+      }
+    ],
+    "js/next-line-layout/empty-private-parameters-ordinary.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "class C {\n  #m(\n    /* ordinary parameter comment */\n  ) {\n    missingBody;\n  }\n}\n",
+        "prettierNative": "class C {\n  #m() /* ordinary parameter comment */\n  {\n    missingBody;\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class C {\n  #m(\n    /* ordinary parameter comment */\n  ) {\n    missingBody\n  }\n}\n",
+        "prettierNative": "class C {\n  #m() /* ordinary parameter comment */\n  {\n    missingBody\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "class C {\n  #m(/* ordinary parameter comment */) {\n    missingBody;\n  }\n}\n",
+        "prettierNative": "class C {\n  #m() /* ordinary parameter comment */\n  {\n    missingBody;\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class C {\n  #m(/* ordinary parameter comment */) {\n    missingBody\n  }\n}\n",
+        "prettierNative": "class C {\n  #m() /* ordinary parameter comment */\n  {\n    missingBody\n  }\n}\n"
+      }
+    ],
+    "js/next-line-layout/empty-private-parameters.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "class C {\n  #m(\n    /* eslint-disable-next-line no-undef */\n  ) { missingBody; }\n}\n",
+        "prettierNative": "class C {\n  #m() /* eslint-disable-next-line no-undef */\n  {\n    missingBody;\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class C {\n  #m(\n    /* eslint-disable-next-line no-undef */\n  ) { missingBody }\n}\n",
+        "prettierNative": "class C {\n  #m() /* eslint-disable-next-line no-undef */\n  {\n    missingBody\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "class C {\n  #m(\n    /* eslint-disable-next-line no-undef */\n  ) { missingBody; }\n}\n",
+        "prettierNative": "class C {\n  #m() /* eslint-disable-next-line no-undef */\n  {\n    missingBody;\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class C {\n  #m(\n    /* eslint-disable-next-line no-undef */\n  ) { missingBody }\n}\n",
+        "prettierNative": "class C {\n  #m() /* eslint-disable-next-line no-undef */\n  {\n    missingBody\n  }\n}\n"
+      }
+    ],
+    "js/next-line-layout/method-key-parameter.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "class C {\n  #read\n  /* eslint-disable-next-line no-undef */\n  (value = missingValue) { missingBody; }\n}\n",
+        "prettierNative": "class C {\n  #read(\n    /* eslint-disable-next-line no-undef */\n    value = missingValue,\n  ) {\n    missingBody;\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class C {\n  #read\n  /* eslint-disable-next-line no-undef */\n  (value = missingValue) { missingBody }\n}\n",
+        "prettierNative": "class C {\n  #read(\n    /* eslint-disable-next-line no-undef */\n    value = missingValue,\n  ) {\n    missingBody\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "class C {\n  #read\n  /* eslint-disable-next-line no-undef */\n  (value = missingValue) { missingBody; }\n}\n",
+        "prettierNative": "class C {\n  #read(\n    /* eslint-disable-next-line no-undef */\n    value = missingValue,\n  ) {\n    missingBody;\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class C {\n  #read\n  /* eslint-disable-next-line no-undef */\n  (value = missingValue) { missingBody }\n}\n",
+        "prettierNative": "class C {\n  #read(\n    /* eslint-disable-next-line no-undef */\n    value = missingValue,\n  ) {\n    missingBody\n  }\n}\n"
+      }
+    ],
+    "js/next-line-layout/parameter-closer.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function probe(\n  arg = (// eslint-disable-next-line no-undef\nread(  missing  ))) { return arg; }\n",
+        "prettierNative": "function probe(\n  arg = read // eslint-disable-next-line no-undef\n  (missing),\n) {\n  return arg;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function probe(\n  arg = (// eslint-disable-next-line no-undef\nread(  missing  ))) { return arg }\n",
+        "prettierNative": "function probe(\n  arg = read // eslint-disable-next-line no-undef\n  (missing),\n) {\n  return arg\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function probe(\n  arg = (// eslint-disable-next-line no-undef\nread(  missing  ))) { return arg; }\n",
+        "prettierNative": "function probe(\n  arg = read // eslint-disable-next-line no-undef\n  (missing),\n) {\n  return arg;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function probe(\n  arg = (// eslint-disable-next-line no-undef\nread(  missing  ))) { return arg }\n",
+        "prettierNative": "function probe(\n  arg = read // eslint-disable-next-line no-undef\n  (missing),\n) {\n  return arg\n}\n"
       }
     ],
     "js/objects/computed-directive-packets/key.js": [
@@ -53610,234 +53876,6 @@
         },
         "swcPlugin": "</* c */ div />;\n",
         "prettierNative": "< /* c */ div />;\n"
-      }
-    ],
-    "js/nested-lint-parameters/next-line-block-tail.js": [
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "function lookup(\n  value = read(\n    key,\n  ) /* eslint-disable-next-line no-undef */,\n) { return fallback; }\n",
-        "prettierNative": "function lookup(\n  value = read(\n    key,\n  ) /* eslint-disable-next-line no-undef */,\n) {\n  return fallback;\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "function lookup(\n  value = read(\n    key,\n  ) /* eslint-disable-next-line no-undef */,\n) { return fallback }\n",
-        "prettierNative": "function lookup(\n  value = read(\n    key,\n  ) /* eslint-disable-next-line no-undef */,\n) {\n  return fallback\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "function lookup(\n  value = read(key) /* eslint-disable-next-line no-undef */,\n) { return fallback; }\n",
-        "prettierNative": "function lookup(value = read(key) /* eslint-disable-next-line no-undef */) {\n  return fallback;\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "function lookup(\n  value = read(key) /* eslint-disable-next-line no-undef */,\n) { return fallback }\n",
-        "prettierNative": "function lookup(value = read(key) /* eslint-disable-next-line no-undef */) {\n  return fallback\n}\n"
-      }
-    ],
-    "js/nested-lint-parameters/next-line-tail.js": [
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "function lookup(\n  value = read(key), // eslint-disable-next-line no-undef\n) { return fallback; }\n",
-        "prettierNative": "function lookup(\n  value = read(key), // eslint-disable-next-line no-undef\n) {\n  return fallback;\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "function lookup(\n  value = read(key), // eslint-disable-next-line no-undef\n) { return fallback }\n",
-        "prettierNative": "function lookup(\n  value = read(key), // eslint-disable-next-line no-undef\n) {\n  return fallback\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "function lookup(\n  value = read(key), // eslint-disable-next-line no-undef\n) { return fallback; }\n",
-        "prettierNative": "function lookup(\n  value = read(key), // eslint-disable-next-line no-undef\n) {\n  return fallback;\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "function lookup(\n  value = read(key), // eslint-disable-next-line no-undef\n) { return fallback }\n",
-        "prettierNative": "function lookup(\n  value = read(key), // eslint-disable-next-line no-undef\n) {\n  return fallback\n}\n"
-      }
-    ],
-    "js/next-line-layout/empty-private-parameters-ordinary.js": [
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "class C {\n  #m(\n    /* ordinary parameter comment */\n  ) {\n    missingBody;\n  }\n}\n",
-        "prettierNative": "class C {\n  #m() /* ordinary parameter comment */\n  {\n    missingBody;\n  }\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "class C {\n  #m(\n    /* ordinary parameter comment */\n  ) {\n    missingBody\n  }\n}\n",
-        "prettierNative": "class C {\n  #m() /* ordinary parameter comment */\n  {\n    missingBody\n  }\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "class C {\n  #m(/* ordinary parameter comment */) {\n    missingBody;\n  }\n}\n",
-        "prettierNative": "class C {\n  #m() /* ordinary parameter comment */\n  {\n    missingBody;\n  }\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "class C {\n  #m(/* ordinary parameter comment */) {\n    missingBody\n  }\n}\n",
-        "prettierNative": "class C {\n  #m() /* ordinary parameter comment */\n  {\n    missingBody\n  }\n}\n"
-      }
-    ],
-    "js/next-line-layout/empty-private-parameters.js": [
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "class C {\n  #m(\n    /* eslint-disable-next-line no-undef */\n  ) { missingBody; }\n}\n",
-        "prettierNative": "class C {\n  #m() /* eslint-disable-next-line no-undef */\n  {\n    missingBody;\n  }\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "class C {\n  #m(\n    /* eslint-disable-next-line no-undef */\n  ) { missingBody }\n}\n",
-        "prettierNative": "class C {\n  #m() /* eslint-disable-next-line no-undef */\n  {\n    missingBody\n  }\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "class C {\n  #m(\n    /* eslint-disable-next-line no-undef */\n  ) { missingBody; }\n}\n",
-        "prettierNative": "class C {\n  #m() /* eslint-disable-next-line no-undef */\n  {\n    missingBody;\n  }\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "class C {\n  #m(\n    /* eslint-disable-next-line no-undef */\n  ) { missingBody }\n}\n",
-        "prettierNative": "class C {\n  #m() /* eslint-disable-next-line no-undef */\n  {\n    missingBody\n  }\n}\n"
-      }
-    ],
-    "js/next-line-layout/method-key-parameter.js": [
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "class C {\n  #read\n  /* eslint-disable-next-line no-undef */\n  (value = missingValue) { missingBody; }\n}\n",
-        "prettierNative": "class C {\n  #read(\n    /* eslint-disable-next-line no-undef */\n    value = missingValue,\n  ) {\n    missingBody;\n  }\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "class C {\n  #read\n  /* eslint-disable-next-line no-undef */\n  (value = missingValue) { missingBody }\n}\n",
-        "prettierNative": "class C {\n  #read(\n    /* eslint-disable-next-line no-undef */\n    value = missingValue,\n  ) {\n    missingBody\n  }\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "class C {\n  #read\n  /* eslint-disable-next-line no-undef */\n  (value = missingValue) { missingBody; }\n}\n",
-        "prettierNative": "class C {\n  #read(\n    /* eslint-disable-next-line no-undef */\n    value = missingValue,\n  ) {\n    missingBody;\n  }\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "class C {\n  #read\n  /* eslint-disable-next-line no-undef */\n  (value = missingValue) { missingBody }\n}\n",
-        "prettierNative": "class C {\n  #read(\n    /* eslint-disable-next-line no-undef */\n    value = missingValue,\n  ) {\n    missingBody\n  }\n}\n"
-      }
-    ],
-    "js/next-line-layout/parameter-closer.js": [
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "function probe(\n  arg = read(missing), // eslint-disable-next-line no-undef\n) { return arg; }\n",
-        "prettierNative": "function probe(\n  arg = read // eslint-disable-next-line no-undef\n  (missing),\n) {\n  return arg;\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "function probe(\n  arg = read(missing), // eslint-disable-next-line no-undef\n) { return arg }\n",
-        "prettierNative": "function probe(\n  arg = read // eslint-disable-next-line no-undef\n  (missing),\n) {\n  return arg\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "function probe(\n  arg = read(missing), // eslint-disable-next-line no-undef\n) { return arg; }\n",
-        "prettierNative": "function probe(\n  arg = read // eslint-disable-next-line no-undef\n  (missing),\n) {\n  return arg;\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "function probe(\n  arg = read(missing), // eslint-disable-next-line no-undef\n) { return arg }\n",
-        "prettierNative": "function probe(\n  arg = read // eslint-disable-next-line no-undef\n  (missing),\n) {\n  return arg\n}\n"
       }
     ]
   }
