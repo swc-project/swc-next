@@ -54207,6 +54207,66 @@
         "swcPlugin": "class Component {\n  constructor(\n    // @ts-expect-error unresolved props\n    public value:\n      A | B | C = defaults,\n  ) {}\n}\n",
         "prettierNative": "class Component {\n  constructor(\n    // @ts-expect-error unresolved props\n    public value: A | B | C = defaults,\n  ) {}\n}\n"
       }
+    ],
+    "ts/type-tuple/conditional-element-opening/released-comment.ts": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "type X = [\n  A,\n\n    | /* Accept legacy input. */ LegacyInput\n    | ModernInput extends null\n    ? Result<K, V>\n    : undefined,\n];\n",
+        "prettierNative": "type X = [\n  A,\n\n\n    | /* Accept legacy input. */ LegacyInput\n    | ModernInput extends null\n    ? Result<K, V>\n    : undefined,\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "type X = [\n  A,\n\n    | /* Accept legacy input. */ LegacyInput\n    | ModernInput extends null\n    ? Result<K, V>\n    : undefined,\n]\n",
+        "prettierNative": "type X = [\n  A,\n\n\n    | /* Accept legacy input. */ LegacyInput\n    | ModernInput extends null\n    ? Result<K, V>\n    : undefined,\n]\n"
+      }
+    ],
+    "ts/type-union/directive-openings/continuation-pair.ts": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\nconst field:\n  (\n    | First\n    | Second\n    // Use the fallback type here.\n  ) = value;\n",
+        "prettierNative": "// @ts-expect-error\nconst field:\n  | First\n  | Second =\n  // Use the fallback type here.\n  value;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\nconst field:\n  (\n    | First\n    | Second\n    // Use the fallback type here.\n  ) = value\n",
+        "prettierNative": "// @ts-expect-error\nconst field:\n  | First\n  | Second =\n  // Use the fallback type here.\n  value\n"
+      }
+    ],
+    "ts/type-union/directive-openings/parenthesized-binding.ts": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\nlet w5:\n  A | B = v;\n",
+        "prettierNative": "// @ts-expect-error\nlet w5: A | B = v;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\nlet w5:\n  A | B = v\n",
+        "prettierNative": "// @ts-expect-error\nlet w5: A | B = v\n"
+      }
     ]
   }
 }

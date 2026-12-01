@@ -553,13 +553,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn union_owns_opening_line(
         &self,
-        node: PreparedType,
+        mut node: PreparedType,
         gap: CommentGap,
         comments: &[Comment],
     ) -> bool {
-        matches!(gap, CommentGap::Source(LineConstraint::NewLine(_)))
-            && comments.is_empty()
-            && self.union_has_clear_opening(node)
+        if !matches!(gap, CommentGap::Source(LineConstraint::NewLine(_))) || !comments.is_empty() {
+            return false;
+        }
+        // The opening belongs to the type we print after dropping transparent pairs.
+        while let TsTypeData::TsParenthesizedType(pair) = node.data {
+            let pair = self.prepare_type_parentheses(
+                pair,
+                node.source_owner,
+                node.source_head,
+                TypeContext::Root,
+            );
+            if pair.source || !pair.leading_comments.is_empty() || !pair.trailing_unbound {
+                return false;
+            }
+            node = pair.child;
+        }
+        self.union_has_clear_opening(node)
     }
 
     fn union_has_clear_opening(&self, node: PreparedType) -> bool {
@@ -589,26 +603,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         continuation: Option<TypeContinuation>,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
-        let write = |formatter: &mut Self, writer: &mut Writer<'ast>| {
-            writer.indent(|writer| {
-                writer.hard_line();
-                formatter.format_prepared_type_body(
-                    node,
-                    context,
-                    TypeLayout::CallerIndented,
-                    writer,
-                )
-            })
-        };
-        match continuation {
-            Some(continuation) => self.format_type_body_at_continuation(
-                node.node.span(self.ast),
-                continuation,
-                writer,
-                write,
-            ),
-            None => write(self, writer),
-        }
+        writer.indent(|writer| {
+            writer.hard_line();
+            let span = node.node.span(self.ast);
+            // A generated continuation pair must use the same union layout as
+            // the source pair on the next pass.
+            let layout = if continuation.is_some_and(|continuation| {
+                self.type_layout_at_continuation(span, TypeLayout::Root, continuation)
+                    == TypeLayout::ContinuationRoot
+            }) {
+                TypeLayout::ContinuationRoot
+            } else {
+                TypeLayout::CallerIndented
+            };
+            let write = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+                formatter.format_prepared_type_body(node, context, layout, writer)
+            };
+            match continuation {
+                Some(continuation) => {
+                    self.format_type_body_at_continuation(span, continuation, writer, write)
+                }
+                None => write(self, writer),
+            }
+        })
     }
 
     fn format_annotation_content_with_layout(
@@ -3521,12 +3538,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && let TsTypeData::TsUnionType(union) = node.data
             && union.types(self.ast).len() > 1
         {
-            let layout = match layout {
-                TypeLayout::TupleCheckOpening if !self.union_has_clear_opening(node) => {
-                    TypeLayout::Root
-                }
-                _ => layout,
-            };
             let _scope = self.recursion_scope(union)?;
             let union = self.prepare_union(node, union.types(self.ast))?;
             return self
