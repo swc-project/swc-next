@@ -146,19 +146,7 @@ impl PreparedItem {
     }
 
     pub(in crate::formatter) fn set_leading_mode(&mut self, mode: ContentMode) {
-        self.mode = Self::content_mode(self.item_span, mode, self.suppression);
-    }
-
-    pub(super) fn content_mode(
-        item: Span,
-        leading: ContentMode,
-        suppression: Option<DelimitedSuppression>,
-    ) -> ContentMode {
-        if suppression.is_some_and(|source| source.preceding == Some(item)) {
-            ContentMode::Verbatim
-        } else {
-            leading
-        }
+        self.mode = DelimitedSuppression::item_mode(self.item_span, mode, self.suppression);
     }
 }
 
@@ -427,7 +415,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             item_span,
             following,
             span,
-            mode: PreparedItem::content_mode(item_span, leading_mode, suppression),
+            mode: DelimitedSuppression::item_mode(item_span, leading_mode, suppression),
             has_leading_comments,
             omit_source_terminal_comma: false,
             trailing_comma: if trailing_comma {

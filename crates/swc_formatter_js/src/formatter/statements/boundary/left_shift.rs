@@ -6,13 +6,13 @@ use swc_next_ecma_ast::{
     ArrowFunctionBodyData, AssignmentOperator, Ast, BinaryOperator, BindingPatternData, ClassBody,
     DeclData, Expr, ExprData, FunctionBody, GetSpan, JsxElement, JsxFragment, StmtData, TsType,
     TsTypeAssertion, TsTypeParameterDeclaration, TsTypeParameterInstantiation, UnaryOperator,
-    Visit, VisitWith,
+    VariableDeclaration, Visit, VisitWith,
 };
 
 use super::super::{ExpressionOrType, StatementItem};
 use super::StatementGap;
 use crate::formatter::Formatter;
-use crate::formatter::suppression::ContentMode;
+use crate::formatter::suppression::{ContentMode, ListPredecessor};
 
 /// A bare shift count can leave a type parameter list open across several statements.
 #[derive(Default)]
@@ -58,35 +58,15 @@ fn following_type_parameter(
     let StatementItem::Statement(statement) = statement else {
         return Ends;
     };
-    // A locally ignored initializer can keep a source pair that normal printing releases.
-    // Only discharge a possible closing angle when the operand's mode is known.
-    let mode = (mode == ContentMode::Verbatim
-        || !formatter.has_suppression
-        || formatter.source_content_mode(statement.span(ast)) == ContentMode::Formatted)
-        .then_some(mode);
     match ast.stmt_data(statement) {
         StmtData::ExpressionStatement(node) => {
+            let mode = (mode == ContentMode::Verbatim
+                || formatter.source_content_mode(statement.span(ast)) == ContentMode::Formatted)
+                .then_some(mode);
             expression_lookahead(formatter, node.expression(ast), mode)
         }
         StmtData::Declaration(decl) => match ast.decl_data(decl) {
-            DeclData::VariableDeclaration(decl) => {
-                for id in decl.declarators(ast).iter() {
-                    let binding = ast.get_node_in_sub_range(id);
-                    if !matches!(
-                        ast.binding_pattern_data(binding.id(ast)),
-                        BindingPatternData::BindingIdentifier(_)
-                    ) {
-                        return Ends;
-                    }
-                    if let Some(init) = binding.init(ast) {
-                        let result = expression_lookahead(formatter, init, mode);
-                        if result != Continues {
-                            return result;
-                        }
-                    }
-                }
-                Continues
-            }
+            DeclData::VariableDeclaration(decl) => variable_lookahead(formatter, decl, mode),
             DeclData::TsTypeAliasDeclaration(_) => Continues,
             _ => Ends,
         },
@@ -94,24 +74,98 @@ fn following_type_parameter(
     }
 }
 
+fn variable_lookahead(
+    formatter: &Formatter<'_, '_>,
+    decl: VariableDeclaration,
+    mode: ContentMode,
+) -> TypeParameterLookahead {
+    use TypeParameterLookahead::*;
+    let ast = formatter.ast;
+    let mut items = decl
+        .declarators(ast)
+        .iter()
+        .map(|id| ast.get_node_in_sub_range(id))
+        .peekable();
+    let mut previous = ListPredecessor::Opening(decl.span(ast).start);
+    while let Some(binding) = items.next() {
+        // A speculative type parameter accepts a constraint or a default after
+        // its name. The annotation colon and definite marker end that grammar.
+        if binding.type_annotation(ast).is_some()
+            || binding.definite(ast)
+            || !matches!(
+                ast.binding_pattern_data(binding.id(ast)),
+                BindingPatternData::BindingIdentifier(_)
+            )
+        {
+            return Ends;
+        }
+        if let Some(init) = binding.init(ast) {
+            let span = binding.span(ast);
+            let (init, mode) = if mode == ContentMode::Verbatim || !formatter.has_suppression {
+                (init, Some(mode))
+            } else {
+                let item = formatter.list_item_mode(
+                    span,
+                    previous,
+                    items.peek().map(|item| item.span(ast)),
+                    span.end,
+                );
+                formatter
+                    .untyped_initializer_operand(binding, init, item)
+                    .map_or((init, None), |(operand, mode)| (operand, Some(mode)))
+            };
+            let result = expression_lookahead(formatter, init, mode);
+            if result != Continues {
+                return result;
+            }
+        }
+        previous = ListPredecessor::Item(binding.span(ast));
+    }
+    Continues
+}
+
 /// A simple name or default can extend the parameter list. A second
 /// angle expression or a keyword operand can supply its closing token.
 fn expression_lookahead(
     formatter: &Formatter<'_, '_>,
     mut expr: Expr,
-    mode: Option<ContentMode>,
+    mut mode: Option<ContentMode>,
 ) -> TypeParameterLookahead {
     use TypeParameterLookahead::*;
     let ast = formatter.ast;
+    // A copied root copies all descendants. A formatted root can contain a
+    // separately protected operand whose own source parentheses survive.
+    let mut nested_mode = mode.filter(|mode| {
+        *mode == ContentMode::Verbatim
+            || formatter.source_content_mode(expr.span(ast)) == ContentMode::Formatted
+    });
     let mut tail = Continues;
     let mut may_have_angle = true;
     loop {
+        let mut child_mode = nested_mode;
         expr = match ast.expr_data(expr) {
-            ExprData::ParenthesizedExpression(node) => node.expression(ast),
+            ExprData::ParenthesizedExpression(node) => {
+                if nested_mode.is_none() && mode == Some(ContentMode::Formatted) {
+                    let content = formatter.expression_content(expr);
+                    if content.expression != expr {
+                        // A released source pair prints its content in the enclosing mode.
+                        expr = content.expression;
+                        continue;
+                    }
+                }
+                node.expression(ast)
+            }
             ExprData::AssignmentExpression(node)
                 if node.operator(ast) == AssignmentOperator::Assign =>
             {
-                node.right(ast)
+                if nested_mode.is_none()
+                    && let Some((operand, printed)) = formatter.assignment_right_operand(node, mode)
+                {
+                    child_mode = Some(printed);
+                    operand
+                } else {
+                    node.right(ast)
+                }
             }
             ExprData::BinaryExpression(node) => {
                 match node.operator(ast) {
@@ -167,7 +221,12 @@ fn expression_lookahead(
             // An arrow's return expression can spell a function type's return type.
             ExprData::ArrowFunctionExpression(node) => {
                 match ast.arrow_function_body_data(node.body(ast)) {
-                    ArrowFunctionBodyData::Expr(body) => body,
+                    ArrowFunctionBodyData::Expr(body) => {
+                        if nested_mode.is_none() && mode == Some(ContentMode::Formatted) {
+                            child_mode = formatter.concise_arrow_body_mode(node);
+                        }
+                        body
+                    }
                     ArrowFunctionBodyData::FunctionBody(body)
                         if body.body(ast).is_empty() && body.directives(ast).is_empty() =>
                     {
@@ -187,6 +246,10 @@ fn expression_lookahead(
             | ExprData::NullLiteral(_)
             | ExprData::TsInstantiationExpression(_) => return tail,
             _ => return Ends,
+        };
+        mode = child_mode;
+        if mode == Some(ContentMode::Verbatim) {
+            nested_mode = mode;
         }
     }
 }

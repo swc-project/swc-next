@@ -748,11 +748,72 @@ fn shift_statement_boundaries() {
         check("async function* g() { yield 1 << index;\nconst kind = typeof (await read<T>()); }");
     assert!(output.contains("yield 1 << index;\n"));
 
+    let output =
+        check("const low = value << count;\nconst high = (typeof read</* prettier-ignore */ T>);");
+    assert!(output.contains("value << count\n"));
+
     let output = check("const low = value << count;\nconst high = typeof read<string>;");
     assert!(output.contains("value << count\n"));
 
+    let output =
+        check("const low = value << count;\ncached = /* prettier-ignore */ typeof read<T>;");
+    assert!(output.contains("value << count\n"));
+
+    let output =
+        check("const low = value << count;\ncached = /* prettier-ignore */ typeof (read<T>);");
+    assert!(output.contains("value << count;\n"));
+
+    let output = check(
+        "const low = value << count;\nconst high = cached /* prettier-ignore */ = typeof (read<T>);",
+    );
+    assert!(output.contains("value << count\n"));
+    assert!(output.contains("typeof read<T>"));
+
     let output = check("const low = value << count;\nconst high = typeof (ns.read<string>);");
     assert!(output.contains("value << count\n"));
+
+    let output = check(
+        "const low = value << count;\nconst high = typeof (read<string>), other = /* prettier-ignore */ fallback;",
+    );
+    assert!(output.contains("value << count\n"));
+    assert!(output.contains("typeof read<string>"));
+
+    let output = check(
+        "const low = value << count;\nconst high = (arg = /* prettier-ignore */ fallback) => typeof read<T>;",
+    );
+    assert!(output.contains("value << count\n"));
+
+    let output = check(
+        "const low = value << count;\nconst high = () => /* prettier-ignore */ typeof (read<T>);",
+    );
+    assert!(output.contains("value << count;\n"));
+
+    let output = check(
+        "const low = value << count;\nconst high = ((arg = /* prettier-ignore */ fallback) => typeof (read<T>));",
+    );
+    assert!(output.contains("value << count\n"));
+
+    let output = check(
+        "const low = value << count;\nconst high = () => (/* prettier-ignore */ typeof (read<T>));",
+    );
+    assert!(output.contains("value << count;\n"));
+
+    let output = check(
+        "const low = value << count;\nconst high = fallback, other = /* prettier-ignore */ typeof (read<string>);",
+    );
+    assert!(output.contains("value << count;\n"));
+    assert!(output.contains("typeof (read<string>)"));
+
+    let output = check(
+        "const low = value << count;\nconst high: unknown = /* prettier-ignore */ typeof (read<string>);",
+    );
+    assert!(output.contains("value << count\n"));
+    assert!(output.contains("typeof (read<string>)"));
+
+    let output = check(
+        "const low = value << count;\nlet high!: Value;\nconst end = /* prettier-ignore */ typeof (read<string>);",
+    );
+    assert!(output.contains("high!: Value\n"));
 
     let output = check(
         "const low = value << count;\nconst high = /* prettier-ignore */ typeof (read<string>);",

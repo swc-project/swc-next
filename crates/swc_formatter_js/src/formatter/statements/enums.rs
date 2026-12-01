@@ -382,19 +382,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let key_end = member.key.span.end;
         let gap = Span::new(key_end, right.span(ast).start);
-        let comments = self.comments.in_range(gap);
-        let operator = self
-            .find_token(gap, comments, "=")
+        let equals = self
+            .declarator_initializer(gap)
             .ok_or_else(|| self.unsupported("enum initializer boundary", member.node))?;
         let content = self.expression_content(right);
         let rhs = self.assignment_rhs(right, &content);
         let initializer_context = ExpressionContext::at(ExpressionPosition::EnumInitializer);
-        let (left_mode, source) = self.declarator_initializer_source(comments, operator);
+        let left_mode = equals.left_mode;
         let boundary = self.prepare_initializer_boundary(
             member.key.span,
             &rhs,
-            Span::new(operator, operator + 1),
-            source,
+            equals.operator,
+            equals.source,
             initializer_context,
         )?;
         let value_end = content.expression.span(ast).end;

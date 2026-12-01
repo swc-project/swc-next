@@ -395,6 +395,60 @@ impl AssignmentSourceEnd<'_> {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    pub(in crate::formatter) fn assignment_right_operand(
+        &self,
+        assignment: AssignmentExpression,
+        enclosing_mode: Option<ContentMode>,
+    ) -> Option<(Expr, ContentMode)> {
+        let target = self.assignment_source_target(assignment).ok()?;
+        let right = assignment.right(self.ast);
+        if let Some(source) = self.assignment_suppression(&target, right) {
+            return (source.opening.is_none()
+                && (source.right == ContentMode::Verbatim || enclosing_mode.is_some()))
+            .then_some((right, source.right));
+        }
+        let context = ExpressionContext::at(ExpressionPosition::AssignmentRight(
+            AssignmentParent::Nested,
+        ))
+        .with_source_tail_owner(SourceTailOwner::Enclosure);
+        // An own-line directive after the operator belongs to the ordinary
+        // initializer boundary, even when the suppression path leaves it alone.
+        let gap = Span::new(target.left_end(), right.span(self.ast).start);
+        let mode = if self.source_content_mode(gap) == ContentMode::Verbatim {
+            let content = self.expression_content(right);
+            let rhs = self.assignment_rhs(right, &content);
+            let boundary = self
+                .assignment_value_boundary(&target, &rhs, context)
+                .ok()?;
+            (boundary.mode == ContentMode::Verbatim || enclosing_mode.is_some())
+                .then_some(boundary.mode)
+        } else {
+            enclosing_mode
+        };
+        if let ExprData::ParenthesizedExpression(pair) = self.ast.expr_data(right) {
+            let context = context.with_content_mode(mode.unwrap_or(ContentMode::Formatted));
+            let (inner, printed) = self.source_parentheses_head_operand(pair, context)?;
+            return (printed == ContentMode::Verbatim || mode.is_some())
+                .then_some((inner, printed));
+        }
+        mode.map(|mode| (right, mode))
+    }
+
+    fn assignment_value_boundary(
+        &self,
+        target: &SourceTarget,
+        rhs: &AssignmentRhs<'_>,
+        context: ExpressionContext<'ast>,
+    ) -> Result<AssignmentBoundary<'ast>, FormatError> {
+        self.prepare_initializer_boundary(
+            Span::new(target.span().start, target.left_end()),
+            rhs,
+            target.operator_span,
+            InitializerSource::VALUE,
+            context,
+        )
+    }
+
     pub(super) fn assignment_head_operand(
         &self,
         assignment: AssignmentExpression,
@@ -507,13 +561,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_operator_tail_destination(context.operator_tail_destination)
             .with_decorated_function_call(decorated_function);
         let rhs = self.assignment_rhs(right, &content);
-        let boundary = self.prepare_initializer_boundary(
-            Span::new(target.span().start, target.left_end()),
-            &rhs,
-            target.operator_span,
-            InitializerSource::VALUE,
-            right_context,
-        )?;
+        let boundary = self.assignment_value_boundary(&target, &rhs, right_context)?;
         let right_context = boundary.with_head_gap(right_context.with_content_mode(boundary.mode));
         let mut layout = self.assignment_layout(&rhs, context.position, right_context, &boundary);
         let binding = target.binding();

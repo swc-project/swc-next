@@ -7,12 +7,11 @@ use swc_next_ecma_ast::{
 
 use swc_next_ecma_parser::{TokenReader, TokenTag};
 
-use super::arguments::PreparedItem;
 use super::binary::{BinaryLike, BinaryOperatorKind, OperandSide};
 use super::{ExpressionContext, ExpressionHeadStep, ExpressionPosition, Formatter};
 use crate::formatter::array_slots::array_slots;
 use crate::formatter::comments::CommentBinding;
-use crate::formatter::suppression::{ContentMode, DelimitedFollowing};
+use crate::formatter::suppression::{ContentMode, ListPredecessor};
 
 #[derive(Default)]
 pub(in crate::formatter) struct ComparisonList {
@@ -124,22 +123,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         following: Option<Argument>,
         list_end: u32,
     ) -> Option<(BinaryExpression, ContentMode)> {
-        let mode = if self.has_suppression {
-            let span = item.span(self.ast);
-            let (next, following) = following.map_or((list_end, DelimitedFollowing::End), |next| {
-                (next.span(self.ast).start, DelimitedFollowing::Node)
-            });
-            let leading = self
-                .delimited_suppression(previous, span.start, DelimitedFollowing::Node)
-                .map_or(ContentMode::Formatted, |source| source.following);
-            PreparedItem::content_mode(
-                span,
-                leading,
-                self.delimited_suppression(span, next, following),
-            )
-        } else {
-            ContentMode::Formatted
-        };
+        let mode = self.list_item_mode(
+            item.span(self.ast),
+            ListPredecessor::Item(previous),
+            following.map(|node| node.span(self.ast)),
+            list_end,
+        );
         self.list_comparison(item, OperandSide::Left, mode)
     }
 

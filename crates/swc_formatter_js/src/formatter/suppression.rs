@@ -24,6 +24,12 @@ pub(super) enum DelimitedFollowing {
 }
 
 #[derive(Clone, Copy)]
+pub(super) enum ListPredecessor {
+    Opening(u32),
+    Item(Span),
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct DelimitedSourceGap {
     pub(super) source: Span,
     pub(super) end: u32,
@@ -38,6 +44,16 @@ pub(super) struct DelimitedSourceGap {
 pub(super) struct DelimitedSuppression {
     pub(super) preceding: Option<Span>,
     pub(super) following: ContentMode,
+}
+
+impl DelimitedSuppression {
+    pub(super) fn item_mode(item: Span, leading: ContentMode, tail: Option<Self>) -> ContentMode {
+        if tail.is_some_and(|source| source.preceding == Some(item)) {
+            ContentMode::Verbatim
+        } else {
+            leading
+        }
+    }
 }
 
 /// Source-run placement is intrinsic; the consumer decides whether it supplies
@@ -275,6 +291,34 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         }
         self.resolve_delimited_suppression(target, end, following)
+    }
+
+    pub(super) fn list_item_mode(
+        &self,
+        item: Span,
+        previous: ListPredecessor,
+        next: Option<Span>,
+        list_end: u32,
+    ) -> ContentMode {
+        if !self.has_suppression {
+            return ContentMode::Formatted;
+        }
+        let leading = match previous {
+            ListPredecessor::Opening(start) => {
+                self.source_content_mode(Span::new(start, item.start))
+            }
+            ListPredecessor::Item(node) => self
+                .delimited_suppression(node, item.start, DelimitedFollowing::Node)
+                .map_or(ContentMode::Formatted, |source| source.following),
+        };
+        let (end, following) = next.map_or((list_end, DelimitedFollowing::End), |node| {
+            (node.start, DelimitedFollowing::Node)
+        });
+        DelimitedSuppression::item_mode(
+            item,
+            leading,
+            self.delimited_suppression(item, end, following),
+        )
     }
 
     fn resolve_delimited_suppression(

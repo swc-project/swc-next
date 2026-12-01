@@ -389,6 +389,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ContentMode::Formatted
             },
         });
+        if self.has_suppression
+            && body_mode == ContentMode::Formatted
+            && matches!(
+                self.ast.arrow_function_body_data(boundary.body),
+                ArrowFunctionBodyData::Expr(_)
+            )
+        {
+            body_mode = self.content_mode(&boundary.comments[boundary.before_count..]);
+        }
         Ok(SourceArrow::Formatted(FormattedArrowHead {
             arrow,
             opening,
@@ -404,6 +413,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             comments: boundary.comments,
             before_count: boundary.before_count,
         }))
+    }
+
+    /// The enclosing signature may protect the whole arrow or just its result.
+    pub(in crate::formatter) fn concise_arrow_body_mode(
+        &self,
+        arrow: ArrowFunctionExpression,
+    ) -> Option<ContentMode> {
+        match self.source_arrow(arrow).ok()? {
+            SourceArrow::Verbatim(_) => Some(ContentMode::Verbatim),
+            SourceArrow::Formatted(head) => Some(head.body_mode),
+        }
     }
 
     pub(super) fn prepare_arrow_body(&self, body: ArrowFunctionBody) -> PreparedArrowBody {
@@ -472,25 +492,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         has_parameters: parameters.has_parameters(),
                     },
                 );
-                (modes.body, modes.first_statement, modes.constraint)
+                let mode = if body_mode == ContentMode::Verbatim {
+                    body_mode
+                } else {
+                    modes.body
+                };
+                (
+                    self.function_body_content_mode(*body, mode),
+                    modes.first_statement,
+                    modes.constraint,
+                )
             }
-            PreparedArrowBody::FunctionBody(_) => {
-                (ContentMode::Formatted, None, LineConstraint::Unconstrained)
-            }
-            PreparedArrowBody::Expression { .. } => (
-                self.content_mode(leading),
-                None,
-                LineConstraint::Unconstrained,
-            ),
-        };
-        let mode = if body_mode == ContentMode::Verbatim {
-            body_mode
-        } else {
-            mode
-        };
-        let mode = match body {
-            PreparedArrowBody::FunctionBody(body) => self.function_body_content_mode(body, mode),
-            PreparedArrowBody::Expression { .. } => mode,
+            _ => (body_mode, None, LineConstraint::Unconstrained),
         };
         let block_head_line = leading
             .first()
@@ -1636,6 +1649,42 @@ mod tests {
     use crate::ArrowParentheses;
     use crate::formatter::expressions::StringStatement;
     use crate::formatter::with_first_expression;
+
+    fn check_body_mode(source: &str, mode: super::ContentMode) {
+        with_first_expression(source, |f, expr| {
+            let super::ExprData::ArrowFunctionExpression(arrow) = f.ast.expr_data(expr) else {
+                panic!("expected an arrow");
+            };
+            let comments = f.ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut formatter = super::Formatter::new(f.ast, f.options, f.allocator);
+                formatter.comments.claim(&comments[..claimed]).unwrap();
+                let super::SourceArrow::Formatted(head) = formatter.source_arrow(arrow).unwrap()
+                else {
+                    panic!("expected a formatted signature");
+                };
+                assert!(head.body_mode == mode);
+                assert!(
+                    formatter
+                        .source_formatted_arrow(head, None)
+                        .unwrap()
+                        .body
+                        .mode
+                        == mode
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn concise_body_ownership() {
+        use super::ContentMode::*;
+        check_body_mode(
+            "(arg = /* prettier-ignore */ fallback) => typeof read<T>;",
+            Formatted,
+        );
+        check_body_mode("() => /* prettier-ignore */ typeof (read<T>);", Verbatim);
+    }
 
     fn statement_guard_before_and_after_claim(source: &str) -> (bool, bool) {
         with_first_expression(source, |formatter, expression| {

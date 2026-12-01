@@ -355,8 +355,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let left_end = left.span(ast).end;
         let right_start = right.span(ast).start;
         let gap = Span::new(left_end, right_start);
-        let comments = self.comments.in_range(gap);
-        let Some(operator) = self.find_token(gap, comments, "=") else {
+        let Some(equals) = self.declarator_initializer(gap) else {
             return Err(self.unsupported("variable initializer boundary", declarator));
         };
         let content = self.expression_content(right);
@@ -370,12 +369,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_operator_tail_destination(operator_tail_destination)
             .with_decorated_function_call(decorated_function);
         let rhs = self.assignment_rhs(right, &content);
-        let (left_mode, source) = self.declarator_initializer_source(comments, operator);
+        let left_mode = equals.left_mode;
         let boundary = self.prepare_initializer_boundary(
             left.span(ast),
             &rhs,
-            Span::new(operator, operator + 1),
-            source,
+            equals.operator,
+            equals.source,
             initializer_context,
         )?;
         let mut rhs_layout = self.ordinary_rhs_layout(&rhs, initializer_context, &boundary);
@@ -417,5 +416,38 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer,
         )
         .map(VariableDeclaratorOutput::initializer)
+    }
+
+    pub(super) fn untyped_initializer_operand(
+        &self,
+        declarator: VariableDeclarator,
+        value: Expr,
+        item_mode: ContentMode,
+    ) -> Option<(Expr, ContentMode)> {
+        let ast = self.ast;
+        if item_mode == ContentMode::Verbatim
+            || self.source_content_mode(declarator.span(ast)) == ContentMode::Formatted
+        {
+            return Some((value, item_mode));
+        }
+        let left = declarator.id(ast).span(ast);
+        let equals = self.declarator_initializer(Span::new(left.end, value.span(ast).start))?;
+        let content = self.expression_content(value);
+        let rhs = self.assignment_rhs(value, &content);
+        let context = self.variable_initializer_context(
+            value,
+            VariableContext::Statement(TailBoundary::Adjacent),
+        );
+        let boundary = self
+            .prepare_initializer_boundary(left, &rhs, equals.operator, equals.source, context)
+            .ok()?;
+        let context = boundary.with_head_gap(context.with_content_mode(boundary.mode));
+        // A released source pair can expose a copied operand even when the
+        // initializer boundary itself uses ordinary formatting.
+        let copied_operand = value
+            .as_parenthesized_expression(ast)
+            .and_then(|pair| self.source_parentheses_head_operand(pair, context))
+            .filter(|(_, mode)| *mode == ContentMode::Verbatim);
+        Some(copied_operand.unwrap_or((value, boundary.mode)))
     }
 }
