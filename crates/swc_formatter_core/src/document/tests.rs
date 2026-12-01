@@ -3606,6 +3606,13 @@ fn neutral_remeasurement() {
     });
     assert_eq!(nested.print(narrow), flat);
 
+    let wrapped = neutral_after_forced_line(&allocator, true, |writer| {
+        let text = record(writer, |writer| writer.text("x"));
+        writer.write_fragment(writer.group_fragment(false, text));
+    });
+    assert_eq!(Doc { ..wrapped }.print(narrow), flat);
+    assert_decoded_prints(wrapped, narrow);
+
     let projected = neutral_after_forced_line(&allocator, true, |writer| {
         let group = record(writer, write_neutral_group);
         writer.write_flat_fragment(group.try_flat().unwrap());

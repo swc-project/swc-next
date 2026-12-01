@@ -777,12 +777,15 @@ impl<'a> Writer<'a> {
         fragment: Fragment<'a>,
     ) -> Fragment<'a> {
         let effect = BreakEffect::from_request(request).join(fragment.effect());
+        let inner_capabilities = fragment.capabilities();
         let capabilities = if id.is_some() {
             FragmentCapabilities::General
         } else if effect.preferred_breaks() || fragment.conditional_lines() {
-            FragmentCapabilities::from_flat(fragment.capabilities().permits_flat())
+            FragmentCapabilities::from_flat(inner_capabilities.permits_flat())
+        } else if inner_capabilities.is_neutral() {
+            FragmentCapabilities::NeutralWithGroups
         } else {
-            fragment.capabilities()
+            inner_capabilities
         };
         let elements = self.allocator.alloc([
             Instruction::StartGroup {
