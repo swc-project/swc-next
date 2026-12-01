@@ -2,7 +2,7 @@
 source: crates/swc_formatter/tests/fixtures/mod.rs
 ---
 ---------- Input ----------
-class Registry { get /* opening */ [key: string]: number; }
+class Registry { public /* opening */ [key: string]: number; }
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------

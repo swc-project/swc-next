@@ -1,1 +1,1 @@
-class Example { readonly public /* prettier-ignore */ [name]() {} }
+class Example { public readonly /* prettier-ignore */ [name]() {} }

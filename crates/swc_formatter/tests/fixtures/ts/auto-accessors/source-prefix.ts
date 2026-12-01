@@ -1,1 +1,1 @@
-abstract class Prefix { accessor override public /* @ts-expect-error */ static abstract field: number; }
+abstract class Prefix { public /* @ts-expect-error */ abstract override accessor field: number; }

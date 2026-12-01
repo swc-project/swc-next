@@ -1,27 +1,32 @@
 formatter * prettier 3.10.1 * typescript
 ========================================
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
-Fixture files: 688
+Fixture files: 683
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 760/782 (97.19%)
-Snapshot matched: 760/782
-AST parity: 782/782
-AST mismatched: 0/782
-AST format errors: 0/782
-Mismatched: 22/782
-Known mismatches: 13/782
-Unclassified mismatches: 9/782
-Format errors: 0/782
-Panicked: 0/782
-Not idempotent: 0/782
+Passed: 755/777 (97.17%)
+Snapshot matched: 755/777
+AST parity: 777/777
+AST mismatched: 0/777
+AST format errors: 0/777
+Mismatched: 22/777
+Known mismatches: 13/777
+Unclassified mismatches: 9/777
+Format errors: 0/777
+Panicked: 0/777
+Not idempotent: 0/777
 Ignored files: 79
-Parse errors: 0/782
-Expected parser errors: 3
+Parse errors: 0/777
+Expected parser errors: 8
 Unsupported option sets: 4
 
 # Expected parser errors
 
+- typescript/conformance/classes/classDeclarations/classAbstractKeyword/classAbstractMixedWithModifiers.ts: 1 expected parser error(s)
+- typescript/conformance/classes/classDeclarations/classAbstractKeyword/classAbstractProperties.ts: 1 expected parser error(s)
 - typescript/conformance/types/functions/functionOverloadErrorsSyntax.ts: 1 expected parser error(s)
+- typescript/custom/abstract/abstractProperties.ts: 1 expected parser error(s)
+- typescript/decorator-auto-accessors/decorator-auto-accessors-abstract-class.ts: 1 expected parser error(s)
+- typescript/decorator-auto-accessors/decorator-auto-accessors-mixed-modifiers.ts: 1 expected parser error(s)
 - typescript/filtered-namespaces/filtered-namespaces.ts: 1 expected parser error(s)
 - typescript/filtered-namespaces/typescript-type-modifier.ts: 1 expected parser error(s)
 

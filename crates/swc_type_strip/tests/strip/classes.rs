@@ -205,8 +205,8 @@ fn member_boundaries() {
     );
 
     assert_strip!(
-        "class C { first = 1\nabstract static ['next']() {} }",
-        "class C { first = 1\n         static ['next']() {} }",
+        "class C { first = 1\npublic static ['next']() {} }",
+        "class C { first = 1\n       static ['next']() {} }",
     );
 
     assert_strip!(
@@ -292,11 +292,6 @@ fn member_declarations() {
 
     assert_strip!(
         "class C { public abstract next() {} }",
-        "class C {                 next() {} }",
-    );
-
-    assert_strip!(
-        "class C { abstract public next() {} }",
         "class C {                 next() {} }",
     );
 

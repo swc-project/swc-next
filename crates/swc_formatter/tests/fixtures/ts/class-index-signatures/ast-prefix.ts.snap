@@ -2,7 +2,7 @@
 source: crates/swc_formatter/tests/fixtures/mod.rs
 ---
 ---------- Input ----------
-class Registry { public /* retained */ declare abstract override static /* static */ readonly /* opening */ [key: string]: number; }
+class Registry { public /* retained */ declare static /* static */ readonly /* opening */ [key: string]: number; }
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------

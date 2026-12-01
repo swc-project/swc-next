@@ -1,1 +1,1 @@
-class Registry { static /* readonly */ public /* [ */ readonly /* opening */ [key: string]: number; }
+class Registry { public /* static */ static /* [ */ readonly /* opening */ [key: string]: number; }
