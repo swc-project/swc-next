@@ -10,6 +10,11 @@
   generated diff. The stub must explicitly export each helper by
   name; do not use `export *` or edit generated files directly.
 
+## Versioning
+
+- Private (`publish = false`) Rust crates use version `0.0.0`.
+- Publishable `swc_next` / `swc_next_*` crates, their root `[workspace.dependencies]` versions, and npm `package.json` manifests share the same release version.
+
 ## Testing
 
 ### Adding Rust Unit Tests
