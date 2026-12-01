@@ -54147,6 +54147,66 @@
         "swcPlugin": "type X = [\n  A,\n    | V1\n    | V2 extends null\n    ? Map<K, V>\n    : undefined,\n]\n",
         "prettierNative": "type X = [\n  A,\n\n    | V1\n    | V2 extends null\n    ? Map<K, V>\n    : undefined,\n]\n"
       }
+    ],
+    "ts/type-union/directive-openings/class-field.ts": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "class Component {\n  // @ts-expect-error unresolved props\n  field:\n    A | B | C = value;\n}\n",
+        "prettierNative": "class Component {\n  // @ts-expect-error unresolved props\n  field: A | B | C = value;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class Component {\n  // @ts-expect-error unresolved props\n  field:\n    A | B | C = value\n}\n",
+        "prettierNative": "class Component {\n  // @ts-expect-error unresolved props\n  field: A | B | C = value\n}\n"
+      }
+    ],
+    "ts/type-union/directive-openings/function-parameter.ts": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function f(\n  // @ts-expect-error unresolved props\n  value:\n    A | B | C = defaults,\n) {}\n",
+        "prettierNative": "function f(\n  // @ts-expect-error unresolved props\n  value: A | B | C = defaults,\n) {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function f(\n  // @ts-expect-error unresolved props\n  value:\n    A | B | C = defaults,\n) {}\n",
+        "prettierNative": "function f(\n  // @ts-expect-error unresolved props\n  value: A | B | C = defaults,\n) {}\n"
+      }
+    ],
+    "ts/type-union/directive-openings/parameter-property.ts": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "class Component {\n  constructor(\n    // @ts-expect-error unresolved props\n    public value:\n      A | B | C = defaults,\n  ) {}\n}\n",
+        "prettierNative": "class Component {\n  constructor(\n    // @ts-expect-error unresolved props\n    public value: A | B | C = defaults,\n  ) {}\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class Component {\n  constructor(\n    // @ts-expect-error unresolved props\n    public value:\n      A | B | C = defaults,\n  ) {}\n}\n",
+        "prettierNative": "class Component {\n  constructor(\n    // @ts-expect-error unresolved props\n    public value: A | B | C = defaults,\n  ) {}\n}\n"
+      }
     ]
   }
 }
