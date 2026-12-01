@@ -486,21 +486,13 @@ impl Formatter<'_, '_> {
             return covers_adjacent;
         }
         if body.end <= marker.start {
-            let gap = self
-                .source(Span::new(body.end, marker.start))
-                .trim_matches(super::source::is_source_whitespace);
-            // A list separator or the start of `else` cannot take the
-            // covered statement's place on this line.
-            return gap.is_empty()
-                || covers_adjacent
-                    && (gap == ","
-                        || control_header.is_some_and(|owner| {
-                            // A do body and its while test can share a covered line.
-                            body.end < owner.end && owner.end <= marker.start
-                                || gap.strip_prefix("else").is_some_and(|rest| {
-                                    rest.trim_matches(super::source::is_source_whitespace) == "{"
-                                })
-                        }));
+            // The brace shares coverage with the body item even when the
+            // marker follows the parent's punctuation.
+            return covers_adjacent
+                || self
+                    .source(Span::new(body.end, marker.start))
+                    .chars()
+                    .all(super::source::is_source_whitespace);
         }
         let child_contains_marker = adjacent.is_some_and(|item| {
             item.start <= marker.start
