@@ -8,7 +8,7 @@ use std::{
 
 use smallvec::SmallVec;
 use swc_next_simd::memchr::AsciiByteSet;
-use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
+use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCategory};
 
 use crate::inline_store::{Checkpoint, InlineStore};
 use crate::{
@@ -969,8 +969,11 @@ impl<'a> Parser<'a> {
             let bytes = text.as_bytes();
             let before = start.checked_sub(1).map_or(b' ', |pos| bytes[pos]);
             let after = bytes.get(start + width).copied().unwrap_or(b' ');
-            let classify = |b: u8| (matches!(b, b'\t'..=b'\r' | b' '), b.is_ascii_punctuation());
-            return flanking(char::from(flank_mark), classify(before), classify(after));
+            return flanking(
+                char::from(flank_mark),
+                classify_ascii_delimiter_neighbor(before),
+                classify_ascii_delimiter_neighbor(after),
+            );
         }
         delimiter_flanking(
             char::from(flank_mark),
@@ -1473,21 +1476,29 @@ fn skip_html_space(bytes: &[u8], mut pos: usize) -> usize {
 /// Whether a delimiter run between these characters can open and can close, in that order.
 /// An underscore also observes CommonMark's restriction on intraword emphasis.
 pub fn delimiter_flanking(mark: char, prev: Option<char>, next: Option<char>) -> (bool, bool) {
-    let pw = prev.is_none_or(char::is_whitespace);
-    let nw = next.is_none_or(char::is_whitespace);
-    let punct = |c: char| {
-        if c.is_ascii() {
-            c.is_ascii_punctuation()
-        } else {
-            matches!(
-                c.general_category_group(),
-                GeneralCategoryGroup::Punctuation | GeneralCategoryGroup::Symbol
-            )
-        }
-    };
-    let pp = prev.is_some_and(punct);
-    let np = next.is_some_and(punct);
-    flanking(mark, (pw, pp), (nw, np))
+    flanking(
+        mark,
+        classify_delimiter_neighbor(prev.unwrap_or(' ')),
+        classify_delimiter_neighbor(next.unwrap_or(' ')),
+    )
+}
+
+fn classify_delimiter_neighbor(ch: char) -> (bool, bool) {
+    if ch.is_ascii() {
+        return classify_ascii_delimiter_neighbor(ch as u8);
+    }
+    match ch.general_category_group() {
+        GeneralCategoryGroup::Punctuation | GeneralCategoryGroup::Symbol => (false, true),
+        GeneralCategoryGroup::Separator => (
+            ch.general_category() == GeneralCategory::SpaceSeparator,
+            false,
+        ),
+        _ => (false, false),
+    }
+}
+
+fn classify_ascii_delimiter_neighbor(byte: u8) -> (bool, bool) {
+    (byte.is_ascii_whitespace(), byte.is_ascii_punctuation())
 }
 
 fn flanking(mark: char, (pw, pp): (bool, bool), (nw, np): (bool, bool)) -> (bool, bool) {

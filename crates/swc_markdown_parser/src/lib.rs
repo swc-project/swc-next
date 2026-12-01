@@ -1216,6 +1216,36 @@ mod tests {
             paragraph(&doc, &doc.blocks[0])[0].kind,
             InlineKind::Emphasis(_)
         ));
+
+        let doc = parse("Copy *\u{2028}heading* from the export.");
+        assert!(matches!(
+            paragraph(&doc, &doc.blocks[0])[1].kind,
+            InlineKind::Emphasis(_)
+        ));
+
+        let doc = parse("Copy a\u{2028}_summary_ from the export.");
+        assert!(matches!(
+            paragraph(&doc, &doc.blocks[0]),
+            [Inline {
+                kind: InlineKind::Text,
+                ..
+            }]
+        ));
+
+        let doc = parse("Copy *\u{b}heading* from the export.");
+        assert!(matches!(
+            paragraph(&doc, &doc.blocks[0])[1].kind,
+            InlineKind::Emphasis(_)
+        ));
+
+        let doc = parse("Copy *\u{a0}heading* from the export.");
+        assert!(matches!(
+            paragraph(&doc, &doc.blocks[0]),
+            [Inline {
+                kind: InlineKind::Text,
+                ..
+            }]
+        ));
     }
 
     #[test]
