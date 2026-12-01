@@ -79,7 +79,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .peekable();
             while let Some(element) = elements.next() {
                 let element_span = element.span(ast);
-                let leading = sequence.leading_for_source_placement(self, element_span.start);
+                let leading = sequence.leading(self, element_span.start);
                 let mut element_content = self.prepare_tuple_element(element);
                 if leading.mode == ContentMode::Verbatim
                     && let PreparedTupleElement::Type(node) = &mut element_content

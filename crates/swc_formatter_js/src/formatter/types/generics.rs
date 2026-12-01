@@ -847,7 +847,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     return None;
                 };
                 let gap = Span::new(content.start, first.span(ast).start);
-                let comments = self.comments.in_range(gap);
+                let comments = self.source_comments_in_range(gap);
                 if self.content_mode(comments) != ContentMode::Verbatim {
                     return None;
                 }
@@ -897,7 +897,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     false
                 };
                 (changes_own_line || changes_inline)
-                    .then(|| self.type_angle_source_head(gap, comments))
+                    .then(|| (self.type_angle_source_head(gap, comments), comments))
             })
         } else {
             None
@@ -1157,9 +1157,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.format_type_angle_packet(packet, writer)?;
                         true
                     } else if leading.at_opening
-                        && let Some(gap) = leading_source
+                        && let Some((gap, comments)) = leading_source
                     {
-                        self.format_verbatim(gap, writer)?;
+                        self.format_verbatim_with_comments(gap, comments, writer)?;
                         true
                     } else {
                         false
@@ -1374,7 +1374,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         if mode == ContentMode::Verbatim {
-            self.format_verbatim(node.span(self.ast), writer)?;
+            self.format_remaining_verbatim(node.span(self.ast), writer)?;
             return Ok(None);
         }
         let parameter = self.prepare_type_parameter(node, context)?;
@@ -1949,7 +1949,7 @@ fn call_type_is_noncompact(data: TsTypeData) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::test_support::with_first_statement;
+    use crate::formatter::test_support::{assert_output_after_claims, with_first_statement};
 
     fn check(source: &str, (kind, left, right): (TypeListKind, bool, bool)) {
         with_first_statement(source, |formatter, _| {
@@ -1997,5 +1997,20 @@ mod tests {
         check("type R=Box/**//* prettier-ignore */<T>;", ignored);
 
         check("type R=Box/* a *//* b */<T>;", ordinary);
+    }
+
+    #[test]
+    fn generic_member_heads() {
+        let inline = "type T = Box</* prettier-ignore */ NS  .  Value|Other  .  Type>;";
+        assert_output_after_claims(inline, "NS  .  Value|Other  .  Type");
+
+        let own_line = "type T = Box<\n/* prettier-ignore */\nNS  .  Value|Other  .  Type>;";
+        assert_output_after_claims(own_line, "NS  .  Value | Other.Type");
+
+        let parameter = "type Box</* n */ /* prettier-ignore */ T  extends  /* n */ A> = T;";
+        assert_output_after_claims(parameter, "T  extends  ");
+
+        let ordinary = "type Box</* prettier-ignore reason */ T  extends  NS.Value> = T;";
+        assert_output_after_claims(ordinary, "T extends NS.Value");
     }
 }

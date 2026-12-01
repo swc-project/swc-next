@@ -147,30 +147,11 @@ impl DelimitedSequence {
         }
     }
 
+    /// A previously printed marker still selects the same member.
     pub(in crate::formatter) fn leading<'ast>(
         &self,
         formatter: &Formatter<'ast, '_>,
         start: u32,
-    ) -> SequenceHead<'ast> {
-        self.suppression_head(formatter, start, |gap| formatter.comments.in_range(gap))
-    }
-
-    /// Locate an ignored member even when its predecessor printed the marker.
-    pub(in crate::formatter) fn leading_for_source_placement<'ast>(
-        &self,
-        formatter: &Formatter<'ast, '_>,
-        start: u32,
-    ) -> SequenceHead<'ast> {
-        self.suppression_head(formatter, start, |gap| {
-            formatter.source_comments_in_range(gap)
-        })
-    }
-
-    fn suppression_head<'ast>(
-        &self,
-        formatter: &Formatter<'ast, '_>,
-        start: u32,
-        comments_in: impl FnOnce(Span) -> &'ast [Comment],
     ) -> SequenceHead<'ast> {
         let at_opening = self.position.separator.is_none();
         let following_mode = self.position.following_mode;
@@ -178,7 +159,7 @@ impl DelimitedSequence {
         let comments = if formatter.has_suppression
             && (at_opening || following_mode == ContentMode::Verbatim)
         {
-            comments_in(source_gap)
+            formatter.source_comments_in_range(source_gap)
         } else {
             &[]
         };
