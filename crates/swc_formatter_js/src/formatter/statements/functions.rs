@@ -115,7 +115,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             head.keyword.span.start
         } else if node.r#async(ast) {
             let search = Span::new(span.start + 5, head_end);
-            self.find_token(search, self.comments.in_range(search), "function")
+            self.find_source_token(search, "function")
                 .ok_or_else(|| self.unsupported("bodyless async function keyword", node))?
         } else {
             span.start
@@ -127,7 +127,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let star = if node.generator(ast) {
             let search = Span::new(keyword_end, head_end);
             Some(
-                self.find_token(search, self.comments.in_range(search), "*")
+                self.find_source_token(search, "*")
                     .ok_or_else(|| self.unsupported("bodyless generator star", node))?,
             )
         } else {

@@ -82,7 +82,7 @@ impl ExpressionTypeArguments<'_> {
 }
 
 enum ExpressionTypeArgumentPrefix<'ast> {
-    Source(Span),
+    Source(Span, &'ast [Comment]),
     Formatted {
         before: CommentBoundary<'ast>,
         optional: Option<OptionalTypeArgumentPrefix<'ast>>,
@@ -394,7 +394,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         access: AccessKind,
     ) -> Result<ExpressionTypeArguments<'ast>, FormatError> {
         let gap = Span::new(expression.span(self.ast).end, node.span(self.ast).start);
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let optional = if access == AccessKind::Optional {
             let Some(start) = self.find_token(gap, comments, "?.") else {
                 return Err(FormatError::unsupported(
@@ -423,7 +423,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         let prefix = if callee_mode == ContentMode::Verbatim || mode == ContentMode::Verbatim {
-            ExpressionTypeArgumentPrefix::Source(gap)
+            ExpressionTypeArgumentPrefix::Source(gap, comments)
         } else if let Some(token) = optional {
             ExpressionTypeArgumentPrefix::Formatted {
                 before: self.prepare_comment_boundary(before, gap.start, token.start),
@@ -456,7 +456,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         match arguments.prefix {
-            ExpressionTypeArgumentPrefix::Source(gap) => {
+            ExpressionTypeArgumentPrefix::Source(gap, comments) => {
                 let line_tail = tail.as_ref().is_some_and(|tail| {
                     tail.comments
                         .last()
@@ -474,7 +474,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     // protected gap. Only CR/LF in literal text flushes a suffix.
                     writer.hard_line();
                 }
-                self.format_verbatim(gap, writer)?;
+                self.format_verbatim_with_comments(gap, comments, writer)?;
             }
             ExpressionTypeArgumentPrefix::Formatted { before, optional } => {
                 let before = if let Some(tail) = tail {
@@ -488,7 +488,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let comments = self.comments.between(Span::new(tail.source_end, end))?;
                     self.prepare_comment_boundary(comments, tail.source_end, end)
                 } else {
-                    before
+                    before.pending(&self.comments)
                 };
                 if optional.is_none()
                     && !before.is_empty()
@@ -517,7 +517,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if let Some(optional) = optional {
                     writer.text("?.");
                     self.format_type_expression_gap(
-                        TypeExpressionGap::Formatted(optional.after),
+                        TypeExpressionGap::Formatted(optional.after.pending(&self.comments)),
                         FlatSeparator::Empty,
                         writer,
                     )?;
@@ -1985,6 +1985,79 @@ mod tests {
         check_type_operator("(42.00) /* left */ as /* right */ const;", false, None);
 
         check_type_operator("(value) /* note */ satisfies /* note */ User;", false, None);
+    }
+
+    #[test]
+    fn expression_type_argument_comments() {
+        use super::{AccessKind, ExpressionTypeArgumentPrefix};
+
+        fn check(source: &str, copy_callee: bool, copy_arguments: bool) {
+            with_first_expression(source, |formatter, expression| {
+                let ast = formatter.ast;
+                let data = match ast.expr_data(expression) {
+                    ExprData::ChainExpression(chain) => ast.expr_data(chain.expression(ast)),
+                    data => data,
+                };
+                let (callee, types, access) = match data {
+                    ExprData::CallExpression(call) => (
+                        call.callee(ast),
+                        call.type_arguments(ast).unwrap(),
+                        if call.optional(ast) {
+                            AccessKind::Optional
+                        } else {
+                            AccessKind::Ordinary
+                        },
+                    ),
+                    ExprData::TsInstantiationExpression(node) => (
+                        node.expression(ast),
+                        node.type_arguments(ast),
+                        AccessKind::Ordinary,
+                    ),
+                    _ => panic!("expected generic expression"),
+                };
+                let comments = ast.comments();
+                for claimed in 0..=comments.len() {
+                    let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                    let before = f
+                        .prepare_expression_type_arguments(callee, types, access)
+                        .unwrap();
+                    f.comments.claim(&comments[..claimed]).unwrap();
+                    let after = f
+                        .prepare_expression_type_arguments(callee, types, access)
+                        .unwrap();
+                    assert_eq!(after.callee_mode == ContentMode::Verbatim, copy_callee);
+                    assert_eq!(after.mode == ContentMode::Verbatim, copy_arguments);
+                    assert_eq!(after.has_comments(), before.has_comments());
+                    if let ExpressionTypeArgumentPrefix::Formatted {
+                        optional: Some(optional),
+                        ..
+                    } = &after.prefix
+                    {
+                        assert_eq!(optional.token.start as usize, source.rfind("?.").unwrap());
+                    }
+
+                    let mut writer = Writer::new(f.allocator);
+                    f.format_expression_type_arguments(before, None, &mut writer)
+                        .unwrap();
+                    assert!(f.comments.first().is_none());
+                    let printed = writer.finish().print(f.options.into());
+                    for (index, comment) in comments.iter().enumerate() {
+                        assert_eq!(
+                            printed.matches(f.source(comment.span)).count(),
+                            usize::from(index >= claimed)
+                        );
+                    }
+                }
+            });
+        }
+
+        check("fn /* prettier-ignore */ <T /* nested */>;", false, true);
+
+        check("fn /* prettier-ignore */\n?.<T>();", true, false);
+
+        check("fn?. /* prettier-ignore */ <T>();", false, true);
+
+        check("fn /* ?. */ ?. /* after */ <T>();", false, false);
     }
 
     #[test]

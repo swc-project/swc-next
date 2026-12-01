@@ -875,8 +875,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             MemberContent::Source(span) => {
                 let head = Span::new(span.start, accessor.key(self.ast).span(self.ast).start);
                 let key_start = if accessor.computed(self.ast) {
-                    let Some(opening) = self.find_token(head, self.comments.in_range(head), "[")
-                    else {
+                    let Some(opening) = self.find_source_token(head, "[") else {
                         return false;
                     };
                     opening
@@ -982,8 +981,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     annotation.span(ast).end
                 } else if property.optional(ast) {
                     let gap = Span::new(key.end, span.end);
-                    let Some(optional) = self.find_token(gap, self.comments.in_range(gap), "?")
-                    else {
+                    let Some(optional) = self.find_source_token(gap, "?") else {
                         return Err(self.unsupported("type property optional marker", property));
                     };
                     optional + 1
@@ -1091,10 +1089,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let computed = if computed {
             let before = Span::new(span.start, key.start);
             let after = Span::new(key.end, following_start);
-            let Some(opening) = self.find_token(before, self.comments.in_range(before), "[") else {
+            let Some(opening) = self.find_source_token(before, "[") else {
                 return Err(self.unsupported("type member computed opening", node));
             };
-            let Some(closing) = self.find_token(after, self.comments.in_range(after), "]") else {
+            let Some(closing) = self.find_source_token(after, "]") else {
                 return Err(self.unsupported("type member computed closing", node));
             };
             Some(Span::new(opening, closing + 1))
@@ -1106,7 +1104,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|keyword| {
                 let search = Span::new(span.start, start);
                 let position = self
-                    .find_token(search, self.comments.in_range(search), keyword)
+                    .find_source_token(search, keyword)
                     .ok_or_else(|| self.unsupported("type member keyword boundary", node))?;
                 Ok::<_, FormatError>((
                     keyword,
@@ -1514,7 +1512,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let (opening, leading, prefix, head_start) =
             self.prepare_index_signature_prefix(node, before)?;
         let after = Span::new(last_end, annotation_span.start);
-        let Some(closing) = self.find_token(after, self.comments.in_range(after), "]") else {
+        let Some(closing) = self.find_source_token(after, "]") else {
             return Err(self.unsupported("index signature closing", node));
         };
         let source_head = if self.has_suppression {

@@ -767,8 +767,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && self.diagnostic_range_is_sensitive(item_span)
             && {
                 let source_gap = Span::new(item_span.end, span.end);
-                self.find_comma(source_gap, self.comments.in_range(source_gap))
-                    .is_none()
+                self.find_source_token(source_gap, ",").is_none()
             };
         let closing = if preserve_optional_comma {
             None

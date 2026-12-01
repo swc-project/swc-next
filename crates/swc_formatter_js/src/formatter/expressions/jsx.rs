@@ -483,7 +483,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 |id| ast.get_node_in_sub_range(id).span(ast).end,
             );
             let gap = Span::new(start, greater_than);
-            self.find_token(gap, self.comments.in_range(gap), "/")
+            self.find_source_token(gap, "/")
                 .ok_or_else(|| self.unsupported("JSX self-closing slash", node))?
         };
         let mut attribute_nodes = attributes.iter().map(|id| {

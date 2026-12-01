@@ -120,7 +120,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let const_end = start + "const".len() as u32;
             let search = Span::new(const_end, name_span.start);
             let enum_start = self
-                .find_token(search, self.comments.in_range(search), "enum")
+                .find_source_token(search, "enum")
                 .ok_or_else(|| self.unsupported("const enum keyword boundary", node))?;
             (
                 Some(Span::new(const_end, enum_start)),
@@ -331,7 +331,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let computed = if node.computed(ast) {
             let prefix = Span::new(previous_end, name_span.start);
             let opening = self
-                .find_token(prefix, self.comments.in_range(prefix), "[")
+                .find_source_token(prefix, "[")
                 .ok_or_else(|| self.unsupported("computed enum name opening", node))?;
             let suffix = Span::new(
                 name_span.end,
@@ -339,7 +339,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .map_or(node.span(ast).end, |right| right.span(ast).start),
             );
             let closing = self
-                .find_token(suffix, self.comments.in_range(suffix), "]")
+                .find_source_token(suffix, "]")
                 .ok_or_else(|| self.unsupported("computed enum name closing", node))?;
             Some(Span::new(opening, closing + 1))
         } else {

@@ -25,16 +25,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let qualifier = node.qualifier(ast);
         let arguments = node.type_arguments(ast);
         let keyword_end = span.start + "import".len() as u32;
-        let opening_gap = Span::new(keyword_end, source_span.start);
-        let comments = self.comments.in_range(opening_gap);
         let opening = self
-            .find_token(opening_gap, comments, "(")
+            .import_opening(keyword_end, source_span)
             .ok_or_else(|| self.unsupported("import type opening boundary", node))?;
-        let prefix_count = comments.partition_point(|comment| comment.span.end <= opening);
-        let prefix = &comments[..prefix_count];
-        let target = self.has_suppression.then_some(source_span);
-        let binding = self.comment_binding(prefix, Span::new(keyword_end, opening + 1), target);
-        let move_prefix = binding.allows_relocation(target);
         let last_end = options.map_or(source_span.end, |node| node.span(ast).end);
         let suffix_start = qualifier.map_or_else(
             || arguments.map_or(span.end, |node| node.span(ast).start),
@@ -42,16 +35,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         );
         let closing_gap = Span::new(last_end, suffix_start);
         let closing = self
-            .find_token(closing_gap, self.comments.in_range(closing_gap), ")")
+            .find_source_token(closing_gap, ")")
             .ok_or_else(|| self.unsupported("import type closing boundary", node))?;
-        let content = Span::new(
-            if move_prefix && !prefix.is_empty() {
-                keyword_end
-            } else {
-                opening + 1
-            },
-            closing,
-        );
+        let content = Span::new(opening.content_start, closing);
         let qualifier = qualifier
             .map(|node| {
                 let gap = Span::new(closing + 1, node.span(ast).start);
@@ -102,8 +88,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .as_ref()
             .map_or(ContentMode::Formatted, |(_, prefix)| prefix.left_mode);
         writer.text("import");
-        if !move_prefix {
-            self.format_source_token_gap(keyword_end, opening, false, writer)?;
+        if opening.retained_prefix.is_some() {
+            self.format_source_token_gap(keyword_end, opening.token, false, writer)?;
         }
         self.format_import_arguments_with_trailing(
             ImportArguments {

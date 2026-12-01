@@ -2177,10 +2177,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             let first: TsType = self.ast.get_node_in_sub_range(first);
             let prefix = Span::new(node.span(self.ast).start, first.span(self.ast).start);
-            if self
-                .find_token(prefix, self.source_comments_in_range(prefix), token)
-                .is_some()
-            {
+            if self.find_source_token(prefix, token).is_some() {
                 source_barrier = Some(node);
             }
             if types.len() != 1 {
@@ -5608,7 +5605,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map_or(declarator.span(ast).end, |right| right.span(ast).start);
         let gap = Span::new(declarator.id(ast).span(ast).end, end);
         let source = self
-            .find_token(gap, self.comments.in_range(gap), "!")
+            .find_source_token(gap, "!")
             .map(|marker| Span::new(marker, marker + 1));
         let prefix = Span::new(gap.start, source.map_or(gap.start, |span| span.start));
         let comments = self.comments.in_range(prefix);

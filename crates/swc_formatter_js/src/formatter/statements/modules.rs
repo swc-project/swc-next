@@ -937,7 +937,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.ast.get_node_in_sub_range(id).span(self.ast).end
             });
         let gap = Span::new(start, node.span(self.ast).end);
-        self.find_token(gap, self.comments.in_range(gap), "}")
+        self.find_source_token(gap, "}")
             .map_or(node.span(self.ast).end, |position| position + 1)
     }
 
@@ -1636,7 +1636,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     Some(DelimitedClose::Fixed(close))
                 } else if prepared.mode == ContentMode::Verbatim && {
                     let gap = Span::new(span.end, content.end);
-                    self.find_comma(gap, self.comments.in_range(gap)).is_none()
+                    self.find_source_token(gap, ",").is_none()
                 } {
                     None
                 } else {

@@ -121,6 +121,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.find_token(span, comments, ",")
     }
 
+    /// Token spelling inside a comment never becomes syntax when its owner claims it.
+    pub(super) fn find_source_token(&self, span: Span, token: &str) -> Option<u32> {
+        self.find_token(span, self.source_comments_in_range(span), token)
+    }
+
     pub(super) fn find_token(&self, span: Span, comments: &[Comment], token: &str) -> Option<u32> {
         if let [byte] = token.as_bytes() {
             return self.find_token_in_gaps(span, comments, |source| memchr::memchr(*byte, source));
@@ -227,5 +232,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         count
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Span;
+    use crate::formatter::with_first_statement;
+
+    #[test]
+    fn computed_delimiters() {
+        let source = "class Example { /* [ */ [key /* ] */]() {} }";
+        with_first_statement(source, |formatter, _| {
+            let span = Span::new(0, source.len() as u32);
+            let open = source.find("[key").unwrap() as u32;
+            let close = source.rfind(']').unwrap() as u32;
+            let comments = formatter.ast.comments();
+            for claimed in 0..=comments.len() {
+                assert_eq!(formatter.find_source_token(span, "["), Some(open));
+                assert_eq!(formatter.find_source_token(span, "]"), Some(close));
+                if let Some(next) = comments.get(claimed..claimed + 1) {
+                    formatter.comments.claim(next).unwrap();
+                }
+            }
+        });
     }
 }
