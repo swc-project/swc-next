@@ -17,7 +17,6 @@ use crate::{FormatError, document::Writer};
 pub(in crate::formatter) struct SequenceHead<'ast> {
     pub(in crate::formatter) at_opening: bool,
     pub(in crate::formatter) comments: &'ast [Comment],
-    pub(in crate::formatter) mode: ContentMode,
     pub(in crate::formatter) source_gap: Span,
     pub(in crate::formatter) comma: Option<u32>,
 }
@@ -165,38 +164,37 @@ impl DelimitedSequence {
     }
 
     /// A previously printed marker still selects the same member.
-    pub(in crate::formatter) fn leading<'ast>(
+    pub(in crate::formatter) fn verbatim_head<'ast>(
         &self,
         formatter: &Formatter<'ast, '_>,
         start: u32,
-    ) -> SequenceHead<'ast> {
+    ) -> Option<SequenceHead<'ast>> {
         let at_opening = self.position.separator.is_none();
-        let following_mode = self.position.following_mode;
         let source_gap = Span::new(self.source_end, start);
-        let comments = if formatter.has_suppression
-            && (at_opening || following_mode == ContentMode::Verbatim)
-        {
+        let mode = if at_opening {
+            formatter.source_content_mode(source_gap)
+        } else {
+            self.position.following_mode
+        };
+        if mode == ContentMode::Formatted {
+            return None;
+        }
+        let comments = if formatter.has_suppression {
             formatter.source_comments_in_range(source_gap)
         } else {
             &[]
-        };
-        let mode = if at_opening && !comments.is_empty() {
-            formatter.content_mode(comments)
-        } else {
-            following_mode
         };
         let comma = if !at_opening && !comments.is_empty() {
             formatter.find_comma(source_gap, comments)
         } else {
             None
         };
-        SequenceHead {
+        Some(SequenceHead {
             at_opening,
             comments,
-            mode,
             source_gap,
             comma,
-        }
+        })
     }
 
     pub(in crate::formatter) fn separator(&self) -> Option<SequenceSeparator<'_>> {
@@ -206,25 +204,25 @@ impl DelimitedSequence {
         })
     }
 
-    /// A syntax-specific opening may have already printed the first member's leading comments.
+    /// The opening rule has emitted the first member's leading comments.
+    /// Keep the raw boundary for source ownership and advance only output.
+    pub(in crate::formatter) fn finish_opening(&mut self, end: u32) {
+        debug_assert!(self.position.separator.is_none());
+        self.position.end = end;
+    }
+
     pub(in crate::formatter) fn prepare_item<'ast>(
         &self,
         formatter: &mut Formatter<'ast, '_>,
         member: Span,
         next: Option<Span>,
         trailing_comma: TrailingCommaPolicy,
-        leading_written: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<PreparedItem, FormatError> {
-        let start = if leading_written {
-            member.start
-        } else {
-            self.position.end
-        };
         formatter.prepare_delimited_item(
             member,
             next.map_or(FollowingItem::End, FollowingItem::Node),
-            Span::new(start, self.content.end),
+            Span::new(self.position.end, self.content.end),
             trailing_comma,
             self.position.transition,
             writer,

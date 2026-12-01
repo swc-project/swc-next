@@ -1107,7 +1107,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut format = |writer: &mut Writer<'ast>| {
             writer.text("<");
             let mut format_members = |writer: &mut Writer<'ast>| {
-                if leading_source.is_none() {
+                if let Some((gap, comments)) = leading_source {
+                    self.format_verbatim_with_comments(gap, comments, writer)?;
+                    sequence.finish_opening(gap.end);
+                } else {
                     self.opening_line_constraint(content).write(
                         writer,
                         opening_separator,
@@ -1119,10 +1122,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             }
                         },
                     );
+                    if let Some(packet) = first_angle_packet {
+                        self.format_type_angle_packet(packet, writer)?;
+                        sequence.finish_opening(packet.next_start);
+                    }
                 }
                 while let Some(member) = members.next() {
                     let member_span = member.span(ast);
-                    let leading = sequence.leading(self, member_span.start);
+                    let leading = sequence.verbatim_head(self, member_span.start);
                     let mut prepared = match member {
                         GenericMember::Type(node) => PreparedGenericMember::Type(
                             first_type
@@ -1133,60 +1140,38 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             PreparedGenericMember::Parameter(node, context)
                         }
                     };
-                    let preserve_source_line = if leading.mode == ContentMode::Verbatim
+                    let preserve_source_line = if let Some(head) = &leading
                         && let PreparedGenericMember::Type(node) = &mut prepared
                         && node.source_owner.is_none()
+                        && self.select_delimited_type_head(node, head)
                     {
-                        self.select_delimited_type_head(node, &leading)
+                        Some(head)
                     } else {
-                        false
+                        None
                     };
                     if let Some(separator) = sequence.separator() {
-                        let source_line = if preserve_source_line {
-                            separator.source_line_before_head(self, &leading)?
+                        let source_line = if let Some(head) = preserve_source_line {
+                            separator.source_line_before_head(self, head)?
                         } else {
                             None
                         };
                         separator.write(self, member_span.start, source_line, writer)?;
                     }
                     let next = members.peek().map(|member| member.span(ast));
-                    // The first marker's physical run selects Whole/FirstMember.
-                    // Keep that delimiter gap before claiming the comments, so a
-                    // broken list cannot change its actual type owner next pass.
-                    let leading_written = if leading.at_opening
-                        && let Some(packet) = first_angle_packet.take()
-                    {
-                        self.format_type_angle_packet(packet, writer)?;
-                        true
-                    } else if leading.at_opening
-                        && let Some((gap, comments)) = leading_source
-                    {
-                        self.format_verbatim_with_comments(gap, comments, writer)?;
-                        true
-                    } else {
-                        false
-                    };
                     let mut item = match first_packet.take() {
                         Some((mut item, head)) => {
                             writer.write_fragment(head);
                             item.set_trailing_comma(tail);
                             item
                         }
-                        None => sequence.prepare_item(
-                            self,
-                            member_span,
-                            next,
-                            tail,
-                            leading_written,
-                            writer,
-                        )?,
+                        None => sequence.prepare_item(self, member_span, next, tail, writer)?,
                     };
                     item.set_canonical_separator_spacing();
                     let selected_child = matches!(&prepared, PreparedGenericMember::Type(node) if node.source_owner.is_some_and(|owner| owner != node.node));
-                    item.set_leading_mode(if selected_child {
-                        ContentMode::Formatted
+                    item.set_leading_mode(if leading.is_some() && !selected_child {
+                        ContentMode::Verbatim
                     } else {
-                        leading.mode
+                        ContentMode::Formatted
                     });
                     let pending = match prepared {
                         PreparedGenericMember::Type(mut node) => {
