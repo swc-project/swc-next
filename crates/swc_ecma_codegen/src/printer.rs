@@ -2445,8 +2445,26 @@ impl<'a> Printer<'a> {
                     self.print(")");
                 }
             }
-            ExprData::JsxElement(e) => self.print_jsx_element(e),
-            ExprData::JsxFragment(e) => self.print_jsx_fragment(e),
+            ExprData::JsxElement(e) => {
+                let wrap = level >= Precedence::Postfix;
+                if wrap {
+                    self.print("(");
+                }
+                self.print_jsx_element(e);
+                if wrap {
+                    self.print(")");
+                }
+            }
+            ExprData::JsxFragment(e) => {
+                let wrap = level >= Precedence::Postfix;
+                if wrap {
+                    self.print("(");
+                }
+                self.print_jsx_fragment(e);
+                if wrap {
+                    self.print(")");
+                }
+            }
         }
     }
 

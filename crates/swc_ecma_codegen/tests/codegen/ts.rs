@@ -69,6 +69,108 @@ fn expect_generic_parameters(source: &str, lang: Lang, pretty: &str, compact: &s
 }
 
 #[test]
+fn test_jsx_postfix_operands() {
+    for lang in [Lang::Jsx, Lang::Tsx] {
+        let expect =
+            |source, pretty, compact| expect_generic_parameters(source, lang, pretty, compact);
+
+        expect(
+            "x = (<div />).props;",
+            "x = (<div />).props;\n",
+            "x=(<div/>).props;",
+        );
+
+        expect(
+            "x = (<div />)[\"a\"];",
+            "x = (<div />)[\"a\"];\n",
+            "x=(<div/>)[\"a\"];",
+        );
+
+        expect(
+            "x = (<div />)?.props;",
+            "x = (<div />)?.props;\n",
+            "x=(<div/>)?.props;",
+        );
+
+        expect("x = (<div />)();", "x = (<div />)();\n", "x=(<div/>)();");
+
+        expect(
+            "x = (<div />)?.();",
+            "x = (<div />)?.();\n",
+            "x=(<div/>)?.();",
+        );
+
+        expect("x = (<div />)`t`;", "x = (<div />)`t`;\n", "x=(<div/>)`t`;");
+
+        expect(
+            "x = new (<div />)();",
+            "x = new (<div />)();\n",
+            "x=new(<div/>);",
+        );
+
+        expect("(<div />).a = 1;", "(<div />).a = 1;\n", "(<div/>).a=1;");
+
+        expect(
+            "class A extends (<div />) {}",
+            "class A extends (<div />) {\n}\n",
+            "class A extends(<div/>){}",
+        );
+
+        expect(
+            "x = (<></>).props;",
+            "x = (<></>).props;\n",
+            "x=(<></>).props;",
+        );
+
+        expect("x = (<></>)`t`;", "x = (<></>)`t`;\n", "x=(<></>)`t`;");
+
+        expect(
+            "x = new (<></>)();",
+            "x = new (<></>)();\n",
+            "x=new(<></>);",
+        );
+    }
+}
+
+#[test]
+fn test_jsx_typescript_operands() {
+    let expect =
+        |source, pretty, compact| expect_generic_parameters(source, Lang::Tsx, pretty, compact);
+
+    expect("x = (<div />)!;", "x = (<div />)!;\n", "x=(<div/>)!;");
+
+    expect(
+        "x = (<div />)<string>;",
+        "x = (<div />)<string>;\n",
+        "x=(<div/>)<string>;",
+    );
+}
+
+#[test]
+fn test_jsx_expression_contexts() {
+    for lang in [Lang::Jsx, Lang::Tsx] {
+        let expect =
+            |source, pretty, compact| expect_generic_parameters(source, lang, pretty, compact);
+
+        expect("x = <div />;", "x = <div />;\n", "x=<div/>;");
+
+        expect("x = !<></>;", "x = !<></>;\n", "x=!<></>;");
+
+        expect(
+            "x = <div child=<span /> />;",
+            "x = <div child=<span /> />;\n",
+            "x=<div child=<span/>/>;",
+        );
+
+        expect(
+            "x = <div><span /><></></div>;",
+            "x = <div><span /><></></div>;\n",
+            "x=<div><span/><></></div>;",
+        );
+    }
+}
+
+#[test]
 #[ignore = "minified TypeScript type operators retain unnecessary spaces"]
 fn test_minify_type_spacing() {
     expect_generated_ts_minify("type X=A | B;", "type X=A|B;");
