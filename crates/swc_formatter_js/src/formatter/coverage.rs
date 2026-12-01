@@ -120,6 +120,9 @@ impl<'ast> CoverageLines<'ast> {
     }
 
     pub(super) fn ranges(self, span: Span) -> &'ast [Span] {
+        if self.lines.is_empty() {
+            return &[];
+        }
         ranges_in(self.lines, span)
     }
 
@@ -134,16 +137,22 @@ impl<'ast> CoverageLines<'ast> {
         if line.start > gap.start {
             return None;
         }
-        let end = gap.end.min(line.end);
-        let lines =
-            memchr::memchr_iter(b'\n', &source.as_bytes()[gap.start as usize..end as usize])
-                .count();
-        (lines > 2
-            && source[gap.start as usize..gap.end as usize]
-                .chars()
-                .all(super::source::is_source_whitespace))
-        .then_some(lines)
+        counted_blank_lines_in(source, gap, gap.end.min(line.end))
     }
+}
+
+#[cold]
+fn counted_blank_lines_in(source: &str, gap: Span, covered_end: u32) -> Option<usize> {
+    let lines = memchr::memchr_iter(
+        b'\n',
+        &source.as_bytes()[gap.start as usize..covered_end as usize],
+    )
+    .count();
+    (lines > 2
+        && source[gap.start as usize..gap.end as usize]
+            .chars()
+            .all(super::source::is_source_whitespace))
+    .then_some(lines)
 }
 
 /// The following token can share its covered line with the preceding gap.
@@ -152,6 +161,7 @@ pub(super) fn gap_is_covered(ranges: &[Span], gap: Span) -> bool {
     ranges.get(first).is_some_and(|line| line.start <= gap.end)
 }
 
+#[cold]
 pub(super) fn ranges_in(ranges: &[Span], span: Span) -> &[Span] {
     let start = ranges.partition_point(|line| line.end <= span.start);
     let candidates = &ranges[start..];
