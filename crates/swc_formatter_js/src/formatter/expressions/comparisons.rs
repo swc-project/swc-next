@@ -149,18 +149,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 return None;
             }
-            if let ExprData::BinaryExpression(node) = data
-                && match side {
-                    OperandSide::Left => comparison_closing_operator(node.operator(ast)),
-                    OperandSide::Right => node.operator(ast) == BinaryOperator::LessThan,
-                }
-                && self.comparison_type_spelling(if closing {
-                    node.left(ast)
-                } else {
-                    node.right(ast)
-                })
-            {
+            if let Some(node) = self.comparison_at_list_edge(data, side) {
                 return Some((node, mode));
+            }
+            if closing
+                && let ExprData::BinaryExpression(binary) = data
+                && comparison_type_operator(binary.operator(ast))
+            {
+                return self.closing_comparison_in_type_operators(binary, mode);
             }
             (expression, position) = match data {
                 ExprData::ArrowFunctionExpression(node) => {
@@ -214,6 +210,62 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    fn comparison_at_list_edge(
+        &self,
+        data: ExprData,
+        side: OperandSide,
+    ) -> Option<BinaryExpression> {
+        let ExprData::BinaryExpression(node) = data else {
+            return None;
+        };
+        let ast = self.ast;
+        let operand = match side {
+            OperandSide::Left if comparison_closing_operator(node.operator(ast)) => node.left(ast),
+            OperandSide::Right if node.operator(ast) == BinaryOperator::LessThan => node.right(ast),
+            _ => return None,
+        };
+        self.comparison_type_spelling(operand).then_some(node)
+    }
+
+    fn closing_comparison_in_type_operators(
+        &self,
+        binary: BinaryExpression,
+        mut mode: ContentMode,
+    ) -> Option<(BinaryExpression, ContentMode)> {
+        let ast = self.ast;
+        let mut expression = Expr::BinaryExpression(binary);
+        let mut following = Vec::new();
+        loop {
+            let data = self.expression_data(expression);
+            if let Some(node) = self.comparison_at_list_edge(data, OperandSide::Left) {
+                return Some((node, mode));
+            }
+            if let ExprData::BinaryExpression(binary) = data
+                && comparison_type_operator(binary.operator(ast))
+            {
+                let (left_mode, right_mode) =
+                    if mode == ContentMode::Formatted && self.has_suppression {
+                        self.binary_operand_modes(BinaryLike::from_data(data, ast)?)
+                            .ok()?
+                    } else {
+                        (mode, mode)
+                    };
+                // A speculative type list can continue through a union or intersection.
+                // A parenthesized arm can still be read as the start of a parenthesized type.
+                following.push((binary.right(ast), right_mode));
+                expression = binary.left(ast);
+                mode = left_mode;
+            } else if let ExprData::ParenthesizedExpression(pair) = data {
+                expression = pair.expression(ast);
+            } else {
+                if !self.comparison_type_spelling(expression) {
+                    return None;
+                }
+                (expression, mode) = following.pop()?;
+            }
+        }
+    }
+
     fn comparison_open_angles(&self, mut expression: BinaryExpression) -> usize {
         let mut angles = 1;
         while let ExprData::BinaryExpression(left) = self.expression_data(expression.left(self.ast))
@@ -247,10 +299,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 | ExprData::TemplateLiteral(_)
                 | ExprData::ObjectExpression(_) => return !type_query,
                 ExprData::BinaryExpression(binary) if !type_query => {
-                    return matches!(
-                        binary.operator(ast),
-                        BinaryOperator::BitwiseAnd | BinaryOperator::BitwiseOr
-                    );
+                    return comparison_type_operator(binary.operator(ast));
                 }
                 ExprData::MemberExpression(member)
                     if self.comparison_type_access(member, type_query) =>
@@ -500,6 +549,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Some(list.operators[index].1)
         })
     }
+}
+
+fn comparison_type_operator(operator: BinaryOperator) -> bool {
+    matches!(
+        operator,
+        BinaryOperator::BitwiseAnd | BinaryOperator::BitwiseOr
+    )
 }
 
 fn comparison_closing_operator(operator: BinaryOperator) -> bool {

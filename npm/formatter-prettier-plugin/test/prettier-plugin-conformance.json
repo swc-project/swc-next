@@ -52695,6 +52695,76 @@
         "prettierNative": "foo(\n\t() => i < n,\n\t() =>\n\t\tj.k >\n\t\taVeryLongIdentifierNameThatForcesALineBreakAfterTheOperatorSomewhereHere,\n);\n"
       }
     ],
+    "ts/type-argument-expression-boundaries/comparison-lists/bitwise-intersection-array.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const values = [(a < b), x & (y > `raw`)];\n",
+        "prettierNative": "const values = [a < b, x & (y > `raw`)];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const values = [(a < b), x & (y > `raw`)]\n",
+        "prettierNative": "const values = [a < b, x & (y > `raw`)]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const values = [\n  (a < b),\n  x & (y > `raw`),\n];\n",
+        "prettierNative": "const values = [\n  a < b,\n  x & (y > `raw`),\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "tab"
+        },
+        "swcPlugin": "const values = [(a < b), x & (y > `raw`)];\n",
+        "prettierNative": "const values = [a < b, x & (y > `raw`)];\n"
+      }
+    ],
+    "ts/type-argument-expression-boundaries/comparison-lists/bitwise-union.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "send((a < b), x | (y > `raw`));\n",
+        "prettierNative": "send(a < b, x | (y > `raw`));\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "send((a < b), x | (y > `raw`))\n",
+        "prettierNative": "send(a < b, x | (y > `raw`))\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "send(\n  (a < b),\n  x | (y > `raw`),\n);\n",
+        "prettierNative": "send(\n  a < b,\n  x | (y > `raw`),\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "tab"
+        },
+        "swcPlugin": "send((a < b), x | (y > `raw`));\n",
+        "prettierNative": "send(a < b, x | (y > `raw`));\n"
+      }
+    ],
     "ts/type-argument-expression-boundaries/comparison-lists/for-sequence.ts": [
       {
         "options": {
