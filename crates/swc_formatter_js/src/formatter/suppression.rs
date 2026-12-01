@@ -437,7 +437,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if let Some(before_line) = before_line {
                 // The gap retains its physical lines and punctuation, while
                 // an own-line comment belongs to the enclosing syntax indent.
-                writer.literal_text(before_line);
+                // The printer trims horizontal indentation before a hard line.
+                // Exclude it from the group's width on the first pass as well.
+                writer.literal_text(before_line.trim_end_matches([' ', '\t']));
                 writer.hard_line();
             } else if !trimmed.is_empty() || !self.source_position_starts_line(start) {
                 writer.literal_text(prefix);

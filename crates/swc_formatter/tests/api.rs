@@ -428,6 +428,29 @@ fn assert_stable(input: &str, options: FormatOptions) {
 }
 
 #[test]
+fn loop_header_layout() {
+    for semicolons in [Semicolons::Always, Semicolons::AsNeeded] {
+        let wide = FormatOptions {
+            semicolons,
+            ..FormatOptions::prettier()
+        };
+        assert_stable(
+            "for (const item of\n/* before */\nvalues(key)) consume(item);",
+            wide,
+        );
+
+        let narrow = FormatOptions {
+            line_width: 18,
+            ..wide
+        };
+        assert_stable(
+            "for (item = read(key) \n// prettier-ignore\n ; keep; step()) work();",
+            narrow,
+        );
+    }
+}
+
+#[test]
 fn comment_layout_stability() {
     let options = FormatOptions {
         line_width: 20,

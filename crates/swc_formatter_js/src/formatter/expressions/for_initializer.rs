@@ -169,3 +169,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::formatter::assert_output_after_claims;
+
+    #[test]
+    fn initializer_operand_owners() {
+        let source = "for ((/* outer */ (/* prettier-ignore */ key  in  /* value */ record)); ready; tick) work();";
+        assert_output_after_claims(source, "key  in  ");
+
+        let source =
+            "for ((/* prettier-ignore */ use(  /* argument */ key  )); ready; tick) work();";
+        assert_output_after_claims(source, "use(  ");
+    }
+}

@@ -861,7 +861,7 @@ impl<'ast> CommentText<'ast> {
     }
 }
 
-fn comments_in_range(comments: &[Comment], span: Span) -> &[Comment] {
+pub(super) fn comments_in_range(comments: &[Comment], span: Span) -> &[Comment] {
     let candidates = if comments.first().is_some_and(|c| c.span.start < span.start) {
         &comments[comments.partition_point(|c| c.span.start < span.start)..]
     } else {

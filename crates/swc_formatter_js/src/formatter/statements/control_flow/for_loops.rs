@@ -2,8 +2,7 @@
 
 use swc_next_ecma_ast::{
     AssignmentTargetData, BindingPattern, Comment, CommentKind, Expr, ForInStatement,
-    ForOfStatement, ForStatement, ForStatementInitData, ForStatementLeftData, GetSpan,
-    ParenthesizedExpression, Span, Stmt,
+    ForOfStatement, ForStatement, ForStatementInitData, ForStatementLeftData, GetSpan, Span, Stmt,
 };
 
 use super::{
@@ -11,14 +10,14 @@ use super::{
     PrintedStatement, StatementPunctuation,
 };
 use crate::formatter::comments::{
-    CommentBinding, CommentCursor, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
-    PreparedCommentAdjacency,
+    CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
+    PreparedCommentAdjacency, comments_in_range,
 };
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
 use crate::formatter::expressions::targets::SourceTarget;
 use crate::formatter::expressions::{
-    ExpressionContext, ExpressionPosition, ForInitializerGrammar, TailOwner,
+    ExpressionContext, ExpressionPosition, ForInitializerGrammar, IterationSourceKind, TailOwner,
 };
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::formatter::variables::VariableContext;
@@ -57,10 +56,13 @@ enum HeaderData<'ast> {
     },
     SourceExpression {
         node: Expr,
-        enclosure: Option<ParenthesizedExpression>,
         context: ExpressionContext<'ast>,
         leading: &'ast [Comment],
         following: LineConstraint,
+    },
+    SourceEnclosure {
+        span: Span,
+        leading: &'ast [Comment],
     },
     Variable {
         node: swc_next_ecma_ast::VariableDeclaration,
@@ -85,7 +87,7 @@ struct HeaderToken {
 }
 
 struct HeaderSyntax<'ast> {
-    comments: CommentCursor<'ast>,
+    comments: &'ast [Comment],
     keyword_end: u32,
     closing: Span,
     tokens: [Option<HeaderToken>; 4],
@@ -222,10 +224,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 );
             }
         }
-        let comments =
-            CommentCursor::new(self.comments.in_range(Span::new(keyword_end, body_start)));
+        let comments = self.source_comments_in_range(Span::new(keyword_end, body_start));
         let token = |span: Span, text: &'static str| {
-            self.find_token(span, comments.in_range(span), text)
+            self.find_token(span, comments_in_range(comments, span), text)
                 .map(|start| HeaderToken {
                     span: Span::new(start, start + 1),
                     text,
@@ -334,12 +335,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let keyword_end = span.start + 3;
         let body_start = body.span(ast).start;
-        let comments =
-            CommentCursor::new(self.comments.in_range(Span::new(keyword_end, body_start)));
+        let comments = self.source_comments_in_range(Span::new(keyword_end, body_start));
         let left_span = left.span(ast);
         let right_span = right.span(ast);
         let opening_gap = Span::new(keyword_end, left_span.start);
-        let opening_comments = comments.in_range(opening_gap);
+        let opening_comments = comments_in_range(comments, opening_gap);
         let opening_start = self
             .find_token(opening_gap, opening_comments, "(")
             .ok_or_else(|| self.unsupported("iteration opening boundary", left))?;
@@ -353,7 +353,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let operator_gap = Span::new(left_span.end, right_span.start);
         let operator_text = if of { "of" } else { "in" };
         let operator_start = self
-            .find_token(operator_gap, comments.in_range(operator_gap), operator_text)
+            .find_token(
+                operator_gap,
+                comments_in_range(comments, operator_gap),
+                operator_text,
+            )
             .ok_or_else(|| self.unsupported("iteration operator boundary", left))?;
         let operator = HeaderToken {
             span: Span::new(operator_start, operator_start + 2),
@@ -364,7 +368,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let closing_gap = Span::new(right_span.end, body_start);
         let closing_start = self
-            .find_token(closing_gap, comments.in_range(closing_gap), ")")
+            .find_token(closing_gap, comments_in_range(comments, closing_gap), ")")
             .ok_or_else(|| self.unsupported("iteration closing boundary", right))?;
         let closing = Span::new(closing_start, closing_start + 1);
         let await_token = if awaited {
@@ -420,14 +424,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         };
         let iteration = IterationGap { operator, right };
-        let right = self.for_expression_node(
-            right,
-            if of {
-                ExpressionPosition::Nested
-            } else {
-                ExpressionPosition::ForHead
-            },
-        );
+        let kind = if of {
+            IterationSourceKind::Of
+        } else {
+            IterationSourceKind::In
+        };
+        let right = self.for_expression_node(right, ExpressionPosition::IterationSource(kind));
         let syntax = HeaderSyntax {
             comments,
             keyword_end,
@@ -515,17 +517,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let Some(ignored) = ignored else {
             return HeaderData::Expression { node, context };
         };
-        let span = ignored.leading;
-        let leading = self.comments.in_range(span);
+        if context.for_initializer_requires_enclosure() {
+            let span = ignored.parenthesized.span(self.ast);
+            let prefix = Span::new(ignored.leading.start, span.start);
+            return HeaderData::SourceEnclosure {
+                span,
+                leading: self.source_comments_in_range(prefix),
+            };
+        }
+        let leading = self.source_comments_in_range(ignored.leading);
         let end = leading
             .last()
-            .map_or(span.start, |comment| comment.span.end);
-        let enclosure = context
-            .for_initializer_requires_enclosure()
-            .then_some(ignored.parenthesized);
+            .map_or(ignored.leading.start, |comment| comment.span.end);
         HeaderData::SourceExpression {
             node: ignored.expression,
-            enclosure,
             context,
             leading,
             following: self.source_line_constraint(end, ignored.expression.span(self.ast).start),
@@ -699,7 +704,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .peekable();
         let token_start = syntax_tokens.peek().map_or(0, |(index, _)| *index);
         let mut token_end = token_start;
-        let comments = syntax.comments.in_range(Span::new(owner_start, span.end));
+        let comments = comments_in_range(syntax.comments, Span::new(owner_start, span.end));
         let mut remaining = comments;
         while let Some((index, token)) = syntax_tokens.next() {
             let next = syntax_tokens.peek();
@@ -732,15 +737,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             remaining
         };
-        // Iteration heads start immediately after `(` unless a source constraint
-        // forces a break. Only the comments inside the header use this placement.
+        // Comments after an iteration opener or operator start inline unless
+        // the delimiter itself requires a break.
         let head_layout = if !comments.is_empty()
             && !syntax.classic
-            && matches!(relation, HeaderRelation::First)
+            && matches!(relation, HeaderRelation::First | HeaderRelation::Items(_))
             && token_start != token_end
             && tokens[token_end - 1]
                 .as_ref()
-                .is_some_and(|opening| !opening.following.requires_line())
+                .is_some_and(|token| !token.following.requires_line())
         {
             HeaderHeadLayout::Inline
         } else {
@@ -764,7 +769,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             span.end
         };
-        let comments = syntax.comments.in_range(Span::new(span.start, end));
+        let comments = comments_in_range(syntax.comments, Span::new(span.start, end));
         for (run, position) in self.suppressed_comment_runs(comments, end) {
             let Some(last) = run.last() else {
                 continue;
@@ -997,7 +1002,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     ..
                 } => {
                     let boundary = self.prepare_comment_boundary(leading, start, closing.start);
-                    self.format_comment_boundary_after(&boundary, adjacency, writer)?;
+                    self.format_comment_boundary_after(
+                        &boundary.pending(&self.comments),
+                        adjacency,
+                        writer,
+                    )?;
                     Ok(boundary.gap())
                 }
             }
@@ -1059,8 +1068,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         });
         if let Some(comments) = final_tail {
             self.format_expression_tail(pending, writer)?;
-            self.comments.claim(comments)?;
-            self.format_inline_trailing_comments(comments, writer)?;
+            let pending = self.comments.claim_pending(comments)?;
+            self.format_inline_trailing_comments(pending, writer)?;
             for prepared in header.tokens[gap.tokens.start..gap.tokens.end]
                 .iter()
                 .flatten()
@@ -1101,11 +1110,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let start = pending
             .as_ref()
             .map_or(gap.span.start, |tail| tail.source_end);
-        let comments = self.comments.in_range(Span::new(start, gap.span.end));
+        let span = Span::new(start, gap.span.end);
+        let comments = comments_in_range(gap.comments, span);
         let head = comments
             .last()
             .is_some_and(|comment| comment.kind == CommentKind::Line)
-            && !self.diagnostic_range_is_sensitive(Span::new(start, gap.span.end))
+            && !self.diagnostic_range_is_sensitive(span)
             && matches!(
                 self.expression_head_binding(comments, iteration.right),
                 CommentBinding::Unbound
@@ -1185,18 +1195,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 before
             };
-            let canonical = if token.ends_node && !before.is_empty() {
-                self.prepare_delimited_trailing_run(before, start, token.span.start, true, None)
-                    .filter(|run| run.len() == before.len())
-            } else {
-                None
-            };
-            let riding = canonical.is_some();
-            if let Some(run) = canonical {
-                self.claim_prepared_trailing_run(run, writer)?;
+            let riding = token.ends_node
+                && !before.is_empty()
+                && self
+                    .prepare_delimited_trailing_run(before, start, token.span.start, true, None)
+                    .is_some_and(|run| run.len() == before.len());
+            if riding {
+                let pending = self.comments.claim_pending(before)?;
+                self.format_inline_trailing_comments(pending, writer)?;
             } else if let Some(flat) = token.empty_slot {
-                self.comments.claim(before)?;
-                self.format_comment_run(before, CommentRunLayout::SourceAfter(start), writer)?;
+                let pending = self.comments.claim_pending(before)?;
+                self.format_comment_run_after(
+                    pending,
+                    CommentRunLayout::SourceAfter(start),
+                    adjacency,
+                    writer,
+                )?;
                 let constraint = match following.filter(|_| before.is_empty()) {
                     Some(gap) => gap,
                     None => self
@@ -1210,7 +1224,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else if matches!(token.text, "(" | "await") && !before.is_empty() {
                 self.format_control_header_gap(before, start, token.span.start, writer)?;
             } else if token.space || token.text == "(" {
-                self.comments.claim(before)?;
+                let pending = self.comments.claim_pending(before)?;
                 let constraint = match following.filter(|_| before.is_empty()) {
                     Some(gap) => gap,
                     None => {
@@ -1222,13 +1236,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 constraint.write(writer, FlatSeparator::Space, Writer::space);
                 self.format_comment_run(
-                    before,
+                    pending,
                     CommentRunLayout::FlatLeading(token.span.start),
                     writer,
                 )?;
             } else {
-                self.comments.claim(before)?;
-                self.format_comment_run(before, CommentRunLayout::SourceAfter(start), writer)?;
+                let pending = self.comments.claim_pending(before)?;
+                self.format_comment_run(pending, CommentRunLayout::SourceAfter(start), writer)?;
                 let constraint = match following.filter(|_| before.is_empty()) {
                     Some(gap) => gap,
                     None => self
@@ -1252,8 +1266,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 token.span.end
             };
-            let boundary = self.prepare_comment_boundary(trailing, source_end, gap.span.end);
-            self.format_comment_boundary_after(&boundary, operator_adjacency, writer)?;
+            if !trailing.is_empty() {
+                let boundary = self.prepare_comment_boundary(trailing, source_end, gap.span.end);
+                self.format_comment_boundary_after(
+                    &boundary.pending(&self.comments),
+                    operator_adjacency,
+                    writer,
+                )?;
+            }
             start = trailing
                 .last()
                 .map_or(token.span.end, |comment| comment.span.end);
@@ -1338,10 +1358,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         operator_tail_destination: OperatorTailDestination,
         writer: &mut Writer<'ast>,
     ) -> Result<HeaderItemTail<'ast>, FormatError> {
-        self.comments.claim(head.comments)?;
+        let head = NodeHead {
+            comments: self.comments.claim_pending(head.comments)?,
+            ..head
+        };
         if mode == ContentMode::Verbatim {
             self.format_comment_run(head.comments, head.layout, writer)?;
-            self.format_verbatim(node.span, writer)?;
+            self.format_remaining_verbatim(node.span, writer)?;
             return Ok(HeaderItemTail::default());
         }
         match &node.data {
@@ -1360,26 +1383,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     pending: output.pending,
                     operator_tail: output.operator_tail,
                 }),
+            HeaderData::SourceEnclosure { span, leading } => {
+                self.format_comment_run(head.comments, head.layout, writer)?;
+                let before = self.comments.claim_pending(leading)?;
+                self.format_comment_run(before, CommentRunLayout::Leading(span.start), writer)?;
+                self.format_remaining_verbatim(*span, writer)?;
+                self.capture_expression_tail(Span::new(span.end, node.span.end), None)
+                    .map(HeaderItemTail::comments)
+            }
             HeaderData::SourceExpression {
                 node: expression,
-                enclosure,
                 context,
                 leading,
                 following,
             } => {
                 self.format_comment_run(head.comments, head.layout, writer)?;
-                if let Some(enclosure) = enclosure {
-                    let span = enclosure.span(self.ast);
-                    let before = &leading
-                        [..leading.partition_point(|comment| comment.span.end <= span.start)];
-                    self.comments.claim(before)?;
-                    self.format_comment_run(before, CommentRunLayout::Leading(span.start), writer)?;
-                    self.format_verbatim(span, writer)?;
-                    return self
-                        .capture_expression_tail(Span::new(span.end, node.span.end), None)
-                        .map(HeaderItemTail::comments);
-                }
-                self.comments.claim(leading)?;
+                let leading = self.comments.claim_pending(leading)?;
                 self.format_comment_run(leading, CommentRunLayout::Source, writer)?;
                 following.write(writer, FlatSeparator::Space, |_| {});
                 let span = expression.span(self.ast);
@@ -1431,5 +1450,92 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .map(HeaderItemTail::comments)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::formatter::assert_output_after_claims;
+
+    #[test]
+    fn protected_header_item_comments() {
+        let source = "for (read(  /* first */ x, /* last */ y  ) /* prettier-ignore */; ready; next) work();";
+        assert_output_after_claims(source, "read(  ");
+
+        let source = "for (const item of /* prettier-ignore */ load(  /* first */ x, /* last */ y  )) work();";
+        assert_output_after_claims(source, "load(  ");
+    }
+
+    #[test]
+    fn classic_operand_owners() {
+        assert_output_after_claims(
+            "for (; ready; /* prettier-ignore */ advance(  key  )) work();",
+            "advance(  key  )",
+        );
+
+        assert_output_after_claims(
+            "for (start(  key  ) /* prettier-ignore */; ready; step()) work();",
+            "start(  key  )",
+        );
+    }
+
+    #[test]
+    fn classic_separator_owners() {
+        let first = "for (seed(  key  ) /* ; */ /* prettier-ignore */; ready; step()) work();";
+        assert_output_after_claims(first, "seed(  key  )");
+
+        let second = "for (; check(  key  ) /* ; */ /* prettier-ignore */; step()) work();";
+        assert_output_after_claims(second, "check(  key  )");
+
+        let last = "for (; ready; next(  key  ) /* ) */ /* prettier-ignore */) work();";
+        assert_output_after_claims(last, "next(  key  )");
+
+        let empty =
+            "for /* ( */ (/* init */ start /* tail */; /* vacant */ ; /* update */ step) work();";
+        assert_output_after_claims(empty, "work()");
+
+        let closing = "for (start; ready /* before */; /* last */) work();";
+        assert_output_after_claims(closing, "work()");
+    }
+
+    #[test]
+    fn iteration_separator_owners() {
+        let left = "for (const {  key  } /* of */ /* prettier-ignore */ of entries) work();";
+        assert_output_after_claims(left, "const {  key  }");
+
+        let right = "for (const item in keys(  value  ) /* ) */ /* prettier-ignore */) work();";
+        assert_output_after_claims(right, "keys(  value  )");
+
+        let binding = "for /* ( */ (const key /* in */ in entries) work();";
+        assert_output_after_claims(binding, "const key");
+
+        let awaited =
+            "for /* await */ await /* ( */ (const entry /* of */ of /* list */ stream) work();";
+        assert_output_after_claims(awaited, "work()");
+    }
+
+    #[test]
+    fn iteration_operand_owners() {
+        assert_output_after_claims(
+            "for (const entry of /* prettier-ignore */ values(  key  )) consume(entry);",
+            "values(  key  )",
+        );
+
+        assert_output_after_claims(
+            "for (const entry in /* prettier-ignore */ fields(  key  )) consume(entry);",
+            "fields(  key  )",
+        );
+
+        assert_output_after_claims(
+            "for await (const entry of /* prettier-ignore */ stream(  key  )) consume(entry);",
+            "stream(  key  )",
+        );
+    }
+
+    #[test]
+    fn iteration_source_parentheses() {
+        let source =
+            "for (const entry of (// prettier-ignore\nread(  key, /* value */ item  ))) step();";
+        assert_output_after_claims(source, "read(  key,");
     }
 }

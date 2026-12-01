@@ -564,7 +564,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn target_gap(&self, span: Span) -> TargetGap<'_> {
         TargetGap {
             source: self.ast.source(),
-            comments: self.comments.in_range(span),
+            comments: self.source_comments_in_range(span),
             position: span.start,
             end: span.end,
         }
@@ -641,7 +641,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && matches!(use_context, TargetUse::UpdateOperand { postfix: true })
             {
                 let tail = Span::new(layer.parentheses.inner.end, layer.parentheses.outer.end - 1);
-                if self.comments.in_range(tail).iter().any(|comment| {
+                if self.source_comments_in_range(tail).iter().any(|comment| {
                     comment.kind == CommentKind::Block
                         && self.source_line_breaks(comment.span.start, comment.span.end) != 0
                 }) {
@@ -681,18 +681,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> TargetLayerMode {
         if self.has_suppression {
             let leading = self
-                .comments
-                .in_range(Span::new(boundary.outer.start, boundary.inner.start));
+                .source_comments_in_range(Span::new(boundary.outer.start, boundary.inner.start));
             let trailing = Span::new(boundary.inner.end, boundary.outer.end - 1);
             let verbatim = match whole_default {
                 Some(whole) => {
                     let mut verbatim = false;
-                    let positions =
-                        self.suppression_positions(leading, boundary.inner.start)
-                            .chain(self.suppression_positions(
-                                self.comments.in_range(trailing),
-                                trailing.end,
-                            ));
+                    let positions = self
+                        .suppression_positions(leading, boundary.inner.start)
+                        .chain(self.suppression_positions(
+                            self.source_comments_in_range(trailing),
+                            trailing.end,
+                        ));
                     for position in positions {
                         verbatim = true;
                         *whole |= matches!(position, SuppressionPosition::OwnLine);
@@ -740,7 +739,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             context.expression_start = ExpressionStart::None;
         }
         if verbatim {
-            self.format_verbatim(target.span, writer)?;
+            self.format_remaining_verbatim(target.span, writer)?;
             return Ok(None);
         }
         if context.expression_start.needs_asi_guard() && target.has_retained_parentheses() {
@@ -810,7 +809,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             match layer.mode {
                 TargetLayerMode::Verbatim => {
-                    self.format_verbatim(boundary.outer, writer)?;
+                    self.format_remaining_verbatim(boundary.outer, writer)?;
                     break (boundary.outer.end, None);
                 }
                 TargetLayerMode::Retain => {
@@ -892,5 +891,31 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         self.format_expression(target.expression, context, writer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::formatter::assert_output_after_claims;
+
+    #[test]
+    fn target_delimiters() {
+        assert_output_after_claims("for ((/* owner */ item) of items) work();", "item of items");
+
+        assert_output_after_claims("for ((item /* ) */) in record) work();", "in record");
+
+        assert_output_after_claims("for (; ready; (count /* end */)++) work();", "count");
+    }
+
+    #[test]
+    fn target_parentheses_owners() {
+        let source = "for ((/* prettier-ignore */ sink . /* member */ value) of items) work();";
+        assert_output_after_claims(source, "sink . ");
+
+        let source = "for ((sink . /* member */ value /* prettier-ignore */) in record) work();";
+        assert_output_after_claims(source, "sink . ");
+
+        let source = "for (; ready; (count /* split\nhere */)++) work();";
+        assert_output_after_claims(source, ")++");
     }
 }

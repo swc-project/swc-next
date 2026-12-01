@@ -42176,6 +42176,196 @@
         "prettierNative": "let o = //c\nf<number>;\n"
       }
     ],
+    "ts/iteration-source-boundaries/for-await-diagnostic.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(\n  size: number,\n): number;\nasync function visit() {\n  for await (const item of (// @ts-ignore\n    read(\"one\"))) {}\n}\n",
+        "prettierNative": "declare function read(\n  size: number,\n): number;\nasync function visit() {\n  for await (const item of // @ts-ignore\n  read(\"one\")) {\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(\n  size: number,\n): number\nasync function visit() {\n  for await (const item of (// @ts-ignore\n    read(\"one\"))) {}\n}\n",
+        "prettierNative": "declare function read(\n  size: number,\n): number\nasync function visit() {\n  for await (const item of // @ts-ignore\n  read(\"one\")) {\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(size: number): number;\nasync function visit() {\n  for await (const item of (// @ts-ignore\n    read(\"one\"))) {}\n}\n",
+        "prettierNative": "declare function read(size: number): number;\nasync function visit() {\n  for await (const item of // @ts-ignore\n  read(\"one\")) {\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(size: number): number\nasync function visit() {\n  for await (const item of (// @ts-ignore\n    read(\"one\"))) {}\n}\n",
+        "prettierNative": "declare function read(size: number): number\nasync function visit() {\n  for await (const item of // @ts-ignore\n  read(\"one\")) {\n  }\n}\n"
+      }
+    ],
+    "ts/iteration-source-boundaries/for-in-diagnostic.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(\n  size: number,\n): number;\nfor (const key in (// @ts-ignore\n  read(\"one\"))) {}\n",
+        "prettierNative": "declare function read(\n  size: number,\n): number;\nfor (const key in // @ts-ignore\nread(\"one\")) {\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(\n  size: number,\n): number\nfor (const key in (// @ts-ignore\n  read(\"one\"))) {}\n",
+        "prettierNative": "declare function read(\n  size: number,\n): number\nfor (const key in // @ts-ignore\nread(\"one\")) {\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(size: number): number;\nfor (const key in (// @ts-ignore\n  read(\"one\"))) {}\n",
+        "prettierNative": "declare function read(size: number): number;\nfor (const key in // @ts-ignore\nread(\"one\")) {\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(size: number): number\nfor (const key in (// @ts-ignore\n  read(\"one\"))) {}\n",
+        "prettierNative": "declare function read(size: number): number\nfor (const key in // @ts-ignore\nread(\"one\")) {\n}\n"
+      }
+    ],
+    "ts/iteration-source-boundaries/for-of-diagnostic.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(\n  size: number,\n): number;\nfor (const item of (// @ts-expect-error\n  read(\"one\"))) {}\n",
+        "prettierNative": "declare function read(\n  size: number,\n): number;\nfor (const item of // @ts-expect-error\nread(\"one\")) {\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(\n  size: number,\n): number\nfor (const item of (// @ts-expect-error\n  read(\"one\"))) {}\n",
+        "prettierNative": "declare function read(\n  size: number,\n): number\nfor (const item of // @ts-expect-error\nread(\"one\")) {\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read(size: number): number;\nfor (const item of (// @ts-expect-error\n  read(\"one\"))) {}\n",
+        "prettierNative": "declare function read(size: number): number;\nfor (const item of // @ts-expect-error\nread(\"one\")) {\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read(size: number): number\nfor (const item of (// @ts-expect-error\n  read(\"one\"))) {}\n",
+        "prettierNative": "declare function read(size: number): number\nfor (const item of // @ts-expect-error\nread(\"one\")) {\n}\n"
+      }
+    ],
+    "ts/iteration-source-boundaries/protected-call.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "for (const item of (// prettier-ignore\n  read(  key  )\n))\n  visit(item);\n",
+        "prettierNative": "for (const item of // prettier-ignore\nread(  key  ))\n  visit(item);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "for (const item of (// prettier-ignore\n  read(  key  )\n))\n  visit(item)\n",
+        "prettierNative": "for (const item of // prettier-ignore\nread(  key  ))\n  visit(item)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "for (const item of (// prettier-ignore\n  read(  key  )\n))\n  visit(item);\n",
+        "prettierNative": "for (const item of // prettier-ignore\nread(  key  ))\n  visit(item);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "for (const item of (// prettier-ignore\n  read(  key  )\n))\n  visit(item)\n",
+        "prettierNative": "for (const item of // prettier-ignore\nread(  key  ))\n  visit(item)\n"
+      }
+    ],
+    "ts/iteration-source-boundaries/protected-lines.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "for (const key in (\n  /* prettier-ignore */\n  fields(  object  )\n))\n  visit(key);\n",
+        "prettierNative": "for (const key in /* prettier-ignore */\nfields(  object  ))\n  visit(key);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "for (const key in (\n  /* prettier-ignore */\n  fields(  object  )\n))\n  visit(key)\n",
+        "prettierNative": "for (const key in /* prettier-ignore */\nfields(  object  ))\n  visit(key)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "for (const key in (\n  /* prettier-ignore */\n  fields(  object  )\n))\n  visit(key);\n",
+        "prettierNative": "for (const key in /* prettier-ignore */\nfields(  object  ))\n  visit(key);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "for (const key in (\n  /* prettier-ignore */\n  fields(  object  )\n))\n  visit(key)\n",
+        "prettierNative": "for (const key in /* prettier-ignore */\nfields(  object  ))\n  visit(key)\n"
+      }
+    ],
     "ts/jsdoc-type-roles/default-export-tail/function.mts": [
       {
         "options": {
