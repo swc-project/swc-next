@@ -522,6 +522,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         }
         let operator = self.find_source_token(gap, "?")?;
+        // A trailing comment may share the operator's line while the test
+        // still owns a different, covered line.
+        if self
+            .lint_line_at(end.checked_sub(1)?)
+            .is_some_and(|line| line.end < operator)
+        {
+            return Some(self.source_line_constraint(end, operator));
+        }
         let previous = self
             .source_comments_in_range(Span::new(end, operator))
             .last()
@@ -764,7 +772,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source: None,
         };
         let sensitive = self.diagnostic_range_is_sensitive(span);
-        let keeps_lint_line = self.lint_gap_is_covered(span.start, span.end);
+        let lint_start = if operator == ":" {
+            span.start.saturating_sub(1)
+        } else {
+            span.start
+        };
+        let keeps_lint_line = self.lint_gap_is_covered(lint_start, span.end);
         if comments.is_empty() && !sensitive && !keeps_lint_line {
             return Ok(boundary);
         }

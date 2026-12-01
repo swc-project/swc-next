@@ -1,0 +1,55 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+assertion_line: 60
+---
+---------- Input ----------
+// eslint-disable-next-line no-undef
+const result = hidden
+  ? visible() : null;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24}
+---------- Output ----------
+// eslint-disable-next-line no-undef
+const result = hidden
+  ? visible()
+  : null;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+// eslint-disable-next-line no-undef
+const result = hidden
+  ? visible()
+  : null
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":50}
+---------- Output ----------
+// eslint-disable-next-line no-undef
+const result = hidden
+  ? visible()
+  : null;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":50,"semicolons":"as-needed"}
+---------- Output ----------
+// eslint-disable-next-line no-undef
+const result = hidden
+  ? visible()
+  : null
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+// eslint-disable-next-line no-undef
+const result = hidden
+  ? visible()
+  : null;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+// eslint-disable-next-line no-undef
+const result = hidden
+  ? visible()
+  : null
