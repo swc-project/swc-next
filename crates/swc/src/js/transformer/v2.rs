@@ -66,6 +66,21 @@ pub fn transform_js<const TRANSFORM: bool>(
     source: &str,
     options: JsTransformApiOptions,
 ) -> JsOutput {
+    transform_js_inner::<TRANSFORM, true>(source, options)
+}
+
+#[doc(hidden)]
+pub fn transform_js_recovering<const TRANSFORM: bool>(
+    source: &str,
+    options: JsTransformApiOptions,
+) -> JsOutput {
+    transform_js_inner::<TRANSFORM, false>(source, options)
+}
+
+fn transform_js_inner<const TRANSFORM: bool, const STOP_ON_ERRORS: bool>(
+    source: &str,
+    options: JsTransformApiOptions,
+) -> JsOutput {
     let mut output = JsOutput::default();
 
     // ======================= Options =======================
@@ -112,7 +127,7 @@ pub fn transform_js<const TRANSFORM: bool>(
         let parser = Parser::init(&allocator, source, parser_options, NoTokenParserConfig);
         let parsed = parser.parse();
         output.diagnostics.extend(parsed.diagnostics);
-        if has_errors(&output.diagnostics) {
+        if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
             return output;
         }
         parsed.ast
@@ -136,7 +151,7 @@ pub fn transform_js<const TRANSFORM: bool>(
         };
         let analyzed = analyze(&mut ast, AnalyzeOptions { check_syntax });
         output.diagnostics.extend(analyzed.diagnostics);
-        if has_errors(&output.diagnostics) {
+        if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
             return output;
         }
         if TRANSFORM {
