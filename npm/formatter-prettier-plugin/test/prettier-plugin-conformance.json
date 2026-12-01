@@ -25799,6 +25799,26 @@
         "prettierNative": "async function visit() {\n  for await (holder[\n    key\n  ] // eslint-disable-line no-undef\n    of values)\n    consume(value)\n}\n"
       }
     ],
+    "js/nested-lint-statements/binary-line-edge/argument.js": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// eslint-disable-next-line no-undef\nconsume(missing\n    + compute(\n      firstArgument,\n      secondArgument,\n      thirdArgument,\n    ), other);\n",
+        "prettierNative": "// eslint-disable-next-line no-undef\nconsume(\n  missing +\n    compute(\n      firstArgument,\n      secondArgument,\n      thirdArgument,\n    ),\n  other,\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// eslint-disable-next-line no-undef\nconsume(missing\n    + compute(\n      firstArgument,\n      secondArgument,\n      thirdArgument,\n    ), other)\n",
+        "prettierNative": "// eslint-disable-next-line no-undef\nconsume(\n  missing +\n    compute(\n      firstArgument,\n      secondArgument,\n      thirdArgument,\n    ),\n  other,\n)\n"
+      }
+    ],
     "js/nested-lint-statements/block-condition.js": [
       {
         "options": {

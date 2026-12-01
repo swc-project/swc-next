@@ -1629,7 +1629,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let source_comments = self.source_comments_in_range(boundary);
         let comments = self.comments.between(boundary)?;
         let operator = entry.binary.operator.as_str();
-        let within_covered_gap = self.lint_gap_is_covered(left_end, right_start);
+        // The last token still belongs to the covered line when its end is exclusive.
+        let within_covered_gap = self.lint_gap_is_covered(left_end.saturating_sub(1), right_start);
         let source_placement = entry.suppression.is_some() || within_covered_gap;
         let local_line_breaks = within_covered_gap && entry.suppression.is_none();
         if source_placement
