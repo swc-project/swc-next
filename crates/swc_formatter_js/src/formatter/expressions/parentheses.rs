@@ -1907,6 +1907,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }))
     }
 
+    /// A JSDoc cast supplies the expression shape in JavaScript. In TypeScript
+    /// its source pair may retain the comment while the operand supplies the shape.
+    pub(super) fn expression_or_jsdoc_cast(&self, mut data: ExprData) -> ExprData {
+        while let ExprData::ParenthesizedExpression(pair) = data {
+            if !self.ast.is_ts() && self.parenthesis_has_type_cast(pair.span(self.ast).start) {
+                break;
+            }
+            data = self.ast.expr_data(pair.expression(self.ast));
+        }
+        data
+    }
+
     pub(in crate::formatter) fn parenthesis_has_type_cast(&self, start: u32) -> bool {
         self.source_type_cast(start).is_some()
     }

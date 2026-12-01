@@ -724,24 +724,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
-    fn arrow_body_hugs_shape(&self, mut data: ExprData) -> bool {
+    fn arrow_body_hugs_shape(&self, data: ExprData) -> bool {
         let (start, template) = match data {
             ExprData::TemplateLiteral(template) => (template.span(self.ast).start, template),
             ExprData::TaggedTemplateExpression(tagged) => {
                 (tagged.span(self.ast).start, tagged.quasi(self.ast))
             }
             _ => {
-                // A retained template pair owns its breaks; other body shapes can still hug.
-                while let ExprData::ParenthesizedExpression(parenthesized) = data {
-                    // A JSDoc cast owns its pair. Give it a body break independently
-                    // of the expression that the pair encloses.
-                    if self.parenthesis_has_type_cast(parenthesized.span(self.ast).start) {
-                        return false;
-                    }
-                    data = self.ast.expr_data(parenthesized.expression(self.ast));
-                }
+                // A retained template pair has its own opening break.
                 return matches!(
-                    data,
+                    self.expression_or_jsdoc_cast(data),
                     ExprData::ArrayExpression(_)
                         | ExprData::ObjectExpression(_)
                         | ExprData::SequenceExpression(_)
