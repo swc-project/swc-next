@@ -560,6 +560,25 @@ fn prose_wrap_boundaries() {
 
     let source = "hello | h\\\n|---|\n";
     assert_eq!(wrap(source), "hello\n| h\\\n\\|---|\n");
+
+    let width_eight = PrintOptions {
+        line_width: 8,
+        ..layout
+    };
+    let source = "<span> *text*</span>\n";
+    let result = format(source, width_eight, syntax);
+    assert_eq!(result, "<span> _text_</span>\n");
+    let document = parse(&result);
+    let BlockKind::Paragraph(nodes) = document.blocks[0].kind else {
+        panic!()
+    };
+    assert!(matches!(
+        document.inlines(nodes)[2].kind,
+        InlineKind::Emphasis(_)
+    ));
+
+    let source = "<span>\n*text*</span>\n";
+    assert_eq!(format(source, width_eight, syntax), source);
 }
 
 #[test]

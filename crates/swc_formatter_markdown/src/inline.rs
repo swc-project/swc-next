@@ -7,8 +7,8 @@ use std::{
 use swc_next_formatter_core::Writer;
 use swc_next_markdown_parser::{
     Block, BlockKind, Definition, Document, Inline, InlineKind, Link, LinkTarget, ReferenceKind,
-    SourceLine, Span, can_continue_link_definition, is_table_delimiter_row, liquid_block_delimiter,
-    parse, starts_display_math, starts_footnote_definition,
+    SourceLine, Span, can_continue_link_definition, is_standalone_html_tag, is_table_delimiter_row,
+    liquid_block_delimiter, parse, starts_display_math, starts_footnote_definition,
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
 
@@ -336,10 +336,11 @@ impl<'a> Prose<'a> {
         let mut count = 1;
         // A group can grow as words join. Inspect only its last original word for Liquid.
         let mut previous_word = self.words[0];
-        let mut join_through = if wrap == ProseWrap::Always {
-            self.anchor_math_opener(0)
-        } else {
-            0
+        let mut join_through = match wrap {
+            // A complete tag alone on the first line would start an HTML block.
+            ProseWrap::Always if is_standalone_html_tag(previous_word.text(&self.buffer)) => 1,
+            ProseWrap::Always => self.anchor_math_opener(0),
+            _ => 0,
         };
         for index in 1..self.words.len() {
             let mut word = self.words[index];

@@ -919,12 +919,12 @@ impl HtmlEnd {
 }
 
 fn complete_html_tag(source: &str, line: SourceLine) -> bool {
-    visible(source, line).is_some_and(|line| {
-        matches!(
-            html_mode(line.content.text(source)),
-            Some(HtmlEnd::CompleteTag)
-        )
-    })
+    visible(source, line).is_some_and(|line| is_standalone_html_tag(line.content.text(source)))
+}
+
+/// Whether a line at the start of a block would open a type 7 HTML block.
+pub fn is_standalone_html_tag(text: &str) -> bool {
+    matches!(html_mode(text), Some(HtmlEnd::CompleteTag))
 }
 
 fn html_mode(s: &str) -> Option<HtmlEnd> {
