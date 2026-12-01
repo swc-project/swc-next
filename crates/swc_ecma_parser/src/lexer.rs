@@ -99,6 +99,7 @@ pub struct Lexer<'a, C: ParserConfig = NoTokenParserConfig> {
     /// Whether Annex B HTML-like comments are recognized.
     allow_html_like_comments: bool,
     collect_comments: bool,
+    pub(crate) decode_jsx_html_entities: bool,
     pub(crate) hashbang: Option<Hashbang>,
 
     pub(crate) config: C,
@@ -148,6 +149,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             processed_comments: 0,
             tokens,
             collect_comments,
+            decode_jsx_html_entities: false,
             source: source.as_bytes(),
             identifiers: IdentifierScanner::new(source.as_bytes()),
             cursor: 0,
@@ -218,8 +220,17 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                 b'<' if !matches!(self.source.get(start + 1), Some(b'=' | b'<' | b'!')) => {
                     Some((TokenTag::LessThan, start + 1))
                 }
-                b'"' | b'\'' => memchr(byte, &self.source[start + 1..])
-                    .map(|offset| (TokenTag::StringLiteral, start + offset + 2)),
+                b'"' | b'\'' if !self.decode_jsx_html_entities => {
+                    memchr(byte, &self.source[start + 1..])
+                        .map(|offset| (TokenTag::StringLiteral, start + offset + 2))
+                }
+                b'"' | b'\'' => {
+                    let content = &self.source[start + 1..];
+                    memchr2(byte, b'&', content).and_then(|offset| {
+                        (content[offset] == byte)
+                            .then_some((TokenTag::StringLiteral, start + offset + 2))
+                    })
+                }
                 _ => None,
             };
             if let Some((tag, end)) = end {
@@ -859,7 +870,20 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         let start = self.cursor;
         let quote = self.source[start as usize];
         debug_assert!(quote == b'"' || quote == b'\'');
-        if let Some(offset) = memchr(quote, &self.source[start as usize + 1..]) {
+        let content = &self.source[start as usize + 1..];
+        if self.decode_jsx_html_entities {
+            if let Some(offset) = memchr2(quote, b'&', content) {
+                if content[offset] == quote {
+                    self.cursor = start + offset as u32 + 2;
+                    return Ok(self.create_token(TokenTag::StringLiteral, start, self.cursor));
+                }
+                if let Some(end_offset) = memchr(quote, &content[offset + 1..]) {
+                    self.cursor = start + offset as u32 + 1 + end_offset as u32 + 2;
+                    self.set_token_flag(TokenFlag::Escaped);
+                    return Ok(self.create_token(TokenTag::StringLiteral, start, self.cursor));
+                }
+            }
+        } else if let Some(offset) = memchr(quote, content) {
             self.cursor = start + offset as u32 + 2;
             return Ok(self.create_token(TokenTag::StringLiteral, start, self.cursor));
         }
@@ -1562,13 +1586,32 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                 self.cursor += 1;
                 self.create_token(TokenTag::LeftBrace, start, self.cursor)
             }
-            Some(_) => {
+            Some(first) => {
                 self.cursor += 1;
+                let mut escaped = first == b'&';
                 let rest = &self.source[self.cursor as usize..];
-                if let Some(offset) = memchr2(b'<', b'{', rest) {
+                if self.decode_jsx_html_entities && !escaped {
+                    if let Some(offset) = memchr3(b'<', b'{', b'&', rest) {
+                        self.cursor += offset as u32;
+                        if rest[offset] == b'&' {
+                            escaped = true;
+                            let tail = &self.source[self.cursor as usize + 1..];
+                            if let Some(end_offset) = memchr2(b'<', b'{', tail) {
+                                self.cursor += 1 + end_offset as u32;
+                            } else {
+                                self.cursor = self.source.len() as u32;
+                            }
+                        }
+                    } else {
+                        self.cursor = self.source.len() as u32;
+                    }
+                } else if let Some(offset) = memchr2(b'<', b'{', rest) {
                     self.cursor += offset as u32;
                 } else {
                     self.cursor = self.source.len() as u32;
+                }
+                if self.decode_jsx_html_entities && escaped {
+                    self.set_token_flag(TokenFlag::Escaped);
                 }
                 self.create_token(TokenTag::JsxText, start, self.cursor)
             }

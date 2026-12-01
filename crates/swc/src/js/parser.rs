@@ -144,6 +144,7 @@ impl From<JsParserConfig> for Options {
                 .comments
                 .map(Into::into)
                 .unwrap_or(defaults.comments),
+            decode_jsx_html_entities: defaults.decode_jsx_html_entities,
         }
     }
 }
@@ -159,7 +160,7 @@ pub mod bridge {
     use swc_next_allocator::Allocator;
     use swc_next_bridge::{BridgeDecodeOptional, bridge};
     use swc_next_ecma_ast::ffi::ast::{buffer_size, serialize_into};
-    use swc_next_ecma_parser::{NoTokenParserConfig, Parser};
+    use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
     use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
 
     use super::{JsLang, JsParseApiOptions, JsParserConfig as ParserConfig, JsSourceType};
@@ -227,7 +228,9 @@ pub mod bridge {
         let source = unsafe { std::str::from_utf8_unchecked(source) };
         let allocator = Allocator::default();
         let options = options.unwrap_or_default();
-        let result = Parser::init(&allocator, source, options.into(), NoTokenParserConfig).parse();
+        let mut parser_options = Options::from(options);
+        parser_options.decode_jsx_html_entities = true;
+        let result = Parser::init(&allocator, source, parser_options, NoTokenParserConfig).parse();
 
         let mut diagnostics = result.diagnostics;
         if options.semantic_errors.unwrap_or(false) {

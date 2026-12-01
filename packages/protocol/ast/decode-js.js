@@ -987,8 +987,11 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, so
         break;
       }
       case 174: {
-        const f_value = source.slice(start, end);
-        result = { type: "JSXText", start, end, value: f_value, raw: f_value };
+        const raw = source.slice(start, end);
+        const valueStart = _i32[(payload + 0) >> 2];
+        const valueEnd = _i32[(payload + 0 + 4) >> 2];
+        const value = valueStart === valueEnd ? "" : valueStart < sourceLength ? raw : str(valueStart, valueEnd);
+        result = { type: "JSXText", start, end, value, raw };
         break;
       }
       case 175: {
