@@ -5,6 +5,7 @@ use swc_next_ecma_ast::{
     ParenthesizedExpression, Span, UnaryExpression,
 };
 
+use super::members::CoveredLookupContinuation;
 use super::{
     CopiedRawExpression, ExpressionContext, ExpressionOutput, ExpressionPosition, ExpressionStart,
     Formatter, OperandIndent, ParenthesesOwner, SourceTailOwner, TailBoundary, TailOwner,
@@ -480,6 +481,7 @@ enum RetainedParentheses {
 enum LintOperandBody {
     Formatted,
     CoveredBinary,
+    CoveredLookup(CoveredLookupContinuation),
     Flat,
     Verbatim,
 }
@@ -4946,9 +4948,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             RetainedParentheses::Lint(body) => body,
             _ => LintOperandBody::Formatted,
         };
-        let (inner, data) = if context.content_mode == ContentMode::Verbatim
-            || matches!(lint_body, LintOperandBody::Verbatim)
-        {
+        let copied_body = matches!(
+            lint_body,
+            LintOperandBody::Verbatim | LintOperandBody::CoveredLookup(_)
+        );
+        let (inner, data) = if context.is_verbatim() || copied_body {
             (child, self.ast.expr_data(child))
         } else {
             let content = self.expression_content(child);
@@ -4971,8 +4975,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             array_comments,
             writer,
             |formatter, context, array_comments, writer| {
-                if matches!(lint_body, LintOperandBody::Verbatim) {
-                    formatter.format_remaining_verbatim(child_span, writer)?;
+                if copied_body {
+                    if let LintOperandBody::CoveredLookup(lookup) = lint_body
+                        && !context.is_verbatim()
+                    {
+                        formatter.format_covered_lookup_continuation(lookup, writer)?;
+                    } else {
+                        formatter.format_remaining_verbatim(child_span, writer)?;
+                    }
                     return Ok(None);
                 }
                 let format = |formatter: &mut Self, writer: &mut Writer<'ast>| {
@@ -5010,6 +5020,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if self.binary_owns_covered_terminal_operand(child, line) {
             return LintOperandBody::CoveredBinary;
+        }
+        if let Some(lookup) = self.covered_lookup_continuation(child, line) {
+            return LintOperandBody::CoveredLookup(lookup);
         }
         // Nested pairs and literal spelling can be the diagnostic target. A
         // flat candidate is safe only when the entire child occupies the line.

@@ -24573,6 +24573,44 @@
         "prettierNative": "const v = [\n  -(\n    function () {\n      foo()\n      bar()\n    } /* eslint-disable-next-line */\n  ),\n]\n"
       }
     ],
+    "js/expressions/unary/lint-operand-layout/covered-member-continuation.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 40,
+          "semicolons": "always"
+        },
+        "swcPlugin": "const values = [\n  -(config\n    [legacyKey] /* eslint-disable-line no-undef */),\n];\n",
+        "prettierNative": "const values = [\n  -(\n    config[\n      legacyKey\n    ] /* eslint-disable-line no-undef */\n  ),\n];\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 40,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const values = [\n  -(config\n    [legacyKey] /* eslint-disable-line no-undef */),\n]\n",
+        "prettierNative": "const values = [\n  -(\n    config[\n      legacyKey\n    ] /* eslint-disable-line no-undef */\n  ),\n]\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "always"
+        },
+        "swcPlugin": "const values = [\n  -(config\n    [legacyKey] /* eslint-disable-line no-undef */),\n];\n",
+        "prettierNative": "const values = [-(config[legacyKey] /* eslint-disable-line no-undef */)];\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const values = [\n  -(config\n    [legacyKey] /* eslint-disable-line no-undef */),\n]\n",
+        "prettierNative": "const values = [-(config[legacyKey] /* eslint-disable-line no-undef */)]\n"
+      }
+    ],
     "js/expressions/unary/prepared-comment-frame/exterior-binary-shared-pair/input.js": [
       {
         "options": {

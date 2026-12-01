@@ -15,7 +15,7 @@ use crate::formatter::comments::{
     CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
 };
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
-use crate::formatter::source::is_source_horizontal_whitespace;
+use crate::formatter::source::{is_source_horizontal_whitespace, split_line};
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{
     FormatError,
@@ -210,6 +210,12 @@ pub(super) struct SourceMember {
     pub(super) access: AccessKind,
     pub(super) receiver_mode: ContentMode,
     key_mode: ContentMode,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct CoveredLookupContinuation {
+    receiver: Span,
+    lookup: Span,
 }
 
 pub(super) struct MemberBoundary<'ast> {
@@ -578,6 +584,56 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<PreparedMember<'ast>, FormatError> {
         let head = self.prepare_member_head(member)?;
         self.prepare_source_member(&head)
+    }
+
+    /// The covered lookup can keep its raw tokens at the current indent when
+    /// the receiver and brackets are separated by one comment-free source break.
+    pub(super) fn covered_lookup_continuation(
+        &self,
+        expression: Expr,
+        line: Span,
+    ) -> Option<CoveredLookupContinuation> {
+        let ExprData::MemberExpression(member) = self.ast.expr_data(expression) else {
+            return None;
+        };
+        let span = member.span(self.ast);
+        let receiver_end = member.object(self.ast).span(self.ast).end;
+        if !member.computed(self.ast)
+            || member.optional(self.ast)
+            || line.start <= receiver_end
+            || line.end < span.end
+        {
+            return None;
+        }
+        let PreparedMember::Formatted(source) = self.source_member(member).ok()? else {
+            return None;
+        };
+        let lookup_start = source.operator_span().start;
+        if lookup_start < line.start {
+            return None;
+        }
+        let (before, after) = split_line(self.source(Span::new(receiver_end, lookup_start)));
+        if !before
+            .chars()
+            .chain(after?.chars())
+            .all(is_source_horizontal_whitespace)
+        {
+            return None;
+        }
+        Some(CoveredLookupContinuation {
+            receiver: Span::new(span.start, receiver_end),
+            lookup: Span::new(lookup_start, span.end),
+        })
+    }
+
+    pub(super) fn format_covered_lookup_continuation(
+        &mut self,
+        continuation: CoveredLookupContinuation,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        self.format_remaining_verbatim(continuation.receiver, writer)?;
+        writer.hard_line();
+        self.format_remaining_verbatim(continuation.lookup, writer)
     }
 
     fn member_gap_comments(&self, gap: Span) -> &'ast [Comment] {
