@@ -87,12 +87,11 @@ pub(super) enum ArrowBodyGroup {
 struct ArrowLink<'a> {
     signature: Fragment<'a>,
     following: Option<Fragment<'a>>,
-    trailing: Option<ArrowLinkTail<'a>>,
+    trailing: Option<ArrowLinkTail>,
 }
 
-struct ArrowLinkTail<'a> {
+struct ArrowLinkTail {
     span: Span,
-    comments: &'a [Comment],
     owner: ArrowLinkTailOwner,
 }
 
@@ -577,7 +576,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let head_comments = match body {
             PreparedArrowBody::FunctionBody(_) => leading,
             PreparedArrowBody::Expression { .. } => {
-                self.comments.in_range(Span::new(operator + 2, head_end))
+                self.source_comments_in_range(Span::new(operator + 2, head_end))
             }
         };
         let released_opening = match &body {
@@ -705,7 +704,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let content_span = content.expression.span(self.ast);
         let tail_span = Span::new(content_span.end, source_end);
-        let trailing = self.comments.in_range(tail_span);
+        let trailing = self.source_comments_in_range(tail_span);
         let encloses_tail = trailing
             .iter()
             .any(|comment| comment.kind == CommentKind::Line);
@@ -823,7 +822,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         source.opening.write_guard(context.expression_start, writer);
-        self.format_verbatim(source.span, writer)
+        self.format_verbatim_with_comments(
+            source.span,
+            self.source_comments_in_range(source.span),
+            writer,
+        )
     }
 
     fn arrow_chain_child(
@@ -841,7 +844,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(None);
         };
         let start = arrow.span(self.ast).start;
-        let leading = self.comments.in_range(Span::new(body.operator + 2, start));
+        let leading = self.source_comments_in_range(Span::new(body.operator + 2, start));
         if body.mode != ContentMode::Formatted
             || !self
                 .comment_binding(leading, Span::new(body.operator + 2, start), None)
@@ -1065,9 +1068,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     for link in links.iter().rev().chain(std::iter::once(&first)) {
                         if let Some(trailing) = &link.trailing {
                             if inline_tails {
-                                self.comments.claim(trailing.comments)?;
+                                let pending = self.comments.claim_between(trailing.span)?;
                                 self.format_comment_run(
-                                    trailing.comments,
+                                    pending,
                                     CommentRunLayout::SourceAfter(trailing.span.start),
                                     writer,
                                 )?;
@@ -1103,28 +1106,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         else {
             return false;
         };
-        if content
-            .parentheses
-            .is_some_and(|removed| removed.tail.is_some())
-            && (matches!(content.data, ExprData::ArrowFunctionExpression(_))
-                || self.source_pair_has_line_owned_tail(content))
-        {
-            // Keep the body's trailing comment before the enclosing operation's separator.
-            *content = ExpressionContent {
-                expression: *expression,
-                data: self.ast.expr_data(*expression),
-                parentheses: None,
-            };
-            source.flat_conditional_pair = false;
-            true
-        } else {
-            false
+        let Some(tail) = content.parentheses.and_then(|removed| removed.tail) else {
+            return false;
+        };
+        if !matches!(content.data, ExprData::ArrowFunctionExpression(_)) && !tail.owns_line(self) {
+            return false;
         }
+        // Keep the body's trailing comment before the enclosing operation's separator.
+        *content = ExpressionContent {
+            expression: *expression,
+            data: self.ast.expr_data(*expression),
+            parentheses: None,
+        };
+        source.flat_conditional_pair = false;
+        true
     }
 
-    fn prepare_arrow_link_tail(&self, boundary: SourceParentheses) -> ArrowLinkTail<'ast> {
+    fn prepare_arrow_link_tail(&self, boundary: SourceParentheses) -> ArrowLinkTail {
         let span = Span::new(boundary.inner.end, boundary.outer.end);
-        let comments = self.comments.in_range(span);
+        let comments = self.source_comments_in_range(span);
         let inline = !self.diagnostic_range_is_sensitive(span)
             && comments.iter().all(|&comment| {
                 comment.kind == CommentKind::Block
@@ -1133,7 +1133,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             });
         ArrowLinkTail {
             span,
-            comments,
             owner: if inline {
                 ArrowLinkTailOwner::Body
             } else {
@@ -1164,9 +1163,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             },
         );
-        self.comments.claim(child.leading)?;
+        let pending = self.comments.pending_suffix(child.leading);
+        self.comments.claim(pending)?;
         self.format_comment_run(
-            child.leading,
+            pending,
             CommentRunLayout::GroupedLeading(child.start),
             writer,
         )
@@ -1265,8 +1265,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             Ok::<_, FormatError>(())
         })?;
-        self.comments.claim(before)?;
-        self.format_comment_run(before, CommentRunLayout::SourceAfter(signature_end), writer)?;
+        let pending = self.comments.pending_suffix(before);
+        self.comments.claim(pending)?;
+        self.format_comment_run(
+            pending,
+            CommentRunLayout::SourceAfter(signature_end),
+            writer,
+        )?;
         let before_end = before
             .last()
             .map_or(signature_end, |comment| comment.span.end);
@@ -1348,16 +1353,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             head: ResolvedExpressionHead { head, binding },
             tail,
         } = comments;
+        let closing_line = matches!(&tail, ArrowJsxTail::Enclosed(tail)
+            if tail.comments.last().is_some_and(|comment| comment.kind == CommentKind::Line));
+        let pending_tail = |mut tail: ExpressionTail<'ast>| {
+            let pending = self.comments.pending_suffix(tail.comments);
+            let claimed = &tail.comments[..tail.comments.len() - pending.len()];
+            if let Some(last) = claimed.last() {
+                tail.source_end = last.span.end;
+            }
+            tail.comments = pending;
+            (!pending.is_empty()).then_some(tail)
+        };
         let (enclosed, pending) = match tail {
             ArrowJsxTail::Empty => (None, None),
-            ArrowJsxTail::Enclosed(tail) => (Some(tail), None),
-            ArrowJsxTail::Parent(tail) => (None, Some(tail)),
+            ArrowJsxTail::Enclosed(tail) => (pending_tail(tail), None),
+            ArrowJsxTail::Parent(tail) => (None, pending_tail(tail)),
         };
-        let closing_line = enclosed.as_ref().is_some_and(|tail| {
-            tail.comments
-                .last()
-                .is_some_and(|comment| comment.kind == CommentKind::Line)
-        });
+        let prefix = self.comments.pending_suffix(prefix);
+        let head = NodeHead {
+            comments: self.comments.pending_suffix(head.comments),
+            ..head
+        };
         self.comments.claim(prefix)?;
         self.comments.claim(head.comments)?;
         writer.group(
@@ -1439,6 +1455,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             });
         let write_exterior_head =
             |formatter: &mut Self, writer: &mut Writer<'ast>| -> Result<_, FormatError> {
+                let leading = formatter.comments.pending_suffix(leading);
                 formatter.comments.claim(leading)?;
                 if matches!(block_head_line, Some(LineConstraint::NewLine(_))) {
                     // The exterior packet keeps its line even if the expression's
@@ -1615,7 +1632,7 @@ impl<'a> RecordedArrowChain<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ExpressionContext, ExpressionPosition};
+    use super::{Expr, ExpressionContext, ExpressionPosition};
     use crate::ArrowParentheses;
     use crate::formatter::expressions::StringStatement;
     use crate::formatter::with_first_expression;
@@ -1634,6 +1651,135 @@ mod tests {
                 .unwrap();
             (before, after)
         })
+    }
+
+    fn check_curried_tail(source: &str, retain: bool, parent_owns: bool) {
+        with_first_expression(source, |formatter, expression| {
+            let ast = formatter.ast;
+            let super::ExprData::ArrowFunctionExpression(arrow) = ast.expr_data(expression) else {
+                panic!("expected an arrow");
+            };
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = super::Formatter::new(ast, formatter.options, formatter.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let super::SourceArrow::Formatted(head) = f.source_arrow(arrow).unwrap() else {
+                    panic!("expected a formatted arrow");
+                };
+                let mut body = f.source_formatted_arrow(head, None).unwrap().body;
+                let super::PreparedArrowBody::Expression { content, .. } = &body.body else {
+                    panic!("expected an expression body");
+                };
+                let pair = content.parentheses.unwrap().source;
+                let tail = f.prepare_arrow_link_tail(pair);
+                assert_eq!(
+                    tail.owner == super::ArrowLinkTailOwner::ParentOperation,
+                    parent_owns
+                );
+                assert_eq!(f.retain_curried_body_tail_pair(&mut body), retain);
+            }
+        });
+    }
+
+    #[test]
+    fn curried_body_tails() {
+        check_curried_tail("x => (item /* note */ // close\n);", true, true);
+
+        check_curried_tail("x => (item\n/* close */);", true, true);
+
+        check_curried_tail("x => (item /* inline */);", false, false);
+    }
+
+    fn assert_pending_comments(f: &mut super::Formatter<'_, '_>, expression: Expr, claimed: usize) {
+        let mut writer = super::Writer::new(f.allocator);
+        let context = ExpressionContext::at(ExpressionPosition::Nested);
+        let tail = f
+            .format_expression(expression, context, &mut writer)
+            .unwrap();
+        f.format_expression_tail(tail, &mut writer).unwrap();
+        assert!(f.comments.first().is_none());
+        let output = writer.finish().print(f.options.into());
+        for (i, comment) in f.ast.comments().iter().enumerate() {
+            assert_eq!(
+                output.matches(f.source(comment.span)).count(),
+                usize::from(i >= claimed)
+            );
+        }
+    }
+
+    fn check_chain_head(source: &str) {
+        with_first_expression(source, |formatter, expression| {
+            let ast = formatter.ast;
+            let super::ExprData::ArrowFunctionExpression(arrow) = ast.expr_data(expression) else {
+                panic!("expected an arrow");
+            };
+            let comments = ast.comments();
+            let prepared = |f: &super::Formatter<'_, '_>| {
+                let super::SourceArrow::Formatted(head) = f.source_arrow(arrow).unwrap() else {
+                    panic!("expected a formatted arrow");
+                };
+                let source = f.source_formatted_arrow(head, None).unwrap();
+                (
+                    source.body.body_starts_line,
+                    source.next.map(|link| link.leading.len()),
+                )
+            };
+            let expected = prepared(formatter);
+            for claimed in 0..=comments.len() {
+                let mut f = super::Formatter::new(ast, formatter.options, formatter.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                assert_eq!(prepared(&f), expected);
+                assert_pending_comments(&mut f, expression, claimed);
+            }
+        });
+    }
+
+    #[test]
+    fn curried_body_heads() {
+        check_chain_head("x /* signature */ => // body\ny => y;");
+
+        check_chain_head("x => (// inner\ny => y);");
+
+        check_chain_head("x => /* prettier-ignore */ (y  =>  y);");
+    }
+
+    fn check_jsx_comments(source: &str, enclosed: bool) {
+        use swc_next_ecma_ast::{ExprData, Lang, StmtData};
+        crate::formatter::with_first_statement_in(source, Lang::Tsx, |formatter, stmt| {
+            let ast = formatter.ast;
+            let StmtData::ExpressionStatement(stmt) = ast.stmt_data(stmt) else {
+                panic!("expected an expression");
+            };
+            let expr = stmt.expression(ast);
+            let ExprData::ArrowFunctionExpression(arrow) = ast.expr_data(expr) else {
+                panic!("expected an arrow");
+            };
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = super::Formatter::new(ast, formatter.options, formatter.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let super::SourceArrow::Formatted(head) = f.source_arrow(arrow).unwrap() else {
+                    panic!("expected a formatted arrow");
+                };
+                let source = f.source_formatted_arrow(head, None).unwrap();
+                let packet = source.body.jsx_comments.unwrap();
+                assert_eq!(
+                    matches!(packet.tail, super::ArrowJsxTail::Enclosed(_)),
+                    enclosed
+                );
+                assert_pending_comments(&mut f, expr, claimed);
+            }
+        });
+    }
+
+    #[test]
+    fn jsx_body_comments() {
+        check_jsx_comments(
+            "x => /* outer */ (/* inner */ <Item /> /* tail */ // close\n);",
+            true,
+        );
+
+        check_jsx_comments("x => /* outer */ (<>text</> /* tail */);", false);
     }
 
     #[test]
