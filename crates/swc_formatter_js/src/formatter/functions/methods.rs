@@ -86,6 +86,23 @@ impl MethodOwner {
 }
 
 impl SourceMethodHeader<'_> {
+    #[cold]
+    pub(in crate::formatter) fn covered_signature_span(
+        &self,
+        formatter: &Formatter<'_, '_>,
+    ) -> Option<Span> {
+        let MethodSignature::Formatted(signature) = &self.signature else {
+            return None;
+        };
+        let start = self.prefix.member.start();
+        let opening_end = signature.body.body.span(formatter.ast).start + 1;
+        (self.source.is_none()
+            && formatter
+                .coverage_lines
+                .covers_single_line(formatter.ast.source(), Span::new(start, opening_end)))
+        .then_some(Span::new(start, signature.body.signature_end))
+    }
+
     pub(in crate::formatter) fn needs_field_separator(
         &self,
         formatter: &Formatter<'_, '_>,
@@ -599,25 +616,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some(span) = source {
             return self.format_remaining_verbatim(span, writer);
         }
-        let signature_span = match &signature {
-            MethodSignature::Formatted(signature) => signature.span,
-            MethodSignature::FunctionValue { function, .. } => function.span(self.ast),
-        };
         let key_end = prefix.end(self.ast);
         self.format_method_key_prefix(prefix, writer)?;
         match signature {
             MethodSignature::Formatted(signature) => {
-                if let Some(gap) = parameter_gap {
-                    let source =
-                        self.format_delimited_source_gap(gap, DelimitedFollowing::Node, writer)?;
-                    source.following.write(writer, FlatSeparator::Empty, |_| {});
-                } else if !signature.has_generics() {
-                    self.format_source_token_gap(key_end, signature_span.start, false, writer)?;
-                }
+                self.format_method_parameter_gap(parameter_gap, key_end, &signature, writer)?;
                 let body = self.format_function_signature(signature, writer)?;
                 self.format_function_body_boundary(body, writer)
             }
-            MethodSignature::FunctionValue { prefix, .. } => {
+            MethodSignature::FunctionValue { function, prefix } => {
                 // A token-only gap does not carry the Function target. Keep the
                 // prepared source relationship when its annotation cannot move there.
                 let boundary = prefix.boundary.pending(&self.comments);
@@ -629,10 +636,52 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else {
                     prefix.following.write(writer, FlatSeparator::Empty, |_| {});
                 }
-                self.format_remaining_verbatim(signature_span, writer)
+                self.format_remaining_verbatim(function.span(self.ast), writer)
             }
         }
     }
+
+    #[cold]
+    pub(in crate::formatter) fn format_covered_object_method_header(
+        &mut self,
+        header: SourceMethodHeader<'ast>,
+        source: Span,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        let SourceMethodHeader {
+            prefix,
+            parameter_gap,
+            source: None,
+            signature: MethodSignature::Formatted(signature),
+        } = header
+        else {
+            return self.format_method_header(header, writer);
+        };
+        let key_end = prefix.end(self.ast);
+        let body = self.format_covered_signature(source, writer, |formatter, writer| {
+            formatter.format_method_key_prefix(prefix, writer)?;
+            formatter.format_method_parameter_gap(parameter_gap, key_end, &signature, writer)?;
+            formatter.format_function_signature(signature, writer)
+        })?;
+        self.format_function_body_boundary(body, writer)
+    }
+
+    fn format_method_parameter_gap(
+        &mut self,
+        parameter_gap: Option<Span>,
+        key_end: u32,
+        signature: &PreparedFunctionSignature<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        if let Some(gap) = parameter_gap {
+            let source = self.format_delimited_source_gap(gap, DelimitedFollowing::Node, writer)?;
+            source.following.write(writer, FlatSeparator::Empty, |_| {});
+        } else if !signature.has_generics() {
+            self.format_source_token_gap(key_end, signature.span.start, false, writer)?;
+        }
+        Ok(())
+    }
+
     pub(in crate::formatter) fn format_method_key_prefix(
         &mut self,
         prefix: SourceMethodPrefix,

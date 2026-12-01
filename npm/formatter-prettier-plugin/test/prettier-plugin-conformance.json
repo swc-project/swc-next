@@ -29149,6 +29149,198 @@
         "prettierNative": "const o = {\n\t[!!f()]:\n\t\tveryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n};\n"
       }
     ],
+    "js/objects/coverage-lines/counted-call.js": [
+      {
+        "options": {
+          "lineWidth": 28,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    /* c8 ignore next 2 */\n    fallback: readFallback(\n      defaultValue),\n    enabled: readEnabled(),\n  };\n  return config;\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next 2 */\n    fallback: readFallback(\n      defaultValue,\n    ),\n    enabled: readEnabled(),\n  };\n  return config;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 28,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    /* c8 ignore next 2 */\n    fallback: readFallback(\n      defaultValue),\n    enabled: readEnabled(),\n  }\n  return config\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next 2 */\n    fallback: readFallback(\n      defaultValue,\n    ),\n    enabled: readEnabled(),\n  }\n  return config\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 29,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    /* c8 ignore next 2 */\n    fallback: readFallback(\n      defaultValue),\n    enabled: readEnabled(),\n  };\n  return config;\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next 2 */\n    fallback: readFallback(\n      defaultValue,\n    ),\n    enabled: readEnabled(),\n  };\n  return config;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 29,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    /* c8 ignore next 2 */\n    fallback: readFallback(\n      defaultValue),\n    enabled: readEnabled(),\n  }\n  return config\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next 2 */\n    fallback: readFallback(\n      defaultValue,\n    ),\n    enabled: readEnabled(),\n  }\n  return config\n}\n"
+      }
+    ],
+    "js/objects/coverage-lines/following-line.js": [
+      {
+        "options": {
+          "lineWidth": 29,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback:\n      readFallback(),\n    enabled: true,\n  };\n  return config;\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback: readFallback(),\n    enabled: true,\n  };\n  return config;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 29,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback:\n      readFallback(),\n    enabled: true,\n  }\n  return config\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback: readFallback(),\n    enabled: true,\n  }\n  return config\n}\n"
+      }
+    ],
+    "js/objects/coverage-lines/inline-marker.js": [
+      {
+        "options": {
+          "lineWidth": 28,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    fallback: /* c8 ignore next */\n      readFallback(),\n    enabled: true,\n  };\n  return config;\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback:\n      readFallback(),\n    enabled: true,\n  };\n  return config;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 28,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    fallback: /* c8 ignore next */\n      readFallback(),\n    enabled: true,\n  }\n  return config\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback:\n      readFallback(),\n    enabled: true,\n  }\n  return config\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 29,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    fallback: /* c8 ignore next */\n      readFallback(),\n    enabled: true,\n  };\n  return config;\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback: readFallback(),\n    enabled: true,\n  };\n  return config;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 29,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    fallback: /* c8 ignore next */\n      readFallback(),\n    enabled: true,\n  }\n  return config\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback: readFallback(),\n    enabled: true,\n  }\n  return config\n}\n"
+      }
+    ],
+    "js/objects/coverage-lines/method-signature.js": [
+      {
+        "options": {
+          "lineWidth": 28,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    /* c8 ignore next 3 */\n    buildFallback(first, second, third) {\n      return read(first);\n    }, fallback: readFallback(),\n    enabled: true,\n  };\n  return config;\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next 3 */\n    buildFallback(\n      first,\n      second,\n      third,\n    ) {\n      return read(first);\n    },\n    fallback:\n      readFallback(),\n    enabled: true,\n  };\n  return config;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 28,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    /* c8 ignore next 3 */\n    buildFallback(first, second, third) {\n      return read(first);\n    }, fallback: readFallback(),\n    enabled: true,\n  }\n  return config\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next 3 */\n    buildFallback(\n      first,\n      second,\n      third,\n    ) {\n      return read(first)\n    },\n    fallback:\n      readFallback(),\n    enabled: true,\n  }\n  return config\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 29,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    /* c8 ignore next 3 */\n    buildFallback(first, second, third) {\n      return read(first);\n    }, fallback: readFallback(),\n    enabled: true,\n  };\n  return config;\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next 3 */\n    buildFallback(\n      first,\n      second,\n      third,\n    ) {\n      return read(first);\n    },\n    fallback: readFallback(),\n    enabled: true,\n  };\n  return config;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 29,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    /* c8 ignore next 3 */\n    buildFallback(first, second, third) {\n      return read(first);\n    }, fallback: readFallback(),\n    enabled: true,\n  }\n  return config\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next 3 */\n    buildFallback(\n      first,\n      second,\n      third,\n    ) {\n      return read(first)\n    },\n    fallback: readFallback(),\n    enabled: true,\n  }\n  return config\n}\n"
+      }
+    ],
+    "js/objects/coverage-lines/property.js": [
+      {
+        "options": {
+          "lineWidth": 28,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback: readFallback(),\n    enabled: true,\n  };\n  return config;\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback:\n      readFallback(),\n    enabled: true,\n  };\n  return config;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 28,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback: readFallback(),\n    enabled: true,\n  }\n  return config\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback:\n      readFallback(),\n    enabled: true,\n  }\n  return config\n}\n"
+      }
+    ],
+    "js/objects/coverage-lines/same-line-siblings.js": [
+      {
+        "options": {
+          "lineWidth": 28,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback: readFallback(), allowed: readAllowed(),\n    enabled: true,\n  };\n  return config;\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback:\n      readFallback(),\n    allowed: readAllowed(),\n    enabled: true,\n  };\n  return config;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 28,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback: readFallback(), allowed: readAllowed(),\n    enabled: true,\n  }\n  return config\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback:\n      readFallback(),\n    allowed: readAllowed(),\n    enabled: true,\n  }\n  return config\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 29,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback: readFallback(), allowed: readAllowed(),\n    enabled: true,\n  };\n  return config;\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback: readFallback(),\n    allowed: readAllowed(),\n    enabled: true,\n  };\n  return config;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 29,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback: readFallback(), allowed: readAllowed(),\n    enabled: true,\n  }\n  return config\n}\n",
+        "prettierNative": "function fallback() {\n  const config = {\n    /* c8 ignore next */\n    fallback: readFallback(),\n    allowed: readAllowed(),\n    enabled: true,\n  }\n  return config\n}\n"
+      }
+    ],
     "js/objects/lint-covered-trailing-comma/comma-own-line.js": [
       {
         "options": {

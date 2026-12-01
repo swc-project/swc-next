@@ -15,6 +15,7 @@ use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
     PreparedCommentAdjacency,
 };
+use crate::formatter::coverage::gap_is_covered;
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::source::{is_source_horizontal_whitespace, is_source_whitespace};
@@ -364,18 +365,35 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 first,
                 remaining,
             } => {
+                let coverage = self.coverage_lines.ranges(content);
+                // An enclosing operand owns an object wholly on its covered line.
+                let coverage = if !coverage.is_empty() && !self.source(content).contains('\n') {
+                    &[]
+                } else {
+                    coverage
+                };
                 writer.text("{");
                 let end = writer.indent(|writer| {
                     let first_start = first.span(ast).start;
                     let gap = Span::new(content.start, first_start);
                     let leading = self.comments.between(gap)?;
-                    let opening = self
-                        .lint_opening_constraint(content.start, first_start)
-                        .unwrap_or_else(|| self.opening_line_constraint(content));
-                    opening.write_breakable(
-                        writer,
-                        FlatSeparator::space_if(self.options.bracket_spacing),
-                    );
+                    let spacing = FlatSeparator::space_if(self.options.bracket_spacing);
+                    let covered_opening = (!coverage.is_empty())
+                        .then(|| {
+                            let first_token = self
+                                .source_comments_in_range(gap)
+                                .first()
+                                .map_or(first_start, |comment| comment.span.start);
+                            Span::new(content.start, first_token)
+                        })
+                        .filter(|&opening| gap_is_covered(coverage, opening));
+                    if let Some(opening) = covered_opening {
+                        self.write_coverage_gap(opening, spacing, writer);
+                    } else {
+                        self.lint_opening_constraint(content.start, first_start)
+                            .unwrap_or_else(|| self.opening_line_constraint(content))
+                            .write_breakable(writer, spacing);
+                    }
                     let mut leading = leading;
                     let mut following_mode = None;
                     let mut properties = remaining
@@ -424,19 +442,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         } else {
                             ContentMode::Formatted
                         };
-                        let preserves_gap = !terminal
-                            && (suppression
-                                .as_ref()
-                                .is_some_and(|source| source.preceding.is_some())
-                                || self.diagnostic_range_is_sensitive(gap));
+                        let coverage_gap = !coverage.is_empty() && gap_is_covered(coverage, gap);
+                        let preserves_gap = coverage_gap
+                            || !terminal
+                                && (suppression
+                                    .as_ref()
+                                    .is_some_and(|source| source.preceding.is_some())
+                                    || self.diagnostic_range_is_sensitive(gap));
                         let terminal_line = if terminal && self.has_lint_line_directives() {
                             self.lint_line_at(property_span.end - 1)
                         } else {
                             None
                         };
                         let protected_gap = preserves_gap.then(|| {
-                            let mut source =
-                                self.prepare_delimited_source_gap(gap, DelimitedFollowing::Node);
+                            let following = if terminal {
+                                DelimitedFollowing::End
+                            } else {
+                                DelimitedFollowing::Node
+                            };
+                            let mut source = self.prepare_delimited_source_gap(gap, following);
                             // The comma itself may be the last token on a covered line.
                             let comma_edge = source.end.saturating_sub(1).max(gap.start);
                             if source.following == LineConstraint::Unconstrained
@@ -465,6 +489,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                             property,
                                             quoting,
                                             preserves_gap,
+                                            !coverage.is_empty(),
                                             writer,
                                         ),
                                     ObjectPropertyKindData::SpreadElement(spread) => {
@@ -491,9 +516,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     .write(writer, FlatSeparator::Empty, |_| {});
                             }
                             self.format_prepared_delimited_source_gap(source, writer)?;
-                            source
-                                .following
-                                .write_breakable(writer, FlatSeparator::Space);
+                            if !terminal {
+                                if coverage_gap {
+                                    self.write_coverage_gap(
+                                        Span::new(source.end, next_start),
+                                        FlatSeparator::Space,
+                                        writer,
+                                    );
+                                } else {
+                                    source
+                                        .following
+                                        .write_breakable(writer, FlatSeparator::Space);
+                                }
+                            }
                             (source.end, &[][..])
                         } else {
                             let comma_before_tail = tail.as_ref().is_some_and(|tail| {
@@ -603,13 +638,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         property = next;
                     }
                 })?;
-                let closing = self
-                    .enclosing_lint_close(content, end)
-                    .unwrap_or_else(|| self.line_constraint(end, content.end));
-                closing.write_breakable(
-                    writer,
-                    FlatSeparator::space_if(self.options.bracket_spacing),
-                );
+                let spacing = FlatSeparator::space_if(self.options.bracket_spacing);
+                let closing_gap = Span::new(end, content.end);
+                if !coverage.is_empty() && gap_is_covered(coverage, closing_gap) {
+                    self.write_coverage_gap(closing_gap, spacing, writer);
+                } else {
+                    let closing = self
+                        .enclosing_lint_close(content, end)
+                        .unwrap_or_else(|| self.line_constraint(end, content.end));
+                    closing.write_breakable(writer, spacing);
+                }
                 writer.text("}");
                 Ok(())
             }
@@ -689,6 +727,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         property: ObjectProperty,
         quoting: PropertyKeyQuoting,
         protected_gap: bool,
+        has_coverage: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         let ast = self.ast;
@@ -697,7 +736,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 super::super::functions::MethodOwner::Object(property),
                 quoting,
             )?;
-            self.format_method_header(header, writer)?;
+            if has_coverage && let Some(span) = header.covered_signature_span(self) {
+                self.format_covered_object_method_header(header, span, writer)?;
+            } else {
+                self.format_method_header(header, writer)?;
+            }
             return Ok(None);
         }
         if property.shorthand(ast) {
@@ -711,6 +754,134 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )?;
             return Ok(None);
         }
+        let value = property.value(ast);
+        if has_coverage {
+            let head = Span::new(property.span(ast).start, value.span(ast).start + 1);
+            if self.coverage_lines.intersects(head) {
+                return self.format_covered_data_property(property, quoting, protected_gap, writer);
+            }
+        }
+        self.format_data_property(property, quoting, protected_gap, writer)
+    }
+
+    #[cold]
+    fn format_covered_data_property(
+        &mut self,
+        property: ObjectProperty,
+        quoting: PropertyKeyQuoting,
+        protected_gap: bool,
+        writer: &mut Writer<'ast>,
+    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+        let ast = self.ast;
+        let coverage = self.coverage_lines;
+        let span = property.span(ast);
+        if coverage.covers_single_line(ast.source(), span) {
+            self.format_flat_property_line(span, writer, |formatter, writer| {
+                formatter.format_data_property(property, quoting, protected_gap, writer)
+            })?;
+            return Ok(None);
+        }
+
+        // Keep the covered prefix through the colon and its comments. A
+        // multiline RHS can own further covered lines independently of this key.
+        let value = property.value(ast);
+        let value_span = value.span(ast);
+        let content = self.expression_content(value);
+        let boundary = self.object_property_boundary(property, &content, protected_gap)?;
+        if boundary.suppression.enclosing == ContentMode::Verbatim {
+            self.format_remaining_verbatim(span, writer)?;
+            return Ok(None);
+        }
+        let header = Span::new(span.start, value_span.start);
+        let key_and_colon = Span::new(span.start, boundary.colon.end);
+        let end = if self.source_comments_in_range(header).is_empty()
+            && !self.source(key_and_colon).contains('\n')
+        {
+            self.format_flat_property_line(key_and_colon, writer, |formatter, writer| {
+                formatter.format_object_key(
+                    property,
+                    boundary.key_end,
+                    boundary.suppression.key,
+                    quoting,
+                    writer,
+                )?;
+                writer.text(":");
+                Ok(None)
+            })?;
+            boundary.colon.end
+        } else {
+            self.format_delimited_source_gap(header, DelimitedFollowing::Node, writer)?
+                .end
+        };
+        let gap = Span::new(end, value_span.start);
+        let context = ExpressionContext::at(ExpressionPosition::PropertyValue)
+            .with_content_mode(boundary.suppression.value);
+        let source_head =
+            self.source_comments_in_range(Span::new(boundary.colon.end, value_span.start));
+        let binding = self.expression_head_binding(source_head, value);
+        let binding = content
+            .parentheses
+            .map_or(binding, |pair| binding.combine(pair.head.binding));
+        let format = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+            let head = NodeHead {
+                comments: &[],
+                content_start: value_span.start,
+                layout: CommentRunLayout::Leading(value_span.start),
+                gap_end: None,
+            };
+            formatter.format_prepared_expression_with_resolved_head(
+                value,
+                content,
+                ResolvedExpressionHead { head, binding },
+                context,
+                writer,
+            )
+        };
+        let following_line = self.source(gap).contains('\n');
+        let write_value = |writer: &mut Writer<'ast>| {
+            self.write_coverage_gap(gap, FlatSeparator::Space, writer);
+            if coverage.covers_single_line(ast.source(), value_span) {
+                self.format_flat_property_line(value_span, writer, format)?;
+            } else if coverage.intersects(value_span) && value.as_object_expression(ast).is_none() {
+                self.format_remaining_verbatim(value_span, writer)?;
+            } else {
+                // The child object owns its covered delimiters and properties.
+                return format(self, writer);
+            }
+            Ok(None)
+        };
+        if following_line {
+            writer.indent(write_value)
+        } else {
+            write_value(writer)
+        }
+    }
+
+    fn format_flat_property_line(
+        &mut self,
+        span: Span,
+        writer: &mut Writer<'ast>,
+        format: impl FnOnce(
+            &mut Self,
+            &mut Writer<'ast>,
+        ) -> Result<Option<ExpressionTail<'ast>>, FormatError>,
+    ) -> Result<(), FormatError> {
+        // A pending tail would print outside the selected line.
+        let (_, written) = self.try_flat_candidate(writer, format, Option::is_none)?;
+        if !written {
+            self.format_remaining_verbatim(span, writer)?;
+        }
+        Ok(())
+    }
+
+    fn format_data_property(
+        &mut self,
+        property: ObjectProperty,
+        quoting: PropertyKeyQuoting,
+        protected_gap: bool,
+        writer: &mut Writer<'ast>,
+    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+        let ast = self.ast;
         let value = property.value(ast);
         let content = self.expression_content(value);
         let boundary = self.object_property_boundary(property, &content, protected_gap)?;

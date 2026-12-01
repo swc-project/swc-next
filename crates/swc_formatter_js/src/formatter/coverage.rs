@@ -3,6 +3,9 @@
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::Span;
 
+use super::{Formatter, line_layout::FlatSeparator};
+use crate::document::Writer;
+
 #[derive(Clone, Copy)]
 pub(super) enum CoverageCommand {
     MarkerLine,
@@ -119,6 +122,16 @@ impl<'ast> CoverageLines<'ast> {
         !self.ranges(span).is_empty()
     }
 
+    /// Adjacent covered lines share an index entry. Only a span without an LF
+    /// can use a single-line layout for its original coverage.
+    pub(super) fn covers_single_line(self, source: &str, span: Span) -> bool {
+        self.ranges(span).first().is_some_and(|range| {
+            range.start <= span.start
+                && span.end <= range.end
+                && !source[span.start as usize..span.end as usize].contains('\n')
+        })
+    }
+
     pub(super) fn ranges(self, span: Span) -> &'ast [Span] {
         if self.lines.is_empty() {
             return &[];
@@ -138,6 +151,29 @@ impl<'ast> CoverageLines<'ast> {
             return None;
         }
         counted_blank_lines_in(source, gap, gap.end.min(line.end))
+    }
+}
+
+impl<'ast> Formatter<'ast, '_> {
+    /// Write the whitespace between two source contributions on counted lines.
+    #[cold]
+    pub(super) fn write_coverage_gap(
+        &self,
+        gap: Span,
+        flat: FlatSeparator,
+        writer: &mut Writer<'ast>,
+    ) {
+        if let Some(lines) = self
+            .coverage_lines
+            .counted_blank_lines(self.ast.source(), gap)
+        {
+            for _ in 0..lines {
+                writer.hard_line();
+            }
+        } else {
+            self.source_line_constraint(gap.start, gap.end)
+                .write_breakable(writer, flat);
+        }
     }
 }
 
