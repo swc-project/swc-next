@@ -598,6 +598,35 @@ fn member_statement_boundaries() {
 }
 
 #[test]
+fn type_member_boundaries() {
+    let check = format_ts_as_needed;
+
+    let output = check("type S = { read(): N . T\n/* prettier-ignore */\n; next: N . Other; }");
+    let (_, following) = output.split_once("/* prettier-ignore */").unwrap();
+    assert!(following.trim_start().starts_with(';'));
+    assert!(output.contains("read(): N . T"));
+    assert!(output.contains("next: N.Other"));
+
+    let output = check("interface S { name?: N . T\n// prettier-ignore\n,\nnext: N . Other; }");
+    let (_, following) = output.split_once("// prettier-ignore").unwrap();
+    assert!(following.trim_start().starts_with(';'));
+    assert!(output.contains("name?: N . T"));
+
+    let output = check("interface S { read(): N . T\n/* prettier-ignore */\n; }");
+    assert!(output.contains("read(): N . T"));
+    assert!(!output.contains(';'));
+
+    let output = check("declare class S { [key: string]: N . T\n/* prettier-ignore */\n; }");
+    let (_, following) = output.split_once("/* prettier-ignore */").unwrap();
+    assert!(following.trim_start().starts_with(';'));
+    assert!(output.contains("N . T"));
+
+    let output = check("interface S { read(): N . T\n/* prettier-ignore extra */\n;\nnext: T; }");
+    assert!(output.contains("read(): N.T"));
+    assert!(!output.contains(';'));
+}
+
+#[test]
 fn comparison_arguments() {
     let output = format_ts_as_needed("send((a < b), c > (// @ts-ignore\nx) + y);");
     assert!(output.contains("(a < b),"));

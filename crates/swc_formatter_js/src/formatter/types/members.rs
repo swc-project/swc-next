@@ -246,6 +246,8 @@ struct PreparedMember<'ast> {
     next_start: u32,
     following_mode: ContentMode,
     separator: Option<Span>,
+    // The delimiter keeps an own-line directive attached to this member across formatting passes.
+    anchors_directive: bool,
     content: MemberContent<'ast>,
     before_separator: Option<TypeGap<'ast>>,
 }
@@ -423,7 +425,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let first_start = first.span(ast).start;
         let leading_span = Span::new(content.start, first_start);
         let leading_comments =
-            head_comments.unwrap_or_else(|| self.comments.in_range(leading_span));
+            head_comments.unwrap_or_else(|| self.source_comments_in_range(leading_span));
         let mut mode = incoming
             .filter(|member| member.node == first.node)
             .map_or_else(|| self.content_mode(leading_comments), |member| member.mode);
@@ -434,7 +436,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("{");
             let closing = writer.indent(|writer| {
                 self.format_member_opening(
-                    leading_comments,
+                    self.comments.pending_suffix(leading_comments),
                     opening_start,
                     first_start,
                     kind,
@@ -517,7 +519,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             kind.separator_body(),
                             self.options.semicolons,
                             next.is_some(),
-                            required_separator,
+                            required_separator || prepared.anchors_directive,
                         )
                     };
                     let continuation_width = if prepared.before_separator.is_none()
@@ -531,7 +533,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         MemberContent::Property(property) => property
                             .riding
                             .as_ref()
-                            .map(|packet| (packet.comments, packet.source_end)),
+                            .map(|packet| (self.comments.pending_suffix(packet.comments), packet.source_end)),
                         _ => None,
                     };
                     let mut tail = self.format_type_member(prepared, quoting, continuation_width, writer)?;
@@ -545,9 +547,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         let adjacency =
                             self.format_expression_tail_adjacency(tail.take(), writer)?;
                         match before {
-                            TypeGap::Source(span) => self.format_verbatim(span, writer)?,
+                            TypeGap::Source(span) => self.format_verbatim_with_comments(
+                                span, self.source_comments_in_range(span), writer
+                            )?,
                             TypeGap::Formatted(boundary) => {
-                                self.format_comment_boundary_after(&boundary, adjacency, writer)?;
+                                self.format_comment_boundary_after(&boundary.pending(&self.comments), adjacency, writer)?;
                                 boundary.gap().write(writer, FlatSeparator::Empty, |_| {});
                             }
                         }
@@ -574,7 +578,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 Ok(MemberClosing::Source(source.following))
                             }
                             MemberGap::Formatted { trailing, .. } => {
-                                self.format_comment_boundary_after(&trailing, adjacency, writer)?;
+                                self.format_comment_boundary_after(&trailing.pending(&self.comments), adjacency, writer)?;
                                 Ok(MemberClosing::Formatted(trailing.gap()))
                             }
                         };
@@ -585,7 +589,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             })?;
             match closing {
-                MemberClosing::Source(span) => self.format_verbatim(span, writer)?,
+                MemberClosing::Source(span) => self.format_verbatim_with_comments(
+                    span,
+                    self.source_comments_in_range(span),
+                    writer,
+                )?,
                 MemberClosing::Formatted(gap) => gap.write(
                     writer,
                     if self.options.bracket_spacing {
@@ -654,7 +662,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn prepare_member_gap(&self, gap: Span, role: MemberGapRole) -> MemberGap<'ast> {
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let separator = role
             .separator()
             .filter(|separator| gap.start <= separator.start && separator.end <= gap.end);
@@ -747,7 +755,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 leading,
                 next_start,
             } => {
-                self.format_comment_boundary_after(&trailing, adjacency, writer)?;
+                self.format_comment_boundary_after(
+                    &trailing.pending(&self.comments),
+                    adjacency,
+                    writer,
+                )?;
+                let leading = self.comments.pending_suffix(leading);
                 let leading_start = leading
                     .first()
                     .map_or(next_start, |comment| comment.span.start);
@@ -961,6 +974,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 next_start,
                 following_mode,
                 separator,
+                anchors_directive: false,
                 content: MemberContent::Source(span),
                 before_separator: None,
             });
@@ -1011,7 +1025,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let before_separator = separator.and_then(|separator| {
             let gap = Span::new(content_end, separator.start);
-            let comments = self.comments.in_range(gap);
+            let comments = self.source_comments_in_range(gap);
             if comments.is_empty() {
                 return None;
             }
@@ -1047,14 +1061,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             next_start,
             following_mode,
             separator,
+            anchors_directive: false,
             content,
             before_separator,
         };
         if !self.has_suppression {
             return Ok(prepared);
         }
-        let trailing = self.comments.in_range(Span::new(content_end, span.end));
+        let trailing = self.source_comments_in_range(Span::new(content_end, span.end));
         if self.content_mode(trailing) == ContentMode::Verbatim {
+            prepared.anchors_directive = next.is_some()
+                && separator.is_some_and(|token| {
+                    self.suppressed_comment_runs(trailing, token.start)
+                        .any(|(_, position)| matches!(position, SuppressionPosition::OwnLine))
+                });
             match &mut prepared.content {
                 MemberContent::Property(property) => match &mut property.annotation {
                     Some((node, _)) => node.source_owner = Some(node.node),
@@ -1156,7 +1176,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let mut type_node =
                     self.prepare_type(annotation.type_annotation(ast), ContentMode::Formatted);
                 let gap = Span::new(key.end, type_node.node.span(ast).start);
-                let comments = self.comments.in_range(gap);
+                let comments = self.source_comments_in_range(gap);
                 let Some(colon) = self.find_token(gap, comments, ":") else {
                     return Err(self.unsupported("type property colon", node));
                 };
@@ -1165,8 +1185,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if self.has_suppression {
                     let mut attachment = None;
                     let before = if key.computed.is_some() {
-                        self.comments
-                            .in_range(Span::new(key.node.span(ast).end, colon))
+                        self.source_comments_in_range(Span::new(key.node.span(ast).end, colon))
                     } else {
                         before
                     };
@@ -1199,7 +1218,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         comment.kind == CommentKind::Line
                             && self.line_breaks(colon + 1, comment.span.start) == 0
                     })
-                    && self.comments.in_range(type_node.node.span(ast)).is_empty()
+                    && self
+                        .source_comments_in_range(type_node.node.span(ast))
+                        .is_empty()
                     && self
                         .comment_binding(after, Span::new(colon + 1, gap.end), None)
                         .allows_relocation(None);
@@ -1262,8 +1283,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && let Some(computed) = key.computed
             {
                 let comments = self
-                    .comments
-                    .in_range(Span::new(key.node.span(ast).end, computed.end - 1));
+                    .source_comments_in_range(Span::new(key.node.span(ast).end, computed.end - 1));
                 if self.content_mode(comments) == ContentMode::Verbatim {
                     key.mode = ContentMode::Verbatim;
                 }
@@ -1350,15 +1370,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut parameters = self.callable_parameters(parts.parameters, parts.receiver);
         let mut source_return = None;
         let mut incoming = None;
-        let head_source = self.has_suppression
-            && self.source_content_mode(head_gap) == ContentMode::Verbatim
+        let head_comments = self.source_comments_in_range(head_gap);
+        let head_source = self.content_mode(head_comments) == ContentMode::Verbatim
             || !self
-                .comment_binding(self.comments.in_range(head_gap), head_gap, None)
+                .comment_binding(head_comments, head_gap, None)
                 .allows_relocation(None);
         if head_source {
-            for (_, position) in
-                self.suppressed_comment_runs(self.comments.in_range(head_gap), head_end)
-            {
+            for (_, position) in self.suppressed_comment_runs(head_comments, head_end) {
                 if key.is_some() && matches!(position, SuppressionPosition::EndOfLine) {
                     if let Some(key) = &mut key {
                         key.mode = ContentMode::Verbatim;
@@ -1383,9 +1401,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut optional_before = None;
         let mut prefix_gap = head_gap;
         if optional && !head_source {
-            let comments = self.comments.in_range(head_gap);
             let marker = self
-                .find_token(head_gap, comments, "?")
+                .find_token(head_gap, head_comments, "?")
                 .ok_or_else(|| self.unsupported("type method optional marker", node))?;
             let after = Span::new(marker + 1, head_gap.end);
             let relocate = head_end == parameter_span.start
@@ -1418,7 +1435,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .generics
             .map(|generic| {
                 let gap = Span::new(generic.span(ast).end, parameter_span.start);
-                let comments = self.comments.in_range(gap);
+                let comments = self.source_comments_in_range(gap);
                 let source =
                     self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim;
                 if source {
@@ -1522,7 +1539,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None
         };
         let closing_span = Span::new(last_end, closing);
-        let closing_comments = self.comments.in_range(closing_span);
+        let closing_comments = self.source_comments_in_range(closing_span);
         let mut source_return = None;
         let mut source_tail = None;
         if self.has_suppression {
@@ -1534,10 +1551,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         }
-        let closing_gap = self.prepare_type_gap(
-            closing_span,
-            self.content_mode(closing_comments) == ContentMode::Verbatim,
-        );
+        let closing_gap = if self.content_mode(closing_comments) == ContentMode::Verbatim {
+            TypeGap::Source(closing_span)
+        } else {
+            TypeGap::Formatted(self.prepare_comment_boundary(closing_comments, last_end, closing))
+        };
         let result = self.prepare_signature_return(
             closing + 1,
             SignatureReturnEolTarget::Parameter,
@@ -1652,7 +1670,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn prepare_type_member_leading(&self, span: Span) -> Option<TypeMemberLeading<'ast>> {
-        let comments = self.comments.in_range(span);
+        let comments = self.source_comments_in_range(span);
         if comments.is_empty() {
             return None;
         }
@@ -1672,8 +1690,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         match leading {
             None => Ok(()),
-            Some(TypeMemberLeading::Source(span)) => self.format_verbatim(span, writer),
+            Some(TypeMemberLeading::Source(span)) => self.format_verbatim_with_comments(
+                span,
+                self.source_comments_in_range(span),
+                writer,
+            ),
             Some(TypeMemberLeading::Formatted { comments, gap }) => {
+                let comments = self.comments.pending_suffix(comments);
                 self.comments.claim(comments)?;
                 self.format_comment_run(comments, CommentRunLayout::Source, writer)?;
                 gap.write(writer, FlatSeparator::Space, Writer::line);
@@ -1713,7 +1736,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .comments
                         .in_range(Span::new(tail.source_end, boundary.end()));
                     debug_assert!(comments.starts_with(tail.comments));
-                    debug_assert!(comments.ends_with(boundary.comments()));
+                    debug_assert!(
+                        comments.ends_with(self.comments.pending_suffix(boundary.comments()))
+                    );
                     Ok(Some(ExpressionTail {
                         source_end: tail.source_end,
                         comments,
@@ -1739,7 +1764,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         match content {
             MemberContent::Source(span) => {
-                self.format_verbatim(span, writer)?;
+                self.format_verbatim_with_comments(
+                    span,
+                    self.source_comments_in_range(span),
+                    writer,
+                )?;
                 Ok(None)
             }
             MemberContent::Property(property) => {
@@ -1828,7 +1857,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             match prefix {
                 PropertyAnnotationPrefix::SourceKey(span) => {
-                    self.format_verbatim(span, writer)?;
+                    self.format_verbatim_with_comments(
+                        span,
+                        self.source_comments_in_range(span),
+                        writer,
+                    )?;
                     self.format_prepared_type_with_layout(
                         node,
                         TypeContext::Root,
@@ -1837,7 +1870,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     )
                 }
                 PropertyAnnotationPrefix::SourceType(source) => {
-                    self.format_verbatim(source.prefix, writer)?;
+                    self.format_verbatim_with_comments(
+                        source.prefix,
+                        self.source_comments_in_range(source.prefix),
+                        writer,
+                    )?;
                     let head = self.prepare_type_source_head_gap(source.after);
                     let own_line = head.leading_line;
                     let mut write = |writer: &mut Writer<'ast>| {
@@ -1864,10 +1901,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 }
                 PropertyAnnotationPrefix::Formatted { before, after } => {
-                    self.format_type_comment_gap(&before, FlatSeparator::Empty, writer)?;
+                    self.format_type_comment_gap(
+                        &before.pending(&self.comments),
+                        FlatSeparator::Empty,
+                        writer,
+                    )?;
                     writer.text(":");
                     if let Some(packet) = property.riding {
-                        self.comments.claim(packet.comments)?;
+                        self.comments
+                            .claim(self.comments.pending_suffix(packet.comments))?;
                     }
                     let previous = self.callable_type_continuation;
                     if continuation_width != 0
@@ -1882,7 +1924,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let output = self.format_prepared_type_after_comments(
                         node,
                         TypeContext::Root,
-                        &after,
+                        &after.pending(&self.comments),
                         TypeLayout::Root,
                         writer,
                     );
@@ -1977,7 +2019,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         item.set_leading_mode(ContentMode::Verbatim);
                     }
                     let tail = if item.mode == ContentMode::Verbatim {
-                        self.format_verbatim(span, writer)?;
+                        self.format_verbatim_with_comments(
+                            span,
+                            self.source_comments_in_range(span),
+                            writer,
+                        )?;
                         None
                     } else {
                         let name = node.name(ast);
@@ -2003,10 +2049,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 match index.closing_gap {
                     TypeGap::Source(span) => {
-                        self.format_verbatim(span, writer)?;
+                        self.format_verbatim_with_comments(
+                            span,
+                            self.source_comments_in_range(span),
+                            writer,
+                        )?;
                         Ok::<_, FormatError>(None)
                     }
                     TypeGap::Formatted(boundary) => {
+                        let boundary = boundary.pending(&self.comments);
                         self.format_comment_boundary(&boundary, writer)?;
                         Ok(Some(boundary.gap()))
                     }
@@ -2028,5 +2079,330 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let member: TsTypeElement = ast.get_node_in_sub_range(id);
             self.type_body_expands(node.span(ast).start + 1, member.span(ast).start)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::types::tests::with_asserted_type;
+
+    fn check_member(
+        source: &str,
+        mode: ContentMode,
+        check: impl Fn(&Formatter<'_, '_>, &MemberContent<'_>),
+    ) {
+        with_asserted_type(source, |formatter, node| {
+            let ast = formatter.ast;
+            let TsTypeData::TsTypeLiteral(literal) = ast.ts_type_data(node) else {
+                panic!("expected type literal")
+            };
+            let node = ast.get_node_in_sub_range(literal.members(ast).first().unwrap());
+            let member = MemberHandle {
+                node,
+                data: ast.ts_type_element_data(node),
+            };
+            let body_end = literal.span(ast).end - 1;
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                let prepared = f.prepare_type_member(member, None, body_end, mode).unwrap();
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let after = f.prepare_type_member(member, None, body_end, mode).unwrap();
+                check(&f, &after.content);
+                let mut writer = Writer::new(f.allocator);
+                let tail = f
+                    .format_type_member(prepared, PropertyKeyQuoting::AsNeeded, 0, &mut writer)
+                    .unwrap();
+                f.format_expression_tail(tail, &mut writer).unwrap();
+                assert!(f.comments.first().is_none());
+                let printed = writer.finish().print(f.options.into());
+                for (index, comment) in comments.iter().enumerate() {
+                    assert_eq!(
+                        printed.matches(f.source(comment.span)).count(),
+                        usize::from(index >= claimed)
+                    );
+                }
+            }
+        });
+    }
+
+    fn check_property(source: &str, source_key: bool, value: Option<&str>) {
+        check_member(source, ContentMode::Formatted, |f, content| {
+            let MemberContent::Property(property) = content else {
+                panic!("expected property")
+            };
+            assert_eq!(property.key.mode == ContentMode::Verbatim, source_key);
+            let owner = property
+                .annotation
+                .as_ref()
+                .and_then(|(node, _)| node.source_owner);
+            assert_eq!(owner.map(|node| f.source(node.span(f.ast))), value);
+        });
+    }
+
+    #[test]
+    fn property_signatures() {
+        check_property(
+            "value as { name?: /* prettier-ignore */ N . T };",
+            false,
+            Some("N . T"),
+        );
+
+        check_property(
+            "value as { name /* prettier-ignore */ ?: N . T };",
+            true,
+            None,
+        );
+
+        check_property(
+            "value as { [name /* prettier-ignore */]?: N . T };",
+            true,
+            None,
+        );
+
+        check_property("value as { [name /* prettier-ignore */]? };", true, None);
+
+        check_property(
+            "value as { name /* fake ?: */ ? /* before */ : /* after */ N.T };",
+            false,
+            None,
+        );
+
+        check_member(
+            "value as { name /* inside */ ?: N . T };",
+            ContentMode::Verbatim,
+            |_, content| assert!(matches!(content, MemberContent::Source(_))),
+        );
+    }
+
+    fn check_signature(source: &str, target: Option<&str>) {
+        check_member(source, ContentMode::Formatted, |f, content| {
+            let ast = f.ast;
+            let mut selected = Vec::new();
+            match content {
+                MemberContent::Source(span) => selected.push(f.source(*span)),
+                MemberContent::Signature(signature) => {
+                    if let Some(key) = &signature.key
+                        && key.mode == ContentMode::Verbatim
+                    {
+                        selected.push(f.source(key.computed.unwrap_or_else(|| key.node.span(ast))));
+                    }
+                    if let Some((generic, ContentMode::Verbatim, _)) = &signature.generics {
+                        selected.push(f.source(generic.span(ast)));
+                    }
+                    if let Some(parameter) = signature.parameters.source_head {
+                        selected.push(f.source(parameter.span(ast)));
+                    }
+                    if let Some(result) = &signature.result {
+                        match result.content {
+                            AnnotationContent::Wrapper(node) => {
+                                selected.push(f.source(node.span(ast)))
+                            }
+                            AnnotationContent::Type(node) => {
+                                if let Some(owner) = node.source_owner {
+                                    selected.push(f.source(owner.span(ast)));
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => panic!("expected a signature"),
+            }
+            assert_eq!(selected, target.as_slice());
+        });
+    }
+
+    #[test]
+    fn member_signatures() {
+        check_signature(
+            "value as { run? /* prettier-ignore */ (v /* nested */: T): R };",
+            Some("v /* nested */: T"),
+        );
+
+        check_signature(
+            "value as { [run] /* prettier-ignore */\n?(v: T): R };",
+            Some("[run]"),
+        );
+
+        check_signature(
+            "value as { new /* prettier-ignore */ <X>(v: T): R };",
+            Some("<X>"),
+        );
+
+        check_signature(
+            "value as { <X>\n/* prettier-ignore */\n(): R };",
+            Some(": R"),
+        );
+
+        check_signature(
+            "value as { new /* prettier-ignore */ () };",
+            Some("new /* prettier-ignore */ ()"),
+        );
+
+        check_signature(
+            "value as { run /* fake ? */ ? /* note */ (v: T): R };",
+            None,
+        );
+    }
+
+    fn check_ending(source: &str, expected: &str) {
+        with_asserted_type(source, |formatter, node| {
+            let ast = formatter.ast;
+            let TsTypeData::TsTypeLiteral(literal) = ast.ts_type_data(node) else {
+                panic!("expected type literal")
+            };
+            let node = ast.get_node_in_sub_range(literal.members(ast).first().unwrap());
+            let member = MemberHandle {
+                node,
+                data: ast.ts_type_element_data(node),
+            };
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let prepared = f
+                    .prepare_type_member(
+                        member,
+                        None,
+                        literal.span(ast).end - 1,
+                        ContentMode::Formatted,
+                    )
+                    .unwrap();
+                let owner = match prepared.content {
+                    MemberContent::Source(span) => span,
+                    MemberContent::Property(property) => property
+                        .annotation
+                        .unwrap()
+                        .0
+                        .source_owner
+                        .unwrap()
+                        .span(ast),
+                    MemberContent::Signature(signature) => {
+                        match signature.result.unwrap().content {
+                            AnnotationContent::Type(node) => node.source_owner.unwrap().span(ast),
+                            AnnotationContent::Wrapper(node) => node.span(ast),
+                        }
+                    }
+                    MemberContent::Index(index) => match index.result.content {
+                        AnnotationContent::Type(node) => node.source_owner.unwrap().span(ast),
+                        AnnotationContent::Wrapper(node) => node.span(ast),
+                    },
+                };
+                assert_eq!(f.source(owner), expected);
+                let mut writer = Writer::new(f.allocator);
+                f.format_type_literal_body(
+                    literal,
+                    TypeLayout::Root,
+                    BodyOpening::Plain,
+                    &mut writer,
+                )
+                .unwrap();
+                assert!(f.comments.first().is_none());
+                let printed = writer.finish().print(f.options.into());
+                for (index, comment) in comments.iter().enumerate() {
+                    assert_eq!(
+                        printed.matches(f.source(comment.span)).count(),
+                        usize::from(index >= claimed)
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn member_endings() {
+        check_ending("value as { name?: N . T /* prettier-ignore */; };", "N . T");
+
+        check_ending(
+            "value as { name? /* prettier-ignore */; };",
+            "name? /* prettier-ignore */;",
+        );
+
+        check_ending(
+            "value as { read(): N . T /* prettier-ignore */; };",
+            "N . T",
+        );
+
+        check_ending(
+            "value as { [k: string]: N . T /* prettier-ignore */; };",
+            "N . T",
+        );
+
+        let source = "declare class S { [key: string]: N . T\n/* prettier-ignore */\n; }";
+        crate::formatter::with_first_statement(source, |formatter, _| {
+            let ast = formatter.ast;
+            for claimed in 0..=ast.comments().len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                f.comments.claim(&ast.comments()[..claimed]).unwrap();
+                let mut writer = Writer::new(f.allocator);
+                f.format_program(&mut writer).unwrap();
+                let printed = writer.finish().print(formatter.options.into());
+                assert!(printed.contains("N . T"));
+                assert_eq!(
+                    printed.matches("/* prettier-ignore */").count(),
+                    ast.comments().len() - claimed
+                );
+            }
+        });
+    }
+
+    fn check(source: &str, copy_parameter: bool, copy_return: bool) {
+        with_asserted_type(source, |formatter, node| {
+            let ast = formatter.ast;
+            let TsTypeData::TsTypeLiteral(literal) = ast.ts_type_data(node) else {
+                panic!("expected type literal")
+            };
+            let member = ast.get_node_in_sub_range(literal.members(ast).first().unwrap());
+            let TsTypeElementData::TsIndexSignature(index) = ast.ts_type_element_data(member)
+            else {
+                panic!("expected index signature")
+            };
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                let prepared = f.prepare_index_signature(index).unwrap();
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let after = f.prepare_index_signature(index).unwrap();
+                assert_eq!(after.closing, prepared.closing);
+                assert_eq!(after.source_tail.is_some(), copy_parameter);
+                assert_eq!(
+                    matches!(after.result.content, AnnotationContent::Wrapper(_)),
+                    copy_return
+                );
+                let mut writer = Writer::new(f.allocator);
+                let tail = f.format_index_signature(prepared, &mut writer).unwrap();
+                f.format_expression_tail(tail, &mut writer).unwrap();
+                assert!(f.comments.first().is_none());
+                let printed = writer.finish().print(f.options.into());
+                for (i, c) in comments.iter().enumerate() {
+                    assert_eq!(
+                        printed.matches(f.source(c.span)).count(),
+                        usize::from(i >= claimed)
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn index_signature_closing() {
+        check(
+            "value as { [key /* nested */: string /* prettier-ignore */]: User };",
+            true,
+            false,
+        );
+
+        check(
+            "value as { [key: string\n/* prettier-ignore */\n]: N /* nested */ . User };",
+            false,
+            true,
+        );
+
+        check(
+            "value as { [key: string /* fake ] */ /* tail */]: User };",
+            false,
+            false,
+        );
     }
 }

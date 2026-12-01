@@ -1755,7 +1755,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         sibling: Option<DelimitedSuppression>,
         result: Option<TsType>,
     ) -> (ClassMemberTerminal, ContentMode) {
-        let comments = self.comments.in_range(internal);
+        let comments = self.source_comments_in_range(internal);
         let mode = if self.has_suppression {
             self.content_mode(comments)
         } else {
@@ -1885,7 +1885,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         span: Span,
         writer: &mut Writer<'ast>,
     ) -> Result<ClassMemberEnd, FormatError> {
-        let comments = self.comments.between(span)?;
+        let comments = self.source_comments_in_range(span);
         let end = if comments.last().is_some_and(|comment| {
             comment.kind == CommentKind::Line
                 && self
@@ -1897,8 +1897,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             ClassMemberEnd::Token
         };
-        self.comments.claim(comments)?;
-        writer.literal_text(self.source(span));
+        let (start, _) = self.claim_source_gap(span, writer)?;
+        writer.literal_text(self.source(Span::new(start, span.end)));
         Ok(end)
     }
 
