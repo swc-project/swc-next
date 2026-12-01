@@ -5717,6 +5717,42 @@
         "prettierNative": "function report(mode) {\n  switch (mode) {\n    case 0:\n      /* eslint-disable-next-line no-undef */ this.prepare()\n      break\n    default:\n      missing()\n  }\n}\n"
       }
     ],
+    "js/control-flow-packets/switch-diagnostic-lines/next-line-case-block.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (value) {\n  case 0:\n    // eslint-disable-next-line no-undef\n    { missing(); }\n}\n",
+        "prettierNative": "switch (value) {\n  case 0: // eslint-disable-next-line no-undef\n  {\n    missing();\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (value) {\n  case 0:\n    // eslint-disable-next-line no-undef\n    { missing() }\n}\n",
+        "prettierNative": "switch (value) {\n  case 0: // eslint-disable-next-line no-undef\n  {\n    missing()\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (value) {\n  case 0:\n    // eslint-disable-next-line no-undef\n    { missing(); }\n}\n",
+        "prettierNative": "switch (value) {\n  case 0: // eslint-disable-next-line no-undef\n  {\n    missing();\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (value) {\n  case 0:\n    // eslint-disable-next-line no-undef\n    { missing() }\n}\n",
+        "prettierNative": "switch (value) {\n  case 0: // eslint-disable-next-line no-undef\n  {\n    missing()\n  }\n}\n"
+      }
+    ],
     "js/control-flow-packets/switch-diagnostic-lines/next-line-leading-semicolon.js": [
       {
         "options": {

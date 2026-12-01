@@ -909,6 +909,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             comments: self.comments.claim_pending(node.body_leading.comments())?,
             ..node.body_leading
         };
+        let block_on_statement_line = block
+            && covered_opening.is_none()
+            && source_body_gap.is_some_and(|gap| {
+                matches!(gap.layout, GapLayout::LintLines)
+                    && self.source_line_breaks(gap.span.start, gap.span.end) != 0
+            });
         let mut write_body = |writer: &mut Writer<'ast>| {
             if guarded_head {
                 let first_start = first.map_or(body_span.end, |first| first.span(ast).start);
@@ -980,7 +986,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             )
         };
-        let sequence = if block || (first.is_none() && covered_opening.is_none()) {
+        let sequence = if block && !block_on_statement_line
+            || (first.is_none() && covered_opening.is_none())
+        {
             write_body(writer)
         } else {
             writer.indent(write_body)
