@@ -888,20 +888,20 @@ pub(super) struct CommentCursor<'ast> {
 impl<'ast> CommentCursor<'ast> {
     /// A prepared boundary becomes claimable after its preceding child is printed.
     pub(super) fn claim(&mut self, comments: &'ast [Comment]) -> Result<(), FormatError> {
-        match (self.first(), comments.first()) {
-            (_, None) => Ok(()),
-            (Some(pending), Some(first)) if pending.span == first.span => {
+        let Some(first) = comments.first() else {
+            return Ok(());
+        };
+        match self.first() {
+            Some(pending) if pending.span == first.span => {
                 self.take(comments.len());
                 Ok(())
             }
-            (Some(pending), Some(_)) => Err(FormatError::unsupported(
+            Some(pending) => Err(FormatError::unsupported(
                 "comment placement",
                 None,
                 pending.span,
             )),
-            (None, Some(_)) => {
-                unreachable!("prepared comment boundary must remain unconsumed")
-            }
+            None => unreachable!("prepared comment boundary must remain unconsumed"),
         }
     }
 
@@ -963,6 +963,23 @@ impl<'ast> CommentCursor<'ast> {
             .take_while(|comment| comment.span.end <= span.end)
             .count();
         Ok(&self.remaining[..count])
+    }
+
+    /// Emit only the suffix of a source-owned packet still on this cursor.
+    pub(super) fn claim_pending(
+        &mut self,
+        source: &'ast [Comment],
+    ) -> Result<&'ast [Comment], FormatError> {
+        let Some(first) = source.first() else {
+            return Ok(source);
+        };
+        let pending = if self.has_claimed_after(first.span.start) {
+            self.pending_suffix(source)
+        } else {
+            source
+        };
+        self.claim(pending)?;
+        Ok(pending)
     }
 
     pub(super) fn claim_between(&mut self, span: Span) -> Result<&'ast [Comment], FormatError> {

@@ -1,0 +1,40 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+do { work(  value  ); } while (((/* prettier-ignore */ check(  input  ))));
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"always"}
+---------- Output ----------
+do {
+  work(value);
+} while (
+  (
+    /* prettier-ignore */ check(  input  )
+  )
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+do {
+  work(value)
+} while (
+  (
+    /* prettier-ignore */ check(  input  )
+  )
+)
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+do {
+  work(value);
+} while ((/* prettier-ignore */ check(  input  )));
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+do {
+  work(value)
+} while ((/* prettier-ignore */ check(  input  )))

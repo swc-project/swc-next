@@ -5,6 +5,7 @@ use crate::formatter::comments::{
     CommentCursor, CommentRunLayout, NodeHead, PreparedCommentAdjacency,
 };
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::expressions::ControlCondition;
 use crate::formatter::expressions::{
     ExpressionContext, ExpressionPosition, StringStatement, TailOwner,
 };
@@ -131,6 +132,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let keyword_end = span.start + 6;
         let mut condition = self.prepare_condition(discriminant, keyword_end, opening)?;
+        condition.position = ExpressionPosition::ControlCondition(ControlCondition::Discriminant);
+        if let Some(value) = self.released_condition_suppression(&condition) {
+            // An inline marker can become a direct discriminant head without
+            // changing its owner. A multiline packet needs its operand frame.
+            if self.source_line_breaks(disc_span.start, value.start) == 0
+                && self.source_line_breaks(value.end, disc_span.end) == 0
+            {
+                condition.inline = true;
+            } else {
+                condition.position =
+                    ExpressionPosition::ControlCondition(ControlCondition::ProtectedOperand);
+            }
+        }
         let leading = self.compound_gap(Span::new(keyword_end, disc_span.start));
         let condition_tail = self.compound_gap(Span::new(disc_span.end, opening));
         let mut first_mode = ContentMode::Formatted;
@@ -198,7 +212,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         layout: CommentRunLayout::Source,
                         gap_end: None,
                     },
-                    ExpressionContext::at(ExpressionPosition::ControlCondition)
+                    ExpressionContext::at(condition.position)
                         .with_content_mode(condition.mode)
                         .with_tail_owner(TailOwner::ParentOperation),
                     None,

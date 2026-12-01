@@ -62,6 +62,14 @@ pub(super) enum AccessKind {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ControlCondition {
+    Test,
+    Discriminant,
+    ProtectedOperand,
+    BinaryContinuation,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ExpressionPosition {
     Statement(StringStatement),
     ExportDefault,
@@ -102,7 +110,7 @@ pub(super) enum ExpressionPosition {
     AssignmentTarget,
     AssignmentRight(AssignmentParent),
     Initializer(AssignmentParent),
-    ControlCondition,
+    ControlCondition(ControlCondition),
     ForHead,
     ForTest,
     ForUpdate,

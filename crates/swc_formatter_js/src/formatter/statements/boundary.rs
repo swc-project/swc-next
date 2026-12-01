@@ -291,15 +291,19 @@ impl<'ast> StatementGap<'_, 'ast> {
             .is_some_and(|tail| tail.modes.current == ContentMode::Verbatim)
     }
 
-    fn retains_case_terminator(&self) -> bool {
-        self.next.is_none()
+    #[inline]
+    fn retains_terminal_separator(&self, formatter: &Formatter<'ast, '_>) -> bool {
+        (self.next.is_none()
             && matches!(
                 self.kind,
                 StatementSequenceKind::Case {
                     retain_last_terminator: true,
                     ..
                 }
-            )
+            ))
+            || formatter
+                .diagnostic_lines
+                .owns_statement_terminator(self.current.span.end)
     }
 
     #[inline(always)]
@@ -317,7 +321,7 @@ impl<'ast> StatementGap<'_, 'ast> {
             && !source_line.owns()
             && suppression.is_none()
             && self.current.annotation_tail.is_none()
-            && !self.retains_case_terminator()
+            && !self.retains_terminal_separator(formatter)
         {
             return Ok(StatementEnding {
                 punctuation: StatementPunctuation::Canonical(Semicolons::Always),
@@ -360,7 +364,7 @@ impl<'ast> StatementGap<'_, 'ast> {
                 StatementPunctuation::Canonical(Semicolons::AsNeeded),
                 StatementPunctuation::Source,
             )
-        } else if self.retains_case_terminator()
+        } else if self.retains_terminal_separator(formatter)
             && let Some(source) = source
         {
             StatementPunctuation::Source(source)

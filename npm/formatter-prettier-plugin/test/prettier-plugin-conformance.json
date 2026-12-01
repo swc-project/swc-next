@@ -36124,6 +36124,63 @@
         "prettierNative": "declare const fn: number\n// @ts-expect-error\nconst value: string =\n  // @ts-expect-error\n  [fn, unknown]\n"
       }
     ],
+    "ts/comments/directive-block-boundary/controlled-terminator.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "if (ready)\n  run()\n  // @ts-ignore\n  ;\nelse report();\n",
+        "prettierNative": "if (ready) run();\n// @ts-ignore\nelse report();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "if (ready)\n  run()\n  // @ts-ignore\n  ;\nelse report()\n",
+        "prettierNative": "if (ready) run()\n// @ts-ignore\nelse report()\n"
+      }
+    ],
+    "ts/comments/directive-block-boundary/empty-statement.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "if (ready) {\n}\n// @ts-expect-error\n;\nconst next: number = \"bad\";\n",
+        "prettierNative": "if (ready) {\n}\n// @ts-expect-error\nconst next: number = \"bad\";\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "if (ready) {\n}\n// @ts-expect-error\n;\nconst next: number = \"bad\"\n",
+        "prettierNative": "if (ready) {\n}\n// @ts-expect-error\nconst next: number = \"bad\"\n"
+      }
+    ],
+    "ts/comments/directive-block-boundary/statement-terminator.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const result = 1\n// @ts-expect-error\n;\nconst next: number = \"bad\";\n",
+        "prettierNative": "const result = 1;\n// @ts-expect-error\nconst next: number = \"bad\";\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const result = 1\n// @ts-expect-error\n;\nconst next: number = \"bad\"\n",
+        "prettierNative": "const result = 1\n// @ts-expect-error\nconst next: number = \"bad\"\n"
+      }
+    ],
     "ts/comments/expression-tail-boundaries/alias.ts": [
       {
         "options": {
@@ -39602,6 +39659,178 @@
         },
         "swcPlugin": "class A {\r\n  constructor(\r\n    public b =\r\n      /* note */\r\n      1,\r\n  ) {}\r\n}\r\n",
         "prettierNative": "class A {\r\n  constructor(\r\n    public /* note */\r\n    b = 1,\r\n  ) {}\r\n}\r\n"
+      }
+    ],
+    "ts/control-condition-owners/do-operand.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "do {\n  work(value);\n} while (\n  (\n    /* prettier-ignore */ check(  input  )\n  )\n);\n",
+        "prettierNative": "do {\n  work(value);\n} while (\n  /* prettier-ignore */ check(  input  )\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "do {\n  work(value)\n} while (\n  (\n    /* prettier-ignore */ check(  input  )\n  )\n)\n",
+        "prettierNative": "do {\n  work(value)\n} while (\n  /* prettier-ignore */ check(  input  )\n)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "do {\n  work(value);\n} while ((/* prettier-ignore */ check(  input  )));\n",
+        "prettierNative": "do {\n  work(value);\n} while (/* prettier-ignore */ check(  input  ));\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "do {\n  work(value)\n} while ((/* prettier-ignore */ check(  input  )))\n",
+        "prettierNative": "do {\n  work(value)\n} while (/* prettier-ignore */ check(  input  ))\n"
+      }
+    ],
+    "ts/control-condition-owners/for-test.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function check(\n  value: number,\n): void;\nfor (\n  ;\n  (// @ts-expect-error\n    check(\"value\"));) {}\n",
+        "prettierNative": "declare function check(\n  value: number,\n): void;\nfor (\n  ;\n  // @ts-expect-error\n  check(\"value\");\n) {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function check(\n  value: number,\n): void\nfor (\n  ;\n  (// @ts-expect-error\n    check(\"value\"));) {}\n",
+        "prettierNative": "declare function check(\n  value: number,\n): void\nfor (\n  ;\n  // @ts-expect-error\n  check(\"value\");\n) {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function check(value: number): void;\nfor (\n  ;\n  (// @ts-expect-error\n    check(\"value\"));) {}\n",
+        "prettierNative": "declare function check(value: number): void;\nfor (\n  ;\n  // @ts-expect-error\n  check(\"value\");\n) {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function check(value: number): void\nfor (\n  ;\n  (// @ts-expect-error\n    check(\"value\"));) {}\n",
+        "prettierNative": "declare function check(value: number): void\nfor (\n  ;\n  // @ts-expect-error\n  check(\"value\");\n) {}\n"
+      }
+    ],
+    "ts/control-condition-owners/switch-line.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "switch (\n  (\n    // prettier-ignore\n    check(  input  )\n  )\n) {\n  default:\n    break;\n}\n",
+        "prettierNative": "switch (\n  // prettier-ignore\n  check(  input  )\n) {\n  default:\n    break;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (\n  (\n    // prettier-ignore\n    check(  input  )\n  )\n) {\n  default:\n    break\n}\n",
+        "prettierNative": "switch (\n  // prettier-ignore\n  check(  input  )\n) {\n  default:\n    break\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "switch (\n  (\n    // prettier-ignore\n    check(  input  )\n  )\n) {\n  default:\n    break;\n}\n",
+        "prettierNative": "switch (\n  // prettier-ignore\n  check(  input  )\n) {\n  default:\n    break;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (\n  (\n    // prettier-ignore\n    check(  input  )\n  )\n) {\n  default:\n    break\n}\n",
+        "prettierNative": "switch (\n  // prettier-ignore\n  check(  input  )\n) {\n  default:\n    break\n}\n"
+      }
+    ],
+    "ts/control-condition-owners/switch-operand.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "switch (/* prettier-ignore */ check(  input  )) {\n  case first:\n    break;\n}\n",
+        "prettierNative": "switch (\n  /* prettier-ignore */ check(  input  )\n) {\n  case first:\n    break;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (/* prettier-ignore */ check(  input  )) {\n  case first:\n    break\n}\n",
+        "prettierNative": "switch (\n  /* prettier-ignore */ check(  input  )\n) {\n  case first:\n    break\n}\n"
+      }
+    ],
+    "ts/control-condition-owners/truthiness.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read<\n  T,\n>(value: number): void;\nconst word = \"s\";\nif (\n  (// @ts-ignore\n    read<string>(word))) {\n  missing;\n}\n",
+        "prettierNative": "declare function read<\n  T,\n>(value: number): void;\nconst word = \"s\";\nif (\n  // @ts-ignore\n  read<string>(word)\n) {\n  missing;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read<\n  T,\n>(value: number): void\nconst word = \"s\"\nif (\n  (// @ts-ignore\n    read<string>(word))) {\n  missing\n}\n",
+        "prettierNative": "declare function read<\n  T,\n>(value: number): void\nconst word = \"s\"\nif (\n  // @ts-ignore\n  read<string>(word)\n) {\n  missing\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare function read<T>(value: number): void;\nconst word = \"s\";\nif (\n  (// @ts-ignore\n    read<string>(word))) {\n  missing;\n}\n",
+        "prettierNative": "declare function read<T>(value: number): void;\nconst word = \"s\";\nif (\n  // @ts-ignore\n  read<string>(word)\n) {\n  missing;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare function read<T>(value: number): void\nconst word = \"s\"\nif (\n  (// @ts-ignore\n    read<string>(word))) {\n  missing\n}\n",
+        "prettierNative": "declare function read<T>(value: number): void\nconst word = \"s\"\nif (\n  // @ts-ignore\n  read<string>(word)\n) {\n  missing\n}\n"
       }
     ],
     "ts/control-flow/diagnostic-case-gap/expect-error-before-case.ts": [

@@ -395,6 +395,20 @@ fn with_first_statement_in<T>(
 }
 
 #[cfg(test)]
+fn with_statement_claims(
+    source: &str,
+    check: impl Fn(&Formatter<'_, '_>, swc_next_ecma_ast::Stmt),
+) {
+    with_first_statement(source, |f, statement| {
+        check(f, statement);
+        for _ in f.ast.comments() {
+            f.comments.take(1);
+            check(f, statement);
+        }
+    });
+}
+
+#[cfg(test)]
 fn assert_output_after_claims(source: &str, expected: &str) {
     with_first_statement(source, |base, _| {
         let comments = base.ast.comments();

@@ -76,8 +76,8 @@ pub(in crate::formatter) struct ExpressionContent {
 }
 
 impl ExpressionContent {
-    /// Comments in a removed pair stay with the operand when a call chooses its frame.
-    pub(super) fn has_parentheses_comments(&self) -> bool {
+    /// Comments in a removed pair stay with its operand when a parent chooses its frame.
+    pub(in crate::formatter) fn has_parentheses_comments(&self) -> bool {
         self.parentheses
             .is_some_and(|removed| removed.head.has_comments || removed.tail.is_some())
     }
@@ -2691,6 +2691,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 tail: &[],
             }
         };
+        if !self.diagnostic_lines.is_empty()
+            && matches!(
+                context.position,
+                ExpressionPosition::ControlCondition(super::ControlCondition::Test)
+                    | ExpressionPosition::ForTest
+            )
+        {
+            // TypeScript reports the truthiness check on the whole condition.
+            // Its opening must stay outside a directive covering only the value.
+            let content = self.expression_content(Expr::ParenthesizedExpression(parenthesized));
+            if content.parentheses.is_some_and(|removed| {
+                removed
+                    .head
+                    .diagnostic_frontier
+                    .is_some_and(|frontier| frontier.coverage.is_some())
+            }) {
+                return SourceParenthesesChoice::Retained {
+                    kind: RetainedParentheses::Operand,
+                    mode: context.content_mode,
+                };
+            }
+        }
         let trailing = Span::new(child_span.end, span.end - 1);
         let child_data = self.ast.expr_data(child);
         let instantiation_pair = matches!(child_data, ExprData::TsInstantiationExpression(_))
@@ -2747,6 +2769,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             return SourceParenthesesChoice::Retained {
                 kind: RetainedParentheses::Annotation,
+                mode: context.content_mode,
+            };
+        }
+        if matches!(
+            context.position,
+            ExpressionPosition::ControlCondition(super::ControlCondition::ProtectedOperand)
+        ) {
+            return SourceParenthesesChoice::Retained {
+                kind: RetainedParentheses::Operand,
                 mode: context.content_mode,
             };
         }

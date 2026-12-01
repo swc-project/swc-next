@@ -22,7 +22,8 @@ use crate::formatter::comments::{
 };
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::{
-    ExpressionContext, ExpressionPosition, ExpressionStart, StringStatement, TailOwner,
+    ControlCondition, ExpressionContext, ExpressionPosition, ExpressionStart, StringStatement,
+    TailOwner,
 };
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::ContentMode;
@@ -325,8 +326,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<Condition<'ast>, FormatError> {
         let span = expression.span(self.ast);
         let head = Span::new(keyword_end, span.start);
-        let leading = self.comments.in_range(head);
-        let Some(opening) = self.find_token(head, leading, "(") else {
+        let Some((opening, leading)) = self.source_delimiter(head, b'(') else {
             return Err(FormatError::unsupported(
                 "condition opening boundary",
                 None,
@@ -334,8 +334,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ));
         };
         let tail = Span::new(span.end, body_start);
-        let trailing = self.comments.in_range(tail);
-        let Some(closing) = self.find_token(tail, trailing, ")") else {
+        let Some((closing, trailing)) = self.source_delimiter(tail, b')') else {
             return Err(FormatError::unsupported(
                 "condition closing boundary",
                 None,
@@ -381,7 +380,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(Condition {
             header,
             expression,
-            position: ExpressionPosition::ControlCondition,
+            position: ExpressionPosition::ControlCondition(ControlCondition::Test),
             closing,
             leading,
             mode,
@@ -389,26 +388,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
+    /// The first value a released pair would expose to the grammar header.
+    fn released_condition_suppression(&self, condition: &Condition<'ast>) -> Option<Span> {
+        if !self.has_suppression || !matches!(condition.header, ConditionHeader::Canonical { .. }) {
+            return None;
+        }
+        let outer = condition.expression.span(self.ast);
+        let mut expression = condition.expression;
+        let context = ExpressionContext::at(condition.position).with_content_mode(condition.mode);
+        while let ExprData::ParenthesizedExpression(pair) = self.ast.expr_data(expression) {
+            let (value, _) = self.source_parentheses_head_operand(pair, context)?;
+            let inner = value.span(self.ast);
+            if self.has_suppression_in(Span::new(outer.start, inner.start)) {
+                return Some(inner);
+            }
+            expression = value;
+        }
+        None
+    }
+
     fn condition_is_inline(&self, expression: Expr) -> bool {
         let content = self.expression_content(expression);
-        if content.expression != expression {
-            // Root trivia still belongs to the condition after its source pair is removed.
-            let span = expression.span(self.ast);
-            let inner = content.expression.span(self.ast);
-            let comments = self.ast.comments();
-            let first = comments.partition_point(|comment| comment.span.start < span.start);
-            let comments = &comments[first..];
-            let count = comments.partition_point(|comment| comment.span.end <= span.end);
-            let comments = &comments[..count];
-            if comments
-                .first()
-                .is_some_and(|comment| comment.span.end <= inner.start)
-                || comments
-                    .last()
-                    .is_some_and(|comment| comment.span.start >= inner.end)
-            {
-                return false;
-            }
+        if content.has_parentheses_comments() {
+            return false;
         }
         let mut expression = content.expression;
         let mut negations = 0;
@@ -442,8 +444,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         suffix: ConditionLineSuffix<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.comments.claim(suffix.comments)?;
-        let Some((line, prefix)) = suffix.comments.split_last() else {
+        let pending = self.comments.claim_pending(suffix.comments)?;
+        let Some((line, prefix)) = pending.split_last() else {
             return Ok(());
         };
         if !prefix.is_empty() {
@@ -464,8 +466,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         if let Some(&last) = comments.last() {
-            self.comments.claim(comments)?;
-            self.format_comment_run(comments, CommentRunLayout::SourceAfter(start), writer)?;
+            let pending = self.comments.claim_pending(comments)?;
+            self.format_comment_run(pending, CommentRunLayout::SourceAfter(start), writer)?;
             self.comment_gap_after(last, next, writer);
         } else {
             self.line_constraint(start, next)
@@ -520,7 +522,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if !inline {
                     opening_constraint.write(writer, FlatSeparator::Empty, Writer::soft_line);
                 }
-                self.comments.claim(leading)?;
+                let leading = self.comments.claim_pending(leading)?;
                 let tail = self.format_expression_with_leading_comments(
                     expression,
                     NodeHead {
@@ -573,7 +575,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         trailing_mode: ControlledBodyContent,
     ) -> ControlledBody<'ast> {
         let span = statement.span(self.ast);
-        let leading = self.comments.in_range(Span::new(head_end, span.start));
+        let leading = self.source_comments_in_range(Span::new(head_end, span.start));
         let data = self.ast.stmt_data(statement);
         let shape = match data {
             StmtData::EmptyStatement(_) => ControlledBodyShape::Empty,
@@ -639,6 +641,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             body.keyword = Some(keyword);
             body = self.with_controlled_body_keyword_fence(body, span);
+            if self
+                .diagnostic_lines
+                .owns_statement_terminator(body.span.end)
+                && let Some(terminator) = self.statement_source_terminator(body.span)
+            {
+                body.punctuation = StatementPunctuation::Source(terminator);
+            }
         }
         body
     }
@@ -698,7 +707,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ControlledBodyEnd::Enclosing(_) => self.ast.source().len() as u32,
             _ => end.limit(),
         };
-        let comments = self.comments.in_range(Span::new(content_end, limit));
+        let comments = self.source_comments_in_range(Span::new(content_end, limit));
         let mut previous = content_end;
         let mut count = 0;
         for &comment in comments {
@@ -897,7 +906,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 write_gap(constraint, leading_line, false, writer);
             }
-            self.comments.claim(leading)?;
+            let leading = self.comments.claim_pending(leading)?;
             let layout = StatementLayout {
                 operator_tail_destination: super::OperatorTailDestination::Local,
                 start: ExpressionStart::StatementBody,
@@ -1008,8 +1017,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             consequent.span(self.ast).end,
             alternate.span(self.ast).start,
         );
-        let comments = self.comments.in_range(gap);
-        let Some(start) = self.find_token(gap, comments, "else") else {
+        let Some(start) = self.find_source_token(gap, "else") else {
             return Err(FormatError::unsupported("else boundary", None, gap));
         };
         let mut boundary = ElseBoundary {
@@ -1027,7 +1035,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         boundary.enclosing_mode = tail.modes.enclosing;
         if tail.modes.current == ContentMode::Verbatim {
             boundary.preceding_mode = ControlledBodyContent::SourceNode;
-            let comments = self.comments.in_range(Span::new(gap.start, start));
+            let comments = self.source_comments_in_range(Span::new(gap.start, start));
             let block = matches!(self.ast.stmt_data(consequent), StmtData::BlockStatement(_));
             if self
                 .suppressed_comment_runs(comments, start)
@@ -1057,7 +1065,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             detached.unwrap_or(body.span.end.max(source_end)),
             span.start,
         );
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let lint_lines = self.has_lint_line_directives()
             && (self.has_line_directive_in(gap)
                 || self.lint_line_intersects(Span::new(source_end, span.end)));
@@ -1172,5 +1180,96 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         });
         writer.text(text);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::{assert_output_after_claims, with_statement_claims};
+
+    #[test]
+    fn condition_comment_owners() {
+        let source = "if /* ( */ (/* prettier-ignore */ check(  value  ) /* ) */) work();";
+        with_statement_claims(source, |f, stmt| {
+            let StmtData::IfStatement(node) = f.ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let condition = f
+                .prepare_condition(
+                    node.test(f.ast),
+                    2,
+                    node.consequent(f.ast).span(f.ast).start,
+                )
+                .unwrap();
+            let ConditionHeader::Canonical { opening, .. } = condition.header else {
+                panic!()
+            };
+            assert_eq!(opening, source.find("(/* prettier-ignore").unwrap() as u32);
+            assert_eq!(condition.closing, source.find(") work").unwrap() as u32);
+            assert!(condition.mode == ContentMode::Verbatim);
+        });
+        assert_output_after_claims(source, "check(  value  )");
+    }
+
+    #[test]
+    fn controlled_body_head() {
+        let source = "if (ready) /* first */ /* prettier-ignore */ work(  value  );";
+        with_statement_claims(source, |f, stmt| {
+            let StmtData::IfStatement(node) = f.ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let body = f.prepare_controlled_body(
+                node.consequent(f.ast),
+                source.find(')').unwrap() as u32 + 1,
+                ControlledBodyEnd::Enclosing(node.span(f.ast).end),
+                ControlledBodyRole::Body,
+                ControlledBodyContent::Formatted,
+            );
+            assert!(body.mode == ControlledBodyContent::Verbatim);
+            assert_eq!(body.leading.len(), 2);
+        });
+        assert_output_after_claims(source, "work(  value  )");
+    }
+
+    #[test]
+    fn else_keyword_ownership() {
+        let source =
+            "if (ready) { work(  x  ); } /* else */ /* prettier-ignore */ else fallback();";
+        with_statement_claims(source, |f, stmt| {
+            let StmtData::IfStatement(node) = f.ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let boundary = f
+                .prepare_else_boundary(node.consequent(f.ast), node.alternate(f.ast).unwrap())
+                .unwrap();
+            assert_eq!(boundary.keyword.start, source.rfind("else").unwrap() as u32);
+            assert!(boundary.enclosing_mode == ContentMode::Verbatim);
+        });
+    }
+
+    #[test]
+    fn controlled_body_keyword_tail() {
+        let source = "if (ready) work(); /* before */ // note\nelse fallback();";
+        with_statement_claims(source, |f, stmt| {
+            let StmtData::IfStatement(node) = f.ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let keyword = f
+                .prepare_else_boundary(node.consequent(f.ast), node.alternate(f.ast).unwrap())
+                .unwrap()
+                .keyword;
+            let body = f.prepare_controlled_body(
+                node.consequent(f.ast),
+                source.find(')').unwrap() as u32 + 1,
+                ControlledBodyEnd::Alternate(keyword),
+                ControlledBodyRole::Body,
+                ControlledBodyContent::Formatted,
+            );
+            let tail = body.annotation_tail.unwrap();
+            assert_eq!(tail.tail.comments.len(), 2);
+            assert!(body.keyword.unwrap().preceding_line.is_some());
+        });
+        assert_output_after_claims(source, "fallback()");
     }
 }
