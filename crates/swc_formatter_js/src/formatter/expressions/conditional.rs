@@ -528,7 +528,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .lint_line_at(end.checked_sub(1)?)
             .is_some_and(|line| line.end < operator)
         {
-            return Some(self.source_line_constraint(end, operator));
+            // A released closer does not occupy an output line. Count blank
+            // lines from the exterior gap while keeping the covered test separate.
+            return Some(LineConstraint::NewLine(
+                self.source_line_breaks(gap.start, operator).max(1),
+            ));
         }
         let previous = self
             .source_comments_in_range(Span::new(end, operator))

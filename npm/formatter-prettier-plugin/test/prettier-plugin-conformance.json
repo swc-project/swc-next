@@ -3404,6 +3404,59 @@
         "prettierNative": "const result = /* note */\nbuild(a, b)\n  ? success()\n  : fallback()\n"
       }
     ],
+    "js/comments/conditional-released-test-head/source-gap/closing-line.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const settings =\n  // eslint-disable-next-line no-undef\n  NATIVE_BUILD // set by the bundler\n    ? loadNativeConfiguration()\n    : loadBrowserConfiguration();\n",
+        "prettierNative": "const settings =\n  // eslint-disable-next-line no-undef\n  NATIVE_BUILD\n    ? // set by the bundler\n      loadNativeConfiguration()\n    : loadBrowserConfiguration();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const settings =\n  // eslint-disable-next-line no-undef\n  NATIVE_BUILD // set by the bundler\n    ? loadNativeConfiguration()\n    : loadBrowserConfiguration()\n",
+        "prettierNative": "const settings =\n  // eslint-disable-next-line no-undef\n  NATIVE_BUILD\n    ? // set by the bundler\n      loadNativeConfiguration()\n    : loadBrowserConfiguration()\n"
+      },
+      {
+        "options": {
+          "lineWidth": 50,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const settings =\n  // eslint-disable-next-line no-undef\n  NATIVE_BUILD // set by the bundler\n    ? loadNativeConfiguration()\n    : loadBrowserConfiguration();\n",
+        "prettierNative": "const settings =\n  // eslint-disable-next-line no-undef\n  NATIVE_BUILD\n    ? // set by the bundler\n      loadNativeConfiguration()\n    : loadBrowserConfiguration();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 50,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const settings =\n  // eslint-disable-next-line no-undef\n  NATIVE_BUILD // set by the bundler\n    ? loadNativeConfiguration()\n    : loadBrowserConfiguration()\n",
+        "prettierNative": "const settings =\n  // eslint-disable-next-line no-undef\n  NATIVE_BUILD\n    ? // set by the bundler\n      loadNativeConfiguration()\n    : loadBrowserConfiguration()\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const settings =\n  // eslint-disable-next-line no-undef\n  NATIVE_BUILD // set by the bundler\n    ? loadNativeConfiguration()\n    : loadBrowserConfiguration();\n",
+        "prettierNative": "const settings = // eslint-disable-next-line no-undef\nNATIVE_BUILD\n  ? // set by the bundler\n    loadNativeConfiguration()\n  : loadBrowserConfiguration();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const settings =\n  // eslint-disable-next-line no-undef\n  NATIVE_BUILD // set by the bundler\n    ? loadNativeConfiguration()\n    : loadBrowserConfiguration()\n",
+        "prettierNative": "const settings = // eslint-disable-next-line no-undef\nNATIVE_BUILD\n  ? // set by the bundler\n    loadNativeConfiguration()\n  : loadBrowserConfiguration()\n"
+      }
+    ],
     "js/comments/conditional-released-test-head/source-gap/covered-consequent.js": [
       {
         "options": {

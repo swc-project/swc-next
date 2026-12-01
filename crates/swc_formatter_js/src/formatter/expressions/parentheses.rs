@@ -5123,14 +5123,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let hug = hug
             && !matches!(opening, LineConstraint::NewLine(_))
             && !matches!(closing, LineConstraint::NewLine(_));
-        let operand_indent = if (context.operand_indent == OperandIndent::Parent
-            || matches!(kind, RetainedParentheses::Annotation))
-            && !matches!(kind, RetainedParentheses::Cast)
-            && matches!(boundary.inner_target, ParenthesisInner::Expression(expression) if matches!(self.ast.expr_data(expression), ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_) | ExprData::ParenthesizedExpression(_)))
-        {
-            OperandIndent::Parent
-        } else {
-            OperandIndent::Expression
+        let operand_indent = match boundary.inner_target {
+            // A conditional used as a test borrows the enclosure's indent,
+            // whether the opening was retained from the source or generated.
+            ParenthesisInner::Expression(expression) => match self.ast.expr_data(expression) {
+                ExprData::ConditionalExpression(_)
+                    if Self::conditional_test_pair_is_enclosed(context.position) =>
+                {
+                    OperandIndent::Parent
+                }
+                ExprData::BinaryExpression(_)
+                | ExprData::LogicalExpression(_)
+                | ExprData::ParenthesizedExpression(_)
+                    if (context.operand_indent == OperandIndent::Parent
+                        || matches!(kind, RetainedParentheses::Annotation))
+                        && !matches!(kind, RetainedParentheses::Cast) =>
+                {
+                    OperandIndent::Parent
+                }
+                _ => OperandIndent::Expression,
+            },
+            _ => OperandIndent::Expression,
         };
         let write_contents = |writer: &mut Writer<'ast>, operand_indent| {
             self.comments.claim(pending_head)?;
