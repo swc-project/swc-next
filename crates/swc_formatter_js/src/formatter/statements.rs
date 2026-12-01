@@ -308,7 +308,7 @@ struct PreparedStatement<'ast> {
     item: StatementItem,
     span: Span,
     decorators: Option<StatementDecorators>,
-    mode: ContentMode,
+    printing: StatementPrinting,
     source_gap: Option<LineConstraint>,
     annotation_tail: Option<StatementAnnotationTail<'ast>>,
     retention: StatementRetention,
@@ -316,8 +316,22 @@ struct PreparedStatement<'ast> {
 }
 
 impl PreparedStatement<'_> {
+    fn effective_printing(&self, protected: bool, ast: &Ast<'_>) -> StatementPrinting {
+        if protected {
+            StatementPrinting::Suppressed
+        } else if self.printing == StatementPrinting::FlatOrSource
+            && self
+                .prologue
+                .needs_barrier(self.item, ContentMode::Verbatim, ast)
+        {
+            StatementPrinting::SourceLine
+        } else {
+            self.printing
+        }
+    }
+
     fn has_verbatim_mode(&self, previous_tail: Option<&StatementAnnotationTail<'_>>) -> bool {
-        self.mode == ContentMode::Verbatim
+        self.printing == StatementPrinting::Suppressed
             || previous_tail.is_some_and(|tail| tail.suppression.following == ContentMode::Verbatim)
             || self
                 .annotation_tail
@@ -342,6 +356,23 @@ impl PreparedStatement<'_> {
                 matches!(ast.decl_data(node), DeclData::VariableDeclaration(_))
             }
             _ => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StatementPrinting {
+    Formatted,
+    Suppressed,
+    SourceLine,
+    FlatOrSource,
+}
+
+impl StatementPrinting {
+    fn fallback_mode(self) -> ContentMode {
+        match self {
+            Self::Formatted => ContentMode::Formatted,
+            Self::Suppressed | Self::SourceLine | Self::FlatOrSource => ContentMode::Verbatim,
         }
     }
 }
@@ -789,7 +820,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let mut previous = hashbang_end.map(|end| StatementBoundary::Hashbang { end });
         let as_needed = self.options.semicolons == Semicolons::AsNeeded;
-        let check_shifts = ast.is_ts() && as_needed;
+        let typescript_asi = ast.is_ts() && as_needed;
         let mut shift = boundary::ShiftContinuation::default();
         let mut closing_gap = None;
         let header_barrier = match kind {
@@ -843,10 +874,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 item: statement,
                 span: statement_span,
                 decorators,
-                mode: source_mode,
                 source_gap,
                 ref annotation_tail,
-                prologue,
                 ..
             } = prepared;
             let leading_gap = Span::new(
@@ -902,7 +931,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && let Some(next) = pending.as_mut()
             {
                 if tail.modes.following == ContentMode::Verbatim {
-                    next.mode = ContentMode::Verbatim;
+                    next.printing = StatementPrinting::Suppressed;
                     next.source_gap = tail.following_gap;
                 }
                 if tail.source_packet.is_some() && source_line.outgoing.is_none() {
@@ -910,7 +939,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     next.prologue = DirectivePrologue::Closed;
                 }
             }
-            let protected = source_mode == ContentMode::Verbatim
+            let protected = prepared.printing == StatementPrinting::Suppressed
                 || leading_mode == ContentMode::Verbatim
                 || annotation_tail
                     .as_ref()
@@ -918,21 +947,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 || suppression_tail
                     .as_ref()
                     .is_some_and(|tail| tail.modes.current == ContentMode::Verbatim);
-            let mode = if source_line.owns() || protected {
-                ContentMode::Verbatim
-            } else {
-                ContentMode::Formatted
-            };
-            let flat_source = source_line.can_format_flat(self, statement_span)
-                && !protected
-                && !prologue.needs_barrier(statement, mode, ast);
+            let printing = prepared.effective_printing(protected, ast);
+            let mode = printing.fallback_mode();
+            let flat_source = printing == StatementPrinting::FlatOrSource;
             // For a command on a preceding line, the surrounding statement
             // sequence owns source punctuation along with the counted gaps.
             let flat_terminator = flat_source
                 && (source_line.mode != StatementSourceLineMode::Coverage
                     || self.lint_lines.has_coverage_command_in(statement_span));
-            if check_shifts && previous.is_some_and(StatementBoundary::has_terminator) {
+            if typescript_asi && previous.is_some_and(StatementBoundary::has_terminator) {
                 shift = boundary::ShiftContinuation::default();
+            }
+            if typescript_asi
+                && let Some(next) = pending.as_mut()
+                && next.printing == StatementPrinting::FlatOrSource
+            {
+                next.preserve_contextual_opening(self, statement, string_statement)?;
             }
             let mut after_next = statements.peek().copied();
             if as_needed
@@ -970,7 +1000,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && let Some(next) = pending.as_mut()
             {
                 // Ignore targets skip empty owners even when an annotation retains one.
-                next.mode = ContentMode::Verbatim;
+                next.printing = StatementPrinting::Suppressed;
             }
             let leading = self.comments.claim_between(leading_gap)?;
             let next_start = leading
@@ -1239,7 +1269,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if let Some(next) = pending.as_mut()
                     && tail.suppression.following == ContentMode::Verbatim
                 {
-                    next.mode = ContentMode::Verbatim;
+                    next.printing = StatementPrinting::Suppressed;
                     next.source_gap = tail.following_gap;
                 }
                 let end = self.comments.claimed_end().max(statement_span.end);
@@ -1398,9 +1428,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             item,
             span,
             decorators,
-            mode: incoming
-                .filter(|target| target.span == span)
-                .map_or(ContentMode::Formatted, |target| target.mode),
+            printing: if incoming
+                .is_some_and(|target| target.span == span && target.mode == ContentMode::Verbatim)
+            {
+                StatementPrinting::Suppressed
+            } else if !preparation.source_line.owns() {
+                StatementPrinting::Formatted
+            } else if preparation.source_line.can_format_flat(self, span) {
+                StatementPrinting::FlatOrSource
+            } else {
+                StatementPrinting::SourceLine
+            },
             source_gap: None,
             annotation_tail,
             retention,
@@ -1972,7 +2010,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     layout.source_candidate,
                     ContinuationBoundary::Following {
                         kind: FollowingSyntax::ExpressionStatement {
-                            mode: ContentMode::Verbatim,
+                            printing: StatementPrinting::Suppressed,
                             ..
                         },
                         ..

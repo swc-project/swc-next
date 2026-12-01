@@ -1,0 +1,2 @@
+global;
+item => consume(item);
