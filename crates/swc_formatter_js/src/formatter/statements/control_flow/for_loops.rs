@@ -1159,9 +1159,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if gap.source {
             let adjacency = self.format_expression_tail_adjacency(pending, writer)?;
             let mut source = self.prepare_delimited_source_gap(gap.span, DelimitedFollowing::Node);
-            let edge = source.end.saturating_sub(1).max(gap.span.start);
-            if let Some(constraint) = self.lint_gap_constraint(edge, gap.span.end) {
-                source.following = constraint;
+            // The last byte may belong to a covered line without being a UTF-8 boundary.
+            let covered_edge = source.end.saturating_sub(1).max(gap.span.start);
+            if self.lint_gap_is_covered(covered_edge, gap.span.end) {
+                source.following = self.source_line_constraint(source.end, gap.span.end);
             }
             if adjacency.ends_in_line_comment() && !source.leading_line && !gap.comments.is_empty()
             {

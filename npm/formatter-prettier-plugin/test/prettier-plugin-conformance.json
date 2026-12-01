@@ -26047,6 +26047,44 @@
         "prettierNative": "do {\n  work()\n} while ( // eslint-disable-next-line no-undef\n  sentinelReceiver(sentinelArg)\n)\n"
       }
     ],
+    "js/nested-lint-statements/covered-for-comment-utf8.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// eslint-disable-next-line no-undef\nfor (let i = 0; i < limit; // 更新\n  i++\n) {}\n",
+        "prettierNative": "// eslint-disable-next-line no-undef\nfor (\n  let i = 0;\n  i < limit; // 更新\n  i++\n) {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// eslint-disable-next-line no-undef\nfor (let i = 0; i < limit; // 更新\n  i++\n) {}\n",
+        "prettierNative": "// eslint-disable-next-line no-undef\nfor (\n  let i = 0;\n  i < limit; // 更新\n  i++\n) {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// eslint-disable-next-line no-undef\nfor (let i = 0; i < limit; // 更新\n  i++\n) {}\n",
+        "prettierNative": "// eslint-disable-next-line no-undef\nfor (\n  let i = 0;\n  i < limit; // 更新\n  i++\n) {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// eslint-disable-next-line no-undef\nfor (let i = 0; i < limit; // 更新\n  i++\n) {}\n",
+        "prettierNative": "// eslint-disable-next-line no-undef\nfor (\n  let i = 0;\n  i < limit; // 更新\n  i++\n) {}\n"
+      }
+    ],
     "js/nested-lint-statements/covered-object-comment-utf8.js": [
       {
         "options": {
