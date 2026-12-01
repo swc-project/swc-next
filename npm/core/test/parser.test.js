@@ -433,3 +433,47 @@ test("path helpers preserve strings across the native boundary", () => {
   assert.throws(() => langFromPath(123));
   assert.throws(() => sourceTypeFromPath(null));
 });
+
+test("parseSync decodes JSX entities for ESTree while preserving raw", () => {
+  const jsxTextCases = [
+    ["<p> A </p>", " A ", " A "],
+    ["<p> A \n B \n C </p>", " A \n B \n C ", " A \n B \n C "],
+    ["<p>\r\n A\r\n</p>", "\r\n A\r\n", "\r\n A\r\n"],
+    ["<p>A\tB</p>", "A\tB", "A\tB"],
+    ["<p>\n &#32;A&#32;\n</p>", "\n  A \n", "\n &#32;A&#32;\n"],
+    ["<p> &amp; A </p>", " & A ", " &amp; A "],
+    ["<p>A&#9;B</p>", "A\tB", "A&#9;B"],
+    ["<p>A&#10;B</p>", "A\nB", "A&#10;B"],
+    ["<p>A&#13;B</p>", "A\rB", "A&#13;B"],
+    ["<p>&#32;</p>", " ", "&#32;"],
+    ["<p>&amp;#x20;</p>", "&#x20;", "&amp;#x20;"],
+  ];
+
+  for (const lang of ["jsx", "tsx"]) {
+    for (const [source, value, raw] of jsxTextCases) {
+      const node = parseSync(source, { lang }).program.body[0].expression.children[0];
+      assert.equal(node.type, "JSXText");
+      assert.equal(node.value, value);
+      assert.equal(node.raw, raw);
+    }
+
+    const afterBr = parseSync("<p><br />&#32;\n B\n</p>", { lang }).program.body[0].expression.children[1];
+    assert.equal(afterBr.type, "JSXText");
+    assert.equal(afterBr.value, " \n B\n");
+    assert.equal(afterBr.raw, "&#32;\n B\n");
+
+    const attrNewline = parseSync('<p title="A&#10;B" />', { lang }).program.body[0].expression.openingElement.attributes[0].value;
+    assert.equal(attrNewline.type, "Literal");
+    assert.equal(attrNewline.value, "A\nB");
+    assert.equal(attrNewline.raw, '"A&#10;B"');
+
+    const attrEscaped = parseSync('<p title="&amp;#x20;" />', { lang }).program.body[0].expression.openingElement.attributes[0].value;
+    assert.equal(attrEscaped.type, "Literal");
+    assert.equal(attrEscaped.value, "&#x20;");
+    assert.equal(attrEscaped.raw, '"&amp;#x20;"');
+
+    const jsString = parseSync('const s = "A&#10;B &amp;";', { lang }).program.body[0].declarations[0].init;
+    assert.equal(jsString.value, "A&#10;B &amp;");
+    assert.equal(jsString.raw, '"A&#10;B &amp;"');
+  }
+});

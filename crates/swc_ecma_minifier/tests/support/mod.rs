@@ -126,6 +126,7 @@ fn minify_source(source: &str, options: &FixtureOptions) -> Result<String, Strin
             lang: Lang::Js,
             preserve_parens: false,
             comments: CommentMode::None,
+            ..ParseOptions::default()
         },
         NoTokenParserConfig,
     )

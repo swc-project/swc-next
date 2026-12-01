@@ -131,6 +131,7 @@ impl From<Options> for ParserOptions {
             lang: options.lang,
             preserve_parens: true,
             comments: CommentMode::None,
+            ..Self::default()
         }
     }
 }

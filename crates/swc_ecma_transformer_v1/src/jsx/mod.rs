@@ -10,7 +10,6 @@ use crate::common::resolver::context::Resolver;
 mod display_name;
 mod jsx_self;
 mod jsx_src;
-mod parser;
 mod pure_annotations;
 mod refresh;
 mod static_check;
@@ -20,13 +19,13 @@ pub use refresh::options::RefreshOptions as ReactRefreshOptions;
 
 use jsx_self::JsxSelfCtx;
 use jsx_src::JsxSrc;
-use parser::jsx::decode_jsx_entity;
 use pure_annotations::PureAnnotations;
 use static_check::should_use_create_element;
 use swc_next_allocator::{
     vec::ArenaVec,
     wtf8::{Wtf8, Wtf8Buf},
 };
+use swc_next_ecma_ast::jsx::decode_jsx_entity;
 
 /// SWC's React JSX runtime selection. The default runtime is classic.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

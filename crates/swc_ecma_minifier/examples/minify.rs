@@ -54,6 +54,7 @@ fn parse_options() -> ParseOptions {
         lang: Lang::Js,
         preserve_parens: false,
         comments: CommentMode::None,
+        ..ParseOptions::default()
     }
 }
 

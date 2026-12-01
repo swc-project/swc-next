@@ -139,6 +139,7 @@ fn expect_generated_common_with_options(
         lang,
         preserve_parens: false,
         comments: CommentMode::Flat,
+        ..ParseOptions::default()
     };
     expect_generated_with_parse_options(source, expected, parse_options, &generator_options);
 }

@@ -394,6 +394,29 @@ function jsxStringRaw(node) {
     : "";
 }
 
+function escapeJsxText(value) {
+  return value.replace(/[&<>{}]/g, (ch) => {
+    switch (ch) {
+      case "&": return "&amp;";
+      case "<": return "&lt;";
+      case ">": return "&gt;";
+      case "{": return "&#123;";
+      case "}": return "&#125;";
+      default: return ch;
+    }
+  });
+}
+
+function jsxTextValue(node) {
+  const value = node.value;
+  const raw = node.raw;
+  if (typeof value !== "string") return typeof raw === "string" ? raw : "";
+  if (typeof raw === "string" && (raw === value || raw.includes("&"))) {
+    return raw;
+  }
+  return escapeJsxText(value);
+}
+
 function encProgram(n) {
   const _body = n.body;
   const _length = _body?.length ?? 0;
@@ -1526,7 +1549,7 @@ function encJsxEmptyExpression(n) {
 }
 
 function encJsxText(n) {
-  const v_0 = n.value ?? n.raw ?? "";
+  const v_0 = jsxTextValue(n);
   const index = allocNode(174, n.start, n.end);
   encStr(v_0, payload, index * 16 + 0);
   return index;

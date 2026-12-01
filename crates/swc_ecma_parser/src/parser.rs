@@ -65,6 +65,9 @@ pub struct Options {
     pub preserve_parens: bool,
     /// Determines whether comments are collected.
     pub comments: CommentMode,
+    /// Decodes HTML/XHTML character references in JSX text and attribute string
+    /// values instead of keeping raw source text.
+    pub decode_jsx_html_entities: bool,
 }
 
 impl Default for Options {
@@ -74,6 +77,7 @@ impl Default for Options {
             lang: Lang::Js,
             preserve_parens: true,
             comments: CommentMode::Flat,
+            decode_jsx_html_entities: false,
         }
     }
 }
@@ -1497,13 +1501,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let mut ast = unsafe { Ast::new(source, allocator) };
         ast.set_source_metadata(options.source_type, options.lang);
         let allow_html_like_comments = options.source_type != SourceType::Module;
-        let lexer = Lexer::init(
+        let mut lexer = Lexer::init(
             ast.allocator(),
             source,
             allow_html_like_comments,
             options.comments == CommentMode::Flat,
             config,
         );
+        lexer.decode_jsx_html_entities = options.decode_jsx_html_entities;
         let initial_token = Token::eof(lexer.state.prev_token_end);
         Self {
             lexer,
@@ -1598,6 +1603,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             lang: self.lang,
             preserve_parens: self.preserve_parens,
             comments: self.comment_mode,
+            decode_jsx_html_entities: self.lexer.decode_jsx_html_entities,
         };
         let mut parser = Self::init(
             self.ast.allocator(),
@@ -1897,6 +1903,28 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         // SAFETY: The lexer validated the string; removing its ASCII quotes
         // preserves the in-bounds range and UTF-8 boundaries.
         unsafe { AstWtf8::from_source_range(self.source, token.start() + 1, token.end() - 1) }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn decode_jsx_text_value(&mut self, start: u32, end: u32) -> AstUtf8 {
+        let raw = &self.source[start as usize..end as usize];
+        if let Some(decoded) = swc_next_ecma_ast::jsx::decode_jsx_entities_utf8(raw) {
+            return self.ast.add_utf8(&decoded);
+        }
+        // SAFETY: Slicing `raw` above validated the source range and UTF-8 boundaries.
+        unsafe { AstUtf8::from_source_range(self.source, start, end) }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn decode_jsx_string_value(&mut self, start: u32, end: u32) -> AstWtf8 {
+        let raw = &self.source[start as usize..end as usize];
+        if let Some(decoded) = swc_next_ecma_ast::jsx::decode_jsx_entities_wtf8(raw) {
+            return self.ast.add_wtf8(&decoded);
+        }
+        // SAFETY: Slicing `raw` above validated the source range and UTF-8 boundaries.
+        unsafe { AstWtf8::from_source_range(self.source, start, end) }
     }
 
     /// Returns the decoded content of a template quasi span.
@@ -9990,7 +10018,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let token = self.current_token;
         debug_assert_eq!(token.tag(), TokenTag::StringLiteral);
         self.advance_jsx_tag()?;
-        let value = self.string_value(token);
+        let value = if token.is_escaped() {
+            self.decode_jsx_string_value(token.start() + 1, token.end() - 1)
+        } else {
+            // SAFETY: The lexer validated the string; removing its ASCII quotes
+            // preserves the in-bounds range and UTF-8 boundaries.
+            unsafe { AstWtf8::from_source_range(self.source, token.start() + 1, token.end() - 1) }
+        };
         // SAFETY: The lexer provides an in-bounds token range at UTF-8 boundaries.
         let raw = unsafe { AstUtf8::from_source_range(self.source, token.start(), token.end()) };
         Some(self.ast.string_literal(token.span(), value, raw))
@@ -13254,9 +13288,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 self.current_token = token;
                 match token.tag() {
                     TokenTag::JsxText => {
-                        // SAFETY: The lexer provides an in-bounds token range at UTF-8 boundaries.
-                        let value = unsafe {
-                            AstUtf8::from_source_range(self.source, token.start(), token.end())
+                        let value = if token.is_escaped() {
+                            self.decode_jsx_text_value(token.start(), token.end())
+                        } else {
+                            // SAFETY: The lexer provides an in-bounds token range at UTF-8 boundaries.
+                            unsafe {
+                                AstUtf8::from_source_range(self.source, token.start(), token.end())
+                            }
                         };
                         let jsx_text = self.ast.jsx_child_jsx_text(token.span(), value);
                         self.scratch_b.append(jsx_text);

@@ -396,6 +396,27 @@ test("encoder invalidates stale JSX attribute raw text", () => {
   assert.equal(generateSync(program).code, 'const element = <div title="new" />;\n');
 });
 
+test("encoder preserves JSX text entities and escapes modified or synthetic text", () => {
+  for (const lang of ["jsx", "tsx"]) {
+    const brace = parseSync("<p>&#123;</p>", { lang }).program;
+    assert.equal(generateSync(brace).code, "<p>&#123;</p>;\n");
+
+    const escaped = parseSync("<p>&amp;lt;</p>", { lang }).program;
+    assert.equal(generateSync(escaped).code, "<p>&amp;lt;</p>;\n");
+
+    const literalAmp = parseSync("<p>a & b</p>", { lang }).program;
+    assert.equal(generateSync(literalAmp).code, "<p>a & b</p>;\n");
+
+    const edited = parseSync("<p>old</p>", { lang }).program;
+    edited.body[0].expression.children[0].value = "a < b & {c} > d";
+    assert.equal(generateSync(edited).code, "<p>a &lt; b &amp; &#123;c&#125; &gt; d</p>;\n");
+
+    const synthetic = parseSync("<p></p>", { lang }).program;
+    synthetic.body[0].expression.children.push({ type: "JSXText", value: "{x} & <y>" });
+    assert.equal(generateSync(synthetic).code, "<p>&#123;x&#125; &amp; &lt;y&gt;</p>;\n");
+  }
+});
+
 test("generateSync rejects unsupported ESTree nodes", () => {
   assert.throws(
     () =>

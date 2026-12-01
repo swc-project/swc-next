@@ -729,7 +729,12 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
             });
         }
         "JsxText" => output.push_str(
-            "        result = { type: \"JSXText\", start, end, value: f_value, raw: f_value };\n",
+            r#"        const raw = source.slice(start, end);
+        const valueStart = _i32[(payload + 0) >> 2];
+        const valueEnd = _i32[(payload + 0 + 4) >> 2];
+        const value = valueStart === valueEnd ? "" : valueStart < sourceLength ? raw : str(valueStart, valueEnd);
+        result = { type: "JSXText", start, end, value, raw };
+"#,
         ),
         "TsFunctionType"
         | "TsConstructorType"

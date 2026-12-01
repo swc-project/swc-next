@@ -22,6 +22,7 @@ fn parse<'a>(allocator: &'a Allocator, source: &'a str) -> AstCtx<'a> {
             lang: Lang::Js,
             preserve_parens: false,
             comments: CommentMode::None,
+            ..Options::default()
         },
         NoTokenParserConfig,
     )
