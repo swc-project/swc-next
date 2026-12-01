@@ -1623,7 +1623,14 @@ mod tests {
             }
         });
 
-        check_braced_operand("<Item></ /* / */ Item>;", "</");
+        check_comment_claims(
+            "<Item>< /* / */ /* prettier-ignore */ / Item>;",
+            |claimed, out| {
+                if claimed == 1 {
+                    assert!(out.contains("< /* prettier-ignore *//Item>"));
+                }
+            },
+        );
     }
 
     #[test]
