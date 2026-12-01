@@ -1133,19 +1133,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             PreparedGenericMember::Parameter(node, context)
                         }
                     };
-                    if leading.mode == ContentMode::Verbatim
+                    let preserve_source_line = if leading.mode == ContentMode::Verbatim
                         && let PreparedGenericMember::Type(node) = &mut prepared
                         && node.source_owner.is_none()
                     {
-                        self.select_delimited_type_head(
-                            node,
-                            leading.comments,
-                            member_span.start,
-                            leading.at_opening,
-                        );
-                    }
+                        self.select_delimited_type_head(node, &leading)
+                    } else {
+                        false
+                    };
                     if let Some(separator) = sequence.separator() {
-                        separator.write(self, member_span.start, None, writer)?;
+                        let source_line = if preserve_source_line {
+                            separator.source_line_before_head(self, &leading)?
+                        } else {
+                            None
+                        };
+                        separator.write(self, member_span.start, source_line, writer)?;
                     }
                     let next = members.peek().map(|member| member.span(ast));
                     // The first marker's physical run selects Whole/FirstMember.

@@ -18,21 +18,14 @@ pub(in crate::formatter) struct SequenceHead<'ast> {
     pub(in crate::formatter) at_opening: bool,
     pub(in crate::formatter) comments: &'ast [Comment],
     pub(in crate::formatter) mode: ContentMode,
-    source_gap: Span,
+    pub(in crate::formatter) source_gap: Span,
+    pub(in crate::formatter) comma: Option<u32>,
 }
 
 impl<'ast> SequenceHead<'ast> {
     /// Select the gap and comments on this member's side of the source separator.
-    pub(in crate::formatter) fn after_separator(
-        &self,
-        formatter: &Formatter<'ast, '_>,
-    ) -> (u32, &'ast [Comment]) {
-        let mut start = self.source_gap.start;
-        if !self.at_opening
-            && let Some(comma) = formatter.find_comma(self.source_gap, self.comments)
-        {
-            start = comma + 1;
-        }
+    pub(in crate::formatter) fn after_separator(&self) -> (u32, &'ast [Comment]) {
+        let start = self.comma.map_or(self.source_gap.start, |comma| comma + 1);
         let before = self
             .comments
             .partition_point(|comment| comment.span.end <= start);
@@ -46,6 +39,30 @@ pub(in crate::formatter) struct SequenceSeparator<'sequence> {
 }
 
 impl SequenceSeparator<'_> {
+    /// Locate the line before the member's remaining comments from the actual separator.
+    pub(in crate::formatter) fn source_line_before_head(
+        &self,
+        formatter: &Formatter<'_, '_>,
+        head: &SequenceHead<'_>,
+    ) -> Result<Option<LineConstraint>, FormatError> {
+        let start = self.sequence.position.end;
+        let Some(first) = formatter
+            .comments
+            .first_between(Span::new(start, head.source_gap.end))?
+        else {
+            return Ok(None);
+        };
+        // Comments still pending before the comma measure from the previous
+        // item. Comments after the comma retain their own side of the gap.
+        let start = head
+            .comma
+            .filter(|&comma| comma < first.span.start)
+            .map_or(start, |comma| start.max(comma + 1));
+        Ok(Some(
+            formatter.source_line_constraint(start, first.span.start),
+        ))
+    }
+
     pub(in crate::formatter) fn write<'ast>(
         self,
         formatter: &Formatter<'ast, '_>,
@@ -168,11 +185,17 @@ impl DelimitedSequence {
         } else {
             following_mode
         };
+        let comma = if !at_opening && !comments.is_empty() {
+            formatter.find_comma(source_gap, comments)
+        } else {
+            None
+        };
         SequenceHead {
             at_opening,
             comments,
             mode,
             source_gap,
+            comma,
         }
     }
 

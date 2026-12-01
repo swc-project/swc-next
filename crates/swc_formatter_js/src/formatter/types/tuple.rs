@@ -84,12 +84,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if leading.mode == ContentMode::Verbatim
                     && let PreparedTupleElement::Type(node) = &mut element_content
                 {
-                    self.select_delimited_type_head(
-                        node,
-                        leading.comments,
-                        element_span.start,
-                        leading.at_opening,
-                    );
+                    self.select_delimited_type_head(node, &leading);
                 }
                 let selected_child = match &element_content {
                     PreparedTupleElement::Type(node) => {
@@ -106,7 +101,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 let source_line =
                     if leading_mode == ContentMode::Verbatim || ignored_union.is_some() {
-                        let (head_start, head) = leading.after_separator(self);
+                        let (head_start, head) = leading.after_separator();
                         if let Some(owner) = ignored_union
                             && matches!(
                                 self.suppression_position(head, element_span.start),
