@@ -1301,6 +1301,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || self.verbatim_parentheses_are_removable(pair, context)
     }
 
+    /// Look inside a pair even when its opening delimiter can participate in the grammar.
+    pub(super) fn source_parentheses_operand(
+        &self,
+        pair: ParenthesizedExpression,
+        context: ExpressionContext<'ast>,
+    ) -> (Expr, ContentMode) {
+        let child = pair.expression(self.ast);
+        if !self.has_suppression || context.is_verbatim() {
+            return (child, context.content_mode);
+        }
+        match self.source_parentheses_choice(pair, context) {
+            SourceParenthesesChoice::Verbatim => (child, ContentMode::Verbatim),
+            SourceParenthesesChoice::Retained { mode, .. } => (child, mode),
+            SourceParenthesesChoice::Content {
+                mode,
+                ignored_child,
+            } => (ignored_child.unwrap_or(child), mode),
+        }
+    }
+
     /// A retained pair starts with `(`. A released pair exposes the child's actual content mode.
     pub(in crate::formatter) fn source_parentheses_head_operand(
         &self,

@@ -65,14 +65,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut opening: Option<BinaryExpression> = None;
         let mut angles = 0;
         let mut previous = None;
-        // Array printing uses the next real element as the suppression boundary.
-        // Each intervening hole still breaks the run of comparison operands.
+        // TypeScript can recover an array hole as a missing type argument.
+        // The next real element still determines suppression and can close the list.
         let mut items = array_slots(items).peekable();
         while let Some(slot) = items.next() {
-            if slot.holes != 0 {
-                opening = None;
-                angles = 0;
-            }
             let Some(ArgumentData::Expr(item)) =
                 slot.value.map(|argument| ast.argument_data(argument))
             else {
@@ -93,7 +89,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 _ => ContentMode::Formatted,
             };
             if let Some(less) = opening
-                && let Some((greater, mode)) = self.list_comparison(item, OperandSide::Left, mode)
+                && let Some((greater, mode)) = self.closing_list_comparison(item, mode)
                 && greater.operator(ast).as_str().len() <= angles
             {
                 if self.comparison_requires_fence(greater, mode) {
@@ -115,7 +111,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 break;
             }
             previous = Some(item.span(ast));
-            if let Some((less, _)) = self.list_comparison(item, OperandSide::Right, mode) {
+            if let Some(less) = self.opening_list_comparison(item, mode) {
                 angles += self.comparison_open_angles(less);
                 opening = Some(less);
             } else if opening.is_some()
@@ -130,14 +126,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         list
     }
 
-    fn list_comparison(
+    fn opening_list_comparison(
         &self,
         mut expression: Expr,
-        side: OperandSide,
-        mut mode: ContentMode,
-    ) -> Option<(BinaryExpression, ContentMode)> {
+        mode: ContentMode,
+    ) -> Option<BinaryExpression> {
         let ast = self.ast;
-        let closing = side == OperandSide::Left;
         let mut position = ExpressionPosition::Nested;
         loop {
             let data = self.expression_data_for_position(expression, position);
@@ -147,16 +141,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 return None;
             }
-            if let Some(node) =
-                self.comparison_at_list_edge(data, side, mode, ComparisonTypePosition::ListItem)
-            {
-                return Some((node, mode));
-            }
-            if closing
-                && let ExprData::BinaryExpression(binary) = data
-                && comparison_type_operator(binary.operator(ast))
-            {
-                return self.closing_comparison_in_type_operators(binary, mode);
+            if let Some(node) = self.comparison_at_list_edge(
+                data,
+                OperandSide::Right,
+                mode,
+                ComparisonTypePosition::ListItem,
+            ) {
+                return Some(node);
             }
             (expression, position) = match data {
                 ExprData::ArrowFunctionExpression(node) => {
@@ -167,42 +158,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     };
                     (body, ExpressionPosition::ArrowBody)
                 }
-                ExprData::AssignmentExpression(node) if !closing => {
+                ExprData::AssignmentExpression(node) => {
                     (node.right(ast), ExpressionPosition::Nested)
                 }
-                ExprData::ConditionalExpression(node) => {
-                    if closing {
-                        if mode == ContentMode::Formatted && self.has_suppression {
-                            let (_, test) = self
-                                .conditional_statement_head_operand(
-                                    node,
-                                    ExpressionContext::at(position),
-                                )
-                                .ok()?;
-                            mode = test.content_mode;
-                        }
-                        (node.test(ast), ExpressionPosition::ConditionalTest)
-                    } else {
-                        (
-                            node.alternate(ast),
-                            ExpressionPosition::ConditionalAlternate,
-                        )
-                    }
-                }
+                ExprData::ConditionalExpression(node) => (
+                    node.alternate(ast),
+                    ExpressionPosition::ConditionalAlternate,
+                ),
                 _ => {
                     let binary = BinaryLike::from_data(data, ast)?;
-                    if closing
-                        && self.has_suppression
-                        && mode == ContentMode::Formatted
-                        && self.binary_has_ignored_left(expression)
-                    {
-                        mode = ContentMode::Verbatim;
-                    }
                     (
-                        if closing { binary.left } else { binary.right },
+                        binary.right,
                         ExpressionPosition::BinaryOperand {
                             operator: binary.operator,
-                            side,
+                            side: OperandSide::Right,
                         },
                     )
                 }
@@ -230,45 +199,126 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .then_some(node)
     }
 
-    fn closing_comparison_in_type_operators(
+    fn closing_list_comparison(
         &self,
-        binary: BinaryExpression,
+        mut expression: Expr,
         mut mode: ContentMode,
     ) -> Option<(BinaryExpression, ContentMode)> {
-        let ast = self.ast;
-        let mut expression = Expr::BinaryExpression(binary);
         let mut position = ComparisonTypePosition::ListItem;
         let mut following = Vec::new();
         loop {
-            let data = self.expression_data(expression);
-            if let Some(node) =
-                self.comparison_at_list_edge(data, OperandSide::Left, mode, position)
+            if let Some((binary, head_mode, head_position)) =
+                self.closing_comparison_head(expression, mode, position)
             {
-                return Some((node, mode));
-            }
-            if let ExprData::BinaryExpression(binary) = data
-                && comparison_type_operator(binary.operator(ast))
-            {
+                if !comparison_type_operator(binary.operator(self.ast)) {
+                    return Some((binary, head_mode));
+                }
+                // Both arms of a union or intersection can be speculative types.
+                // A wrapper may expose a closing angle but end the type before the next arm.
+                if !following.is_empty()
+                    && !self.comparison_type_spelling(expression, mode, position)
+                {
+                    following.clear();
+                }
                 let (left_mode, right_mode) =
-                    if mode == ContentMode::Formatted && self.has_suppression {
-                        self.binary_operand_modes(BinaryLike::from_data(data, ast)?)
-                            .ok()?
+                    if head_mode == ContentMode::Formatted && self.has_suppression {
+                        self.binary_operand_modes(BinaryLike::from_data(
+                            ExprData::BinaryExpression(binary),
+                            self.ast,
+                        )?)
+                        .ok()?
                     } else {
-                        (mode, mode)
+                        (head_mode, head_mode)
                     };
-                // A speculative type list can continue through a union or intersection.
-                // A parenthesized arm can still be read as the start of a parenthesized type.
-                following.push((binary.right(ast), right_mode));
-                expression = binary.left(ast);
+                following.push((binary.right(self.ast), right_mode));
+                expression = binary.left(self.ast);
                 mode = left_mode;
-            } else if let ExprData::ParenthesizedExpression(pair) = data {
-                expression = pair.expression(ast);
+                position = head_position;
             } else {
-                if !self.comparison_type_spelling(expression, mode, position) {
+                if following.is_empty()
+                    || !self.comparison_type_spelling(expression, mode, position)
+                {
                     return None;
                 }
                 (expression, mode) = following.pop()?;
                 position = ComparisonTypePosition::Operand;
+            }
+        }
+    }
+
+    // An opening parenthesis can start a parenthesized type. Even a pair generated
+    // for an assertion's operand can expose its closing angle to TypeScript lookahead.
+    fn closing_comparison_head(
+        &self,
+        mut expression: Expr,
+        mode: ContentMode,
+        mut position: ComparisonTypePosition,
+    ) -> Option<(BinaryExpression, ContentMode, ComparisonTypePosition)> {
+        let ast = self.ast;
+        let mut context = ExpressionContext::at(ExpressionPosition::Nested).with_content_mode(mode);
+        loop {
+            let mut data = ast.expr_data(expression);
+            if context.is_verbatim() {
+                data = self.source_chain_head(data);
+            }
+            let mode = context.content_mode;
+            if let Some(node) =
+                self.comparison_at_list_edge(data, OperandSide::Left, mode, position)
+            {
+                return Some((node, mode, position));
+            }
+            if let ExprData::BinaryExpression(node) = data
+                && comparison_type_operator(node.operator(ast))
+            {
+                return Some((node, mode, position));
+            }
+            if let Some(binary) = BinaryLike::from_data(data, ast) {
+                expression = binary.left;
+                context.position = ExpressionPosition::BinaryOperand {
+                    operator: binary.operator,
+                    side: OperandSide::Left,
+                };
+                if self.has_suppression && !context.is_verbatim() {
+                    context.content_mode = self.binary_operand_modes(binary).ok()?.0;
+                }
+                continue;
+            }
+            match data {
+                ExprData::ParenthesizedExpression(pair) => {
+                    (expression, context.content_mode) =
+                        self.source_parentheses_operand(pair, context);
+                }
+                ExprData::ArrowFunctionExpression(node) => {
+                    let ArrowFunctionBodyData::Expr(body) =
+                        ast.arrow_function_body_data(node.body(ast))
+                    else {
+                        return None;
+                    };
+                    expression = body;
+                    position = ComparisonTypePosition::Operand;
+                    context.position = ExpressionPosition::ArrowBody;
+                }
+                ExprData::ConditionalExpression(node) => {
+                    if self.has_suppression && !context.is_verbatim() {
+                        (expression, context) = self
+                            .conditional_statement_head_operand(node, context)
+                            .ok()?;
+                    } else {
+                        expression = node.test(ast);
+                        context.position = ExpressionPosition::ConditionalTest;
+                    }
+                }
+                _ if context.is_verbatim() => return None,
+                _ => match self.expression_head_step(data, context).ok()? {
+                    ExpressionHeadStep::Operand(child, next) => {
+                        (expression, context) = (child, next)
+                    }
+                    ExpressionHeadStep::Verbatim(owner) => {
+                        expression = owner;
+                        context.content_mode = ContentMode::Verbatim;
+                    }
+                    ExpressionHeadStep::Leaf => return None,
+                },
             }
         }
     }

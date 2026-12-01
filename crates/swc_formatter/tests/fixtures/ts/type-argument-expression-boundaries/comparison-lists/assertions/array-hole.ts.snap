@@ -1,0 +1,32 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const pair = [(i < n), , /* prettier-ignore */ j > (v) as T];
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24}
+---------- Output ----------
+const pair = [
+  (i < n),
+  ,
+  /* prettier-ignore */ j > (v) as T,
+];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+const pair = [
+  (i < n),
+  ,
+  /* prettier-ignore */ j > (v) as T,
+]
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const pair = [(i < n), , /* prettier-ignore */ j > (v) as T];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const pair = [(i < n), , /* prettier-ignore */ j > (v) as T]
