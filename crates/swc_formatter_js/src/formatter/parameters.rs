@@ -766,7 +766,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             self.terminal_close_boundary(content, || Some((span, end))),
                         );
                         closing = if protect_runtime_items
-                            && terminal_lint_owner.is_none()
                             && source_closing.constraint(self, span.end, content.end)
                                 == LineConstraint::Unconstrained
                         {
