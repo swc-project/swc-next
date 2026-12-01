@@ -25380,6 +25380,26 @@
         "prettierNative": "const result = /** @type {number} */ (\n  // prettier-ignore\n  read(  wrong  )\n)\n"
       }
     ],
+    "js/initializers/released-ignore/default-fallback.mjs": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const {\n  x =\n    /* fallback */\n    /* prettier-ignore */\n    read(  key  ),\n} = source;\n",
+        "prettierNative": "const { x = /* fallback */\n  (\n    /* prettier-ignore */\n    read(  key  )\n  ) } =\n  source;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const {\n  x =\n    /* fallback */\n    /* prettier-ignore */\n    read(  key  ),\n} = source\n",
+        "prettierNative": "const { x = /* fallback */\n  (\n    /* prettier-ignore */\n    read(  key  )\n  ) } =\n  source\n"
+      }
+    ],
     "js/initializers/released-ignore/destructuring-default.mjs": [
       {
         "options": {
@@ -25398,6 +25418,26 @@
         },
         "swcPlugin": "const {\n  x =\n    /* prettier-ignore */\n    read(  key  ),\n} = source\n",
         "prettierNative": "const { x = (\n    /* prettier-ignore */\n    read(  key  )\n  ) } = source\n"
+      }
+    ],
+    "js/initializers/released-ignore/inline-fallback.mjs": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const x =\n  /* fallback */\n  /* prettier-ignore */ read(  key  );\n",
+        "prettierNative": "const x = /* fallback */ /* prettier-ignore */ read(  key  );\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const x =\n  /* fallback */\n  /* prettier-ignore */ read(  key  )\n",
+        "prettierNative": "const x = /* fallback */ /* prettier-ignore */ read(  key  )\n"
       }
     ],
     "js/initializers/released-ignore/parameter-default.mjs": [
@@ -45864,6 +45904,26 @@
         },
         "swcPlugin": "class Registry {\n  readonly /* opening */ [\n    key: string\n  ]: number\n}\n",
         "prettierNative": "class Registry {\n  readonly [\n    /* opening */ key: string\n  ]: number\n}\n"
+      }
+    ],
+    "ts/initializers/released-ignore/array-default.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const [\n  x =\n    /* prettier-ignore */\n    read(  key  ),\n] = source;\n",
+        "prettierNative": "const [x = (\n  /* prettier-ignore */\n  read(  key  )\n)] = source;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const [\n  x =\n    /* prettier-ignore */\n    read(  key  ),\n] = source\n",
+        "prettierNative": "const [x = (\n  /* prettier-ignore */\n  read(  key  )\n)] = source\n"
       }
     ],
     "ts/initializers/released-ignore/enum-sequence.ts": [

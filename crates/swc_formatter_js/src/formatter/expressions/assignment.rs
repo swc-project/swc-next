@@ -262,6 +262,7 @@ pub(in crate::formatter) struct AssignmentBoundary<'ast> {
     pub(in crate::formatter) after_operator: LineConstraint,
     pub(in crate::formatter) own_line: bool,
     pub(in crate::formatter) mode: ContentMode,
+    keeps_right_head: bool,
     cast_leading: Option<CastLeadingLayout>,
     enclosed_head_binding: Option<CommentBinding>,
     released_head: &'ast [Comment],
@@ -318,11 +319,12 @@ impl<'ast> AssignmentBoundary<'ast> {
     }
 
     fn rhs_starts_on_own_line(&self) -> bool {
-        self.own_line
-            && !(self.mode == ContentMode::Formatted
-                && (self.enclose_moved_head
-                    || self.moved.is_empty()
-                        && matches!(self.enclosed_head_binding, Some(CommentBinding::Unbound))))
+        self.keeps_right_head
+            || self.own_line
+                && !(self.mode == ContentMode::Formatted
+                    && (self.enclose_moved_head
+                        || self.moved.is_empty()
+                            && matches!(self.enclosed_head_binding, Some(CommentBinding::Unbound))))
     }
 
     pub(in crate::formatter) fn resolved_right_head(&self) -> Option<ResolvedExpressionHead<'ast>> {
@@ -342,6 +344,7 @@ impl<'ast> AssignmentBoundary<'ast> {
     ) -> bool {
         if comments.is_empty()
             || self.enclosed_head_binding.is_some()
+            || self.keeps_right_head
             || !(self.own_line || source_own_line)
             || !self
                 .moved
@@ -1824,6 +1827,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else {
                     ContentMode::Formatted
                 },
+                keeps_right_head: false,
                 cast_leading: None,
                 enclosed_head_binding: None,
                 released_head: &[],
@@ -2320,21 +2324,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.source_line_constraint(comment.span.end, operator_span.start);
         }
         if self.has_suppression
-            && !boundary.own_line
             && boundary.mode == ContentMode::Formatted
             && let ExprData::ParenthesizedExpression(pair) = rhs.content.data
             && let Some((operand, ContentMode::Verbatim)) =
                 self.source_parentheses_head_operand(pair, context)
+            && let Some(first) = self
+                .source_comments_in_range(Span::new(
+                    pair.span(self.ast).start,
+                    operand.span(self.ast).start,
+                ))
+                .first()
         {
-            let head = Span::new(pair.span(self.ast).start, operand.span(self.ast).start);
-            // On reparse, a directive on the operator's line can attach to the left side.
-            boundary.own_line =
-                self.source_comments_in_range(head)
-                    .first()
-                    .is_some_and(|comment| {
-                        self.layout_line_starts_line(comment.span.start)
-                            && self.source_line_breaks(comment.span.end, head.end) != 0
-                    });
+            // The exposed ignore still belongs to the initializer. Keep its
+            // exterior packet here so transfer cannot turn it into a binding head.
+            boundary.keeps_right_head = boundary.leading.last().is_some_and(|comment| {
+                self.source_line_breaks(comment.span.end, first.span.start) != 0
+            });
+            boundary.own_line |= self.layout_line_starts_line(first.span.start)
+                && self.source_line_breaks(first.span.end, operand.span(self.ast).start) != 0;
         }
         // A unary operand needs the final mode chosen by its actual initializer owner.
         if let ExprData::UnaryExpression(unary) = rhs.content.data
