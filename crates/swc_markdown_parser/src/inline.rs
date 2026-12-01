@@ -1129,20 +1129,24 @@ impl<'a> Parser<'a> {
             self.link_openers.pop();
         }
         let crosses_left = has_text_delimiter(&children, &closing_delimiters);
-        if let LinkTarget::Reference { identifier, .. } = &target
-            && (crosses_left || next < end && !label_openers.is_empty())
-            && !self.references.may_resolve(self.store.text(*identifier))
-            && (crosses_left || self.reference_emphasis.crosses(&label_openers, next))
+        let crosses_right = next < end && !label_openers.is_empty();
+        let full_reference = matches!(
+            target,
+            LinkTarget::Reference {
+                kind: ReferenceKind::Full,
+                ..
+            }
+        );
+        let adjacent_target = full_reference && next < end && matches!(bytes[next], b'(' | b'[');
+        if (crosses_left || crosses_right || adjacent_target)
+            && !self.link_may_resolve(&target)
+            && (crosses_left
+                || adjacent_target && self.overlapping_link(after, next, end)
+                || crosses_right && self.reference_emphasis.crosses(&label_openers, next))
         {
             // The second label has already failed resolution. It may still
             // introduce its own inline or full link when scanning resumes.
-            if matches!(
-                target,
-                LinkTarget::Reference {
-                    kind: ReferenceKind::Full,
-                    ..
-                }
-            ) {
+            if full_reference {
                 self.inactive_links
                     .entry(after)
                     .or_insert(InactiveLink::Shortcut);
@@ -1182,6 +1186,17 @@ impl<'a> Parser<'a> {
                 InlineKind::Link(link)
             },
         ))
+    }
+
+    // A full reference's second label can also start a link with its own target.
+    // Look up that target before keeping the unresolved reference as a source node.
+    fn overlapping_link(&mut self, start: usize, after: usize, end: usize) -> bool {
+        let checkpoint = self.store.checkpoint();
+        let resolves = self
+            .link_target(start + 1, after - 1, end)
+            .is_some_and(|(next, target)| next > after && self.link_may_resolve(&target));
+        self.store.rewind(checkpoint);
+        resolves
     }
 
     fn link_may_resolve(&self, target: &LinkTarget) -> bool {

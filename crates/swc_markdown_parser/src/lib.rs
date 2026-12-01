@@ -817,6 +817,64 @@ mod tests {
     }
 
     #[test]
+    fn reference_precedence() {
+        fn links(source: &str, options: ParseOptions) -> Vec<(&str, Option<&str>)> {
+            let doc = parse_with_options(source, options);
+            paragraph(&doc, &doc.blocks[0])
+                .iter()
+                .filter_map(|node| {
+                    let (InlineKind::Link(id) | InlineKind::Image(id)) = node.kind else {
+                        return None;
+                    };
+                    let destination = match doc.link(id).target {
+                        LinkTarget::Inline { destination, .. } => Some(destination),
+                        LinkTarget::Reference { identifier, .. } => doc
+                            .reference_definition(identifier)
+                            .map(|entry| entry.definition.destination),
+                    };
+                    Some((
+                        node.span.text(source),
+                        destination.map(|span| span.text(source)),
+                    ))
+                })
+                .collect()
+        }
+
+        for dialect in [Dialect::Markdown, Dialect::Extended] {
+            let options = ParseOptions {
+                dialect,
+                ..Default::default()
+            };
+            let parsed = links("See [1][Test Text](/guide).", options);
+            assert_eq!(parsed, [("[Test Text](/guide)", Some("/guide"))]);
+
+            let parsed = links(
+                "See [intro][guide][handbook].\n\n[intro]: /intro\n[handbook]: /docs",
+                options,
+            );
+            assert_eq!(parsed, [("[guide][handbook]", Some("/docs"))]);
+
+            let parsed = links("See ![overview][API](/guide).", options);
+            assert_eq!(parsed, [("[API](/guide)", Some("/guide"))]);
+
+            let parsed = links(
+                "See [intro][guide][handbook].\n\n[guide]: /guide\n[handbook]: /docs",
+                options,
+            );
+            assert_eq!(
+                parsed,
+                [
+                    ("[intro][guide]", Some("/guide")),
+                    ("[handbook]", Some("/docs"))
+                ]
+            );
+
+            let parsed = links("See [overview][guide](draft link).", options);
+            assert_eq!(parsed, [("[overview][guide]", None)]);
+        }
+    }
+
+    #[test]
     fn inline_values() {
         let doc = parse("` first ` [x][ẞ] `second\nline`");
         let nodes = paragraph(&doc, &doc.blocks[0]);
