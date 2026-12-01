@@ -10,7 +10,7 @@ use swc_next_ecma_ast::{
 
 use super::Formatter;
 use super::bindings::{
-    BindingGroup, BindingInitializerOwner, InitializerLayout, InitializerLeft, PreparedInitializer,
+    BindingGroup, BindingInitializerOwner, InitializerLayout, PreparedBindingInitializer,
 };
 use super::comments::{CommentBinding, CommentRoles, ExpressionTail};
 use super::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
@@ -401,12 +401,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             (BindingGroup::Auto, rhs_layout)
         };
-        self.format_initializer_with_raw_end(
-            PreparedInitializer {
-                left: InitializerLeft::Binding {
-                    pattern: left,
-                    group,
-                },
+        self.format_binding_initializer(
+            PreparedBindingInitializer {
+                pattern: left,
+                group,
                 right,
                 layout: InitializerLayout::Formatted {
                     boundary,

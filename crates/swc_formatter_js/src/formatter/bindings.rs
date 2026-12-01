@@ -16,7 +16,7 @@ use super::types::generics::TypeArgumentOwner;
 use crate::{FormatError, TrailingCommas, document::Writer};
 use swc_next_ecma_ast::{
     ArrayPattern, Ast, BindingPattern, BindingPatternData, BindingProperty, Comment, CommentKind,
-    Expr, ExprData, GetSpan, ObjectPattern, Span, TsEnumMemberName, TsTypeAnnotation,
+    Expr, ExprData, GetSpan, ObjectPattern, Span, TsTypeAnnotation,
 };
 
 pub(super) struct PreparedAnnotatedBinding<'ast> {
@@ -99,19 +99,6 @@ impl BindingGroup {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum InitializerLeft {
-    Binding {
-        pattern: BindingPattern,
-        group: BindingGroup,
-    },
-    Enum {
-        name: TsEnumMemberName,
-        computed: Option<Span>,
-        quoting: PropertyKeyQuoting,
-    },
-}
-
 pub(super) enum InitializerLayout<'ast> {
     Formatted {
         boundary: AssignmentBoundary<'ast>,
@@ -123,8 +110,9 @@ pub(super) enum InitializerLayout<'ast> {
     },
 }
 
-pub(super) struct PreparedInitializer<'ast> {
-    pub(super) left: InitializerLeft,
+pub(super) struct PreparedBindingInitializer<'ast> {
+    pub(super) pattern: BindingPattern,
+    pub(super) group: BindingGroup,
     pub(super) right: Expr,
     pub(super) layout: InitializerLayout<'ast>,
     pub(super) left_mode: ContentMode,
@@ -867,19 +855,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             InitializerLayout::Bound { .. } => context,
         };
         match left {
-            DefaultLeft::Binding(left) => self.format_initializer(
-                PreparedInitializer {
-                    left: InitializerLeft::Binding {
-                        pattern: left,
+            DefaultLeft::Binding(pattern) => self
+                .format_binding_initializer(
+                    PreparedBindingInitializer {
+                        pattern,
                         group: BindingGroup::Auto,
+                        right,
+                        layout,
+                        left_mode,
+                        context,
                     },
-                    right,
-                    layout,
-                    left_mode,
-                    context,
-                },
-                writer,
-            ),
+                    writer,
+                )
+                .map(|output| output.pending),
             DefaultLeft::Simple(left) => {
                 let tail =
                     self.format_pattern_target(left, context.with_content_mode(left_mode), writer)?;
@@ -904,47 +892,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    pub(super) fn format_initializer(
+    pub(super) fn format_binding_initializer(
         &mut self,
-        initializer: PreparedInitializer<'ast>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_initializer_with_raw_end(initializer, writer)
-            .map(|output| output.pending)
-    }
-
-    pub(super) fn format_initializer_with_raw_end(
-        &mut self,
-        initializer: PreparedInitializer<'ast>,
+        initializer: PreparedBindingInitializer<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        let PreparedInitializer {
-            left,
+        let PreparedBindingInitializer {
+            pattern,
+            group,
             right,
             layout,
             left_mode,
             context,
         } = initializer;
-        let group = match left {
-            InitializerLeft::Binding { group, .. } => group,
-            InitializerLeft::Enum { .. } => BindingGroup::Auto,
-        };
         group.with_initializer_group(writer, |writer| {
-            let left_end = match left {
-                InitializerLeft::Enum {
-                    name,
-                    computed,
-                    quoting,
-                } => {
-                    self.format_enum_member_key(name, computed, left_mode, quoting, writer)?;
-                    computed.map_or(name.span(self.ast).end, |span| span.end)
-                }
-                InitializerLeft::Binding { pattern, group } => {
-                    let tail = self.format_binding_pattern(pattern, group, left_mode, writer)?;
-                    self.format_expression_tail(tail, writer)?;
-                    pattern.span(self.ast).end
-                }
-            };
+            let tail = self.format_binding_pattern(pattern, group, left_mode, writer)?;
+            self.format_expression_tail(tail, writer)?;
+            let left_end = pattern.span(self.ast).end;
             self.format_initializer_right_with_raw_end(left_end, right, layout, context, writer)
         })
     }
