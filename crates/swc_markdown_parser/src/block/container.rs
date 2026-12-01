@@ -122,15 +122,6 @@ impl Parser<'_> {
                 break;
             }
             let child = if let Some(child) = prefix.strip(source, line) {
-                // A lazy row can still supply indentation to an inner list. Its
-                // stripped remainder can open a different leaf than the ancestor saw.
-                if line.lazy
-                    && parent
-                        .as_mut()
-                        .is_some_and(|cursor| cursor.needs_local_view(source, i, depth))
-                {
-                    parent = None;
-                }
                 child
             } else if lazy_candidate(source, line) && local.accepts(source, i, &mut parent) {
                 SourceLine { lazy: true, ..line }
@@ -323,6 +314,11 @@ enum ContainerPrefix {
 }
 impl ContainerPrefix {
     fn strip(self, source: &str, line: SourceLine) -> Option<SourceLine> {
+        // After an enclosing prefix is missing, the rest of the row belongs
+        // to the open paragraph, including indentation resembling an item prefix.
+        if line.lazy {
+            return None;
+        }
         match self {
             Self::Quote => quote(source, line),
             Self::Footnote if line.blank(source) => Some(line),
@@ -397,12 +393,6 @@ impl ContainerCursor<'_> {
         let level = (depth - self.scan.depth) as u8;
         !self.scan.reached_limit
             && matches!(self.scan.records.get(self.row), Some(ContainerLine::Opened(range)) if range.contains(&level))
-    }
-
-    fn needs_local_view(&mut self, source: &str, offset: usize, depth: usize) -> bool {
-        let level = (depth - self.scan.depth) as u8;
-        matches!(self.record(source, offset), ContainerLine::Lazy(range) if range.start < level)
-            || self.scan.reached_limit
     }
 
     fn record(&mut self, source: &str, offset: usize) -> &ContainerLine {

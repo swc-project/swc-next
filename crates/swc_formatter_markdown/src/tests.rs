@@ -202,10 +202,9 @@ fn list_html() {
 
     let source = "> 1. Install\n     <div>Note</div>\n";
     let result = format(source, layout, syntax);
-    assert_eq!(result, source);
-    assert!(after_html(item(quoted(&parse(&result).blocks))).is_empty());
+    assert_eq!(result, "> 1. Install <div>Note</div>\n");
 
-    let source = "> 1. Read this\n     <pre>\n>    Example\n>    </pre>\n>    Continue\n";
+    let source = "> 1. Read this\n>    <pre>\n>    Example\n>    </pre>\n>    Continue\n";
     let result = format(source, layout, syntax);
     assert_eq!(result, source);
     let document = parse(&result);
@@ -238,7 +237,7 @@ fn list_html() {
 
     let source = "> -\tpara\n   \t<div>Note</div>\n";
     let result = format(source, layout, syntax);
-    assert!(after_html(item(quoted(&parse(&result).blocks))).is_empty());
+    assert_eq!(result, "> - para <div>Note</div>\n");
 
     let source = "1.  one\n2.  two\n\n  <div>Note</div>\n";
     assert_eq!(format(source, layout, syntax), source);

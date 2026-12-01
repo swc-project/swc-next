@@ -679,6 +679,13 @@ mod tests {
         let lines = body("> a\r\nb", SyntaxKind::Quote);
         assert_eq!(lines, [("a", false, 0), ("b", true, 0)]);
 
+        let doc = parse("> a\n   > b\n    > c");
+        let quote = doc.syntax().children()[0];
+        let mut parts = Vec::new();
+        quote.read(&mut parts);
+        let markers: Vec<_> = parts.iter().map(|part| part.span).collect();
+        assert_eq!(markers, [Span::new(0, 1), Span::new(7, 8)]);
+
         let lines = body("- [x]\n  task\n  ~~~\n\tbody\n  ~~~", SyntaxKind::ListItem);
         assert_eq!(
             lines,
@@ -1230,9 +1237,14 @@ mod tests {
 
         let doc = parse("> - item\n\t~~~\noutside");
         let tree = doc.syntax();
-        let quote = tree.children()[0];
-        assert_eq!(doc.text(quote.children()[0].span), "- item\n\t~~~");
-        assert_eq!(doc.text(quote.children()[1].span), "outside");
+        let [item] = tree.children()[0].children()[0].children()[..] else {
+            panic!("expected one list item");
+        };
+        let [body] = item.children()[..] else {
+            panic!("expected one paragraph");
+        };
+        assert_eq!(body.kind, SyntaxKind::Paragraph);
+        assert_eq!(doc.text(body.span), "item\n\t~~~\noutside");
 
         let doc = parse("> [^n]: note\n> continued\n> 2. item\nnext");
         let tree = doc.syntax();

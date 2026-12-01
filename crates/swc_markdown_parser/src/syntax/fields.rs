@@ -108,11 +108,9 @@ pub(super) fn block_parts(source: &str, b: &Block, output: &mut Vec<SyntaxPart>)
             fields.optional(R::Marker, h.closing);
         }
         BlockKind::BlockQuote(_) | BlockKind::Extension(BlockExtension::Alert { .. }) => {
-            for l in &b.lines {
-                let raw = l.content.text(source);
-                let content = raw.trim_start_matches([' ', '\t']);
-                if content.starts_with('>') && !l.lazy {
-                    let start = l.content.end - content.len();
+            for &line in &b.lines {
+                if let Some(marker) = crate::block::quote_marker(source, line) {
+                    let start = marker.content.start;
                     fields.push(R::Marker, Span::new(start, start + 1));
                 }
             }

@@ -508,18 +508,17 @@ fn fence_close(source: &str, line: SourceLine, byte: u8, width: usize) -> Option
 }
 
 #[inline]
+pub(crate) fn quote_marker(source: &str, line: SourceLine) -> Option<SourceLine> {
+    if line.lazy {
+        return None;
+    }
+    let start = visible(source, line)?;
+    (start.content.bytes(source).first() == Some(&b'>')).then_some(start)
+}
+
+#[inline]
 pub(crate) fn quote(source: &str, line: SourceLine) -> Option<SourceLine> {
-    let bytes = line.content.bytes(source);
-    let line = if line.virtual_spaces == 0 && bytes.first() == Some(&b'>') {
-        line
-    } else {
-        let visible = visible(source, line)?;
-        if visible.content.bytes(source).first() != Some(&b'>') {
-            return None;
-        }
-        visible
-    };
-    let after = line.marker(1);
+    let after = quote_marker(source, line)?.marker(1);
     match after.content.bytes(source).first() {
         Some(b' ') => Some(after.marker(1)),
         Some(b'\t') => Some(after.strip(source, 1)),
