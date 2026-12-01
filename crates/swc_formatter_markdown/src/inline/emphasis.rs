@@ -1,8 +1,8 @@
 use std::cell::OnceCell;
 
 use swc_next_markdown_parser::{
-    BlockKind, Document, Inline, InlineKind, Link, LinkTarget, ParseOptions, Span,
-    delimiter_flanking, emphasis_runs_match, parse_with_options,
+    BlockKind, Document, Inline, InlineKind, ParseOptions, Span, delimiter_flanking,
+    emphasis_runs_match, parse_with_options,
 };
 
 mod literals;
@@ -34,10 +34,7 @@ impl<'a> Emphasis<'a> {
         }
     }
 
-    pub(super) fn inside_link(self, scope: &'a EmphasisScope<'a>, link: &Link) -> Self {
-        if unresolved_reference(scope.document, link) {
-            return self.inside_unresolved_reference();
-        }
+    pub(super) fn inside_resolved_link(self, scope: &'a EmphasisScope<'a>) -> Self {
         // Delimiters in a resolved link label are paired in their own scope.
         Emphasis {
             scope,
@@ -86,11 +83,6 @@ impl<'a> Emphasis<'a> {
             },
         )
     }
-}
-
-fn unresolved_reference(document: &Document<'_>, link: &Link) -> bool {
-    matches!(link.target, LinkTarget::Reference { identifier, .. }
-        if document.reference_definition(identifier).is_none())
 }
 
 pub(super) struct EmphasisScope<'a> {

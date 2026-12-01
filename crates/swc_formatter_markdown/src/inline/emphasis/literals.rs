@@ -2,7 +2,8 @@ use swc_next_markdown_parser::{
     Document, Inline, InlineKind, Link, LinkTarget, Span, delimiter_flanking,
 };
 
-use super::{bit, source_marker, unresolved_reference};
+use super::{bit, source_marker};
+use crate::inline::unresolved_reference;
 
 #[derive(Default)]
 pub(super) struct LiteralRuns {

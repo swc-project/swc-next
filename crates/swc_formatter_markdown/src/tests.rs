@@ -729,6 +729,16 @@ fn prose_wrap_boundaries() {
     let source = "看看 npm 说明\n";
     assert_eq!(wrap(source), source);
 
+    let source = "看看 [npm][docs] 说明\n";
+    assert_eq!(wrap(source), source);
+
+    let source = "看看 [npm][docs] 说明\n\n[docs]: /npm\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(
+        result.split_once("\n\n").unwrap().0,
+        "看看\n[npm][docs]\n说明"
+    );
+
     let source = "hello [^n]: note\n";
     assert_eq!(wrap(source), "hello [^n]:\nnote\n");
 

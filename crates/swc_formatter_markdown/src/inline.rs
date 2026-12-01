@@ -744,6 +744,13 @@ impl<'a> Formatter<'a, '_, '_> {
     ) {
         let children = self.document.inlines(link.children);
         let image = matches!(node.kind, InlineKind::Image(_));
+        let unresolved = unresolved_reference(self.document, link);
+        // Without a definition, the brackets are visible paragraph text.
+        let bracket_fragment = if unresolved {
+            Fragment::Text
+        } else {
+            Fragment::Inline
+        };
         let wrap_label = !image
             && wrap == ProseWrap::Always
             && matches!(link.target, LinkTarget::Reference { .. })
@@ -755,14 +762,12 @@ impl<'a> Formatter<'a, '_, '_> {
             });
         if let LinkTarget::Reference {
             kind: kind @ (ReferenceKind::Collapsed | ReferenceKind::Shortcut),
-            identifier,
             ..
         } = link.target
         {
             // A shortcut or collapsed reference uses its visible label as the lookup key.
             let label = self.inline_source(block, link.label);
-            let resolved = self.document.reference_definition(identifier).is_some();
-            let fold = wrap_label || resolved && self.reference_label_can_fold(children);
+            let fold = wrap_label || !unresolved && self.reference_label_can_fold(children);
             let preserve_break = !image
                 && self.reference_label_would_form_wiki_link(
                     &label,
@@ -770,7 +775,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     node.span.end,
                     &prose.buffer[prose.current.start..],
                 );
-            prose.atom(if image { "![" } else { "[" });
+            prose.append(if image { "![" } else { "[" }, bracket_fragment);
             if fold && !preserve_break {
                 let label = collapse_label(label);
                 if wrap_label {
@@ -778,7 +783,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 } else {
                     prose.atom(&label);
                 }
-            } else if !resolved
+            } else if unresolved
                 && !preserve_break
                 && !image
                 && self.document.definitions.is_empty()
@@ -796,18 +801,19 @@ impl<'a> Formatter<'a, '_, '_> {
             } else {
                 prose.atom(&label);
             }
-            prose.atom(if kind == ReferenceKind::Collapsed {
+            let closing = if kind == ReferenceKind::Collapsed {
                 "][]"
             } else {
                 "]"
-            });
+            };
+            prose.append(closing, bracket_fragment);
             return;
         }
 
         if wrap_label {
-            prose.atom("[");
+            prose.append("[", bracket_fragment);
             self.collect_inlines(block, children, wrap, context, prose);
-            prose.atom("]");
+            prose.append("]", bracket_fragment);
         } else if image
             || matches!(
                 children,
@@ -817,11 +823,8 @@ impl<'a> Formatter<'a, '_, '_> {
                 }]
             ) && normalized_spaces(self.text(link.label))
         {
-            self.raw_inline(
-                block,
-                Span::new(node.span.start, link.brackets[1].end),
-                prose,
-            );
+            let span = Span::new(node.span.start, link.brackets[1].end);
+            prose.append(&self.inline_source(block, span), bracket_fragment);
         } else {
             // The brackets bound the inline layout. They retain spaces and breaks
             // at both edges, including a hard break immediately before the closer.
@@ -839,23 +842,22 @@ impl<'a> Formatter<'a, '_, '_> {
             );
             label.atom("[");
             let scope = EmphasisScope::new(self.document, children);
-            self.collect_inlines(
-                block,
-                children,
-                label_wrap,
-                context.inside_link(&scope, link),
-                &mut label,
-            );
+            let context = if unresolved {
+                context.inside_unresolved_reference()
+            } else {
+                context.inside_resolved_link(&scope)
+            };
+            self.collect_inlines(block, children, label_wrap, context, &mut label);
             label.atom("]");
-            prose.atom(&label.into_text());
+            prose.append(&label.into_text(), bracket_fragment);
         }
         match &link.target {
             LinkTarget::Reference {
                 label: Some(label), ..
             } => {
-                prose.atom("[");
+                prose.append("[", bracket_fragment);
                 prose.atom(&collapse_label(self.inline_source(block, *label)));
-                prose.atom("]");
+                prose.append("]", bracket_fragment);
             }
             LinkTarget::Reference { label: None, .. } => {}
             LinkTarget::Inline { destination, title } => {
@@ -969,6 +971,11 @@ impl<'a> Formatter<'a, '_, '_> {
             });
         });
     }
+}
+
+fn unresolved_reference(document: &Document<'_>, link: &Link) -> bool {
+    matches!(link.target, LinkTarget::Reference { identifier, .. }
+        if document.reference_definition(identifier).is_none())
 }
 
 fn is_markdown_punctuation(ch: char) -> bool {
