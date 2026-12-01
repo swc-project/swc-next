@@ -123,20 +123,47 @@ pub(super) fn destination(bytes: &[u8], start: usize) -> Result<Span, usize> {
     (depth == 0).then(|| Span::new(start, pos)).ok_or(pos)
 }
 
-pub(super) fn inline_target(
-    bytes: &[u8],
-    start: usize,
-) -> Result<(usize, Span, Option<Span>), usize> {
-    let destination = destination(bytes, skip_space(bytes, start))?;
-    let mut pos = skip_space(bytes, destination.end);
+fn following_title(bytes: &[u8], destination_end: usize) -> Result<(usize, Option<Span>), usize> {
+    let mut pos = skip_space(bytes, destination_end);
     let mut title = None;
-    if pos != destination.end
+    if pos != destination_end
         && let Some(close) = bytes.get(pos).copied().and_then(title_closer)
     {
         let end = delimited_end(bytes, pos + 1, close)?;
         title = Some(Span::new(pos, end));
         pos = skip_space(bytes, end);
     }
+    Ok((pos, title))
+}
+
+/// Read the destination and optional title following a label. An inline target
+/// must have its closing parenthesis. A definition can end at either field.
+pub fn link_suffix_fields(suffix: &str) -> Option<(Span, Option<Span>)> {
+    let bytes = suffix.as_bytes();
+    match bytes.first()? {
+        b'(' => inline_target(bytes, 1)
+            .ok()
+            .map(|(_, destination, title)| (destination, title)),
+        b':' => {
+            let destination = destination(bytes, skip_space(bytes, 1)).ok()?;
+            if destination.is_empty() {
+                return None;
+            }
+            let title = following_title(bytes, destination.end)
+                .ok()
+                .and_then(|(_, title)| title);
+            Some((destination, title))
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn inline_target(
+    bytes: &[u8],
+    start: usize,
+) -> Result<(usize, Span, Option<Span>), usize> {
+    let destination = destination(bytes, skip_space(bytes, start))?;
+    let (pos, title) = following_title(bytes, destination.end)?;
     (bytes.get(pos) == Some(&b')'))
         .then_some((pos + 1, destination, title))
         .ok_or(pos)

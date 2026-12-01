@@ -14,6 +14,7 @@ pub use block::{
     liquid_block_delimiter, starts_display_math, starts_footnote_definition,
 };
 pub use inline::{delimiter_flanking, emphasis_runs_match};
+pub use link::link_suffix_fields;
 pub use reference::character_reference;
 mod syntax;
 pub use syntax::{SyntaxCursor, SyntaxKind, SyntaxPart, SyntaxRole, SyntaxView};

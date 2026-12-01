@@ -8,8 +8,8 @@ use swc_next_formatter_core::Writer;
 use swc_next_markdown_parser::{
     Block, Definition, Dialect, Document, Inline, InlineKind, Link, LinkTarget, ReferenceKind,
     SourceLine, Span, can_continue_link_definition, html_interrupts_paragraph,
-    is_standalone_html_tag, is_table_delimiter_row, liquid_block_delimiter, starts_display_math,
-    starts_footnote_definition,
+    is_standalone_html_tag, is_table_delimiter_row, link_suffix_fields, liquid_block_delimiter,
+    starts_display_math, starts_footnote_definition,
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
 
@@ -50,6 +50,7 @@ struct Word {
     starts_with_text: bool,
     ends_with_text: bool,
     prefix: LinePrefix,
+    keep_with_previous: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -125,7 +126,44 @@ struct Prose<'a> {
     words: Vec<Word>,
     buffer: String,
     current: Word,
+    reference_suffixes: Vec<ReferenceSuffix>,
     source: &'a InlineSource<'a>,
+}
+
+struct ReferenceSuffix {
+    word: usize,
+    marker: usize,
+}
+
+impl ReferenceSuffix {
+    fn protect(&self, buffer: &str, words: &mut [Word]) {
+        let suffix = &buffer[self.marker..];
+        let Some((destination, title)) = link_suffix_fields(suffix) else {
+            return;
+        };
+        let definition = suffix.starts_with(':');
+        let angle = destination.text(suffix).starts_with('<');
+        let destination_end = self.marker + destination.end;
+        let fields_end = self.marker + title.unwrap_or(destination).end;
+        for word in &mut words[self.word..] {
+            // An angle destination cannot contain a newline.
+            if angle
+                && word.before == Separation::SourceLine
+                && word.start > self.marker + destination.start
+                && word.start < destination_end
+            {
+                word.before = Separation::HardLine;
+            }
+            // Ending the line after either field would register the definition.
+            // Each separator occupies one byte in the flat buffer.
+            if definition && (word.start == destination_end + 1 || word.start == fields_end + 1) {
+                word.keep_with_previous = true;
+            }
+            if word.start > fields_end {
+                break;
+            }
+        }
+    }
 }
 
 struct InlineSource<'a> {
@@ -237,6 +275,7 @@ impl<'a> Prose<'a> {
             words: buffers.words,
             buffer: buffers.text,
             current: Word::default(),
+            reference_suffixes: Vec::new(),
             source,
         }
     }
@@ -258,24 +297,23 @@ impl<'a> Prose<'a> {
         self.append(text, Fragment::Inline);
     }
 
-    fn reference_suffix_needs_escape(&self, block: &Block, node: &Inline, link: &Link) -> bool {
+    fn reference_suffix_can_reflow(&self, block: &Block, node: &Inline, link: &Link) -> bool {
         let LinkTarget::Reference { kind, .. } = link.target else {
             return false;
         };
+        let multiline = block.lines.len() > 1;
+        if self.wrap == ProseWrap::Preserve || self.wrap == ProseWrap::Never && !multiline {
+            return false;
+        }
         let suffix = &self.source.document.source[node.span.end..block.span.end];
         match suffix.as_bytes().first() {
-            // Ending the line after a destination could register a paragraph-leading definition.
             Some(b':') => {
-                self.wrap == ProseWrap::Always
-                    && self.buffer.is_empty()
+                self.buffer.is_empty()
                     && kind == ReferenceKind::Shortcut
                     && matches!(node.kind, InlineKind::Link(_))
             }
-            // Folding a newline in an angle destination could turn a literal parenthesis
-            // after a reference into the start of an inline link.
             Some(b'(') => {
-                self.wrap != ProseWrap::Preserve
-                    && (self.wrap == ProseWrap::Always || block.lines.len() > 1)
+                multiline
                     && suffix[1..]
                         .trim_start_matches([' ', '\t'])
                         .starts_with(['<', '\r', '\n'])
@@ -418,6 +456,9 @@ impl<'a> Prose<'a> {
         if self.words.is_empty() {
             return;
         }
+        for suffix in &self.reference_suffixes {
+            suffix.protect(&self.buffer, &mut self.words);
+        }
         let mut count = 1;
         // A group can grow as words join. Inspect only its last original word for Liquid.
         let mut previous_word = self.words[0];
@@ -461,6 +502,7 @@ impl<'a> Prose<'a> {
             }
             if word.before == Separation::Space
                 && (join
+                    || word.keep_with_previous
                     || wrap != ProseWrap::Always
                     || index <= join_through
                     || previous_group.ends_with_text && word.starts_with_text && cjk()
@@ -688,10 +730,13 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
                 InlineKind::Link(link) | InlineKind::Image(link) => {
                     let link = self.document.link(*link);
-                    let escape = prose.reference_suffix_needs_escape(block, node, link);
+                    let protect = prose.reference_suffix_can_reflow(block, node, link);
                     self.link(block, node, link, soft_break, context, prose);
-                    if escape {
-                        prose.atom("\\");
+                    if protect {
+                        prose.reference_suffixes.push(ReferenceSuffix {
+                            word: prose.words.len(),
+                            marker: prose.buffer.len(),
+                        });
                     }
                 }
             }

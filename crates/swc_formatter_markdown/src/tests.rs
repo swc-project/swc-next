@@ -896,7 +896,7 @@ fn inline_links() {
 
     let source = "[x]: /url trailing text\n\nSee [x] here.\n";
     let result = format(source, narrow, wrap);
-    assert_eq!(result, "[x]\\: /url\ntrailing\ntext\n\nSee [x]\nhere.\n");
+    assert_eq!(result, "[x]:\n/url trailing\ntext\n\nSee [x]\nhere.\n");
     assert!(parse(&result).definition("x").is_none());
 
     let source = "See [x]: /url trailing text\n";
@@ -905,21 +905,25 @@ fn inline_links() {
         "See [x]:\n/url\ntrailing\ntext\n"
     );
 
-    let never = SyntaxOptions {
-        prose_wrap: ProseWrap::Never,
-        ..options
-    };
-    let source = "[a](<\nb>)\n";
-    assert_eq!(format(source, layout, never), "[a]\\(< b>)\n");
-
-    let source = "[a](<b c>)\n";
-    assert_eq!(format(source, layout, never), source);
+    let source = "[x]: /url \"two words\" trailing text\n";
+    let result = format(source, narrow, wrap);
+    assert!(parse(&result).definition("x").is_none());
+    assert_eq!(format(source, layout, wrap), source);
 
     for prose_wrap in [ProseWrap::Preserve, ProseWrap::Always, ProseWrap::Never] {
         let syntax = SyntaxOptions {
             prose_wrap,
             ..options
         };
+
+        let source = "[a](<\nb>)\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "> ![a](<\n> b> \"title\")\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "[a](<b c>)\n";
+        assert_eq!(format(source, layout, syntax), source);
 
         let source = "a[  text  ](u)b\n";
         assert_eq!(format(source, layout, syntax), "a[ text ](u)b\n");
