@@ -341,10 +341,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(None);
         }
         let content = self.expression_content(expression);
-        if content
-            .parentheses
-            .is_some_and(|removed| removed.head.has_comments || removed.tail.is_some())
-        {
+        if content.has_parentheses_comments() {
             return Ok(None);
         }
         let data = content.data;

@@ -122,7 +122,6 @@ pub(in crate::formatter) struct PreparedItem {
     following: FollowingItem,
     span: Span,
     pub(in crate::formatter) mode: ContentMode,
-    has_leading_comments: bool,
     trailing_comma: TrailingCommaPolicy,
     omit_source_terminal_comma: bool,
     suppression: Option<DelimitedSuppression>,
@@ -450,7 +449,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             following,
             span,
             mode: DelimitedSuppression::item_mode(item_span, leading_mode, suppression),
-            has_leading_comments,
             omit_source_terminal_comma: false,
             trailing_comma: if trailing_comma {
                 TrailingCommaPolicy::IfBreak(ConditionTarget::Current)
@@ -2301,13 +2299,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return false;
         }
         let span = prepared.expression.span(ast);
-        self.comments
-            .in_range(Span::new(content.start, span.start))
-            .is_empty()
-            && self
-                .comments
-                .in_range(Span::new(span.end, content.end))
-                .is_empty()
+        !self.source_has_comment_in_range(Span::new(content.start, span.start))
+            && !self.source_has_comment_in_range(Span::new(span.end, content.end))
     }
 
     /// Only the list boundaries belong to the call frame. Comments inside an
@@ -2322,19 +2315,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return false;
         }
-        let boundary_is_clear = |gap| {
-            !self.diagnostic_range_is_sensitive(gap) && self.comments.in_range(gap).is_empty()
-        };
         let mut previous = list.callee_span.end;
         for id in list.arguments.iter() {
             let argument: Argument = self.ast.get_node_in_sub_range(id);
             let span = argument.span(self.ast);
-            if !boundary_is_clear(Span::new(previous, span.start)) {
+            if !self.call_span_is_source_clear(Span::new(previous, span.start)) {
                 return false;
             }
             previous = span.end;
         }
-        boundary_is_clear(Span::new(previous, list.delimiters.end - 1))
+        self.call_span_is_source_clear(Span::new(previous, list.delimiters.end - 1))
     }
 
     /// The module frame owns delimiters; each argument retains its document
@@ -2361,11 +2351,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return CallArgumentFrame::Ordinary;
             }
             let span = first.node.span(ast);
-            if !self
-                .comments
-                .in_range(Span::new(list.delimiters.start + 1, span.start))
-                .is_empty()
-            {
+            if self.source_has_comment_in_range(Span::new(list.delimiters.start + 1, span.start)) {
                 return CallArgumentFrame::Ordinary;
             }
             let mut remaining = list.arguments;
@@ -2375,7 +2361,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .map(|id| ast.get_node_in_sub_range(id));
             let following_start = following.map(|argument: Argument| argument.span(ast).start);
             let gap = Span::new(span.end, following_start.unwrap_or(list.delimiters.end - 1));
-            let trailing = self.comments.in_range(gap);
+            let trailing = self.source_comments_in_range(gap);
             if !trailing.is_empty() {
                 let (owned, _) = self.delimited_comment_owners(gap, trailing, following_start);
                 if following.is_none() || !owned.is_empty() {
@@ -2389,8 +2375,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             let last: Argument = ast.get_node_in_sub_range(last);
             let trailing = self
-                .comments
-                .in_range(Span::new(last.span(ast).end, list.delimiters.end - 1));
+                .source_comments_in_range(Span::new(last.span(ast).end, list.delimiters.end - 1));
             if let Some(comment) = trailing.last()
                 && comment.kind == CommentKind::Line
             {
@@ -2965,7 +2950,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     /// Inline comments belong to the argument's final line; an own-line packet ends it.
     fn call_argument_has_empty_line_after(&self, gap: Span) -> bool {
         let mut end = gap.start;
-        for comment in self.comments.in_range(gap) {
+        for comment in self.source_comments_in_range(gap) {
             if self.line_breaks(end, comment.span.start) != 0 {
                 break;
             }
@@ -2974,27 +2959,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.next_line_is_empty(end, gap.end)
     }
 
-    /// Reads the unconsumed outside boundary of this actual argument slot.
+    /// Only the source gaps outside this argument belong to its slot.
     /// Object-internal comments remain owned by the value formatter.
     pub(super) fn argument_has_boundary_comments(&self, item: &PreparedItem) -> bool {
-        if item.has_leading_comments {
+        if self.source_has_comment_in_range(Span::new(item.span.start, item.item_span.start)) {
             return true;
         }
-        !self
-            .comments
-            .in_range(Span::new(item.item_span.end, item.suffix_end()))
-            .is_empty()
+        self.source_has_comment_in_range(Span::new(item.item_span.end, item.suffix_end()))
     }
 
     /// Inline blocks after the comma may stay with the following argument.
     /// Effective trailing ignore targets are already excluded by the item's mode;
     /// mandatory line breaks are checked on the recorded fragments.
     pub(super) fn first_callback_has_boundary_comments(&self, item: &PreparedItem) -> bool {
-        if item.has_leading_comments {
+        if self.source_has_comment_in_range(Span::new(item.span.start, item.item_span.start)) {
             return true;
         }
         let gap = Span::new(item.item_span.end, item.suffix_end());
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let Some(comment) = comments.first() else {
             return false;
         };
@@ -3024,32 +3006,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use swc_next_ecma_ast::{CallExpression, ExprData, GetSpan, Span};
+    use swc_next_ecma_ast::{ExprData, GetSpan, Span};
 
-    use super::FollowingItem;
+    use super::{CallArgumentFrame, CallFrameRole, FollowingItem, SelectedArgument};
     use crate::document::Writer;
     use crate::formatter::diagnostics::LineConstraint;
-    use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
+    use crate::formatter::expressions::{ExpressionContext, ExpressionPosition, StringStatement};
     use crate::formatter::suppression::ContentMode;
-    use crate::formatter::{Formatter, with_first_expression};
-
-    fn with_call_claims(source: &str, check: impl Fn(&mut Formatter<'_, '_>, CallExpression)) {
-        with_first_expression(source, |base, expression| {
-            let ast = base.ast;
-            let expression = match ast.expr_data(expression) {
-                ExprData::ChainExpression(chain) => chain.expression(ast),
-                _ => expression,
-            };
-            let ExprData::CallExpression(call) = ast.expr_data(expression) else {
-                panic!("expected a call")
-            };
-            for count in 0..=ast.comments().len() {
-                let mut formatter = Formatter::new(ast, base.options, base.allocator);
-                formatter.comments.claim(&ast.comments()[..count]).unwrap();
-                check(&mut formatter, call);
-            }
-        });
-    }
+    use crate::formatter::{with_call_claims, with_first_expression};
 
     #[test]
     fn covered_terminal_comments() {
@@ -3082,6 +3046,177 @@ mod tests {
                 .get_node_in_sub_range(call.arguments(f.ast).first().unwrap());
             assert_eq!(f.source(f.terminal_argument_content_span(item)), "value");
         });
+    }
+
+    fn assert_call_frame(source: &str, check: impl Fn(CallArgumentFrame) -> bool) {
+        let context = ExpressionContext::at(ExpressionPosition::Statement(StringStatement::Bare));
+        with_call_claims(source, |f, call| {
+            assert!(check(f.source_call(call, &context).unwrap().frame));
+        });
+    }
+
+    #[test]
+    fn callback_dependency_frame() {
+        assert_call_frame("useEffect(() => {}, /* deps */ []);", |frame| {
+            matches!(frame, CallArgumentFrame::Ordinary)
+        });
+
+        assert_call_frame("useEffect(() => { /* body */ }, []);", |frame| {
+            matches!(
+                frame,
+                CallArgumentFrame::Fixed {
+                    role: CallFrameRole::CallbackDependencies,
+                    ..
+                }
+            )
+        });
+    }
+
+    #[test]
+    fn multiline_template_frame() {
+        assert_call_frame("run(tag`a\nb` /* tail */);", |frame| {
+            matches!(frame, CallArgumentFrame::Ordinary)
+        });
+
+        assert_call_frame("run(/* head */ tag`a\nb`);", |frame| {
+            matches!(frame, CallArgumentFrame::Ordinary)
+        });
+
+        assert_call_frame("run(tag`a\nb`);", |frame| {
+            matches!(
+                frame,
+                CallArgumentFrame::Fixed {
+                    role: CallFrameRole::MultilineTemplate,
+                    ..
+                }
+            )
+        });
+    }
+
+    #[test]
+    fn module_argument_comments() {
+        assert_call_frame("require(/* head */ 'path');", |frame| {
+            matches!(frame, CallArgumentFrame::Ordinary)
+        });
+
+        assert_call_frame("require('path' /* tail */);", |frame| {
+            matches!(frame, CallArgumentFrame::Ordinary)
+        });
+
+        assert_call_frame("define([], factory // note\n);", |frame| {
+            matches!(
+                frame,
+                CallArgumentFrame::Fixed {
+                    role: CallFrameRole::Module { .. },
+                    closing: LineConstraint::NewLine(_)
+                }
+            )
+        });
+
+        assert_call_frame("require('path');", |frame| {
+            matches!(
+                frame,
+                CallArgumentFrame::Fixed {
+                    role: CallFrameRole::Module { .. },
+                    ..
+                }
+            )
+        });
+    }
+
+    fn assert_argument_edges(source: &str, callback_owns: bool) {
+        with_call_claims(source, |f, call| {
+            let mut args = call
+                .arguments(f.ast)
+                .iter()
+                .map(|id| f.ast.get_node_in_sub_range(id));
+            let first: swc_next_ecma_ast::Argument = args.next().unwrap();
+            let second: swc_next_ecma_ast::Argument = args.next().unwrap();
+            let end = second.span(f.ast).start;
+            let opening = call.callee(f.ast).span(f.ast).end + 1;
+            let head_gap = Span::new(opening, first.span(f.ast).start);
+            let source_head = f.source_comments_in_range(head_gap);
+            let pending = f.comments.in_range(head_gap);
+            let mut writer = Writer::new(f.allocator);
+            let item = f
+                .prepare_call_argument_item(
+                    first.span(f.ast),
+                    FollowingItem::Node(second.span(f.ast)),
+                    Span::new(opening, end),
+                    false,
+                    None,
+                    &mut writer,
+                )
+                .unwrap();
+            let printed = writer.finish().print(f.options.into());
+            for comment in source_head {
+                assert_eq!(
+                    printed.matches(f.source(comment.span)).count(),
+                    usize::from(pending.iter().any(|c| c.span == comment.span))
+                );
+            }
+            assert!(f.argument_has_boundary_comments(&item));
+            assert_eq!(f.first_callback_has_boundary_comments(&item), callback_owns);
+        });
+    }
+
+    #[test]
+    fn argument_slot_comment_edges() {
+        assert_argument_edges("run(/* head */ /* label */ first, second);", true);
+        assert_argument_edges("run(first /* before */, second);", true);
+        assert_argument_edges("run(first, /* after */ second);", false);
+    }
+
+    #[test]
+    fn callback_parentheses_comments() {
+        assert_call_frame("test(('name' /* label */), () => {});", |frame| {
+            matches!(frame, CallArgumentFrame::Ordinary)
+        });
+
+        assert_call_frame("test('name', (/* callback */ () => {}));", |frame| {
+            matches!(frame, CallArgumentFrame::Ordinary)
+        });
+
+        assert_call_frame("test('name', () => { /* body */ });", |frame| {
+            matches!(
+                frame,
+                CallArgumentFrame::Fixed {
+                    role: CallFrameRole::TestCallback(_),
+                    ..
+                }
+            )
+        });
+    }
+
+    fn assert_selection(source: &str, check: impl Fn(Option<SelectedArgument>) -> bool) {
+        with_call_claims(source, |f, call| {
+            assert!(check(f.select_argument_layout(call.arguments(f.ast))));
+        });
+    }
+
+    #[test]
+    fn collection_argument_content() {
+        assert_selection("run(first, { /* body */ });", |item| {
+            matches!(item, Some(SelectedArgument::FinalObject(_)))
+        });
+
+        assert_selection("run(first, [ /* body */ ]);", |item| {
+            matches!(item, Some(SelectedArgument::FinalArray(_)))
+        });
+
+        assert_selection("run([ /* body */ ] as const);", |item| {
+            matches!(item, Some(SelectedArgument::TypeWrapped(_)))
+        });
+
+        assert_selection("run(first, { /* body */ } satisfies Shape);", |item| {
+            matches!(item, Some(SelectedArgument::TypeWrapped(_)))
+        });
+
+        assert_selection("run(function work() {}, { /* neighbor */ });", |item| {
+            matches!(item, Some(SelectedArgument::FinalObject(_)))
+        });
+
+        assert_selection("run(first, {});", |item| item.is_none());
     }
 
     fn empty_call_is_protected(source: &str) -> (bool, bool) {

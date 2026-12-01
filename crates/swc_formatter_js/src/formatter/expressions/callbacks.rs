@@ -45,13 +45,14 @@ struct Callback {
 pub(super) enum CallbackRole {
     First,
     Last,
-    Test,
+    Test(ParameterFrame),
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct TestCallback {
     pub(super) argument: Argument,
     callback: Callback,
+    parameter_frame: ParameterFrame,
 }
 
 pub(super) struct SelectedCallback {
@@ -265,24 +266,35 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 CallFrameRole::TestWrapper { expression, call }
             } else {
                 let callback = self.callback(argument)?;
-                if timeout.is_some() {
-                    if !self.callback_has_block(callback) {
-                        return None;
+                let (parameters, this_parameter) = match callback.kind {
+                    CallbackKind::Arrow(arrow) => (arrow.params(ast), false),
+                    CallbackKind::Function(function) => {
+                        (function.params(ast), function.this_param(ast).is_some())
                     }
-                    let (parameters, this_parameter) = match callback.kind {
-                        CallbackKind::Arrow(arrow) => (arrow.params(ast), false),
-                        CallbackKind::Function(function) => {
-                            (function.params(ast), function.this_param(ast).is_some())
-                        }
-                    };
+                };
+                if timeout.is_some() {
                     let count = parameters.items(ast).len()
                         + usize::from(parameters.rest(ast).is_some())
                         + usize::from(this_parameter);
-                    if count > 1 {
+                    if !self.callback_has_block(callback) || count > 1 {
                         return None;
                     }
                 }
-                CallFrameRole::TestCallback(TestCallback { argument, callback })
+                // A line comment in the signature owns its following separator.
+                let parameter_frame = if self
+                    .source_comments_in_range(parameters.span(ast))
+                    .iter()
+                    .any(|comment| comment.kind == swc_next_ecma_ast::CommentKind::Line)
+                {
+                    ParameterFrame::Ordinary
+                } else {
+                    ParameterFrame::Fixed
+                };
+                CallFrameRole::TestCallback(TestCallback {
+                    argument,
+                    callback,
+                    parameter_frame,
+                })
             }
         };
         self.argument_boundaries_are_clear(list)
@@ -331,16 +343,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         };
         let content = self.expression_content(expression);
-        if let Some(boundary) = content.parentheses.map(|removed| removed.source)
-            && (!self
-                .comments
-                .in_range(Span::new(boundary.outer.start, boundary.inner.start))
-                .is_empty()
-                || !self
-                    .comments
-                    .in_range(Span::new(boundary.inner.end, boundary.outer.end))
-                    .is_empty())
-        {
+        if content.has_parentheses_comments() {
             return None;
         }
         Some(content.data)
@@ -391,7 +394,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut selected = SelectedCallback {
             argument: callback.argument,
             callback: callback.callback,
-            role: CallbackRole::Test,
+            role: CallbackRole::Test(callback.parameter_frame),
             prepared_body: None,
         };
         let (value, tail) =
@@ -434,16 +437,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn callback_content(&self, content: &ExpressionContent) -> Option<Callback> {
-        if let Some(boundary) = content.parentheses.map(|removed| removed.source)
-            && (!self
-                .comments
-                .in_range(Span::new(boundary.outer.start, boundary.inner.start))
-                .is_empty()
-                || !self
-                    .comments
-                    .in_range(Span::new(boundary.inner.end, boundary.outer.end))
-                    .is_empty())
-        {
+        if content.has_parentheses_comments() {
             return None;
         }
         let kind = match content.data {
@@ -533,9 +527,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         };
         let content = self.expression_content(expression);
-        let clear_parentheses = content
-            .parentheses
-            .is_none_or(|removed| !removed.head.has_comments && removed.tail.is_none());
+        let clear_parentheses = !content.has_parentheses_comments();
         let callback = match content.data {
             ExprData::ArrowFunctionExpression(_)
             | ExprData::Function(_)
@@ -560,11 +552,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 let span = object.span(ast);
                 if arguments.len() > 1
-                    && object.properties(ast).is_empty()
-                    && self
-                        .comments
-                        .in_range(Span::new(span.start + 1, span.end - 1))
-                        .is_empty()
+                    && self.collection_argument_is_empty(object.properties(ast).is_empty(), span)
                 {
                     return None;
                 }
@@ -588,11 +576,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 let span = array.span(ast);
                 if arguments.len() > 1
-                    && array.elements(ast).is_empty()
-                    && self
-                        .comments
-                        .in_range(Span::new(span.start + 1, span.end - 1))
-                        .is_empty()
+                    && self.collection_argument_is_empty(array.elements(ast).is_empty(), span)
                 {
                     return None;
                 }
@@ -627,6 +611,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }))
     }
 
+    /// A comment between otherwise empty delimiters is still argument content.
+    fn collection_argument_is_empty(&self, no_elements: bool, span: Span) -> bool {
+        no_elements && !self.source_has_comment_in_range(span)
+    }
+
     /// Eligibility follows the operand; layout and comments belong to the assertion.
     fn select_type_wrapped_argument(
         &self,
@@ -657,15 +646,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             data = operand.data;
         }
         let previous = previous.and_then(|argument| self.call_argument_data(argument));
-        let sole_with_comments = || !self.comments.in_range(argument.span(ast)).is_empty();
+        let sole_with_comments = || self.source_has_comment_in_range(argument.span(ast));
         let eligible = match data {
             ExprData::ObjectExpression(object) => {
                 previous.is_none_or(|data| !matches!(data, ExprData::ObjectExpression(_)))
                     && if arity == 1 {
                         sole_with_comments()
                     } else {
-                        !object.properties(ast).is_empty()
-                            || !self.comments.in_range(object.span(ast)).is_empty()
+                        !self.collection_argument_is_empty(
+                            object.properties(ast).is_empty(),
+                            object.span(ast),
+                        )
                     }
             }
             ExprData::ArrayExpression(array) => {
@@ -675,8 +666,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }) && if arity == 1 {
                     sole_with_comments()
                 } else {
-                    !array.elements(ast).is_empty()
-                        || !self.comments.in_range(array.span(ast)).is_empty()
+                    !self.collection_argument_is_empty(
+                        array.elements(ast).is_empty(),
+                        array.span(ast),
+                    )
                 }
             }
             ExprData::Function(_) => true,
@@ -768,11 +761,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExprData::RegExpLiteral(_) => true,
             ExprData::ObjectExpression(object) => {
                 let span = object.span(ast);
-                object.properties(ast).is_empty() && self.comments.in_range(span).is_empty()
+                self.collection_argument_is_empty(object.properties(ast).is_empty(), span)
             }
             ExprData::ArrayExpression(array) => {
                 let span = array.span(ast);
-                array.elements(ast).is_empty() && self.comments.in_range(span).is_empty()
+                self.collection_argument_is_empty(array.elements(ast).is_empty(), span)
             }
             _ => self.simple_callback_neighbor_data(data, 2),
         }
@@ -925,24 +918,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(RecordedValue<'ast>, Option<ExpressionTail<'ast>>), FormatError> {
         let callback = selected.callback;
-        let frame = if selected.role == CallbackRole::Test {
-            let parameters = match callback.kind {
-                CallbackKind::Arrow(arrow) => arrow.params(self.ast),
-                CallbackKind::Function(function) => function.params(self.ast),
-            };
-            // A line-comment packet owns its following separator, including an empty line.
-            if self
-                .comments
-                .in_range(parameters.span(self.ast))
-                .iter()
-                .any(|comment| comment.kind == swc_next_ecma_ast::CommentKind::Line)
-            {
-                ParameterFrame::Ordinary
-            } else {
-                ParameterFrame::Fixed
-            }
-        } else {
-            ParameterFrame::Ordinary
+        let frame = match selected.role {
+            CallbackRole::Test(frame) => frame,
+            CallbackRole::First | CallbackRole::Last => ParameterFrame::Ordinary,
         };
         let layout = self.expression_layout(callback.expression);
         let (signature, body, normal, tail, independent) = match callback.kind {
@@ -1057,7 +1035,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             };
         let signature = match (selected.role, callback.kind, layout) {
-            (CallbackRole::Test, _, _) => Some(GroupedSignature::Independent(signature)),
+            (CallbackRole::Test(_), _, _) => Some(GroupedSignature::Independent(signature)),
             (CallbackRole::First, CallbackKind::Function(_), ExpressionLayout::Normal) => {
                 Some(GroupedSignature::Independent(signature))
             }
@@ -1492,4 +1470,41 @@ fn write_grouped_arguments<'a>(
     }
     writer.write_flat_fragment(flat_closing);
     writer.text(")");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        CallArgumentFrame, CallFrameRole, ExpressionContext, ExpressionPosition, ParameterFrame,
+    };
+    use crate::formatter::with_call_claims;
+
+    fn assert_signature_frame(source: &str, expected: ParameterFrame) {
+        with_call_claims(source, |f, call| {
+            let list = f
+                .source_call(call, &ExpressionContext::at(ExpressionPosition::Nested))
+                .unwrap();
+            let CallArgumentFrame::Fixed {
+                role: CallFrameRole::TestCallback(callback),
+                ..
+            } = list.frame
+            else {
+                panic!("expected a test callback");
+            };
+            assert!(callback.parameter_frame == expected);
+        });
+    }
+
+    #[test]
+    fn test_callback_parameter_comments() {
+        assert_signature_frame(
+            "test('name', (first, // note\nsecond) => {});",
+            ParameterFrame::Ordinary,
+        );
+
+        assert_signature_frame(
+            "test('name', function (first, /* note */ second) {});",
+            ParameterFrame::Fixed,
+        );
+    }
 }

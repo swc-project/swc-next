@@ -427,3 +427,27 @@ fn with_first_expression<T>(
         check(formatter, statement.expression(formatter.ast))
     })
 }
+
+#[cfg(test)]
+fn with_call_claims(
+    source: &str,
+    check: impl Fn(&mut Formatter<'_, '_>, swc_next_ecma_ast::CallExpression),
+) {
+    use swc_next_ecma_ast::ExprData;
+
+    with_first_expression(source, |base, expression| {
+        let ast = base.ast;
+        let expression = match ast.expr_data(expression) {
+            ExprData::ChainExpression(chain) => chain.expression(ast),
+            _ => expression,
+        };
+        let ExprData::CallExpression(call) = ast.expr_data(expression) else {
+            panic!("expected a call")
+        };
+        for count in 0..=ast.comments().len() {
+            let mut formatter = Formatter::new(ast, base.options, base.allocator);
+            formatter.comments.claim(&ast.comments()[..count]).unwrap();
+            check(&mut formatter, call);
+        }
+    });
+}
