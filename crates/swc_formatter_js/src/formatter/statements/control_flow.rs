@@ -181,6 +181,7 @@ struct Condition<'ast> {
     position: ExpressionPosition,
     closing: u32,
     covered_close: Option<LineConstraint>,
+    covered_continuation: Option<u32>,
     leading: &'ast [Comment],
     mode: ContentMode,
     inline: bool,
@@ -381,14 +382,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let covered_close = self
             .lint_line_at(closing)
             .filter(|line| line.start < span.end && body_start < line.end);
+        let wrapped = covered_close.filter(|line| opening < line.start);
+        let covered_continuation = wrapped
+            .filter(|_| {
+                mode == ContentMode::Formatted
+                    && leading.is_empty()
+                    && !self.has_suppression_in(span)
+            })
+            .map(|line| line.start);
         Ok(Condition {
             header,
             expression,
             position: ExpressionPosition::ControlCondition(ControlCondition::Test),
             closing,
             covered_close: covered_close.map(|_| LineConstraint::SameLine),
+            covered_continuation,
             leading,
-            mode: if covered_close.is_some_and(|line| opening < line.start) {
+            mode: if wrapped.is_some() {
                 // A break inside the wrapped test can move the body off its covered line.
                 ContentMode::Verbatim
             } else {
@@ -486,6 +496,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(())
     }
 
+    fn format_covered_condition_test(
+        &mut self,
+        expression: Expr,
+        covered_start: u32,
+        writer: &mut Writer<'ast>,
+    ) -> Result<bool, FormatError> {
+        let continuations = self.covered_binary_continuations(expression, covered_start);
+        if continuations.is_empty() {
+            return Ok(false);
+        }
+        let span = expression.span(self.ast);
+        let mut start = span.start;
+        for continuation in continuations {
+            // The condition owns indentation between operands. Retain the
+            // spelling of the operands and the lines that carry their diagnostics.
+            self.format_remaining_verbatim(Span::new(start, continuation.start), writer)?;
+            writer.literal_line_with_indent();
+            start = continuation.end;
+        }
+        self.format_remaining_verbatim(Span::new(start, span.end), writer)?;
+        Ok(true)
+    }
+
     fn format_condition_with_suffix(
         &mut self,
         condition: Condition<'ast>,
@@ -498,6 +531,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             position,
             closing,
             covered_close,
+            covered_continuation,
             leading,
             mode,
             inline,
@@ -538,20 +572,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let write_operand = |formatter: &mut Self, writer: &mut Writer<'ast>| {
             let leading = formatter.comments.claim_pending(leading)?;
-            let tail = formatter.format_expression_with_leading_comments(
-                expression,
-                NodeHead {
-                    comments: leading,
-                    content_start: span.start,
-                    layout: CommentRunLayout::GroupedLeading(span.start),
-                    gap_end: None,
-                },
-                ExpressionContext::at(position)
-                    .with_content_mode(mode)
-                    .with_tail_owner(TailOwner::ParentOperation),
-                None,
-                writer,
-            )?;
+            let tail = if matches!(
+                position,
+                ExpressionPosition::ControlCondition(ControlCondition::Test)
+            ) && suffix.is_none()
+                && let Some(line) = covered_continuation
+                && formatter.format_covered_condition_test(expression, line, writer)?
+            {
+                None
+            } else {
+                formatter.format_expression_with_leading_comments(
+                    expression,
+                    NodeHead {
+                        comments: leading,
+                        content_start: span.start,
+                        layout: CommentRunLayout::GroupedLeading(span.start),
+                        gap_end: None,
+                    },
+                    ExpressionContext::at(position)
+                        .with_content_mode(mode)
+                        .with_tail_owner(TailOwner::ParentOperation),
+                    None,
+                    writer,
+                )?
+            };
             let tail = formatter.capture_expression_tail(Span::new(span.end, closing), tail)?;
             let last = tail.as_ref().and_then(|tail| tail.comments.last());
             let end = last.map_or(span.end, |comment| comment.span.end);
