@@ -1,7 +1,11 @@
 //! JavaScript and TypeScript syntax rules meet at [`crate::ast_to_doc`] for both
-//! source and AST input. Expressions supply their emitted head to statement
-//! boundaries, and comma lists own the punctuation between their items.
-//! These rules provide legal layouts to the language-independent Doc printer.
+//! source and AST input. [`expressions`] reports its emitted head to [`statements`]
+//! for ASI. Call argument layouts live in `expressions/arguments/layout.rs`,
+//! their separators in [`lists`], and sparse array commas in [`array_slots`].
+//!
+//! For a typed initializer, start in [`variables`]. It owns the declaration
+//! around `=`. [`types`] owns the annotation, including the argument lists in
+//! [`types::generics`]. These rules supply legal layouts to the Doc printer.
 //!
 //! A comment claim records printing progress. Advancing the cursor must preserve
 //! which source operand a directive protects.

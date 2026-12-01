@@ -11,7 +11,7 @@ use crate::formatter::bindings::{
 };
 use crate::formatter::expressions::assignment::{InitializerSource, OperatorTailDestination};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
-use crate::formatter::types::TypeArgumentOwner;
+use crate::formatter::types::generics::TypeArgumentOwner;
 use crate::{FormatError, document::Writer};
 
 impl<'ast, 'source> Formatter<'ast, 'source> {

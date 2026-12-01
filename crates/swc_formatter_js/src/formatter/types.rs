@@ -20,7 +20,7 @@ use std::num::NonZeroU32;
 use self::compound::{PendingTypeHead, PreparedTypeContent};
 pub(super) use self::context::TypeContext;
 use self::context::{TypeEnclosure, TypeFrame};
-pub(super) use self::generics::TypeArgumentOwner;
+use self::generics::TypeArgumentOwner;
 pub(super) use self::output::TypeOutput;
 
 use super::Formatter;
