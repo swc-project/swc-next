@@ -231,34 +231,30 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         let first = previous.is_none();
-        let alignment = match container {
+        let (opening, alignment) = match container {
             Container::Item {
                 task: Some(task), ..
             } if first && matches!(block.kind, BlockKind::Paragraph(_)) => {
-                writer.text(if task.checked { "[x] " } else { "[ ] " });
-                "    "
+                (if task.checked { "[x] " } else { "[ ] " }, "    ")
             }
             Container::Item {
                 continuation_indent,
                 ..
-            } if !first => {
+            } if !first => match &block.kind {
                 // Verbatim blocks carry their source indent. Indented code and
                 // display math establish their own content columns.
-                if prints_verbatim(&block.kind)
-                    || matches!(
-                        block.kind,
-                        BlockKind::IndentedCode(_)
-                            | BlockKind::Extension(BlockExtension::Math { .. })
-                    )
-                {
-                    ""
-                } else {
-                    writer.text(continuation_indent);
-                    continuation_indent
+                kind if prints_verbatim(kind) => ("", ""),
+                BlockKind::IndentedCode(_) | BlockKind::Extension(BlockExtension::Math { .. }) => {
+                    ("", "")
                 }
-            }
-            _ => "",
+                // Footnotes strip four body columns from the enclosing item,
+                // regardless of the optional indent before the footnote marker.
+                BlockKind::Extension(BlockExtension::Footnote { .. }) => (continuation_indent, ""),
+                _ => (continuation_indent, continuation_indent),
+            },
+            _ => ("", ""),
         };
+        writer.text(opening);
         self.aligned(Prefix::Indent(alignment), writer, |formatter, writer| {
             if first && matches!(container, Container::Footnote) {
                 // Indented code needs its own line to retain its code-block indentation.

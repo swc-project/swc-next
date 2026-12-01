@@ -419,6 +419,14 @@ fn footnotes() {
         format(source, narrow, preserve),
         "[^n]: [a](/u \"long title\")\n"
     );
+
+    let wider = PrintOptions {
+        indent_width: 4.try_into().unwrap(),
+        ..layout
+    };
+    let source = "- Notes\n\n  [^n]: Read `a\n      b`.\n";
+    let result = format(source, wider, preserve);
+    assert_eq!(result, "- Notes\n\n    [^n]:\n      Read `a\n      b`.\n");
 }
 
 #[test]
