@@ -139,7 +139,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             (kind == VariableKind::Const && remaining.is_empty()).then_some(first);
         let trivia_start = if kind == VariableKind::AwaitUsing {
             let gap = Span::new(start + 5, first.span(ast).start);
-            let comments = self.comments.in_range(gap);
+            let comments = self.source_comments_in_range(gap);
             let using = self
                 .find_token(gap, comments, "using")
                 .ok_or_else(|| self.unsupported("await using keyword boundary", declaration))?;
@@ -318,7 +318,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         if item.mode == ContentMode::Verbatim {
             let span = declarator.span(ast);
-            self.format_verbatim(span, writer)?;
+            self.format_remaining_verbatim(span, writer)?;
             return Ok(VariableDeclaratorOutput {
                 tail: None,
                 source_tail: Some(StatementSourceTail::Declarator(declarator)),
@@ -449,5 +449,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .and_then(|pair| self.source_parentheses_head_operand(pair, context))
             .filter(|(_, mode)| *mode == ContentMode::Verbatim);
         Some(copied_operand.unwrap_or((value, boundary.mode)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::formatter::assert_output_after_claims;
+
+    #[test]
+    fn protected_declarators() {
+        assert_output_after_claims(
+            "declare /* prettier-ignore */ const name: N /* inner */ .  Type;",
+            ".  Type",
+        );
+        assert_output_after_claims(
+            "const /* prettier-ignore */ name = N /* inner */ .  value;",
+            ".  value",
+        );
+        assert_output_after_claims(
+            "await /* using */ /* prettier-ignore */ using resource = N /* inner */ .  open();",
+            ".  open",
+        );
     }
 }

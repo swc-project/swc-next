@@ -45,7 +45,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 == ContentMode::Verbatim;
         if enclosing_prefix || self.bodyless_empty_parameters_are_verbatim(&source) {
             let span = node.span(ast);
-            self.format_verbatim(span, writer)?;
+            self.format_remaining_verbatim(span, writer)?;
             return Ok(StatementBoundary::TypeDeclarationEnd {
                 end: span.end,
                 has_terminator: self.source(span).ends_with(';'),
@@ -90,8 +90,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_bodyless_signature_suffix(declaration.signature, writer)
         })?;
         let (content_end, tail) = if let Some(trailing) = trailing.filter(|_| tail.is_none()) {
-            self.format_comment_boundary(&trailing, writer)?;
-            (trailing.end(), None)
+            (self.format_declaration_type_tail(&trailing, writer)?, None)
         } else {
             (content_end, tail)
         };

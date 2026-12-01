@@ -87,7 +87,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let end = self
             .statement_source_terminator(declaration)
             .map_or(declaration.end, |terminator| terminator.start());
-        let comments = self.comments.in_range(Span::new(content.end, end));
+        let comments = self.source_comments_in_range(Span::new(content.end, end));
         let last = comments.last()?;
         if self.line_breaks(content.end, last.span.start) != 0
             || !comments
@@ -101,6 +101,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         }
         Some(self.prepare_comment_boundary(comments, content.end, end))
+    }
+
+    pub(in crate::formatter) fn format_declaration_type_tail(
+        &mut self,
+        trailing: &CommentBoundary<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<u32, FormatError> {
+        self.format_comment_boundary(&trailing.pending(&self.comments), writer)?;
+        Ok(trailing.end())
     }
 
     pub(super) fn prepare_ambient_declaration_keyword(
@@ -161,20 +170,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             following_span.start
         };
         let gap = Span::new(start, search_end);
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let keyword_start = self
             .find_token(gap, comments, keyword)
             .ok_or_else(|| self.unsupported("ambient declaration keyword", declaration))?;
         let prefix_span = Span::new(start, keyword_start);
-        let prefix_comments = self.comments.in_range(prefix_span);
-        let suppressed =
-            self.has_suppression && self.content_mode(prefix_comments) == ContentMode::Verbatim;
+        let prefix_comments =
+            &comments[..comments.partition_point(|comment| comment.span.end <= keyword_start)];
+        let suppressed = self.content_mode(prefix_comments) == ContentMode::Verbatim;
         let keyword_end = keyword_start + keyword.len() as u32;
         let head_span = Span::new(start, following_span.start);
         let name_prefix = !prefix_comments.is_empty()
             && !matches!(following, DeclarationLeading::Global(_))
             && self
-                .comment_binding(self.comments.in_range(head_span), head_span, None)
+                .comment_binding(comments, head_span, None)
                 .allows_relocation(None);
         let prefix = if name_prefix {
             DeclarationPrefix::Name
@@ -208,14 +217,87 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.space();
                 Ok(())
             }
-            DeclarationPrefix::Source(span) => self.format_verbatim(*span, writer),
+            DeclarationPrefix::Source(span) => self.format_remaining_verbatim(*span, writer),
             DeclarationPrefix::Formatted(boundary) => {
-                self.format_comment_boundary(boundary, writer)?;
+                let boundary = boundary.pending(&self.comments);
+                self.format_comment_boundary(&boundary, writer)?;
                 boundary
                     .gap()
                     .write(writer, FlatSeparator::Space, Writer::space);
                 Ok(())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::{assert_output_after_claims, with_first_statement};
+    use swc_next_ecma_ast::StmtData;
+
+    #[test]
+    fn ambient_keyword_ownership() {
+        let source = "declare /* const */ /* prettier-ignore */ const name: T;";
+        with_first_statement(source, |formatter, stmt| {
+            let ast = formatter.ast;
+            let StmtData::Declaration(decl) = ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let DeclData::VariableDeclaration(var) = ast.decl_data(decl) else {
+                panic!()
+            };
+            let binding = ast.get_node_in_sub_range(var.declarators(ast).first().unwrap());
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let head = f.prepare_ambient_declaration_keyword(decl).unwrap();
+                assert_eq!(
+                    head.keyword.span.start as usize,
+                    source.rfind("const").unwrap()
+                );
+                assert!(head.keyword.suppresses_variable(binding));
+            }
+        });
+        assert_output_after_claims(
+            r"declare /* prettier-ignore */ const \u006eame: T;",
+            r"\u006eame",
+        );
+        assert_output_after_claims("declare /* note */ global {}", "global");
+    }
+
+    #[test]
+    fn declaration_result_boundaries() {
+        let source = "declare function read(): T /* first */ /* last */;";
+        with_first_statement(source, |formatter, stmt| {
+            let ast = formatter.ast;
+            let StmtData::Declaration(decl) = ast.stmt_data(stmt) else {
+                panic!()
+            };
+            let DeclData::TsFunction(node) = ast.decl_data(decl) else {
+                panic!()
+            };
+            let result = node
+                .return_type(ast)
+                .unwrap()
+                .type_annotation(ast)
+                .span(ast);
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let tail = f
+                    .prepare_declaration_type_tail(node.span(ast), result)
+                    .unwrap();
+                assert_eq!(tail.end(), comments.last().unwrap().span.end);
+            }
+        });
+        assert_output_after_claims(source, "read(): T");
+        assert_output_after_claims("type Item = T /* first */ /* last */;", "Item = T");
+        assert_output_after_claims(
+            "declare function read( /* note */ /* prettier-ignore */  ): N . Type;",
+            "N . Type",
+        );
     }
 }
