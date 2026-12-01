@@ -1,7 +1,7 @@
 //! Runtime expression slots and the distinct tagged-template operand edge.
 
 use swc_next_ecma_ast::{
-    Comment, CommentKind, Expr, ExprData, GetSpan, Span, TaggedTemplateExpression, TemplateLiteral,
+    Comment, Expr, ExprData, GetSpan, Span, TaggedTemplateExpression, TemplateLiteral,
 };
 
 use super::arrays::ArrayLayout;
@@ -12,6 +12,7 @@ use super::{
 use crate::formatter::Formatter;
 use crate::formatter::comments::{
     CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
+    PreparedCommentAdjacency,
 };
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
@@ -29,7 +30,10 @@ struct TemplateTagHead<'ast> {
 }
 
 enum TemplateTagGap<'ast> {
-    Source(Span),
+    Source {
+        span: Span,
+        comments: &'ast [Comment],
+    },
     QuasiHead {
         span: Span,
         comments: &'ast [Comment],
@@ -70,12 +74,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let span = slot.content;
-        let leading = self
-            .comments
-            .in_range(Span::new(slot.interior.start, span.start));
-        let trailing = self
-            .comments
-            .in_range(Span::new(span.end, slot.interior.end));
+        let (leading, trailing) = self.template_slot_comments(slot);
         let leading_mode = self.content_mode(leading);
         let trailing_mode = self.content_mode(trailing);
         let mode =
@@ -141,6 +140,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             layout,
             writer,
             |formatter, layout, writer| {
+                let leading = formatter.comments.pending_suffix(leading);
                 formatter.comments.claim(leading)?;
                 let head = NodeHead {
                     comments: leading,
@@ -183,7 +183,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 }
                 let adjacency = formatter.format_expression_tail_adjacency(tail, writer)?;
-                formatter.format_comment_boundary_after(&after, adjacency, writer)?;
+                formatter.format_comment_boundary_after(
+                    &after.pending(&formatter.comments),
+                    adjacency,
+                    writer,
+                )?;
                 Ok(closing)
             },
         )
@@ -244,7 +248,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Err(self.unsupported("template tag boundary", node));
         }
         let gap = Span::new(end, start);
-        let comments = self.comments.in_range(gap);
+        let comments = if end == start {
+            &[][..]
+        } else {
+            self.source_comments_in_range(gap)
+        };
         let mut tag_mode = types
             .as_ref()
             .map_or(ContentMode::Formatted, |types| types.callee_mode);
@@ -265,12 +273,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if !self.template_tag_gap_is_trivia(gap, comments) {
                 return Err(self.unsupported("template tag source boundary", node));
             }
-            TemplateTagGap::Source(gap)
-        } else if !comments.is_empty()
-            && comments
-                .iter()
-                .all(|&comment| self.comment_semantics(comment).is_ordinary())
-        {
+            TemplateTagGap::Source {
+                span: gap,
+                comments,
+            }
+        } else if self.template_comments_lead_quasi(comments) {
             // Ordinary tag-edge comments lead the quasi, including end-of-line runs.
             // https://github.com/prettier/prettier/commit/b35943fa92110ec69dafb08fb98bbe37545a35d9
             TemplateTagGap::QuasiHead {
@@ -288,6 +295,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             quasi_mode,
             gap,
         })
+    }
+
+    fn template_comments_lead_quasi(&self, comments: &[Comment]) -> bool {
+        !comments.is_empty()
+            && comments
+                .iter()
+                .all(|&comment| self.comment_semantics(comment).is_ordinary())
     }
 
     fn template_tag_gap_is_trivia(&self, gap: Span, comments: &[Comment]) -> bool {
@@ -331,54 +345,159 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         let head = self.prepare_template_tag(node)?;
         let tail = self.format_expression(head.tag, context.template_tag(head.tag_mode), writer)?;
+        let mut gap = head.gap;
+        let mut starts_line = false;
         if let Some(types) = head.types {
             self.format_expression_type_arguments(types, tail, writer)?;
-        } else {
-            let ends_with_line_comment = tail.as_ref().is_some_and(|tail| {
-                tail.comments
-                    .last()
-                    .is_some_and(|comment| comment.kind == CommentKind::Line)
-            });
-            self.format_expression_tail(tail, writer)?;
-            if ends_with_line_comment {
-                writer.hard_line();
+        } else if let Some(tail) = tail {
+            let span = Span::new(tail.source_end, head.quasi.span(self.ast).start);
+            let comments = self.source_comments_in_range(span);
+            starts_line =
+                PreparedCommentAdjacency::after_comments(tail.comments).ends_in_line_comment();
+            if !starts_line && self.template_comments_lead_quasi(comments) {
+                // Removing the tag's closing parenthesis joins ordinary comments
+                // on both sides of it into the quasi's leading run.
+                gap = TemplateTagGap::QuasiHead { span, comments };
+            } else {
+                self.format_expression_tail(Some(tail), writer)?;
+                if starts_line {
+                    writer.hard_line();
+                }
             }
         }
-        match head.gap {
-            TemplateTagGap::Source(gap) => self.format_verbatim(gap, writer)?,
+        match gap {
+            TemplateTagGap::Source { span, comments } => {
+                self.format_verbatim_with_comments(span, comments, writer)?;
+            }
             TemplateTagGap::QuasiHead { span, comments } => {
-                if let Some(first) = comments.first() {
-                    self.line_constraint(span.start, first.span.start).write(
-                        writer,
-                        FlatSeparator::Space,
-                        |writer| {
-                            if self.line_breaks(span.start, first.span.start) == 0 {
-                                writer.space();
-                            } else {
-                                // A flat quasi head still separates its comment from the tag.
+                let pending = self.comments.pending_suffix(comments);
+                if let Some(first) = pending.first() {
+                    let claimed = &comments[..comments.len() - pending.len()];
+                    let start = claimed.last().map_or(span.start, |last| last.span.end);
+                    // An emitted tag-tail line already separates a comment that
+                    // followed the removed closer on the same source line.
+                    let flat = if starts_line {
+                        FlatSeparator::Empty
+                    } else {
+                        FlatSeparator::Space
+                    };
+                    self.line_constraint(start, first.span.start)
+                        .write(writer, flat, |writer| {
+                            if self.line_breaks(start, first.span.start) != 0 {
                                 writer.line();
+                            } else if !starts_line {
+                                writer.space();
                             }
-                        },
-                    );
+                        });
                 }
-                self.comments.claim(comments)?;
+                self.comments.claim(pending)?;
                 self.format_comment_run(
-                    comments,
+                    pending,
                     CommentRunLayout::GroupedLeading(span.end),
                     writer,
                 )?;
             }
             TemplateTagGap::Formatted(gap) => {
-                self.format_comment_boundary(&gap, writer)?;
+                self.format_comment_boundary(&gap.pending(&self.comments), writer)?;
                 gap.gap().write(writer, FlatSeparator::Empty, |_| {});
             }
         }
         let quasi = head.quasi;
         if head.quasi_mode == ContentMode::Verbatim {
-            self.format_verbatim(quasi.span(self.ast), writer)?;
+            let span = quasi.span(self.ast);
+            self.format_verbatim_with_comments(span, self.source_comments_in_range(span), writer)?;
         } else {
             self.format_template_literal(quasi, writer)?;
         }
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::with_first_expression;
+
+    fn check_tag(source: &str, copy_tag: bool, copy_quasi: bool) {
+        with_first_expression(source, |formatter, expression| {
+            let ast = formatter.ast;
+            let ExprData::TaggedTemplateExpression(node) = ast.expr_data(expression) else {
+                panic!("expected a tagged template");
+            };
+            let comments = ast.comments();
+            let gap = std::mem::discriminant(&formatter.prepare_template_tag(node).unwrap().gap);
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let head = f.prepare_template_tag(node).unwrap();
+                assert_eq!(std::mem::discriminant(&head.gap), gap);
+                assert_eq!(head.tag_mode == ContentMode::Verbatim, copy_tag);
+                assert_eq!(head.quasi_mode == ContentMode::Verbatim, copy_quasi);
+                let mut writer = Writer::new(f.allocator);
+                f.format_tagged_template(
+                    node,
+                    ExpressionContext::at(ExpressionPosition::Nested),
+                    &mut writer,
+                )
+                .unwrap();
+                assert!(f.comments.first().is_none());
+                let output = writer.finish().print(f.options.into());
+                for (i, comment) in comments.iter().enumerate() {
+                    assert_eq!(
+                        output.matches(f.source(comment.span)).count(),
+                        usize::from(i >= claimed)
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn tag_comments() {
+        check_tag(
+            "(make(  value  )) /* note */ /* prettier-ignore */\n`raw`;",
+            true,
+            false,
+        );
+
+        check_tag(
+            "tag<T> /* prettier-ignore */ `raw ${ /* value */ x }`;",
+            false,
+            true,
+        );
+
+        check_tag("tag /* first */ /* second */ `raw`;", false, false);
+
+        check_tag("tag /* @__PURE__ */ `raw`;", false, false);
+    }
+    fn format_tag_source(source: &str) -> String {
+        crate::formatter::with_first_statement(source, |formatter, _| {
+            let mut writer = Writer::new(formatter.allocator);
+            Formatter::new(formatter.ast, formatter.options, formatter.allocator)
+                .format_program(&mut writer)
+                .unwrap();
+            writer.finish().print(formatter.options.into())
+        })
+    }
+
+    #[test]
+    fn tag_parentheses() {
+        let source = "const s = (tag /* note */)`raw`;";
+        let output = format_tag_source(source);
+        assert_eq!(output, "const s = tag /* note */ `raw`;\n");
+        assert_eq!(format_tag_source(&output), output);
+
+        let source = "const s = (tag\n/* first */) /* next */ `raw`;";
+        let output = format_tag_source(source);
+        assert_eq!(output, "const s = tag /* first */ /* next */ `raw`;\n");
+        assert_eq!(format_tag_source(&output), output);
+
+        let source = "function f() { return (tag // first\n) // next\n`raw`; }";
+        let output = format_tag_source(source);
+        assert_eq!(
+            output,
+            "function f() {\n  return tag // first\n  // next\n  `raw`;\n}\n"
+        );
+        assert_eq!(format_tag_source(&output), output);
     }
 }

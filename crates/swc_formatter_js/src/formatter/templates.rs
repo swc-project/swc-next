@@ -60,6 +60,21 @@ impl TemplateSlotLayout {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    /// Both kinds of interpolation own their source gaps even after another owner
+    /// claims a prefix. Emission consumes only the pending portion of each gap.
+    pub(super) fn template_slot_comments(
+        &self,
+        slot: TemplateSlot,
+    ) -> (&'ast [Comment], &'ast [Comment]) {
+        if slot.interior == slot.content {
+            return (&[], &[]);
+        }
+        (
+            self.source_comments_in_range(Span::new(slot.interior.start, slot.content.start)),
+            self.source_comments_in_range(Span::new(slot.content.end, slot.interior.end)),
+        )
+    }
+
     pub(super) fn template_slot_head_layout(
         &self,
         comments: &[Comment],
@@ -353,5 +368,68 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         writer.text("`");
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::with_first_statement;
+
+    fn check_slot_comments(source: &str, operand: &str) {
+        with_first_statement(source, |formatter, _| {
+            let ast = formatter.ast;
+            let comments = ast.comments();
+            for claimed in 0..=comments.len() {
+                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                f.comments.claim(&comments[..claimed]).unwrap();
+                let mut writer = Writer::new(formatter.allocator);
+                f.format_program(&mut writer).unwrap();
+                let output = writer.finish().print(formatter.options.into());
+                assert!(output.contains(operand));
+                for (index, comment) in comments.iter().enumerate() {
+                    assert_eq!(
+                        output.matches(formatter.source(comment.span)).count(),
+                        usize::from(index >= claimed)
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn interpolation_expression_comments() {
+        check_slot_comments(
+            "const q = `${/* first */ /* prettier-ignore */ call(  a ,b  ) /* last */}`;",
+            "call(  a ,b  )",
+        );
+
+        check_slot_comments(
+            "const q = `${/* first */ call(  a ,b  ) /* prettier-ignore */}`;",
+            "call(  a ,b  )",
+        );
+
+        check_slot_comments(
+            "const q = `${/* first */ call(  a ,b  ) /* last */}`;",
+            "call(a, b)",
+        );
+    }
+
+    #[test]
+    fn interpolation_type_comments() {
+        check_slot_comments(
+            "type T = `${/* first */ /* prettier-ignore */ Box<  string  > /* last */}`;",
+            "Box<  string  >",
+        );
+
+        check_slot_comments(
+            "type T = `${/* first */ Box<  string  > /* prettier-ignore */}`;",
+            "Box<  string  >",
+        );
+
+        check_slot_comments(
+            "type T = `${/* first */ Box<  string  > /* last */}`;",
+            "Box<string>",
+        );
     }
 }
