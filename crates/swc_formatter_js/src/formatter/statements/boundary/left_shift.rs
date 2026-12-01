@@ -306,13 +306,21 @@ fn operand_has_angle(ast: &Ast<'_>, expr: Expr) -> bool {
 
 fn call_arguments_have_angle(ast: &Ast<'_>, call: CallExpression) -> bool {
     let mut search = ClosingAngleSearch::new(ast, AngleContext::CallArguments);
-    call.arguments(ast).iter().any(|id| {
+    for id in call.arguments(ast).iter() {
         let argument = match ast.argument_data(ast.get_node_in_sub_range(id)) {
             ArgumentData::Expr(argument) => argument,
             ArgumentData::SpreadElement(node) => node.argument(ast),
         };
-        search.contains(argument)
-    })
+        if matches!(ast.expr_data(argument), ExprData::StringLiteral(_)) {
+            // A quoted runtime argument ends this recovery path before any
+            // later arguments can contribute a closing angle.
+            return false;
+        }
+        if search.contains(argument) {
+            return true;
+        }
+    }
+    false
 }
 
 struct ClosingAngleSearch<'ast, 'source> {
@@ -408,6 +416,11 @@ impl<'source> Visit<'source> for ClosingAngleSearch<'_, 'source> {
                 self.visit_ts_type_parameter_declaration(parameters);
             }
         } else {
+            node.visit_children_with(self);
+        }
+    }
+    fn visit_call_expression(&mut self, node: CallExpression) {
+        if self.context == AngleContext::Operand || !node.optional(self.ast) {
             node.visit_children_with(self);
         }
     }
