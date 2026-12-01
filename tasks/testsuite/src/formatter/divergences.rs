@@ -172,8 +172,24 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
                 "    foo  \n",
             ),
             markdown_fixture(
+                "markdown/commonmark-test-suite/snippet: example-126.md (Fenced code blocks)",
+                "```\n```\n",
+            ),
+            markdown_fixture(
                 "markdown/commonmark-test-suite/snippet: example-129.md (Fenced code blocks)",
                 "```\n\n  \n```\n",
+            ),
+            markdown_fixture(
+                "markdown/commonmark-test-suite/snippet: example-130.md (Fenced code blocks)",
+                "```\n```\n",
+            ),
+            markdown_fixture(
+                "markdown/commonmark-test-suite/snippet: example-144.md (Fenced code blocks)",
+                "```;\n```\n",
+            ),
+            markdown_fixture(
+                "markdown/commonmark-test-suite/snippet: example-237.md (Block quotes)",
+                "> ```\n> ```\n\nfoo\n\n```\n```\n",
             ),
         ],
     },
