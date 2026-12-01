@@ -532,6 +532,22 @@ fn prose() {
         ..preserve
     };
 
+    for syntax in [preserve, always, never] {
+        let source = "\n\n\u{feff}# Heading";
+        let result = format(source, layout, syntax);
+        assert_eq!(result, "\n\u{feff}# Heading\n");
+        assert!(matches!(
+            parse(&result).blocks[1].kind,
+            BlockKind::Paragraph(_)
+        ));
+
+        let source = "\u{feff}\u{feff}Title\n---\n";
+        assert_eq!(format(source, layout, syntax), "\n\u{feff}Title\n---\n");
+
+        let source = "\u{feff}note";
+        assert_eq!(format(source, layout, syntax), "note\n");
+    }
+
     let source = "alpha    beta\ngamma delta\n";
     assert_eq!(
         format(source, layout, preserve),
@@ -1139,15 +1155,19 @@ fn extended_dialect_and_recovery() {
         assert_eq!(format(source), source);
     }
 
+    let recovery = ParseOptions {
+        max_input_bytes: Some(1),
+        ..markdown
+    };
+    let format = |source: &str| print(&parse_with_options(source, recovery));
+
     let source = "\u{feff}#  keep   \n\n";
-    let parsed = parse_with_options(
-        source,
-        ParseOptions {
-            max_input_bytes: Some(1),
-            ..markdown
-        },
-    );
-    assert_eq!(print(&parsed), "#  keep   \n\n");
+    assert_eq!(format(source), "#  keep   \n\n");
+
+    let source = "\u{feff}\u{feff}note";
+    let result = format(source);
+    assert_eq!(result, "\n\u{feff}note");
+    assert_eq!(format(&result), result);
 }
 
 fn format_extended(source: &str, layout: PrintOptions, syntax: SyntaxOptions) -> String {

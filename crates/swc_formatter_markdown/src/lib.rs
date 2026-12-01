@@ -190,6 +190,10 @@ impl<'a> Formatter<'a, '_, '_> {
                 .source
                 .strip_prefix('\u{feff}')
                 .unwrap_or(self.document.source);
+            if source.starts_with('\u{feff}') {
+                // The second code point is content. Keep it away from the BOM position.
+                writer.literal_line_with_indent();
+            }
             blocks::write_borrowed_lines(&mut writer, source);
             return Ok(writer.finish());
         }
