@@ -1,0 +1,44 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+switch (k) {
+  default:
+    // eslint-disable-next-line no-undef
+    ;[legacyGlobal].forEach(report)
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24}
+---------- Output ----------
+switch (k) {
+  default:
+    // eslint-disable-next-line no-undef
+    ;[legacyGlobal].forEach(report)
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+switch (k) {
+  default:
+    // eslint-disable-next-line no-undef
+    ;[legacyGlobal].forEach(report)
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+switch (k) {
+  default:
+    // eslint-disable-next-line no-undef
+    ;[legacyGlobal].forEach(report)
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+switch (k) {
+  default:
+    // eslint-disable-next-line no-undef
+    ;[legacyGlobal].forEach(report)
+}

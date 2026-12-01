@@ -276,10 +276,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             self.format_verbatim(clause, writer)?;
                             PreparedCommentAdjacency::default()
                         } else {
-                            self.format_case(current, &gap, writer)?
+                            self.format_case(current, &gap, &coverage, writer)?
                         };
-                    if coverage.intersects(trailing.span) {
-                        self.format_remaining_verbatim(trailing.span, writer)?;
+                    if coverage.retains_gap(trailing.span) {
+                        self.format_covered_statement_gap(trailing.span, writer)?;
                     } else {
                         self.format_case_gap(gap, adjacency, writer)?;
                     }
@@ -293,7 +293,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .comments
                 .last()
                 .map_or(trailing.span.start, |comment| comment.span.end);
-            if !coverage.intersects(trailing.span) {
+            if !coverage.retains_gap(trailing.span) {
                 self.lint_closing_constraint(end, body.end)
                     .unwrap_or_else(|| self.line_constraint(end, body.end))
                     .write(writer, FlatSeparator::Space, Writer::hard_line);
@@ -710,6 +710,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         node: PreparedCase<'ast>,
         following_gap: &CaseGap<'ast>,
+        coverage: &SwitchCoverage,
         writer: &mut Writer<'ast>,
     ) -> Result<PreparedCommentAdjacency, FormatError> {
         let ast = self.ast;
@@ -819,7 +820,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .source_body_gap
             .or_else(|| node.body_head.has_suppression().then_some(node.body_head))
             .filter(|_| !guarded_head);
-        let content_start = if source_body_gap.is_some() {
+        let covered_opening = source_body_gap
+            .filter(|gap| gap.span.start == node.colon + 1 && coverage.retains_gap(gap.span))
+            .and_then(|gap| {
+                let first = ast.get_node_in_sub_range(statements.first()?);
+                Some(Span::new(gap.span.start, first.span(ast).start))
+            });
+        let source_body_gap = source_body_gap.map(|mut gap| {
+            if gap.span.start == node.colon + 1
+                && matches!(gap.layout, GapLayout::LintLines)
+                && let Some(first) = statements.first().map(|id| ast.get_node_in_sub_range(id))
+            {
+                // The statement sequence owns even a leading empty statement.
+                gap.span.end = gap.span.end.min(first.span(ast).start);
+                let end = gap
+                    .comments
+                    .partition_point(|comment| comment.span.end <= gap.span.end);
+                gap.comments = &gap.comments[..end];
+            }
+            gap
+        });
+        let content_start = if let Some(gap) = covered_opening {
+            gap.end
+        } else if let Some(gap) =
+            source_body_gap.filter(|gap| matches!(gap.layout, GapLayout::LintLines))
+        {
+            gap.span.end
+        } else if source_body_gap.is_some() {
             first.map_or(node.node.span(ast).end, |first| first.span(ast).start)
         } else {
             node.colon + 1
@@ -863,6 +890,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         Writer::hard_line
                     },
                 );
+            } else if let Some(gap) = covered_opening {
+                self.format_covered_statement_gap(gap, writer)?;
             } else if let Some(gap) = source_body_gap {
                 self.format_compound_gap(
                     gap,
@@ -896,11 +925,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else if let Some(comment) = self.comments.in_range(body_span).first() {
                 self.comment_gap(body_span.start, comment.span.start, writer);
             }
+            let has_lint_lines = !statements.is_empty() && self.lint_line_intersects(body_span);
             let items = statements
                 .iter()
                 .map(|id| StatementItem::Statement(ast.get_node_in_sub_range(id)))
                 .peekable();
-            self.format_statement_sequence(
+            self.format_statement_sequence_with_lines(
                 items,
                 body_span,
                 StatementSequenceKind::Case {
@@ -909,10 +939,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     retain_last_terminator,
                     has_following: node.has_following,
                 },
+                has_lint_lines,
+                coverage.ranges(body_span),
                 writer,
             )
         };
-        let sequence = if block || first.is_none() {
+        let sequence = if block || (first.is_none() && covered_opening.is_none()) {
             write_body(writer)
         } else {
             writer.indent(write_body)

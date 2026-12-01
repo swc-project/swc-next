@@ -71,6 +71,16 @@ impl SwitchCoverage {
             .get(first)
             .is_some_and(|line| line.start < span.end)
     }
+
+    pub(super) fn ranges(&self, span: Span) -> &[Span] {
+        let start = self.lines.partition_point(|line| line.end <= span.start);
+        let end = self.lines.partition_point(|line| line.start < span.end);
+        &self.lines[start..end]
+    }
+
+    pub(super) fn retains_gap(&self, gap: Span) -> bool {
+        self.intersects(Span::new(gap.start, gap.end.saturating_add(1)))
+    }
 }
 
 fn following_lines(comment: &str, before: &str) -> usize {

@@ -319,6 +319,7 @@ impl<'ast> StatementGap<'_, 'ast> {
         // Without a source-owned separator, explicit semicolons need no lookahead.
         if formatter.options.semicolons == Semicolons::Always
             && !source_line.owns()
+            && source_line.outgoing.is_none()
             && suppression.is_none()
             && self.current.annotation_tail.is_none()
             && !self.retains_terminal_separator(formatter)
@@ -351,14 +352,19 @@ impl<'ast> StatementGap<'_, 'ast> {
         let source = formatter.statement_source_terminator(self.current.span);
         let source_packet = source_line
             .outgoing
-            .map(|span| StatementSourcePacket {
+            .map(|(span, kind)| StatementSourcePacket {
                 span,
-                following: LineConstraint::SameLine,
+                following: match kind {
+                    super::StatementSourceGapKind::Lint => LineConstraint::SameLine,
+                    super::StatementSourceGapKind::Coverage => {
+                        formatter.source_line_constraint(span.start, span.end)
+                    }
+                },
             })
             .or_else(|| suppression.and_then(|tail| tail.source_packet));
         let following = self.following_syntax(formatter);
         let punctuation = if source_line.owns()
-            && (!flat_source || source_line.incoming || source_line.outgoing.is_some())
+            && (!flat_source || source_line.incoming.is_some() || source_line.outgoing.is_some())
         {
             source.map_or(
                 StatementPunctuation::Canonical(Semicolons::AsNeeded),
@@ -368,7 +374,7 @@ impl<'ast> StatementGap<'_, 'ast> {
             && let Some(source) = source
         {
             StatementPunctuation::Source(source)
-        } else if source_packet.is_some() {
+        } else if source_packet.is_some() && !source_line.has_coverage_gap() {
             StatementPunctuation::SourcePacket
         } else {
             let retained = if let Some(source) = source
