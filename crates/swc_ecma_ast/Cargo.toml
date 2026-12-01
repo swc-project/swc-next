@@ -11,6 +11,7 @@ version               = "0.10.1"
 [features]
 internal_ffi2           = ["dep:memchr"]
 shared_string_allocator = []
+wasm_plugin              = []
 
 [dependencies]
 cow-utils        = { workspace = true }

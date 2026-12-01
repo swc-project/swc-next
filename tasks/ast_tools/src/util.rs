@@ -111,7 +111,7 @@ pub fn generate_u32_to_field(field_ty: &AstType, schema: &Schema) -> TokenStream
         AstType::Struct(_) | AstType::Enum(_) => {
             let field_inner_ty = field_ty.repr_ident(schema);
             quote! {
-                #field_inner_ty(NodeId::new(raw))
+                unsafe { #field_inner_ty(NodeId::from_raw_unchecked_for(raw)) }
             }
         }
         AstType::Option(ast_option) => {
@@ -119,8 +119,8 @@ pub fn generate_u32_to_field(field_ty: &AstType, schema: &Schema) -> TokenStream
             let field_inner_ident = inner_ty.repr_ident(schema);
             match inner_ty {
                 AstType::Struct(_) | AstType::Enum(_) => quote! {
-                    (raw != u32::MAX).then(|| {
-                        #field_inner_ident(NodeId::new(raw))
+                    (raw != u32::MAX).then(|| unsafe {
+                        #field_inner_ident(NodeId::from_raw_unchecked_for(raw))
                     })
                 },
                 AstType::Primitive(primitive)
@@ -290,7 +290,7 @@ pub fn generate_extra_data_to_field(
     match field_ty {
         AstType::Struct(_) | AstType::Enum(_) => {
             let ty = field_ty.repr_ident(schema);
-            quote!(#ty(NodeId::new((#data).node_id.raw())))
+            quote!(unsafe { #ty(NodeId::from_raw_unchecked_for((#data).node_id.raw())) })
         }
         AstType::SubRange(_) => quote!((#data).sub_range.rebrand()),
         AstType::Option(option) => match &schema.types[option.inner_type_id] {
@@ -298,7 +298,7 @@ pub fn generate_extra_data_to_field(
                 let ty = schema.types[option.inner_type_id].repr_ident(schema);
                 quote! {{
                     let raw = (#data).optional_node_id;
-                    (raw != u32::MAX).then(|| #ty(NodeId::new(raw)))
+                    (raw != u32::MAX).then(|| unsafe { #ty(NodeId::from_raw_unchecked_for(raw)) })
                 }}
             }
             AstType::Primitive(primitive) if primitive.name == "AstUtf8" => quote! {{

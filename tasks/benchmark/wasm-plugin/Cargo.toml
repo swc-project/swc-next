@@ -1,0 +1,41 @@
+[package]
+edition = "2024"
+name    = "benchmark-wasm-plugin"
+publish = false
+version = "0.0.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "benchmark-wasm-plugin"
+required-features = ["compare"]
+
+[features]
+provider-walker         = []
+react-remove-properties = []
+compare = [
+    "dep:anyhow",
+    "dep:mimalloc",
+    "dep:serde_json",
+    "dep:sha2",
+    "dep:swc_next",
+    "dep:swc_next_allocator",
+    "dep:swc_next_ecma_ast",
+    "dep:swc_next_ecma_codegen",
+    "dep:swc_next_ecma_parser",
+]
+
+[dependencies]
+swc_next_ecma_ast_plugin = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+anyhow                = { workspace = true, optional = true }
+mimalloc              = { workspace = true, optional = true, features = ["v2"] }
+serde_json            = { workspace = true, optional = true }
+sha2                  = { workspace = true, optional = true }
+swc_next              = { workspace = true, optional = true, features = ["wasm_plugin"] }
+swc_next_allocator    = { workspace = true, optional = true }
+swc_next_ecma_ast     = { workspace = true, optional = true }
+swc_next_ecma_codegen = { workspace = true, optional = true }
+swc_next_ecma_parser  = { workspace = true, optional = true }

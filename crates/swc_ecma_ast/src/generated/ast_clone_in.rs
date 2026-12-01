@@ -15,7 +15,7 @@ impl<'a, B> CloneIn<'a, B> for Stmt<B> {
     type Cloned = Stmt<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::BlockStatement => Self::BlockStatement(BlockStatement(self.0).clone_in(ast)),
             NodeKind::BreakStatement => Self::BreakStatement(BreakStatement(self.0).clone_in(ast)),
@@ -85,7 +85,7 @@ impl<'a, B> CloneIn<'a, B> for Decl<B> {
     type Cloned = Decl<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::VariableDeclaration => {
                 Self::VariableDeclaration(VariableDeclaration(self.0).clone_in(ast))
@@ -119,7 +119,7 @@ impl<'a, B> CloneIn<'a, B> for Expr<B> {
     type Cloned = Expr<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 Self::IdentifierReference(IdentifierReference(self.0).clone_in(ast))
@@ -217,7 +217,7 @@ impl<'a, B> CloneIn<'a, B> for BindingPattern<B> {
     type Cloned = BindingPattern<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::BindingIdentifier => {
                 Self::BindingIdentifier(BindingIdentifier(self.0).clone_in(ast))
@@ -246,7 +246,7 @@ impl<'a, B> CloneIn<'a, B> for AssignmentTarget<B> {
     type Cloned = AssignmentTarget<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::MemberExpression
@@ -270,7 +270,7 @@ impl<'a, B> CloneIn<'a, B> for SimpleAssignmentTarget<B> {
     type Cloned = SimpleAssignmentTarget<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 Self::IdentifierReference(IdentifierReference(self.0).clone_in(ast))
@@ -296,7 +296,7 @@ impl<'a, B> CloneIn<'a, B> for PropertyKey<B> {
     type Cloned = PropertyKey<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => Self::IdentifierName(IdentifierName(self.0).clone_in(ast)),
             NodeKind::IdentifierReference
@@ -347,7 +347,7 @@ impl<'a, B> CloneIn<'a, B> for ModuleExportName<B> {
     type Cloned = ModuleExportName<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => Self::IdentifierName(IdentifierName(self.0).clone_in(ast)),
             NodeKind::StringLiteral => Self::StringLiteral(StringLiteral(self.0).clone_in(ast)),
@@ -359,7 +359,7 @@ impl<'a, B> CloneIn<'a, B> for Argument<B> {
     type Cloned = Argument<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::ThisExpression
@@ -410,7 +410,7 @@ impl<'a, B> CloneIn<'a, B> for ObjectPropertyKind<B> {
     type Cloned = ObjectPropertyKind<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::ObjectProperty => Self::ObjectProperty(ObjectProperty(self.0).clone_in(ast)),
             NodeKind::SpreadElement => Self::SpreadElement(SpreadElement(self.0).clone_in(ast)),
@@ -422,7 +422,7 @@ impl<'a, B> CloneIn<'a, B> for ForStatementInit<B> {
     type Cloned = ForStatementInit<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::VariableDeclaration => {
                 Self::VariableDeclaration(VariableDeclaration(self.0).clone_in(ast))
@@ -475,7 +475,7 @@ impl<'a, B> CloneIn<'a, B> for ForStatementLeft<B> {
     type Cloned = ForStatementLeft<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::VariableDeclaration => {
                 Self::VariableDeclaration(VariableDeclaration(self.0).clone_in(ast))
@@ -498,7 +498,7 @@ impl<'a, B> CloneIn<'a, B> for ArrowFunctionBody<B> {
     type Cloned = ArrowFunctionBody<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::FunctionBody => Self::FunctionBody(FunctionBody(self.0).clone_in(ast)),
             NodeKind::IdentifierReference
@@ -549,7 +549,7 @@ impl<'a, B> CloneIn<'a, B> for FormalParameterItem<B> {
     type Cloned = FormalParameterItem<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::FormalParameter => {
                 Self::FormalParameter(FormalParameter(self.0).clone_in(ast))
@@ -565,7 +565,7 @@ impl<'a, B> CloneIn<'a, B> for FormalParameterPattern<B> {
     type Cloned = FormalParameterPattern<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::BindingIdentifier => {
                 Self::BindingIdentifier(BindingIdentifier(self.0).clone_in(ast))
@@ -580,7 +580,7 @@ impl<'a, B> CloneIn<'a, B> for ClassElement<B> {
     type Cloned = ClassElement<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::MethodDefinition => {
                 Self::MethodDefinition(MethodDefinition(self.0).clone_in(ast))
@@ -603,7 +603,7 @@ impl<'a, B> CloneIn<'a, B> for ImportDeclarationSpecifier<B> {
     type Cloned = ImportDeclarationSpecifier<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::ImportSpecifier => {
                 Self::ImportSpecifier(ImportSpecifier(self.0).clone_in(ast))
@@ -622,7 +622,7 @@ impl<'a, B> CloneIn<'a, B> for ExportDefaultDeclarationKind<B> {
     type Cloned = ExportDefaultDeclarationKind<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::Function => {
                 let concrete = Function(self.0);
@@ -1672,7 +1672,7 @@ impl<'a, B> CloneIn<'a, B> for TsType<B> {
     type Cloned = TsType<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::TsAnyKeyword => Self::TsAnyKeyword(TsAnyKeyword(self.0).clone_in(ast)),
             NodeKind::TsUnknownKeyword => {
@@ -1760,7 +1760,7 @@ impl<'a, B> CloneIn<'a, B> for TsTypeName<B> {
     type Cloned = TsTypeName<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 Self::IdentifierReference(IdentifierReference(self.0).clone_in(ast))
@@ -1776,7 +1776,7 @@ impl<'a, B> CloneIn<'a, B> for TsQualifiedNameLeft<B> {
     type Cloned = TsQualifiedNameLeft<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 Self::IdentifierReference(IdentifierReference(self.0).clone_in(ast))
@@ -1797,7 +1797,7 @@ impl<'a, B> CloneIn<'a, B> for TsImportTypeQualifier<B> {
     type Cloned = TsImportTypeQualifier<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => Self::IdentifierName(IdentifierName(self.0).clone_in(ast)),
             NodeKind::TsQualifiedName => {
@@ -1811,7 +1811,7 @@ impl<'a, B> CloneIn<'a, B> for TsTypeQueryExprName<B> {
     type Cloned = TsTypeQueryExprName<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
                 Self::TsTypeName(TsTypeName(self.0).clone_in(ast))
@@ -1826,7 +1826,7 @@ impl<'a, B> CloneIn<'a, B> for TsLiteral<B> {
     type Cloned = TsLiteral<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::StringLiteral => Self::StringLiteral(StringLiteral(self.0).clone_in(ast)),
             NodeKind::NumericLiteral => Self::NumericLiteral(NumericLiteral(self.0).clone_in(ast)),
@@ -1846,7 +1846,7 @@ impl<'a, B> CloneIn<'a, B> for TsTupleElement<B> {
     type Cloned = TsTupleElement<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::TsAnyKeyword
             | NodeKind::TsUnknownKeyword
@@ -1897,7 +1897,7 @@ impl<'a, B> CloneIn<'a, B> for TsTypeElement<B> {
     type Cloned = TsTypeElement<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::TsPropertySignature => {
                 Self::TsPropertySignature(TsPropertySignature(self.0).clone_in(ast))
@@ -1922,7 +1922,7 @@ impl<'a, B> CloneIn<'a, B> for TsTypePredicateName<B> {
     type Cloned = TsTypePredicateName<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => Self::IdentifierName(IdentifierName(self.0).clone_in(ast)),
             NodeKind::TsThisType => Self::TsThisType(TsThisType(self.0).clone_in(ast)),
@@ -1934,7 +1934,7 @@ impl<'a, B> CloneIn<'a, B> for TsEnumMemberName<B> {
     type Cloned = TsEnumMemberName<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => Self::IdentifierName(IdentifierName(self.0).clone_in(ast)),
             NodeKind::StringLiteral => Self::StringLiteral(StringLiteral(self.0).clone_in(ast)),
@@ -1949,7 +1949,7 @@ impl<'a, B> CloneIn<'a, B> for TsModuleName<B> {
     type Cloned = TsModuleName<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::BindingIdentifier => {
                 Self::BindingIdentifier(BindingIdentifier(self.0).clone_in(ast))
@@ -1966,7 +1966,7 @@ impl<'a, B> CloneIn<'a, B> for TsModuleBody<B> {
     type Cloned = TsModuleBody<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::TsModuleBlock => Self::TsModuleBlock(TsModuleBlock(self.0).clone_in(ast)),
             NodeKind::TsModuleDeclaration => {
@@ -1980,7 +1980,7 @@ impl<'a, B> CloneIn<'a, B> for TsModuleReference<B> {
     type Cloned = TsModuleReference<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
                 Self::TsTypeName(TsTypeName(self.0).clone_in(ast))
@@ -2795,7 +2795,7 @@ impl<'a, B> CloneIn<'a, B> for JsxElementName<B> {
     type Cloned = JsxElementName<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxIdentifier => Self::JsxIdentifier(JsxIdentifier(self.0).clone_in(ast)),
             NodeKind::JsxNamespacedName => {
@@ -2812,7 +2812,7 @@ impl<'a, B> CloneIn<'a, B> for JsxMemberExpressionObject<B> {
     type Cloned = JsxMemberExpressionObject<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxIdentifier => Self::JsxIdentifier(JsxIdentifier(self.0).clone_in(ast)),
             NodeKind::JsxMemberExpression => {
@@ -2826,7 +2826,7 @@ impl<'a, B> CloneIn<'a, B> for JsxAttributeName<B> {
     type Cloned = JsxAttributeName<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxIdentifier => Self::JsxIdentifier(JsxIdentifier(self.0).clone_in(ast)),
             NodeKind::JsxNamespacedName => {
@@ -2840,7 +2840,7 @@ impl<'a, B> CloneIn<'a, B> for JsxAttributeItem<B> {
     type Cloned = JsxAttributeItem<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxAttribute => Self::JsxAttribute(JsxAttribute(self.0).clone_in(ast)),
             NodeKind::JsxSpreadAttribute => {
@@ -2854,7 +2854,7 @@ impl<'a, B> CloneIn<'a, B> for JsxAttributeValue<B> {
     type Cloned = JsxAttributeValue<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::StringLiteral => Self::StringLiteral(StringLiteral(self.0).clone_in(ast)),
             NodeKind::JsxExpressionContainer => {
@@ -2870,7 +2870,7 @@ impl<'a, B> CloneIn<'a, B> for JsxExpression<B> {
     type Cloned = JsxExpression<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::ThisExpression
@@ -2923,7 +2923,7 @@ impl<'a, B> CloneIn<'a, B> for JsxChild<B> {
     type Cloned = JsxChild<B>;
     #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxText => Self::JsxText(JsxText(self.0).clone_in(ast)),
             NodeKind::JsxExpressionContainer => {
