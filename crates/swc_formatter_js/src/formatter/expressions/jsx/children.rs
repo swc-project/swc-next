@@ -576,7 +576,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let child = ast.get_node_in_sub_range(id);
                 match ast.jsx_child_data(child) {
                     JsxChildData::JsxText(text) => {
-                        jsx_text_may_need_edge_protection(ast.get_utf8(text.value(ast)))
+                        jsx_text_may_need_edge_protection(ast.get_utf8(text.raw(ast)))
                     }
                     _ => false,
                 }
@@ -588,7 +588,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let child = ast.get_node_in_sub_range(id);
                 if let JsxChildData::JsxText(text) = ast.jsx_child_data(child) {
                     let mut chunks =
-                        JsxTextChunks::new(ast.get_utf8(text.value(ast)), text.span(ast));
+                        JsxTextChunks::new(ast.get_utf8(text.raw(ast)), text.span(ast));
                     prepared_text.extend(chunks.by_ref());
                     stream.reflow_text_edges |= chunks.preserves_whitespace;
                 }
@@ -650,7 +650,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if let JsxChildData::JsxText(text) = data {
                     let span = text.span(ast);
                     let meaningful = if !prepare_text {
-                        let chunks = JsxTextChunks::new(ast.get_utf8(text.value(ast)), span);
+                        let chunks = JsxTextChunks::new(ast.get_utf8(text.raw(ast)), span);
                         stream.text(chunks, span, self, writer)
                     } else {
                         let chunks = std::iter::from_fn(|| {

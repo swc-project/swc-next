@@ -38,3 +38,7 @@
 - **Legacy SWC transformer:** Exposes an internal `flow_syntax` flag on `typescript::Config` to repurpose the TypeScript pass for Flow-parsed ASTs, adding Flow-specific behavior for empty exports, enum default values, component arrow functions, static `constructor` method/accessor keys, and module `await` binding renaming.
 - **v1 transformer:** Omits `flow_syntax` and all Flow-specific branches from the TypeScript transform.
 - **Rationale:** SWC Next does not support Flow syntax in its parser, and coupling Flow-specific workarounds into the core TypeScript pass adds unnecessary complexity and maintenance cost. If Flow support is needed in the future, we will consider a better way to implement it (for example, using plugins) rather than embedding Flow logic inside the TypeScript transform.
+
+## ADR-006: Preserve CRLF in quoted JSX attributes
+
+The legacy SWC lexer appends an extra LF for each CRLF in a quoted JSX attribute. The v1 transformer uses the parsed attribute value directly. This preserves the source line endings in the runtime prop and matches `tsc`.

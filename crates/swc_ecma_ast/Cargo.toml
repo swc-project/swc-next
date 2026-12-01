@@ -16,6 +16,7 @@ shared_string_allocator = []
 cow-utils        = { workspace = true }
 memchr           = { workspace = true, optional = true }
 num-bigint       = { workspace = true }
+phf              = { workspace = true, features = ["macros"] }
 unicode-id-start = { workspace = true }
 
 swc_next_allocator  = { workspace = true }

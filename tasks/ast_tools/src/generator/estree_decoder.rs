@@ -199,6 +199,7 @@ fn write_node_case(
                 )
             }
             ("StringLiteral", "value")
+            | ("JsxText", "value" | "raw")
             | ("TemplateElement", "cooked")
             | ("Directive", "value")
             | ("Hashbang", "value") => {
@@ -217,8 +218,9 @@ fn write_node_case(
             ("TemplateElement", "raw") if !is_ts => {
                 r#"source.slice(start, end).replace(/\r\n?/g, "\n")"#.into()
             }
-            ("StringLiteral" | "NumericLiteral" | "TemplateElement", "raw")
-            | ("JsxText", "value") => "source.slice(start, end)".into(),
+            ("StringLiteral" | "NumericLiteral" | "TemplateElement", "raw") => {
+                "source.slice(start, end)".into()
+            }
             ("BigIntLiteral", "raw") => "source.slice(start, end - 1)".into(),
             ("RegExpLiteral", "pattern") => "source.slice(start + 1, separator)".into(),
             ("RegExpLiteral", "flags") => "source.slice(separator + 1, end)".into(),
@@ -429,7 +431,6 @@ fn is_special_node(name: &str) -> bool {
             | "BindingProperty"
             | "ArrayPattern"
             | "ObjectPattern"
-            | "JsxText"
             | "TsFunctionType"
             | "TsConstructorType"
             | "TsMethodSignature"
@@ -728,9 +729,6 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
                 "        result = { type: \"ObjectPattern\", start, end, properties: f_properties };\n"
             });
         }
-        "JsxText" => output.push_str(
-            "        result = { type: \"JSXText\", start, end, value: f_value, raw: f_value };\n",
-        ),
         "TsFunctionType"
         | "TsConstructorType"
         | "TsMethodSignature"

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use arrayvec::ArrayVec;
-use memchr::memchr3;
+use memchr::{memchr, memchr2, memchr3};
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::*;
 
@@ -5387,12 +5387,14 @@ impl<'a> Printer<'a> {
     fn print_jsx_attr_string(&mut self, literal: StringLiteral) {
         self.add_source_mapping(literal.span(self.ast).start);
         let raw = self.ast.get_utf8(literal.raw(self.ast));
-        if !raw.is_empty() {
+        let value = self.ast.get_wtf8(literal.value(self.ast));
+        if let Some(contents) = jsx_entities::quoted_contents(raw)
+            && Self::jsx_raw_matches_value(contents, value)
+        {
             self.print_jsx_script_text(raw.as_bytes());
             return;
         }
 
-        let value = self.ast.get_wtf8(literal.value(self.ast));
         let bytes = value.as_bytes();
         let has_double_quote = bytes.contains(&b'"');
         let has_both_quotes = has_double_quote && bytes.contains(&b'\'');
@@ -5414,6 +5416,36 @@ impl<'a> Printer<'a> {
             self.print(quote);
             self.print_jsx_script_text(bytes);
             self.print(quote);
+        }
+    }
+
+    fn jsx_raw_matches_value(raw: &str, value: &Wtf8) -> bool {
+        if memchr(b'&', raw.as_bytes()).is_none() {
+            return raw.as_bytes() == value.as_bytes();
+        }
+        jsx_entities::decode(raw).as_ref() == value
+    }
+
+    fn print_jsx_text(&mut self, text: JsxText) {
+        let raw = self.ast.get_utf8(text.raw(self.ast));
+        let value = self.ast.get_wtf8(text.value(self.ast));
+        if memchr2(b'<', b'{', raw.as_bytes()).is_none() && Self::jsx_raw_matches_value(raw, value)
+        {
+            self.print_jsx_script_text(raw.as_bytes());
+            return;
+        }
+
+        let mut buffer = [0; 4];
+        for point in value.code_points() {
+            match point.to_char() {
+                Some('&') => self.print("&amp;"),
+                Some('<') => self.print("&lt;"),
+                Some('>') => self.print("&gt;"),
+                Some('{') => self.print("&#123;"),
+                Some('}') => self.print("&#125;"),
+                Some(ch) => self.print(ch.encode_utf8(&mut buffer)),
+                None => self.print(&format!("&#{};", point.to_u32())),
+            }
         }
     }
 
@@ -5444,9 +5476,7 @@ impl<'a> Printer<'a> {
 
     fn print_jsx_child(&mut self, c: JsxChild) {
         match self.ast.jsx_child_data(c) {
-            JsxChildData::JsxText(t) => {
-                self.print_jsx_script_text(self.ast.get_utf8(t.value(self.ast)).as_bytes());
-            }
+            JsxChildData::JsxText(t) => self.print_jsx_text(t),
             JsxChildData::JsxExpressionContainer(c) => self.print_jsx_container(c),
             JsxChildData::JsxSpreadChild(s) => {
                 self.print("{...");

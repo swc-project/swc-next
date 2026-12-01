@@ -826,6 +826,7 @@ export const layouts: readonly NodeLayout[] = [
   ] },
   { name: "JsxText", extra: null, fields: [
     [Field.value, 4],
+    [Field.raw, 5],
   ] },
   { name: "JsxSpreadChild", extra: null, fields: [
     [Field.expression, 13],

@@ -229,7 +229,7 @@ pub struct JsxExpressionContainer {
 #[ast]
 pub struct JsxEmptyExpression {}
 
-/// A span of raw text inside a JSX element or fragment.
+/// Text inside a JSX element or fragment.
 ///
 /// ## Example
 /// ```jsx
@@ -237,9 +237,11 @@ pub struct JsxEmptyExpression {}
 /// //   ^^^^^^^^^^^ value
 /// ```
 #[ast]
-#[estree(fields(raw(ts_type = "string")))]
 pub struct JsxText {
-    value: AstUtf8,
+    /// Text with JSX character references decoded.
+    value: AstWtf8,
+    /// The exact spelling in the source, including character references.
+    raw: AstUtf8,
 }
 
 /// A spread child `{...children}` inside a JSX element.

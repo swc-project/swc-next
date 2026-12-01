@@ -3067,7 +3067,8 @@ impl<'a> CloneIn<'a> for JsxText {
     fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let value = self.value(ast).clone_in(ast);
-        ast.jsx_text(span, value)
+        let raw = self.raw(ast).clone_in(ast);
+        ast.jsx_text(span, value, raw)
     }
 }
 impl<'a> CloneIn<'a> for JsxSpreadChild {

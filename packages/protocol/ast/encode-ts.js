@@ -384,16 +384,6 @@ function directiveRawValue(raw, unescaped) {
   return result;
 }
 
-function jsxStringRaw(node) {
-  const raw = node.raw;
-  if (typeof raw !== "string" || raw.length < 2) return "";
-  const quote = raw[0];
-  return (quote === "\"" || quote === "'") &&
-    raw[raw.length - 1] === quote && raw.slice(1, -1) === node.value
-    ? raw
-    : "";
-}
-
 function encProgram(n) {
   const _body = n.body;
   const _length = _body?.length ?? 0;
@@ -2344,8 +2334,10 @@ function encJsxEmptyExpression(n) {
 
 function encJsxText(n) {
   const v_0 = n.value ?? n.raw ?? "";
+  const v_1 = n.raw ?? "";
   const index = allocNode(174, n.start, n.end);
-  encStr(v_0, payload, index * 16 + 0);
+  encStr(v_0, payload, index * 16 + 0, true);
+  encStr(v_1, payload, index * 16 + 8);
   return index;
 }
 
@@ -2958,7 +2950,6 @@ function encJsxAttributeItem(n) {
 }
 
 function encJsxAttributeValue(n) {
-  if (n.type === "Literal" && typeof n.value === "string") return encStringLiteral({ ...n, raw: jsxStringRaw(n) });
   switch (n.type) {
     case "Literal":
       return encStringLiteral(n);

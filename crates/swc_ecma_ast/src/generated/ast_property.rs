@@ -10990,13 +10990,23 @@ impl JsxExpressionContainer {
 impl JsxEmptyExpression {}
 impl JsxText {
     #[inline]
-    pub fn value<'a>(self, ast: &crate::Ast<'a>) -> AstUtf8 {
+    pub fn value<'a>(self, ast: &crate::Ast<'a>) -> AstWtf8 {
         unsafe { ast.nodes.data_unchecked(self.0).jsx_text.value }
     }
     #[inline]
-    pub fn set_value<'a>(self, ast: &mut crate::Ast<'a>, value: AstUtf8) {
+    pub fn raw<'a>(self, ast: &crate::Ast<'a>) -> AstUtf8 {
+        unsafe { ast.nodes.data_unchecked(self.0).jsx_text.raw }
+    }
+    #[inline]
+    pub fn set_value<'a>(self, ast: &mut crate::Ast<'a>, value: AstWtf8) {
         unsafe {
             ast.nodes.data_mut_unchecked(self.0).jsx_text.value = value;
+        }
+    }
+    #[inline]
+    pub fn set_raw<'a>(self, ast: &mut crate::Ast<'a>, raw: AstUtf8) {
+        unsafe {
+            ast.nodes.data_mut_unchecked(self.0).jsx_text.raw = raw;
         }
     }
 }

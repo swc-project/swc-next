@@ -385,15 +385,31 @@ test("generateSync forwards generator options", () => {
   );
 });
 
-test("encoder invalidates stale JSX attribute raw text", () => {
-  const { program } = parseSync(
-    'const element = <div title="old" />;',
-    { lang: "tsx" },
-  );
+test("generator preserves matching JSX attribute raw text", () => {
+  const source = 'const element = <div title="Fish &amp; chips" />;\n';
+  const { program } = parseSync(source, { lang: "tsx" });
   const value = program.body[0].declarations[0].init.openingElement.attributes[0].value;
+
+  assert.equal(generateSync(program).code, source);
 
   value.value = "new";
   assert.equal(generateSync(program).code, 'const element = <div title="new" />;\n');
+});
+
+test("generator preserves matching JSX child raw text", () => {
+  const source = "<div>Fish &amp; chips &#xD800;</div>;\n";
+  const options = { lang: "tsx" };
+  const { program } = parseSync(source, options);
+  const text = program.body[0].expression.children[0];
+
+  assert.equal(text.value, "Fish & chips \ud800");
+  assert.equal(text.raw, "Fish &amp; chips &#xD800;");
+  assert.equal(generateSync(program).code, source);
+
+  text.value = "<&>";
+  const { code } = generateSync(program);
+  const reparsed = parseSync(code, options).program.body[0].expression.children[0];
+  assert.equal(reparsed.value, "<&>");
 });
 
 test("generateSync rejects unsupported ESTree nodes", () => {

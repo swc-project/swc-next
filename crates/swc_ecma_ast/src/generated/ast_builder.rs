@@ -8873,8 +8873,8 @@ impl<'a> Ast<'a> {
         JsxExpression::JsxEmptyExpression(self.jsx_empty_expression(span).into())
     }
     #[inline]
-    pub fn jsx_child_jsx_text(&mut self, span: Span, value: AstUtf8) -> JsxChild {
-        JsxChild::JsxText(self.jsx_text(span, value).into())
+    pub fn jsx_child_jsx_text(&mut self, span: Span, value: AstWtf8, raw: AstUtf8) -> JsxChild {
+        JsxChild::JsxText(self.jsx_text(span, value, raw).into())
     }
     #[inline]
     pub fn jsx_child_jsx_expression_container(
@@ -9125,15 +9125,12 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn jsx_text(&mut self, span: Span, value: AstUtf8) -> JsxText {
+    pub fn jsx_text(&mut self, span: Span, value: AstWtf8, raw: AstUtf8) -> JsxText {
         JsxText(self.add_node(
             span,
             NodeKind::JsxText,
             NodePayload {
-                jsx_text: JsxTextPayload {
-                    value,
-                    _pad0: [0; 8usize],
-                },
+                jsx_text: JsxTextPayload { value, raw },
             },
         ))
     }

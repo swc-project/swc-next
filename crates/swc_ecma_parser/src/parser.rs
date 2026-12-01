@@ -9990,10 +9990,26 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let token = self.current_token;
         debug_assert_eq!(token.tag(), TokenTag::StringLiteral);
         self.advance_jsx_tag()?;
-        let value = self.string_value(token);
+        let value = self.jsx_value(token.start() + 1, token.end() - 1);
         // SAFETY: The lexer provides an in-bounds token range at UTF-8 boundaries.
         let raw = unsafe { AstUtf8::from_source_range(self.source, token.start(), token.end()) };
         Some(self.ast.string_literal(token.span(), value, raw))
+    }
+
+    #[inline]
+    fn jsx_value(&mut self, start: u32, end: u32) -> AstWtf8 {
+        let contents = &self.source[start as usize..end as usize];
+        // SAFETY: Slicing `contents` above validated the source range and UTF-8 boundaries.
+        let source_value = unsafe { AstWtf8::from_source_range(self.source, start, end) };
+        if memchr::memchr(b'&', contents.as_bytes()).is_none() {
+            source_value
+        } else {
+            cold_path();
+            match jsx_entities::decode(contents) {
+                Cow::Borrowed(_) => source_value,
+                Cow::Owned(value) => self.ast.add_wtf8(&value),
+            }
+        }
     }
 
     fn parse_regexp_literal(&mut self) -> Option<Expr> {
@@ -13254,11 +13270,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 self.current_token = token;
                 match token.tag() {
                     TokenTag::JsxText => {
+                        let value = self.jsx_value(token.start(), token.end());
                         // SAFETY: The lexer provides an in-bounds token range at UTF-8 boundaries.
-                        let value = unsafe {
+                        let raw = unsafe {
                             AstUtf8::from_source_range(self.source, token.start(), token.end())
                         };
-                        let jsx_text = self.ast.jsx_child_jsx_text(token.span(), value);
+                        let jsx_text = self.ast.jsx_child_jsx_text(token.span(), value, raw);
                         self.scratch_b.append(jsx_text);
                     }
                     TokenTag::LessThan => {
@@ -18007,9 +18024,11 @@ mod tests {
                 .filter_map(|id| {
                     let text = ast.get_node_in_sub_range(id).as_jsx_text(ast)?;
                     let span = text.span(ast);
+                    let raw = ast.get_utf8(text.raw(ast));
+                    assert_eq!(raw, &source[span.start as usize..span.end as usize]);
                     Some((
-                        ast.get_utf8(text.value(ast)).to_owned(),
-                        source[span.start as usize..span.end as usize].to_owned(),
+                        ast.get_wtf8(text.value(ast)).as_str().unwrap().to_owned(),
+                        raw.to_owned(),
                     ))
                 })
                 .collect()
@@ -18033,7 +18052,11 @@ mod tests {
 
     #[test]
     fn jsx_attributes() {
-        fn parse_tag_ends(source: &str, lang: Lang) -> (u32, u32) {
+        fn parse_attribute<T>(
+            source: &str,
+            lang: Lang,
+            inspect: impl FnOnce(&Ast<'_>, JsxElement, JsxAttributeValue) -> T,
+        ) -> T {
             let allocator = Allocator::new();
             let options = Options {
                 lang,
@@ -18053,26 +18076,48 @@ mod tests {
                 .unwrap()
                 .as_jsx_attribute(&ast)
                 .unwrap();
-            let value = attribute.value(&ast).unwrap().as_jsx_element(&ast).unwrap();
-            let name = value
-                .opening_element(&ast)
-                .name(&ast)
-                .as_jsx_identifier(&ast)
-                .unwrap();
-            assert_eq!(ast.get_utf8(name.name(&ast)), "e");
-            assert!(value.children(&ast).is_empty());
-            assert!(element.children(&ast).is_empty());
-            (
-                value.closing_element(&ast).unwrap().span(&ast).end,
-                opening.span(&ast).end,
-            )
+            inspect(&ast, element, attribute.value(&ast).unwrap())
         }
 
-        let ends = parse_tag_ends("<div attr=<e></e>></div>", Lang::Jsx);
-        assert_eq!(ends, (17, 18));
+        fn parse_tag_ends(source: &str, lang: Lang) -> (u32, u32) {
+            parse_attribute(source, lang, |ast, element, value| {
+                let nested = value.as_jsx_element(ast).unwrap();
+                let name = nested
+                    .opening_element(ast)
+                    .name(ast)
+                    .as_jsx_identifier(ast)
+                    .unwrap();
+                assert_eq!(ast.get_utf8(name.name(ast)), "e");
+                assert!(nested.children(ast).is_empty());
+                assert!(element.children(ast).is_empty());
+                (
+                    nested.closing_element(ast).unwrap().span(ast).end,
+                    element.opening_element(ast).span(ast).end,
+                )
+            })
+        }
 
-        let ends = parse_tag_ends("<div attr=<e></e>></div>", Lang::Tsx);
-        assert_eq!(ends, (17, 18));
+        fn parse_string(source: &str, lang: Lang) -> (String, String) {
+            parse_attribute(source, lang, |ast, _, value| {
+                let string = value.as_string_literal(ast).unwrap();
+                (
+                    ast.get_wtf8(string.value(ast)).as_str().unwrap().to_owned(),
+                    ast.get_utf8(string.raw(ast)).to_owned(),
+                )
+            })
+        }
+
+        for lang in [Lang::Jsx, Lang::Tsx] {
+            let ends = parse_tag_ends("<div attr=<e></e>></div>", lang);
+            assert_eq!(ends, (17, 18));
+
+            let (value, raw) = parse_string(r#"<Trans defaults="Fish &amp; chips" />"#, lang);
+            assert_eq!(value, "Fish & chips");
+            assert_eq!(raw, r#""Fish &amp; chips""#);
+
+            let (value, _) = parse_string(r#"<div attr='&amp;lt; &unknown; \n' />"#, lang);
+            assert_eq!(value, r"&lt; &unknown; \n");
+        }
     }
 
     #[test]

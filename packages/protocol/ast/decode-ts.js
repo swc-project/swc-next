@@ -1916,8 +1916,10 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         break;
       }
       case 174: {
-        const f_value = source.slice(start, end);
-        result = { type: "JSXText", start, end, value: f_value, raw: f_value };
+        result = { type: "JSXText", start, end,
+          value: _i32[(payload + 0) >> 2] === _i32[(payload + 0 + 4) >> 2] ? "" : _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
+          raw: _i32[(payload + 8) >> 2] === _i32[(payload + 8 + 4) >> 2] ? "" : _i32[(payload + 8) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 8) >> 2], _i32[(payload + 8 + 4) >> 2]),
+        };
         break;
       }
       case 175: {

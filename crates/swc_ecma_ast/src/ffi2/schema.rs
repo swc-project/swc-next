@@ -6219,7 +6219,8 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::JsxText => {
-            input.string(Field::Payload(0usize), false, false)?;
+            input.string(Field::Payload(0usize), true, false)?;
+            input.string(Field::Payload(8usize), false, false)?;
         }
         NodeKind::JsxSpreadChild => {
             input.node(

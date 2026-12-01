@@ -2532,6 +2532,7 @@ export class NodeView<T extends Node = Node> {
       case 5:
         return (ast.stringAt(offset + 0, false, view)) as NodeField<"raw">;
       case 3:
+      case 174:
         return (ast.stringAt(offset + 8, false, view)) as NodeField<"raw">;
       case 4:
         return (ast.stringAt(offset + 8, true, view)) as NodeField<"raw">;
@@ -2545,8 +2546,9 @@ export class NodeView<T extends Node = Node> {
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
     switch (kind) {
-      case 5:
-        ast._writeStringAt(id, 0, false, value);
+      case 3:
+      case 174:
+        ast._writeStringAt(id, 8, false, value);
         break;
       default: ast.writeNativeField(id, Field.raw, value);
     }

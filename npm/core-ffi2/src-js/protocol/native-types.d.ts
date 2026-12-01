@@ -1185,6 +1185,7 @@ export interface JsxEmptyExpression extends BaseNode {
 export interface JsxText extends BaseNode {
   type: "JsxText";
   value: string;
+  raw: string;
 }
 
 export interface JsxSpreadChild extends BaseNode {

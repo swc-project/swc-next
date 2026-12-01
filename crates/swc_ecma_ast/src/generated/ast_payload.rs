@@ -1280,8 +1280,8 @@ pub(crate) struct JsxExpressionContainerPayload {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct JsxTextPayload {
-    pub(crate) value: AstUtf8,
-    pub(crate) _pad0: [u8; 8usize],
+    pub(crate) value: AstWtf8,
+    pub(crate) raw: AstUtf8,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -2206,8 +2206,10 @@ const _: () = {
     assert!(std::mem::size_of::<JsxExpression>() == 4usize);
     assert!(std::mem::offset_of!(JsxExpressionContainerPayload, expression) == 0usize);
     assert!(std::mem::size_of::<JsxTextPayload>() == 16);
-    assert!(std::mem::size_of::<AstUtf8>() == 8usize);
+    assert!(std::mem::size_of::<AstWtf8>() == 8usize);
     assert!(std::mem::offset_of!(JsxTextPayload, value) == 0usize);
+    assert!(std::mem::size_of::<AstUtf8>() == 8usize);
+    assert!(std::mem::offset_of!(JsxTextPayload, raw) == 8usize);
     assert!(std::mem::size_of::<JsxSpreadChildPayload>() == 16);
     assert!(std::mem::size_of::<Expr>() == 4usize);
     assert!(std::mem::offset_of!(JsxSpreadChildPayload, expression) == 0usize);
@@ -2851,6 +2853,8 @@ pub(crate) fn swap_payload_endian(bytes: &mut [u8; 16], kind: NodeKind) {
         NodeKind::JsxText => {
             bytes[0usize..4usize].reverse();
             bytes[4usize..8usize].reverse();
+            bytes[8usize..12usize].reverse();
+            bytes[12usize..16usize].reverse();
         }
         NodeKind::JsxSpreadChild => {
             bytes[0usize..4usize].reverse();

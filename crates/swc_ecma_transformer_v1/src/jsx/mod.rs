@@ -10,7 +10,6 @@ use crate::common::resolver::context::Resolver;
 mod display_name;
 mod jsx_self;
 mod jsx_src;
-mod parser;
 mod pure_annotations;
 mod refresh;
 mod static_check;
@@ -20,7 +19,6 @@ pub use refresh::options::RefreshOptions as ReactRefreshOptions;
 
 use jsx_self::JsxSelfCtx;
 use jsx_src::JsxSrc;
-use parser::jsx::decode_jsx_entity;
 use pure_annotations::PureAnnotations;
 use static_check::should_use_create_element;
 use swc_next_allocator::{
@@ -743,9 +741,9 @@ impl Jsx<'_, '_> {
         self.top_level_node = false;
         Some(match ast.jsx_child_data(child) {
             JsxChildData::JsxText(node) => {
-                let raw = ast.get_utf8(node.value(ast));
-                let decoded = decode_entities(raw);
-                let value = jsx_text_to_str_with_raw(&decoded, raw);
+                let raw = ast.get_utf8(node.raw(ast));
+                let value = ast.get_wtf8(node.value(ast));
+                let value = jsx_text_to_str_with_raw(value, raw);
                 if value.is_empty() {
                     return None;
                 }
@@ -849,13 +847,7 @@ impl Jsx<'_, '_> {
     fn jsx_attr_value_to_expr(value: Option<JsxAttributeValue>, ast: &mut Ast<'_>) -> Option<Expr> {
         match ast.jsx_attribute_value_data(value?) {
             JsxAttributeValueData::StringLiteral(literal) => {
-                // Next stores quoted JSX text without decoding its entities.
-                let raw = ast.get_wtf8(literal.value(ast)).as_str().unwrap();
-                let value = match read_jsx_str(raw) {
-                    Cow::Borrowed(_) => literal.value(ast),
-                    Cow::Owned(value) => ast.add_wtf8(&value),
-                };
-                Some(ast.expr_string_literal(literal.span(ast), value, AstUtf8::EMPTY))
+                Some(ast.expr_string_literal(literal.span(ast), literal.value(ast), AstUtf8::EMPTY))
             }
             JsxAttributeValueData::JsxExpressionContainer(container) => {
                 match ast.jsx_expression_data(container.expression(ast)) {
@@ -1201,73 +1193,6 @@ impl Jsx<'_, '_> {
 
 // JSX whitespace handling ported from SWC's React transform.
 
-/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_parser/src/lexer/state.rs#L607>.
-pub(super) fn decode_entities(raw: &str) -> Cow<'_, Wtf8> {
-    let Some(first_entity) = raw.find('&') else {
-        return Cow::Borrowed(Wtf8::from_str(raw));
-    };
-    let mut value = Wtf8Buf::with_capacity(raw.len());
-    value.push_str(&raw[..first_entity]);
-    let mut raw = &raw[first_entity..];
-    while let Some(character) = raw.chars().next() {
-        if let Some((code_point, len)) = decode_jsx_entity(raw) {
-            value.push(code_point);
-            raw = &raw[len..];
-        } else {
-            value.push_char(character);
-            raw = &raw[character.len_utf8()..];
-        }
-    }
-    Cow::Owned(value)
-}
-
-/// Decode quoted attribute contents with SWC's `read_jsx_str` chunk boundaries.
-/// In particular, preserve its CRLF chunk-start behavior instead of applying
-/// JSX child whitespace normalization to attribute strings.
-///
-/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_parser/src/lexer/mod.rs#L1427>.
-pub(super) fn read_jsx_str(raw: &str) -> Cow<'_, Wtf8> {
-    let mut value = Wtf8Buf::new();
-    let mut chunk_start = 0;
-    let mut position = 0;
-    while let Some(character) = raw[position..].chars().next() {
-        if character == '\\' {
-            value.push_str(&raw[chunk_start..position]);
-            value.push_char(character);
-            position += character.len_utf8();
-            chunk_start = position;
-        } else if character == '&' {
-            value.push_str(&raw[chunk_start..position]);
-            if let Some((code_point, len)) = decode_jsx_entity(&raw[position..]) {
-                value.push(code_point);
-                position += len;
-            } else {
-                value.push_char('&');
-                position += 1;
-            }
-            chunk_start = position;
-        } else if is_line_terminator(character) {
-            value.push_str(&raw[chunk_start..position]);
-            chunk_start = position + character.len_utf8();
-            if raw[position..].starts_with("\r\n") {
-                value.push_str("\r\n");
-                position += 2;
-            } else {
-                value.push_char(character);
-                position += character.len_utf8();
-            }
-        } else {
-            position += character.len_utf8();
-        }
-    }
-    if chunk_start == 0 {
-        Cow::Borrowed(Wtf8::from_str(raw))
-    } else {
-        value.push_str(&raw[chunk_start..]);
-        Cow::Owned(value)
-    }
-}
-
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/str.rs#L101>.
 fn is_line_terminator(character: char) -> bool {
     matches!(character, '\n' | '\r' | '\u{2028}' | '\u{2029}')
@@ -1277,7 +1202,7 @@ fn is_line_terminator(character: char) -> bool {
 pub(super) fn jsx_text_to_str_with_raw<'a>(value: &'a Wtf8, raw: &str) -> Cow<'a, Wtf8> {
     // Fast path: if no HTML entities (raw == value), use the simple algorithm
     if let Some(value) = value.as_str()
-        && value == raw
+        && (raw.is_empty() || value == raw)
     {
         return match jsx_text_to_str_impl(value) {
             Cow::Borrowed(text) => Cow::Borrowed(Wtf8::from_str(text)),
@@ -1298,23 +1223,19 @@ pub(super) fn jsx_text_to_str_with_raw<'a>(value: &'a Wtf8, raw: &str) -> Cow<'a
 /// entity.
 ///
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1609>.
-fn build_entity_mask(value: &Wtf8, mut raw: &str) -> Vec<bool> {
+fn build_entity_mask(value: &Wtf8, raw: &str) -> Vec<bool> {
     let mut mask = Vec::with_capacity(value.code_points().count());
+    let mut run_start = 0;
     let mut previous_is_lead_surrogate = false;
 
-    while let Some(raw_char) = raw.chars().next() {
-        let entity = if raw_char == '&' {
-            decode_jsx_entity(raw)
-        } else {
-            None
-        };
-        let Some((code_point, len)) = entity else {
-            raw = &raw[raw_char.len_utf8()..];
-            mask.push(false);
+    for (span, code_point) in jsx_entities::references(raw) {
+        if run_start != span.start {
+            mask.resize(
+                mask.len() + raw[run_start..span.start].chars().count(),
+                false,
+            );
             previous_is_lead_surrogate = false;
-            continue;
-        };
-        raw = &raw[len..];
+        }
         let code_point_value = code_point.to_u32();
 
         // Wtf8Buf::push folds an adjacent surrogate pair into one code point.
@@ -1323,7 +1244,9 @@ fn build_entity_mask(value: &Wtf8, mut raw: &str) -> Vec<bool> {
             mask.push(true);
         }
         previous_is_lead_surrogate = matches!(code_point_value, 0xd800..=0xdbff);
+        run_start = span.end;
     }
+    mask.resize(mask.len() + raw[run_start..].chars().count(), false);
 
     mask
 }

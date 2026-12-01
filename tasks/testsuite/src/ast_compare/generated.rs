@@ -2681,6 +2681,10 @@ impl Compare for JsxText {
         let right = other.value(asts.right);
         left.compare(right, asts)
             .map_err(|error| format!("{}.{error}", "JsxText.value"))?;
+        let left = self.raw(asts.left);
+        let right = other.raw(asts.right);
+        left.compare(right, asts)
+            .map_err(|error| format!("{}.{error}", "JsxText.raw"))?;
         Ok(())
     }
 }

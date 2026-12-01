@@ -1752,7 +1752,7 @@ fn inline_script_jsx_text(options: &GeneratorOptions) -> String {
             .unwrap()
             .as_jsx_text(ast)
             .unwrap();
-        let value = ast.add_utf8("</script");
+        let value = ast.add_wtf8("</script".into());
         text.set_value(ast, value);
     })
 }

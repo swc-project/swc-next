@@ -714,6 +714,7 @@ fn field_source(node: &str, field: &str) -> String {
         }
         ("BindingProperty", "shorthand") => "n.shorthand".into(),
         ("JsxText", "value") => "n.value ?? n.raw ?? \"\"".into(),
+        ("JsxText", "raw") => "n.raw ?? \"\"".into(),
         ("TsMappedType", "optional") => "n.optional === false ? null : n.optional".into(),
         _ => format!("n.{js}"),
     }
@@ -1012,9 +1013,6 @@ fn write_enum_encoders(output: &mut String, dispatch: &EncoderDispatch) {
     for current in &dispatch.enums {
         let name = &current.name;
         writeln!(output, "  function enc{name}(n) {{").unwrap();
-        if name == "JsxAttributeValue" {
-            output.push_str("    if (n.type === \"Literal\" && typeof n.value === \"string\") return encStringLiteral({ ...n, raw: jsxStringRaw(n) });\n");
-        }
         let mut cases = Vec::new();
         for estree in &current.direct.order {
             cases.push((estree, None));
@@ -1561,16 +1559,6 @@ const HELPERS: &str = r#"  function clearState() {
       result += raw[index];
     }
     return result;
-  }
-
-  function jsxStringRaw(node) {
-    const raw = node.raw;
-    if (typeof raw !== "string" || raw.length < 2) return "";
-    const quote = raw[0];
-    return (quote === "\"" || quote === "'") &&
-      raw[raw.length - 1] === quote && raw.slice(1, -1) === node.value
-      ? raw
-      : "";
   }
 
 "#;

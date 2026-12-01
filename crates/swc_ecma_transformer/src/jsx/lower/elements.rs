@@ -1,8 +1,10 @@
+use std::borrow::Cow;
+
 use super::super::text;
 use super::{JsxEmitter, JsxLowerer, LoweringContext, build::*, runtime::RuntimeHelper};
 use swc_next_ecma_ast::GetSpan;
 use swc_next_ecma_ast::{
-    Argument, Ast, CommentKind, CommentPosition, DUMMY_SP, Diagnostic, Expr, ExprData,
+    Argument, Ast, AstUtf8, CommentKind, CommentPosition, DUMMY_SP, Diagnostic, Expr, ExprData,
     JsxAttributeItem, JsxAttributeItemData, JsxAttributeNameData, JsxAttributeValueData, JsxChild,
     JsxChildData, JsxElement, JsxElementName, JsxElementNameData, JsxExpressionData, JsxFragment,
     JsxMemberExpression, JsxMemberExpressionObjectData, ObjectPropertyKind, PropertyKey,
@@ -349,18 +351,13 @@ impl<'ast> JsxEmitter<'_, '_, 'ast> {
         };
         match ast.jsx_attribute_value_data(value) {
             JsxAttributeValueData::StringLiteral(literal) => {
-                let value = ast.get_wtf8(literal.value(ast)).to_string_lossy();
-                if let std::borrow::Cow::Borrowed(text) = &value
-                    && !text.contains(['&', '\n'])
-                {
-                    return ast.expr_string_literal(
-                        literal.span(ast),
-                        literal.value(ast),
-                        swc_next_ecma_ast::AstUtf8::EMPTY,
-                    );
-                }
-                let decoded = text::normalize_attribute_value(&value);
-                string_expression(ast, literal.span(ast), &decoded)
+                let value = ast.get_wtf8(literal.value(ast));
+                let value = if value.as_bytes().contains(&b'\n') {
+                    ast.add_wtf8(&text::normalize_attribute_value(value))
+                } else {
+                    literal.value(ast)
+                };
+                ast.expr_string_literal(literal.span(ast), value, AstUtf8::EMPTY)
             }
             JsxAttributeValueData::JsxExpressionContainer(container) => container
                 .expression(ast)
@@ -374,16 +371,12 @@ impl<'ast> JsxEmitter<'_, '_, 'ast> {
     fn lower_child(&mut self, child: JsxChild, ast: &mut Ast<'ast>) -> Option<Argument> {
         let expression = match ast.jsx_child_data(child) {
             JsxChildData::JsxText(text_node) => {
-                let value = ast.get_utf8(text_node.value(ast));
-                if !value.contains(['\r', '\n', '\t', '&']) {
-                    return Some(Argument::Expr(ast.expr_string_literal(
-                        text_node.span(ast),
-                        text_node.value(ast).into(),
-                        swc_next_ecma_ast::AstUtf8::EMPTY,
-                    )));
-                }
-                let value = text::normalize_jsx_text(value)?;
-                string_expression(ast, text_node.span(ast), &value)
+                let value = ast.get_wtf8(text_node.value(ast));
+                let value = match text::normalize_jsx_text(value)? {
+                    Cow::Borrowed(_) => text_node.value(ast),
+                    Cow::Owned(value) => ast.add_wtf8(&value),
+                };
+                ast.expr_string_literal(text_node.span(ast), value, AstUtf8::EMPTY)
             }
             JsxChildData::JsxExpressionContainer(container) => {
                 match ast.jsx_expression_data(container.expression(ast)) {
