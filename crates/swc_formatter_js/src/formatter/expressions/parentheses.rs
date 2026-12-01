@@ -1150,7 +1150,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_content_mode(ContentMode::Verbatim)
             .with_tail_owner(TailOwner::ParentOperation);
         while let ExprData::ParenthesizedExpression(pair) = self.ast.expr_data(expression) {
-            if !self.verbatim_parentheses_are_removable(pair, position) {
+            if !self.verbatim_parentheses_are_removable(pair, context) {
                 return Some(pair.span(self.ast));
             }
             match self.source_parentheses_choice(pair, context) {
@@ -1181,9 +1181,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn verbatim_parentheses_are_removable(
         &self,
         parenthesized: ParenthesizedExpression,
-        position: ExpressionPosition,
+        context: ExpressionContext<'ast>,
     ) -> bool {
-        if matches!(position, ExpressionPosition::Statement(_)) {
+        if matches!(context.position, ExpressionPosition::Statement(_)) {
             return false;
         }
         let child = parenthesized.expression(self.ast);
@@ -1202,10 +1202,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return false;
         }
+        if tail
+            .iter()
+            .any(|&comment| self.comment_semantics(comment).optimizer)
+            && self.verbatim_expression_is_parenthesized(self.expression_data(child), context)
+        {
+            // A replacement grammar pair would close before the annotation.
+            // Keep both delimiters in the copied operand's original extent.
+            return false;
+        }
         self.parentheses_are_removable(boundary)
             && self.expression_needs_parentheses(
                 self.ast.expr_data(child),
-                position,
+                context.position,
                 ContentMode::Verbatim,
             ) == Some(false)
     }
@@ -1225,7 +1234,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         self.prepared_source_pair(pair, context)
             .is_some_and(|pair| pair.verbatim_removable)
-            || self.verbatim_parentheses_are_removable(pair, context.position)
+            || self.verbatim_parentheses_are_removable(pair, context)
     }
 
     /// A retained pair starts with `(`. A released pair exposes the child's actual content mode.
@@ -1981,7 +1990,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         };
         let verbatim_removable = context.content_mode == ContentMode::Verbatim
-            && self.verbatim_parentheses_are_removable(pair, context.position);
+            && self.verbatim_parentheses_are_removable(pair, context);
         if context.content_mode == ContentMode::Verbatim && !verbatim_removable {
             return None;
         }
@@ -2373,7 +2382,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let start = first.span(self.ast).start;
         while let ExprData::ParenthesizedExpression(parenthesized) = data {
             if context.content_mode == ContentMode::Verbatim
-                && !self.verbatim_parentheses_are_removable(parenthesized, context.position)
+                && !self.verbatim_parentheses_are_removable(parenthesized, context)
             {
                 break;
             }
@@ -2771,7 +2780,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             let receiver = match context.content_mode {
                 ContentMode::Formatted => self.expression_content(child).expression,
-                ContentMode::Verbatim => child,
+                ContentMode::Verbatim => {
+                    // Once the receiver pair encloses the call or tag, only the
+                    // nested operand can release more source parentheses.
+                    let nested = ExpressionContext::at(ExpressionPosition::Nested)
+                        .with_content_mode(ContentMode::Verbatim);
+                    self.source_parentheses_head_content(self.ast.expr_data(child), nested)
+                        .ignored
+                        .map_or(child, |owner| owner.expression)
+                }
             };
             if matches!(
                 self.ast.expr_data(receiver),
@@ -6245,6 +6262,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && removed.tail.is_some()
         {
             // The source tail precedes the grammar closer, including at a type suffix.
+            return Some(boundary);
+        }
+        if matches!(
+            context.position,
+            ExpressionPosition::CallCallee { .. } | ExpressionPosition::TemplateTag
+        ) && matches!(
+            content.data,
+            ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_)
+        ) && let Some(tail) = removed.tail
+            && self
+                .source_comments_in_range(tail.span)
+                .iter()
+                .any(|comment| comment.kind == CommentKind::Line)
+            && self.expression_is_parenthesized(content.data, context)
+        {
+            // The receiver's grammar closer keeps this line comment on the binary
+            // operand. Moving it into the call or tag gap also changes the next pass.
             return Some(boundary);
         }
         let breakable = match content.data {

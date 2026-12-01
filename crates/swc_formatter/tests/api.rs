@@ -866,6 +866,25 @@ fn instantiation_operand_comments() {
 }
 
 #[test]
+fn suppressed_function_receivers() {
+    let check = format_ts_as_needed;
+
+    let output =
+        check("import alias = require;\n(/* prettier-ignore */ (function() { return  7 }))`q`;");
+    assert!(output.starts_with("import alias = require;\n("));
+    assert!(output.contains("/* prettier-ignore */ (function() { return  7 })"));
+
+    let output = check("const r = (/* prettier-ignore */ ((x: number) =>  x))(1);");
+    assert_eq!(
+        output,
+        "const r = (/* prettier-ignore */ ((x: number) =>  x))(1)\n"
+    );
+
+    let output = check("const r = (/* prettier-ignore */ (fn))(1);");
+    assert_eq!(output, "const r = (/* prettier-ignore */ fn)(1)\n");
+}
+
+#[test]
 fn export_default_expressions() {
     let fmt = format_ts_as_needed;
 
@@ -893,6 +912,62 @@ fn export_default_expressions() {
 
     let output = fmt("export default function named() {}");
     assert_eq!(output, "export default function named() {}\n");
+}
+
+#[test]
+fn empty_call_diagnostic_coverage() {
+    let check = format_ts_as_needed;
+
+    let output = check(
+        "function f(factory: () => {}) { return (// @ts-expect-error\nfactory) /* prettier-ignore */ ().missing; }",
+    );
+    assert!(output.contains("// @ts-expect-error\n    factory /* prettier-ignore */().missing"));
+
+    let output = check("function* f() { yield (// @ts-ignore\nfn) /* prettier-ignore */ (); }");
+    assert!(output.contains("// @ts-ignore\n    fn /* prettier-ignore */()"));
+
+    let output = check("fn /* prettier-ignore */ ();");
+    assert_eq!(output, "fn /* prettier-ignore */\n()\n");
+}
+
+#[test]
+fn ignored_operand_optimizer_comments() {
+    let check = format_ts_as_needed;
+
+    let output = check(
+        "import alias = require;\n((class {}) /* @__PURE__ */) // prettier-ignore\n + value;",
+    );
+    assert_eq!(
+        output,
+        "import alias = require;\n((class {}) /* @__PURE__ */) // prettier-ignore\n  + value\n"
+    );
+
+    let output =
+        check("type T = abstract;\n((function () {}) /* #__PURE__ */) // prettier-ignore\n<Kind>;");
+    assert_eq!(
+        output,
+        "type T = abstract\n((function () {}) /* #__PURE__ */) // prettier-ignore\n<Kind>\n"
+    );
+
+    let output = check("const v = (fn /* @__PURE__ */) // prettier-ignore\n<Kind>;");
+    assert_eq!(
+        output,
+        "const v = fn /* @__PURE__ */ // prettier-ignore\n<Kind>\n"
+    );
+}
+
+#[test]
+fn binary_receiver_line_comments() {
+    let check = format_ts_as_needed;
+
+    let output = check("send((a < b), c > (value + n // note\n)());");
+    assert!(output.contains("value + n // note\n    )()"));
+
+    let output = check("send((a < b), c > (value + n // note\n)`q`);");
+    assert!(output.contains("value + n // note\n    )`q`"));
+
+    let output = check("const x = (a + b) // outside\n ();");
+    assert_eq!(output, "const x = (a + b) // outside\n()\n");
 }
 
 #[test]
