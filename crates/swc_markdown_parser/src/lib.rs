@@ -1265,6 +1265,28 @@ mod tests {
         let doc = parse("[a\n> b]: /c");
         assert!(doc.definitions.is_empty());
         assert!(matches!(doc.blocks[1].kind, BlockKind::BlockQuote(_)));
+
+        let doc = parse("[a]:\n|name|value|\n|-|-|");
+        assert!(doc.definitions.is_empty());
+        assert_eq!(doc.blocks.len(), 2);
+        assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
+        assert!(matches!(doc.blocks[1].kind, BlockKind::Table(_)));
+
+        let doc = parse("- [a]:\n  |name|value|\n  |-|-|");
+        assert!(doc.definitions.is_empty());
+        let BlockKind::List(list) = &doc.blocks[0].kind else {
+            panic!()
+        };
+        let blocks = &list.items[0].blocks;
+        assert_eq!(blocks.len(), 2);
+        assert!(matches!(blocks[0].kind, BlockKind::Paragraph(_)));
+        assert!(matches!(blocks[1].kind, BlockKind::Table(_)));
+
+        let doc = parse("[a]: /u\n|name|value|\n|-|-|");
+        assert!(doc.definition("a").is_some());
+        assert_eq!(doc.blocks.len(), 2);
+        assert!(matches!(doc.blocks[0].kind, BlockKind::Definition(_)));
+        assert!(matches!(doc.blocks[1].kind, BlockKind::Table(_)));
     }
 
     #[test]

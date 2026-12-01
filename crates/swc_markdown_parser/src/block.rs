@@ -728,14 +728,21 @@ fn frontmatter(source: &str, lines: &[SourceLine], dialect: Dialect) -> Option<(
     ))
 }
 
-fn definition_continuation(source: &str, line: SourceLine) -> bool {
-    continues_paragraph(source, line) && setext(source, line).is_none()
+fn definition_continuation(source: &str, line: SourceLine, following: Option<SourceLine>) -> bool {
+    continues_paragraph(source, line)
+        && setext(source, line).is_none()
+        && !following.is_some_and(|next| {
+            matches!(
+                paragraph_continuation(source, line, next),
+                ParagraphContinuation::Table(_)
+            )
+        })
 }
 
 /// Whether the contents of a single line can continue a link definition without opening a block.
 pub fn can_continue_link_definition(text: &str) -> bool {
     let line = SourceLine::new(Span::new(0, text.len()), Span::new(text.len(), text.len()));
-    definition_continuation(text, line)
+    definition_continuation(text, line, None)
 }
 
 fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Definition)> {
@@ -746,7 +753,10 @@ fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Defini
     if !first_text.starts_with('[') {
         return None;
     }
-    let continuation = |line| definition_continuation(source, line);
+    let continuation = |index| {
+        let line = *lines.get(index)?;
+        definition_continuation(source, line, lines.get(index + 1).copied()).then_some(line)
+    };
     let mut input = inline::Input::for_inlines(source, &lines[..1]);
     let start = input.text.len() - input.text.trim_start_matches([' ', '\t']).len();
     let mut close = start + 1;
@@ -759,10 +769,7 @@ fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Defini
             Some(b']') => break,
             Some(_) => close += 1,
             None => {
-                let line = lines
-                    .get(n)
-                    .copied()
-                    .filter(|&line| n < 32 && continuation(line))?;
+                let line = (n < 32).then(|| continuation(n)).flatten()?;
                 input.push_line(source, lines[0], line);
                 n += 1;
             }
@@ -777,7 +784,7 @@ fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Defini
 
     let after = close + 2;
     loop {
-        let following = lines.get(n).copied().filter(|&line| continuation(line));
+        let following = continuation(n);
         let candidate = inline::destination_and_title(&input.text, after, input.text.len(), false);
         if let Ok((_, destination, title)) = candidate {
             let mut definition = Definition {
@@ -796,10 +803,10 @@ fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Defini
                         .starts_with(['\'', '"', '('])
                 })
             {
-                for (index, &line) in lines.iter().enumerate().skip(n).take(32) {
-                    if !continuation(line) {
+                for index in n..n + 32 {
+                    let Some(line) = continuation(index) else {
                         break;
-                    }
+                    };
                     input.push_line(source, lines[0], line);
                     let title =
                         inline::destination_and_title(&input.text, after, input.text.len(), false);

@@ -900,6 +900,12 @@ fn tables() {
         format(source, layout, syntax),
         "> Name | Age  \n> \\--- | ---\n"
     );
+
+    let source = "[a]:\n|name|value|\n|-|-|\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "[a]:\n\n| name | value |\n| ---- | ----- |\n"
+    );
 }
 
 #[test]
