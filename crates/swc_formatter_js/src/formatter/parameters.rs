@@ -1,7 +1,7 @@
 //! Actual runtime parameter boundaries and receiver/formal/rest ownership.
 
 use swc_next_ecma_ast::{
-    Ast, BindingPattern, Comment, Decorator, ExprData, FormalParameter, FormalParameterItemData,
+    Ast, BindingPattern, Comment, Decorator, FormalParameter, FormalParameterItemData,
     FormalParameterPatternData, FormalParameterRest, FormalParameters, FunctionBody, GetSpan,
     MethodDefinition, Span, SubRange, TsParameterProperty, TsThisParameter,
 };
@@ -589,10 +589,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None
         };
         let hugged_parameter = hug.filter(|_| {
-            covered_line_start.is_none()
-                && !first_parameter
-                    .as_ref()
-                    .is_some_and(PreparedParameterItem::has_binding_head)
+            !first_parameter
+                .as_ref()
+                .is_some_and(PreparedParameterItem::has_binding_head)
         });
         let hug = hugged_parameter.is_some();
         let has_parameters = first.is_some() || rest.is_some();
@@ -768,23 +767,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     if protect_runtime_items {
                         self.protect_runtime_item(&mut item);
-                        if terminal_lint_owner == Some(span)
-                            && let RuntimeParameter::Callable(CallableParameter::Formal(formal)) =
-                                parameter.node
-                            && let Some(init) = formal.initializer(ast)
-                            && let ExprData::ParenthesizedExpression(pair) = ast.expr_data(init)
-                            && self.has_line_directive_in(Span::new(
-                                init.span(ast).start,
-                                pair.expression(ast).span(ast).start,
-                            ))
-                        {
-                            // Unwrapping the initializer must not put its next-line marker
-                            // after the value that shares the signature's closing line.
-                            item.set_leading_mode(ContentMode::Verbatim);
-                        }
                     }
-                    if covered_line_start
-                        .is_some_and(|start| span.start < start && start < span.end)
+                    if (has_previous || !hug)
+                        && covered_line_start
+                            .is_some_and(|start| span.start < start && start < span.end)
                     {
                         item.set_leading_mode(ContentMode::Verbatim);
                     }

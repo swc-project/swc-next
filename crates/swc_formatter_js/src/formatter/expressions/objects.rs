@@ -413,7 +413,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } => {
                 writer.text("{");
                 let end = writer.indent(|writer| {
-                    self.opening_line_constraint(content).write(
+                    let first_start = first.span(ast).start;
+                    let gap = Span::new(content.start, first_start);
+                    let leading = self.comments.between(gap)?;
+                    let opening = self
+                        .lint_opening_constraint(content.start, first_start)
+                        .unwrap_or_else(|| self.opening_line_constraint(content));
+                    opening.write(
                         writer,
                         if self.options.bracket_spacing {
                             FlatSeparator::Space
@@ -422,9 +428,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         },
                         |writer| self.object_brace_line(writer),
                     );
-                    let leading = self
-                        .comments
-                        .between(Span::new(content.start, first.span(ast).start))?;
                     let mut leading = leading;
                     let mut following_mode = None;
                     let mut properties = remaining
@@ -981,7 +984,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let colon = Span::new(colon_start, colon_start + 1);
         let count = comments.partition_point(|comment| comment.span.end <= colon.start);
-        let (before, after) = comments.split_at(count);
+        let before = &comments[..count];
         let key_trailing = if property.computed(self.ast) {
             &inspected[..inside_count + count]
         } else {
@@ -1093,11 +1096,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             boundary.value.separator = value_separator();
             return Ok(boundary);
         }
+        let after = &boundary.comments[count..];
+        let covers_value = after.iter().any(|comment| {
+            comment.span.end <= boundary.value_start
+                && self.is_next_line_directive(comment.span)
+                && self.source_line_breaks(comment.span.end, boundary.value_start) == 1
+        });
         // Both packet paths must preserve the covered key's preceding directive.
-        if relocatable {
+        if relocatable && !covers_value {
             let before_packet = self.property_packet(before, key_end, colon.start);
-            let after_packet =
-                self.property_packet(&boundary.comments[count..], colon.end, boundary.value_start);
+            let after_packet = self.property_packet(after, colon.end, boundary.value_start);
             if !key_covered || before_packet.header.is_empty() && after_packet.header.is_empty() {
                 self.prepare_ordinary_property_packets(&mut boundary, before_packet, after_packet);
                 return Ok(boundary);

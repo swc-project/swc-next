@@ -3,6 +3,7 @@
 use std::ops::ControlFlow;
 
 use super::arguments::PreparedItem;
+use super::arrows::{ArrowHeadGap, ArrowLayout};
 use super::binary::BinaryLike;
 use super::calls::GenericCallLayout;
 use super::chains::RhsCallChainOwnership;
@@ -377,6 +378,13 @@ impl<'ast> AssignmentBoundary<'ast> {
         context.head_gap = self.head_gap;
         context.head_destination = self.head_destination;
         context.head_scope = self.head_scope;
+        if matches!(self.after_operator, LineConstraint::NewLine(_))
+            && self.leading.is_empty()
+            && self.released_head.is_empty()
+            && context.arrow_layout == ArrowLayout::Assignment(ArrowHeadGap::Expression)
+        {
+            context.arrow_layout = ArrowLayout::AssignmentContinuation;
+        }
         context
     }
 

@@ -344,7 +344,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 tail,
             ));
         };
-        let lint_line_end = self.lint_header_line_end(keyword_end);
+        let lint_line_end = self.lint_control_header_line_end(keyword_end, body_start);
         let (header, leading, leading_mode, inline) = match prefix {
             ConditionPrefix::Canonical => {
                 let split = leading.partition_point(|comment| comment.span.end <= opening);
@@ -564,7 +564,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .first()
                     .map_or(span.start, |comment| comment.span.start.max(opening + 1));
                 let covered_line = self.lint_line_at(opening);
-                let constraint = if covered_line.is_some() || lint_line_end.is_some_and(|end| opening < end.get()) {
+                let constraint = if covered_line.is_some()
+                    || lint_line_end.is_some_and(|end| opening < end.get())
+                {
                     self.source_line_constraint(opening + 1, first)
                 } else {
                     self.line_constraint(opening + 1, first)

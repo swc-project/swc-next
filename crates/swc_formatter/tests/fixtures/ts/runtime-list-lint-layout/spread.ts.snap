@@ -7,16 +7,14 @@ const n = max(...(get(  a . b ) // eslint-disable-line no-undef
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
-const n =
-  max(...get(a . b), // eslint-disable-line no-undef
-  );
+const n = max(...get(a . b), // eslint-disable-line no-undef
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-const n =
-  max(...get(a . b), // eslint-disable-line no-undef
-  )
+const n = max(...get(a . b), // eslint-disable-line no-undef
+)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}

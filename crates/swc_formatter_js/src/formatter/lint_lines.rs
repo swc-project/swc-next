@@ -448,6 +448,30 @@ impl Formatter<'_, '_> {
         }
     }
 
+    pub(super) fn lint_control_header_line_end(
+        &self,
+        keyword_end: u32,
+        body_start: u32,
+    ) -> Option<NonZeroU32> {
+        let line = self
+            .source_directive_lines()
+            .covered_line_at(keyword_end.checked_sub(1)?)?;
+        if line.from_next_line {
+            return NonZeroU32::new(line.span.end);
+        }
+        let marker = line.marker.filter(|marker| body_start < marker.start)?;
+        let gap = self
+            .source(Span::new(body_start, marker.start))
+            .strip_prefix('{')?;
+        if !gap
+            .chars()
+            .all(super::source::is_source_horizontal_whitespace)
+        {
+            return None;
+        }
+        NonZeroU32::new(line.span.end)
+    }
+
     /// The marker between a method key and its opening parenthesis belongs to
     /// the parameter list when the list starts on its target line.
     pub(super) fn parameter_prefix_owns_opening(&self, gap: Span) -> bool {

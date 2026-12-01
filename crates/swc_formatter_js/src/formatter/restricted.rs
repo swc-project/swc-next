@@ -230,9 +230,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 match content.data {
                     ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_)
-                        if self
-                            .lint_header_line_end(keyword_end)
-                            .is_none_or(|end| span.start >= end.get()) =>
+                        if self.lint_header_line_end(keyword_end).is_none_or(|end| {
+                            content.expression.span(self.ast).start >= end.get()
+                        }) =>
                     {
                         ArgumentEnvelope::Breakable
                     }
