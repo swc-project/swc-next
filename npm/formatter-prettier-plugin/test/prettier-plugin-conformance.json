@@ -5569,6 +5569,26 @@
         "prettierNative": "switch (x) {\n  case 0:\n    setup(0)\n    /* c8 ignore next 1 */\n    recover(1)\n}\n"
       }
     ],
+    "js/control-flow-packets/switch-diagnostic-lines/coverage-following-case-comment.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    /* c8 ignore next 4 */\n    work();\n  case 1:\n    // explanation\n    finish();\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    /* c8 ignore next 4 */\n    work()\n  case 1:\n    // explanation\n    finish()\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    /* c8 ignore next 4 */\n    work();\n  case 1:\n    // explanation\n    finish();\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    /* c8 ignore next 4 */\n    work()\n  case 1:\n    // explanation\n    finish()\n}\n"
+      }
+    ],
     "js/control-flow-packets/switch-diagnostic-lines/coverage-label-indent.js": [
       {
         "options": {

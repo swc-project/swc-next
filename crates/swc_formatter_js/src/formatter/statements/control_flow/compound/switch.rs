@@ -33,6 +33,7 @@ struct PreparedCase<'ast> {
     body_head: CompoundGap<'ast>,
     source_head: Option<Span>,
     source_body_gap: Option<CompoundGap<'ast>>,
+    covered_opening: Option<Span>,
     incoming: Option<CaseIncoming>,
     trailing: CompoundGap<'ast>,
     following_mode: ContentMode,
@@ -248,7 +249,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 let mut pending = cases
                     .next()
-                    .map(|node| self.prepare_case(node, cases.peek().copied(), body.end))
+                    .map(|node| self.prepare_case(node, cases.peek().copied(), body.end, &coverage))
                     .transpose()?;
                 if let Some(first) = pending.as_mut()
                     && first_mode == ContentMode::Verbatim
@@ -258,7 +259,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 while let Some(mut current) = pending {
                     pending = cases
                         .next()
-                        .map(|node| self.prepare_case(node, cases.peek().copied(), body.end))
+                        .map(|node| {
+                            self.prepare_case(node, cases.peek().copied(), body.end, &coverage)
+                        })
                         .transpose()?;
                     if let Some(next) = pending.as_mut()
                         && current.following_mode == ContentMode::Verbatim
@@ -468,15 +471,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         node: SwitchCase,
         following: Option<SwitchCase>,
         end: u32,
+        coverage: &SwitchCoverage,
     ) -> Result<PreparedCase<'ast>, FormatError> {
         let ast = self.ast;
         let span = node.span(ast);
         let test = node.test(ast);
         let keyword_end = span.start + if test.is_some() { 4 } else { 7 };
-        let mut statements = node
-            .consequent(ast)
-            .iter()
-            .map(|id| ast.get_node_in_sub_range(id));
+        let consequent = node.consequent(ast);
+        let mut statements = consequent.iter().map(|id| ast.get_node_in_sub_range(id));
         let mut empty_prefix = None;
         let first = loop {
             let Some(statement) = statements.next() else {
@@ -517,6 +519,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || self.has_comment_directive_in(head)
             || body_has_directive && body_head.has_suppression())
         .then_some(head);
+        let covered_opening = consequent
+            .first()
+            .map(|id| Span::new(colon + 1, ast.get_node_in_sub_range(id).span(ast).start))
+            .filter(|&gap| coverage.retains_gap(gap));
         let source_body_gap = (body_has_directive
             || source_head.is_some() && body_head.has_suppression())
         .then(|| {
@@ -540,6 +546,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             body_head,
             source_head,
             source_body_gap,
+            covered_opening,
             incoming: None,
             trailing,
             following_mode: ContentMode::Formatted,
@@ -621,7 +628,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         }
-        if source_head.is_none()
+        // The covered source gap owns its comments through the first statement,
+        // including a leading empty statement.
+        if covered_opening.is_none()
+            && source_head.is_none()
             && source_body_gap.is_none()
             && !body_head.has_suppression()
             && self
@@ -830,15 +840,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .source_body_gap
             .or_else(|| node.body_head.has_suppression().then_some(node.body_head))
             .filter(|_| !guarded_head);
-        let covered_opening = statements
-            .first()
-            .map(|id| {
-                Span::new(
-                    node.colon + 1,
-                    ast.get_node_in_sub_range(id).span(ast).start,
-                )
-            })
-            .filter(|&gap| coverage.retains_gap(gap));
+        let covered_opening = node.covered_opening;
         let source_body_gap = source_body_gap.map(|mut gap| {
             if gap.span.start == node.colon + 1
                 && matches!(gap.layout, GapLayout::LintLines)
@@ -1021,7 +1023,12 @@ mod tests {
                 .ast
                 .get_node_in_sub_range(node.cases(f.ast).iter().next().unwrap());
             let case = f
-                .prepare_case(first, None, node.span(f.ast).end - 1)
+                .prepare_case(
+                    first,
+                    None,
+                    node.span(f.ast).end - 1,
+                    &SwitchCoverage::default(),
+                )
                 .unwrap();
             assert_eq!(case.colon, source.rfind(':').unwrap() as u32);
             assert!(case.test_mode == ContentMode::Verbatim);
