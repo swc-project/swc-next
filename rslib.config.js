@@ -15,26 +15,6 @@ const components = {
 const pifeHint = "@swc-next-pife-(start|end)";
 const pifeComment = new RegExp(`/\\* ${pifeHint} \\*/`, "g");
 const walkerDirectory = path.join(root, "packages", "walker");
-const walker = {
-  id: "walker",
-  format: "esm",
-  bundle: false,
-  dts: true,
-  syntax: "es2022",
-  source: {
-    tsconfigPath: path.join(walkerDirectory, "tsconfig.json"),
-    entry: Object.fromEntries(
-      ["index", "child-visitors", "visitor-keys"].map((entry) => [
-        entry,
-        path.join(walkerDirectory, "src", `${entry}.ts`),
-      ]),
-    ),
-  },
-  output: {
-    distPath: { root: path.join(walkerDirectory, "dist") },
-    minify: false,
-  },
-};
 
 const baseConfig = defineConfig({
   lib: Object.entries(components).map(([component, entries]) => {
@@ -82,7 +62,7 @@ const baseConfig = defineConfig({
         },
       },
     };
-  }).concat(walker),
+  }),
 });
 
 export default mergeRslibConfig(baseConfig, {
@@ -97,6 +77,26 @@ export default mergeRslibConfig(baseConfig, {
       id: "formatter-prettier-plugin",
       output: {
         externals: ["../binding.js", "prettier/doc", "prettier/plugins/estree"],
+      },
+    },
+    {
+      id: "walker",
+      format: "esm",
+      bundle: false,
+      dts: true,
+      syntax: "es2022",
+      source: {
+        tsconfigPath: path.join(walkerDirectory, "tsconfig.json"),
+        entry: Object.fromEntries(
+          ["index", "child-visitors", "visitor-keys"].map((entry) => [
+            entry,
+            path.join(walkerDirectory, "src", `${entry}.ts`),
+          ]),
+        ),
+      },
+      output: {
+        distPath: { root: path.join(walkerDirectory, "dist") },
+        minify: false,
       },
     },
   ],
