@@ -127,6 +127,7 @@ fn setup_minifier(source: &'static str) -> AstCtx<'static> {
             lang: Lang::Js,
             preserve_parens: false,
             comments: CommentMode::None,
+            ..Options::default()
         },
         NoTokenParserConfig,
     )

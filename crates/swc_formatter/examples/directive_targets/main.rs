@@ -302,6 +302,7 @@ fn run(args: Args) -> Result<u8> {
         source_type: SourceType::from_path(&path),
         comments: CommentMode::Flat,
         preserve_parens: true,
+        ..Options::default()
     };
     let input = fs::read_to_string(&args.input).context("read input")?;
     let before = inspect(&input, options)?;
