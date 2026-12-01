@@ -976,6 +976,14 @@ mod tests {
 
             assert!(links("__https://a.b__", options).is_empty());
 
+            assert!(links("See www.build_preview.local.", options).is_empty());
+
+            let url = "https://build_preview.apps.example.test";
+            assert_eq!(
+                links("https://build_preview.apps.example.test.", options),
+                [url]
+            );
+
             assert!(links("x/www.a.b", options).is_empty());
 
             assert_eq!(links("(www.a.b)", options), ["www.a.b"]);

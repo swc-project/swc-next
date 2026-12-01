@@ -125,20 +125,19 @@ fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize
         + scan_link_part(after_scheme, work, |ch| {
             matches!(ch, '/' | ':' | '?' | '#') || terminates(ch)
         })?;
-    let authority = &text[scheme..host_end];
-    if authority.contains('_') {
-        // cmark-gfm checks underscores in the initial ASCII hostname labels.
+    // cmark-gfm checks initial ASCII hostname labels before the last byte
+    // of the inline range, where punctuation such as a final period can occur.
+    let domain_end = host_end.min(text.len() - 1);
+    let authority = &text.as_bytes()[scheme..domain_end];
+    if authority.contains(&b'_') {
         let host = authority
-            .split(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_')))
+            .split(|&b| !(b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')))
             .next()?;
-        // cmark-gfm leaves the final byte of the inline input for punctuation
-        // trimming. Earlier underscores in the last two domain labels count.
-        let host = if scheme + host.len() == text.len() {
-            host.strip_suffix('_').unwrap_or(host)
-        } else {
-            host
-        };
-        if host.rsplit('.').take(2).any(|label| label.contains('_')) {
+        if host
+            .rsplit(|&b| b == b'.')
+            .take(2)
+            .any(|label| label.contains(&b'_'))
+        {
             return None;
         }
     }
