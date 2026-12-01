@@ -24,7 +24,7 @@ allocator-api2   = "=0.2.21"
 arrayvec         = "0.7.9"
 base64           = "0.23.1"
 bitflags         = "2.13.2"
-browserslist      = { package = "browserslist-rs", version = "0.23.0", default-features = false, features = ["deflate"] }
+browserslist      = { package = "browserslist-rs", version = "0.22.0", default-features = false, features = ["deflate"] }
 bumpalo          = "3.20.4"
 chumsky          = { version = "0.14.2", default-features = false }
 cow-utils        = "0.1.3"

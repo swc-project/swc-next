@@ -25,7 +25,8 @@ PRs run one representative case per operation.
 ## Local profiling
 
 On Linux, install Valgrind, a C compiler, Node with its headers, pnpm, and the
-`gungraun-runner` version specified in the workflow. Run from the workspace root:
+`gungraun-runner` version from the standalone benchmark lockfile. Run from the
+workspace root:
 
 ```sh
 BASE_REF=main HEAD_REF=HEAD node .github/scripts/run-gungraun-js.mjs
