@@ -740,7 +740,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     pub(super) fn format_observed_return_body(
         &mut self,
-        span: Span,
+        node: impl GetSpan,
         writer: &mut Writer<'ast>,
         write: impl FnOnce(&mut Self, &mut Writer<'ast>) -> Result<TypeOutput<'ast>, FormatError>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
@@ -748,7 +748,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             SignatureReturnBody::Off | SignatureReturnBody::SeparateGroups => {
                 return write(self, writer);
             }
-            _ if self.diagnostic_range_is_sensitive(span) => return write(self, writer),
+            _ if self.diagnostic_range_is_sensitive(node.span(self.ast)) => {
+                return write(self, writer);
+            }
             SignatureReturnBody::Recorded(_) => {
                 self.signature_return_body = SignatureReturnBody::SeparateGroups;
                 return write(self, writer);
