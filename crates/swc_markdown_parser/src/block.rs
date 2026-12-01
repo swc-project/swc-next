@@ -101,9 +101,7 @@ impl<'a> Parser<'a> {
             _ => None,
         };
         let mut result = ItemBlocks::new();
-        // Unclosed template tags may appear on many lines. Each delimiter search
-        // resumes only after advancing past its previous result.
-        let mut next_liquid_end = [None; 2];
+        let mut liquid = LiquidBlocks::default();
         let mut last_description = None;
         let mut p = 0;
         let mut definition_paragraph = false;
@@ -117,7 +115,7 @@ impl<'a> Parser<'a> {
                 // Leading definitions are removed from the open paragraph. Its
                 // remaining lines still follow paragraph continuation rules.
                 self.definition(rest)
-                    .unwrap_or_else(|| self.paragraph(rest))
+                    .unwrap_or_else(|| self.paragraph(rest, p, &mut liquid))
             } else if first.is_none() {
                 (
                     1 + rest[1..].iter().take_while(|l| l.blank(source)).count(),
@@ -170,21 +168,12 @@ impl<'a> Parser<'a> {
                 && let Some(definition) = self.definition(rest)
             {
                 definition
-            } else if matches!(first, Some(b'<' | b'{'))
-                && let Some(special) = opaque(source, rest, |delimiter| {
-                    let index = usize::from(delimiter == "}}");
-                    let at = next_liquid_end[index]
-                        .filter(|&i| i >= p)
-                        .unwrap_or_else(|| {
-                            let next = rest
-                                .iter()
-                                .position(|line| line.content.text(source).contains(delimiter))
-                                .map_or(usize::MAX, |i| p + i);
-                            next_liquid_end[index] = Some(next);
-                            next
-                        });
-                    (at != usize::MAX).then(|| at - p)
-                })
+            } else if first == Some(b'<')
+                && let Some(special) = html_block(source, rest)
+            {
+                special
+            } else if first == Some(b'{')
+                && let Some(special) = liquid.block(source, rest, p)
             {
                 special
             } else if self.options.dialect == Dialect::Extended
@@ -198,7 +187,7 @@ impl<'a> Parser<'a> {
             {
                 list
             } else {
-                self.paragraph(rest)
+                self.paragraph(rest, p, &mut liquid)
             };
             definition_paragraph = matches!(kind, BlockKind::Definition(_));
             if p == 0 && n == lines.len() {
@@ -323,13 +312,29 @@ impl<'a> Parser<'a> {
         )
     }
 
-    fn paragraph(&mut self, lines: &[SourceLine]) -> (usize, BlockKind) {
+    fn paragraph(
+        &mut self,
+        lines: &[SourceLine],
+        start: usize,
+        liquid: &mut LiquidBlocks,
+    ) -> (usize, BlockKind) {
         let source = self.source;
         let mut n = 1;
         while let Some(&line) = lines.get(n) {
             match paragraph_continuation(source, lines[n - 1], line) {
-                ParagraphContinuation::Text => n += 1,
-                ParagraphContinuation::End => break,
+                ParagraphContinuation::Text => {}
+                ParagraphContinuation::End => {
+                    // A candidate Liquid or math opener needs the rest of the
+                    // projected lines to distinguish a block from inline text.
+                    let rest = &lines[n..];
+                    match line.first_content_byte(source) {
+                        Some(b'{') if liquid.block(source, rest, start + n).is_none() => {}
+                        Some(b'$')
+                            if self.options.dialect == Dialect::Extended
+                                && self.math_delimiters(rest).is_none() => {}
+                        _ => break,
+                    }
+                }
                 ParagraphContinuation::Heading(level, closing) => {
                     let children = paragraph_inline(source, &lines[..n], self.inline_options());
                     return (
@@ -351,6 +356,7 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
+            n += 1;
         }
         // Parse the inlines after removing a task marker in the first paragraph of a list item.
         (n, BlockKind::Paragraph(crate::InlineNodes::default()))
@@ -867,11 +873,7 @@ fn definition_title<'a>(
     }
 }
 
-fn opaque(
-    source: &str,
-    lines: &[SourceLine],
-    liquid_end: impl FnOnce(&str) -> Option<usize>,
-) -> Option<(usize, BlockKind)> {
+fn html_block(source: &str, lines: &[SourceLine]) -> Option<(usize, BlockKind)> {
     let first = visible(source, lines[0])?;
     let s = first.content.text(source).trim_end_matches([' ', '\t']);
     if let Some(content) = s.strip_prefix("<!--").and_then(|s| s.strip_suffix("-->")) {
@@ -885,30 +887,56 @@ fn opaque(
             return Some((1, BlockKind::Ignore(kind)));
         }
     }
-    if let Some(mode) = html_mode(s) {
-        let includes_closer = matches!(mode, HtmlEnd::Marker(_) | HtmlEnd::RawTag);
-        let n = lines
-            .iter()
-            .position(|&line| mode.closes_on(source, line))
-            .map_or(lines.len(), |i| i + usize::from(includes_closer));
-        return Some((n, BlockKind::Html));
+    let mode = html_mode(s)?;
+    let includes_closer = matches!(mode, HtmlEnd::Marker(_) | HtmlEnd::RawTag);
+    let n = lines
+        .iter()
+        .position(|&line| mode.closes_on(source, line))
+        .map_or(lines.len(), |i| i + usize::from(includes_closer));
+    Some((n, BlockKind::Html))
+}
+
+#[derive(Default)]
+struct LiquidBlocks {
+    // Every opener up to the next delimiter shares its row and closing span.
+    // A delimiter followed by more text keeps each of those openers inline.
+    next: [Option<(usize, Option<Span>)>; 2],
+}
+
+impl LiquidBlocks {
+    fn block(
+        &mut self,
+        source: &str,
+        lines: &[SourceLine],
+        row: usize,
+    ) -> Option<(usize, BlockKind)> {
+        let first = visible(source, lines[0])?;
+        let delimiter = liquid_block_delimiter(first.content.text(source))?;
+        let slot = &mut self.next[usize::from(delimiter == "}}")];
+        let (end, closing) = slot.filter(|&(end, _)| end >= row).unwrap_or_else(|| {
+            let next = lines
+                .iter()
+                .enumerate()
+                .find_map(|(i, line)| {
+                    let (prefix, tail) = line.content.text(source).split_once(delimiter)?;
+                    let start = line.content.start + prefix.len();
+                    let closing = tail
+                        .trim()
+                        .is_empty()
+                        .then(|| Span::new(start, start + delimiter.len()));
+                    Some((row + i, closing))
+                })
+                .unwrap_or((usize::MAX, None));
+            *slot = Some(next);
+            next
+        });
+        let closing = closing?;
+        let opening = Span::new(first.content.start, first.content.start + 2);
+        Some((
+            end - row + 1,
+            BlockKind::Extension(BlockExtension::Liquid { opening, closing }),
+        ))
     }
-    if let Some(delimiter) = liquid_block_delimiter(s) {
-        let i = liquid_end(delimiter)?;
-        let (prefix, tail) = lines[i].content.text(source).split_once(delimiter)?;
-        if tail.trim().is_empty() {
-            let open = first.content.start;
-            let close = lines[i].content.start + prefix.len();
-            return Some((
-                i + 1,
-                BlockKind::Extension(BlockExtension::Liquid {
-                    opening: Span::new(open, open + 2),
-                    closing: Span::new(close, close + delimiter.len()),
-                }),
-            ));
-        }
-    }
-    None
 }
 
 fn math_open(text: &str) -> Option<usize> {
@@ -975,7 +1003,7 @@ impl Parser<'_> {
         Some(self.footnote(lines, after, label, depth))
     }
 
-    fn display_math(&self, lines: &[SourceLine]) -> Option<(usize, BlockKind)> {
+    fn math_delimiters(&self, lines: &[SourceLine]) -> Option<(Span, Option<(usize, Span)>)> {
         let first = visible(self.source, lines[0])?;
         let text = first.content.text(self.source);
         let extended = self.options.dialect == Dialect::Extended;
@@ -984,7 +1012,6 @@ impl Parser<'_> {
             return None;
         }
         let opening = Span::new(first.content.start, first.content.start + width);
-        let meta = trim(self.source, Span::new(opening.end, first.content.end));
         let closing = lines[1..]
             .iter()
             .take_while(|l| !extended || !l.blank(self.source))
@@ -1000,6 +1027,12 @@ impl Parser<'_> {
         if extended && closing.is_none() {
             return None;
         }
+        Some((opening, closing))
+    }
+
+    fn display_math(&self, lines: &[SourceLine]) -> Option<(usize, BlockKind)> {
+        let (opening, closing) = self.math_delimiters(lines)?;
+        let meta = trim(self.source, Span::new(opening.end, lines[0].content.end));
         let body_end = closing.map_or(lines.len(), |(i, _)| i);
         let indent = lines[0].indent(self.source);
         let body = lines[1..body_end]

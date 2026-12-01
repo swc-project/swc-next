@@ -1365,6 +1365,47 @@ mod tests {
     }
 
     #[test]
+    fn delimited_blocks() {
+        let doc = parse("Install\n{{ site.version\n}} today.");
+        assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
+        assert_eq!(doc.text(doc.blocks[0].span), doc.source());
+
+        let doc = parse("> Install\n> {% if enabled\n> continued");
+        let children = doc.syntax().children()[0].children();
+        assert_eq!(children.len(), 1);
+        assert_eq!(children[0].kind, SyntaxKind::Paragraph);
+
+        let doc = parse("Install\n{% if enabled\n%}");
+        assert!(matches!(
+            doc.blocks[1].kind,
+            BlockKind::Extension(BlockExtension::Liquid { .. })
+        ));
+
+        let doc = parse_extended("Cost\n$$ per service\nvaries.");
+        assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
+        assert_eq!(doc.text(doc.blocks[0].span), doc.source());
+
+        let doc = parse_extended("First\n$$\nx\n\n$$");
+        assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
+        assert_eq!(doc.text(doc.blocks[0].span), "First\n$$\nx");
+
+        let doc = parse_extended("First\n$$\nx\n$$");
+        assert!(matches!(
+            doc.blocks[1].kind,
+            BlockKind::Extension(BlockExtension::Math {
+                closing: Some(_),
+                ..
+            })
+        ));
+
+        let doc = parse("First\n$$\nx");
+        assert!(matches!(
+            doc.blocks[1].kind,
+            BlockKind::Extension(BlockExtension::Math { closing: None, .. })
+        ));
+    }
+
+    #[test]
     fn footnote_paragraphs() {
         let doc = parse_extended("[^n]: first\ncontinued\n\noutside");
         let tree = doc.syntax();
