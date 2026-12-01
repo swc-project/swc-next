@@ -1,0 +1,28 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const low = value << count;
+// eslint-disable-next-line no-unused-expressions
+cached = typeof (read<T>);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const low = value << count;
+// eslint-disable-next-line no-unused-expressions
+cached = typeof (read<T>);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
+---------- Output ----------
+const low =
+  value << count;
+// eslint-disable-next-line no-unused-expressions
+cached = typeof (read<T>);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const low = value << count;
+// eslint-disable-next-line no-unused-expressions
+cached = typeof (read<T>);

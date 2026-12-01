@@ -45859,6 +45859,37 @@
         "prettierNative": "interface I {\n  readonly\n  get b(): number\n}\n"
       }
     ],
+    "ts/statements/shift-asi/assignment-target-ignore.ts": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const low =\n  value << count\ncached /* prettier-ignore */ = typeof read<T>\n",
+        "prettierNative": "const low =\n  value << count\ncached /* prettier-ignore */ =\n  typeof read<T>\n"
+      }
+    ],
+    "ts/statements/shift-asi/assignment-value-ignore.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const low = value << count;\ncached = /* prettier-ignore */ typeof (read<T>)\n",
+        "prettierNative": "const low = value << count\ncached = /* prettier-ignore */ typeof (read<T>)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const low =\n  value << count;\ncached = /* prettier-ignore */ typeof (read<T>)\n",
+        "prettierNative": "const low =\n  value << count\ncached =\n  /* prettier-ignore */ typeof (read<T>)\n"
+      }
+    ],
     "ts/statements/shift-asi/assignments.ts": [
       {
         "options": {
@@ -45906,6 +45937,55 @@
         },
         "swcPlugin": "async function mask() {\n  const same =\n    flag ===\n    value << count;\n  const high =\n    bits <<\n    typeof (await read<T>()\n      .value)\n}\n",
         "prettierNative": "async function mask() {\n  const same =\n    flag ===\n    value << count\n  const high =\n    bits <<\n    typeof (await read<T>()\n      .value)\n}\n"
+      }
+    ],
+    "ts/statements/shift-asi/covered-assignment.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const low = value << count;\n// eslint-disable-next-line no-unused-expressions\ncached = typeof (read<T>);\n",
+        "prettierNative": "const low = value << count\n// eslint-disable-next-line no-unused-expressions\ncached = typeof read<T>\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const low =\n  value << count;\n// eslint-disable-next-line no-unused-expressions\ncached = typeof (read<T>);\n",
+        "prettierNative": "const low =\n  value << count\n// eslint-disable-next-line no-unused-expressions\ncached =\n  typeof read<T>\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const low = value << count;\n// eslint-disable-next-line no-unused-expressions\ncached = typeof (read<T>);\n",
+        "prettierNative": "const low = value << count;\n// eslint-disable-next-line no-unused-expressions\ncached = typeof read<T>;\n"
+      }
+    ],
+    "ts/statements/shift-asi/covered-type-query.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const low = value << count\n// eslint-disable-next-line no-unused-expressions\ncached = typeof read<T>;\n",
+        "prettierNative": "const low = value << count\n// eslint-disable-next-line no-unused-expressions\ncached = typeof read<T>\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const low =\n  value << count\n// eslint-disable-next-line no-unused-expressions\ncached = typeof read<T>;\n",
+        "prettierNative": "const low =\n  value << count\n// eslint-disable-next-line no-unused-expressions\ncached =\n  typeof read<T>\n"
       }
     ],
     "ts/statements/shift-asi/declarations.ts": [
@@ -46004,6 +46084,37 @@
         },
         "swcPlugin": "async function mask() {\n  const low = value << count;\n  const offset = options.start;\n  const high = bits << typeof (await read<T>);\n}\n",
         "prettierNative": "async function mask() {\n  const low = value << count;\n  const offset = options.start;\n  const high = bits << (typeof (await read<T>));\n}\n"
+      }
+    ],
+    "ts/statements/shift-asi/nested-computed-target.ts": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const low =\n  value << count\nouter =\n  store[/* prettier-ignore */ key\n  ] = typeof read<T>\n",
+        "prettierNative": "const low =\n  value << count\nouter = store[\n  /* prettier-ignore */ key\n] = typeof read<T>\n"
+      }
+    ],
+    "ts/statements/shift-asi/nested-value-query.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const low = value << count;\ncached = /* prettier-ignore */ typeof (read<T>)\n",
+        "prettierNative": "const low = value << count\ncached = /* prettier-ignore */ typeof (read<T>)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const low =\n  value << count;\ncached =\n  /* prettier-ignore */ typeof (read<T>)\n",
+        "prettierNative": "const low =\n  value << count\ncached =\n  /* prettier-ignore */ typeof (read<T>)\n"
       }
     ],
     "ts/statements/static-header/decorated-first/input.ts": [
