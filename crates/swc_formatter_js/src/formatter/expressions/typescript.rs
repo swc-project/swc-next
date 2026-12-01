@@ -1254,7 +1254,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let annotation_span = annotation.span(self.ast);
         let mut type_node = self.prepare_type(annotation, ContentMode::Formatted);
         let before = Span::new(span.start + 1, annotation_span.start);
-        let leading = self.comments.in_range(before);
+        let leading = self.source_comments_in_range(before);
         let mut attachment = None;
         if self.has_suppression && self.content_mode(leading) == ContentMode::Verbatim {
             let attachment =
@@ -1291,7 +1291,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None => {
                 let boundary = match self.prepare_type_expression_gap(
                     before,
-                    leading,
+                    self.comments.pending_suffix(leading),
                     type_node.source_owner.is_some(),
                 ) {
                     TypeExpressionGap::Source(span) => {
@@ -1694,7 +1694,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     )?
                 }
                 PreparedAssertionOpening::Source(span, body) => {
-                    self.format_verbatim(span, writer)?;
+                    self.format_verbatim_with_comments(
+                        span,
+                        self.source_comments_in_range(span),
+                        writer,
+                    )?;
                     self.format_prepared_delimited_type(
                         body,
                         context,
@@ -2263,6 +2267,15 @@ mod tests {
         );
 
         check("value << ((<T>\noperand));", false, true, false);
+    }
+
+    #[test]
+    fn assertion_type_heads() {
+        crate::formatter::assert_type_output_after_claims(
+            "< /* prettier-ignore */ N . Type>value;",
+            "N . Type",
+        );
+        crate::formatter::assert_type_output_after_claims("< /* note */ N . Type>value;", "N.Type");
     }
 
     #[test]

@@ -82,7 +82,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         if mode == ContentMode::Verbatim {
-            return self.format_verbatim(reference.span(self.ast), writer);
+            return self.format_remaining_verbatim(reference.span(self.ast), writer);
         }
         let ast = self.ast;
         match ast.ts_module_reference_data(reference) {

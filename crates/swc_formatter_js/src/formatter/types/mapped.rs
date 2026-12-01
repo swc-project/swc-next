@@ -131,7 +131,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let prefix_span = Span::new(content.start, key_span.start);
         if self.has_suppression && self.source_content_mode(prefix_span) == ContentMode::Verbatim {
             // These leading runs select this real mapped node, including its body.
-            self.format_verbatim(span, writer)?;
+            self.format_remaining_verbatim(span, writer)?;
             return Ok(TypeOutput::closed());
         }
         let readonly = self.prepare_mapped_modifier(prefix_span, node.readonly(ast), "readonly")?;
@@ -274,7 +274,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         Ok::<_, FormatError>(())
                     })?;
                     match &suffix.closing {
-                        MappedClosing::Source(span) => self.format_verbatim(*span, writer),
+                        MappedClosing::Source(span) => {
+                            self.format_remaining_verbatim(*span, writer)
+                        }
                         MappedClosing::Formatted(closing) => {
                             closing.leading.gap().write(
                                 writer,
@@ -288,7 +290,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 })?;
                 let (value_layout, annotation_after) = match suffix.remaining {
                     MappedSuffixLayout::Source(remaining) => {
-                        self.format_verbatim(remaining, writer)?;
+                        self.format_remaining_verbatim(remaining, writer)?;
                         (TypeLayout::OpeningProvided, None)
                     }
                     MappedSuffixLayout::Formatted {
@@ -366,8 +368,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         gap: Span,
         text: &'static str,
     ) -> Result<MappedToken<'ast>, FormatError> {
-        let comments = self.comments.in_range(gap);
-        let Some(start) = self.find_token(gap, comments, text) else {
+        let Some(start) = self.find_source_token(gap, text) else {
             return Err(FormatError::unsupported(
                 "mapped type punctuation",
                 None,
@@ -472,7 +473,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         key: Option<Span>,
         right: &mut PreparedType,
     ) -> Result<MappedBoundary<'ast>, FormatError> {
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         let text = separator.text();
         let Some(start) = self.find_token(gap, comments, text) else {
             return Err(FormatError::unsupported("mapped type boundary", None, gap));
@@ -513,8 +514,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         } else {
             MappedBoundaryLayout::Formatted {
-                before: self.prepare_comment_boundary(before, gap.start, operator.start),
-                after: self.prepare_comment_boundary(after, operator.end, gap.end),
+                before: self.prepare_comment_boundary(
+                    self.comments.pending_suffix(before),
+                    gap.start,
+                    operator.start,
+                ),
+                after: self.prepare_comment_boundary(
+                    self.comments.pending_suffix(after),
+                    operator.end,
+                    gap.end,
+                ),
             }
         };
         Ok(MappedBoundary { left_mode, layout })
@@ -624,7 +633,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .as_ref()
             .map_or(content_end, |value| value.node.span(ast).start);
         let span = Span::new(header_end, end);
-        let comments = self.comments.in_range(span);
+        let comments = self.source_comments_in_range(span);
         let Some(closing_start) = self.find_token(span, comments, "]") else {
             return Err(FormatError::unsupported(
                 "mapped type closing bracket",
@@ -785,7 +794,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         suffix: Span,
     ) -> MappedClosing<'ast> {
         let gap = Span::new(header_end, closing.start);
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         if !comments.is_empty()
             || self.diagnostic_range_is_sensitive(suffix)
             || self.line_breaks(header_end, closing.start) >= 2
@@ -801,7 +810,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn prepare_mapped_tail(&self, span: Span, owner: &mut PreparedType) -> MappedTail<'ast> {
-        let comments = self.comments.in_range(span);
+        let comments = self.source_comments_in_range(span);
         if self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim {
             owner.source_owner = Some(owner.node);
             return MappedTail::Source(span);
@@ -809,6 +818,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let terminator = self
             .find_token(span, comments, ";")
             .or_else(|| self.find_token(span, comments, ","));
+        let comments = self.comments.pending_suffix(comments);
         let Some(start) = terminator else {
             return MappedTail::Formatted {
                 before: self.prepare_comment_boundary(comments, span.start, span.end),
@@ -927,7 +937,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<Option<CommentGap>, FormatError> {
         let (before, after) = match tail {
             MappedTail::Source(span) => {
-                self.format_verbatim(span, writer)?;
+                self.format_remaining_verbatim(span, writer)?;
                 return Ok(None);
             }
             MappedTail::Formatted { before, after } => (before, after),
@@ -970,7 +980,69 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TsMappedTypeModifier::Plus => "+",
             TsMappedTypeModifier::Minus => "-",
         };
-        self.find_token(prefix, &[], token)
+        self.find_source_token(prefix, token)
             .is_none_or(|first| self.type_body_expands(start, first))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Span;
+    use crate::formatter::{assert_type_output_after_claims, with_first_statement};
+
+    #[test]
+    fn mapped_key_ownership() {
+        assert_type_output_after_claims(
+            "value as { [K in /* prettier-ignore */ N . Keys]: V };",
+            "N . Keys",
+        );
+        assert_type_output_after_claims(
+            "value as { [K in Keys as /* prettier-ignore */ N . Alias]: V };",
+            "N . Alias",
+        );
+        assert_type_output_after_claims(
+            "value as { [K /* in */ in N . Keys as N . Alias]: V };",
+            "N.Keys as N.Alias",
+        );
+    }
+
+    #[test]
+    fn mapped_value_ownership() {
+        assert_type_output_after_claims(
+            "value as { [K in Keys]: /* prettier-ignore */ N . Value };",
+            "N . Value",
+        );
+        assert_type_output_after_claims(
+            "value as { [K in Keys /* ] */]: /* prettier-ignore */ N . Value };",
+            "N . Value",
+        );
+        assert_type_output_after_claims(
+            "value as { [K in Keys]: N . Value /* prettier-ignore */; };",
+            "N . Value",
+        );
+        assert_type_output_after_claims(
+            "value as { /* prettier-ignore */ [ K in Keys ]:  Value };",
+            "[ K in Keys ]:  Value",
+        );
+    }
+
+    #[test]
+    fn mapped_delimiters() {
+        let source = "value as { /* [ */ [K in Keys]: Value };";
+        with_first_statement(source, |formatter, _| {
+            let gap = Span::new(
+                source.find('{').unwrap() as u32 + 1,
+                source.find('K').unwrap() as u32,
+            );
+            let opening = source.rfind('[').unwrap() as u32;
+            assert_eq!(
+                formatter.prepare_mapped_token(gap, "[").unwrap().span.start,
+                opening
+            );
+            formatter.comments.claim(formatter.ast.comments()).unwrap();
+            let token = formatter.prepare_mapped_token(gap, "[").unwrap();
+            assert_eq!(token.span.start, opening);
+            assert!(token.leading.is_empty());
+        });
     }
 }

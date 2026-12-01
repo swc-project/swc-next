@@ -308,7 +308,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let (before, after, leading, inline_target, first_start, keyword_gap) = match prefix.layout
         {
             HeritagePrefixLayout::Source(span) => {
-                self.format_verbatim(span, writer)?;
+                self.format_remaining_verbatim(span, writer)?;
                 return body(self, writer);
             }
             HeritagePrefixLayout::Formatted {
@@ -327,6 +327,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 keyword_gap,
             ),
         };
+        let before = before.pending(&self.comments);
+        let after = after.pending(&self.comments);
         self.format_comment_boundary(&before, writer)?;
         if matches!(leading, HeritageLeading::Preceding) {
             if matches!(before.gap(), CommentGap::LineComment) {
@@ -459,7 +461,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             item.set_canonical_separator_spacing();
             item.set_leading_mode(previous.map_or(first_mode, |previous| previous.following_mode));
             let tail = if item.mode == ContentMode::Verbatim {
-                self.format_verbatim(span, writer)?;
+                self.format_remaining_verbatim(span, writer)?;
                 None
             } else if let Some(arguments) = node.arguments {
                 let arguments = self.prepare_heritage_type_arguments(node.expression, arguments)?;
