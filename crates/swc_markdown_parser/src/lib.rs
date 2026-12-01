@@ -1207,6 +1207,16 @@ mod tests {
 
             assert_eq!(links("mail user@a.1b.", options), ["user@a.1b"]);
 
+            assert_eq!(
+                links("Contact -alerts@example.org.", options),
+                ["-alerts@example.org"]
+            );
+
+            assert_eq!(
+                links("(.archive@example.org)", options),
+                [".archive@example.org"]
+            );
+
             assert_eq!(links("<admin@localhost>", options), ["<admin@localhost>"]);
 
             assert!(links(r"<admin\+tag@example.test>", options).is_empty());

@@ -459,17 +459,15 @@ struct Parser<'a> {
     options: ParseOptions,
     references: References<'a>,
 }
-const INLINE_MARKERS: AsciiByteSet = AsciiByteSet::new(b"\\\n\x60*_~&[$!<{");
+const INLINE_MARKER_BYTES: &[u8] = b"\\\n\x60*_~&[$!<{";
+const INLINE_MARKERS: AsciiByteSet = AsciiByteSet::new(INLINE_MARKER_BYTES);
 // A scheme needs a colon, while a www link or an email needs a dot.
 const INLINE_MARKERS_OR_AUTOLINK: AsciiByteSet = INLINE_MARKERS.with_bytes(b":.");
 
-// Bare URL schemes start with H, W or F. Email local parts may start with a letter or digit.
+// Bare URL schemes start with H, W or F.
 const INLINE_STARTS: AsciiByteSet = INLINE_MARKERS.with_bytes(b"HhWwFf");
-const INLINE_STARTS_WITH_EMAIL: AsciiByteSet = INLINE_MARKERS
-    .with_bytes(b"+")
-    .with_range(b'a', b'z')
-    .with_range(b'A', b'Z')
-    .with_range(b'0', b'9');
+const INLINE_STARTS_WITH_EMAIL: AsciiByteSet =
+    autolink::EMAIL_LOCAL_BYTES.with_bytes(INLINE_MARKER_BYTES);
 
 #[derive(Clone, Copy)]
 struct LiteralAutolinks {
@@ -647,8 +645,8 @@ impl<'a> Parser<'a> {
                 b'$' if bytes.get(p + 1) == Some(&b'$') => {
                     self.delimited(p, end, "$$", InlineKind::Raw)
                 }
-                b if b.is_ascii_alphanumeric()
-                    || self.options.dialect == Dialect::Extended && b == b'+' =>
+                b if autolink::EMAIL_LOCAL_BYTES.contains(b)
+                    && (b != b'+' || self.options.dialect == Dialect::Extended) =>
                 {
                     autolink::literal(
                         &self.input.text[p..end],

@@ -1,3 +1,4 @@
+use swc_next_simd::memchr::AsciiByteSet;
 use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
 use super::LiteralAutolinks;
@@ -42,9 +43,10 @@ fn is_angle_email(value: &str) -> bool {
     })
 }
 
-fn email_character(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'-')
-}
+pub(super) const EMAIL_LOCAL_BYTES: AsciiByteSet = AsciiByteSet::new(b"._+-")
+    .with_range(b'a', b'z')
+    .with_range(b'A', b'Z')
+    .with_range(b'0', b'9');
 
 fn autolink_host_start(ch: char) -> bool {
     if ch.is_ascii() {
@@ -86,7 +88,7 @@ pub(super) fn literal(
     {
         return Some(size);
     }
-    if autolinks.emails && !previous.is_some_and(email_character) {
+    if autolinks.emails && !previous.is_some_and(|byte| EMAIL_LOCAL_BYTES.contains(byte)) {
         return bare_email(text, work);
     }
     None
@@ -180,7 +182,7 @@ fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize
 
 fn bare_email(text: &str, work: &mut usize) -> Option<usize> {
     let at = scan_link_part(text, work, |ch| {
-        !ch.is_ascii() || !email_character(ch as u8)
+        !ch.is_ascii() || !EMAIL_LOCAL_BYTES.contains(ch as u8)
     })?;
     if text.as_bytes().get(at) != Some(&b'@') {
         return None;
