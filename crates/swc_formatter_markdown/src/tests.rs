@@ -614,6 +614,10 @@ fn prose() {
     }
 
     for syntax in [preserve, always, never] {
+        let source = "[[release notes\n    # *Highlights*]]\n";
+        let result = format(source, wide, syntax);
+        assert_eq!(result, "[[release notes\n    # _Highlights_]]\n");
+
         let source = "[[hello\nworld]]\n==\n\n[hello world]: target\n";
         let result = format(source, wide, syntax);
         assert_bracketed_reference(&result);

@@ -524,8 +524,9 @@ impl<'a> Formatter<'a, '_, '_> {
             std::mem::take(&mut self.prose_buffers),
             capacity,
         );
-        let emphasis = EmphasisScope::new(self.document, nodes);
-        self.collect_inlines(block, nodes, wrap, emphasis.context(), &mut prose);
+        let scope = EmphasisScope::new(self.document, nodes);
+        let context = scope.context();
+        self.collect_inlines(block, nodes, Separation::SourceLine, context, &mut prose);
         prose.finish();
         if at_document_start
             && let Some(first) = prose.words.first()
@@ -614,7 +615,8 @@ impl<'a> Formatter<'a, '_, '_> {
         let source = InlineSource::new(self.document, block, nodes);
         let mut prose = Prose::new(&source, ProseWrap::Never, "", ProseBuffers::default(), 0);
         let scope = EmphasisScope::new(self.document, nodes);
-        self.collect_inlines(block, nodes, prose.wrap, scope.context(), &mut prose);
+        let context = scope.context();
+        self.collect_inlines(block, nodes, Separation::SourceLine, context, &mut prose);
         Cow::Owned(prose.into_text())
     }
 
@@ -622,7 +624,7 @@ impl<'a> Formatter<'a, '_, '_> {
         &self,
         block: &Block,
         nodes: &[Inline],
-        wrap: ProseWrap,
+        soft_break: Separation,
         context: Emphasis<'_>,
         prose: &mut Prose<'_>,
     ) {
@@ -638,7 +640,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
                 InlineKind::SoftBreak | InlineKind::HardBreak => {
                     let separation = if matches!(node.kind, InlineKind::SoftBreak) {
-                        Separation::SourceLine
+                        soft_break
                     } else if self.text(node.span).starts_with('\\') {
                         prose.atom("\\");
                         Separation::ExplicitLine
@@ -655,7 +657,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
                 InlineKind::CodeSpan { width, value } => {
                     let raw = self.text(node.span);
-                    if wrap == ProseWrap::Preserve
+                    if prose.wrap == ProseWrap::Preserve
                         && memchr::memchr2(b'\r', b'\n', raw.as_bytes()).is_some()
                     {
                         self.raw_inline(block, node.span, prose);
@@ -672,7 +674,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 InlineKind::Emphasis(children) | InlineKind::Strong(children) => {
                     let children = self.document.inlines(*children);
                     let (marker, context) = context.pair(nodes, index, children);
-                    self.inline_container(block, children, wrap, marker, context, prose);
+                    self.inline_container(block, children, soft_break, marker, context, prose);
                 }
                 InlineKind::Delete(children) => {
                     let children = self.document.inlines(*children);
@@ -682,12 +684,12 @@ impl<'a> Formatter<'a, '_, '_> {
                     } else {
                         "~"
                     };
-                    self.inline_container(block, children, wrap, marker, context, prose);
+                    self.inline_container(block, children, soft_break, marker, context, prose);
                 }
                 InlineKind::Link(link) | InlineKind::Image(link) => {
                     let link = self.document.link(*link);
                     let escape = prose.reference_suffix_needs_escape(block, node, link);
-                    self.link(block, node, link, wrap, context, prose);
+                    self.link(block, node, link, soft_break, context, prose);
                     if escape {
                         prose.atom("\\");
                     }
@@ -713,7 +715,7 @@ impl<'a> Formatter<'a, '_, '_> {
         &self,
         block: &Block,
         children: &[Inline],
-        wrap: ProseWrap,
+        soft_break: Separation,
         marker: &str,
         context: Emphasis<'_>,
         prose: &mut Prose<'_>,
@@ -728,7 +730,7 @@ impl<'a> Formatter<'a, '_, '_> {
         {
             prose.text(self.text(*span));
         } else {
-            self.collect_inlines(block, children, wrap, context, prose);
+            self.collect_inlines(block, children, soft_break, context, prose);
         }
         prose.atom(marker);
     }
@@ -738,7 +740,7 @@ impl<'a> Formatter<'a, '_, '_> {
         block: &Block,
         node: &Inline,
         link: &Link,
-        wrap: ProseWrap,
+        soft_break: Separation,
         context: Emphasis<'_>,
         prose: &mut Prose<'_>,
     ) {
@@ -752,7 +754,7 @@ impl<'a> Formatter<'a, '_, '_> {
             Fragment::Inline
         };
         let wrap_label = !image
-            && wrap == ProseWrap::Always
+            && prose.wrap == ProseWrap::Always
             && matches!(link.target, LinkTarget::Reference { .. })
             && children.iter().all(|child| {
                 matches!(
@@ -783,18 +785,18 @@ impl<'a> Formatter<'a, '_, '_> {
                 } else {
                     prose.atom(&label);
                 }
-            } else if unresolved
-                && !preserve_break
-                && !image
-                && self.document.definitions.is_empty()
-                && label.contains('\n')
-            {
-                // With no definitions, formatting a multiline unresolved label
-                // cannot make it refer to a different destination.
+            } else if !image && self.document.definitions.is_empty() && label.contains('\n') {
+                // Without definitions the brackets are prose. Keep the breaks
+                // that prevent them from becoming a wiki link.
+                let soft_break = if preserve_break {
+                    Separation::HardLine
+                } else {
+                    soft_break
+                };
                 self.collect_inlines(
                     block,
                     children,
-                    wrap,
+                    soft_break,
                     context.inside_unresolved_reference(),
                     prose,
                 );
@@ -812,7 +814,7 @@ impl<'a> Formatter<'a, '_, '_> {
 
         if wrap_label {
             prose.append("[", bracket_fragment);
-            self.collect_inlines(block, children, wrap, context, prose);
+            self.collect_inlines(block, children, soft_break, context, prose);
             prose.append("]", bracket_fragment);
         } else if image
             || matches!(
@@ -828,10 +830,10 @@ impl<'a> Formatter<'a, '_, '_> {
         } else {
             // The brackets bound the inline layout. They retain spaces and breaks
             // at both edges, including a hard break immediately before the closer.
-            let label_wrap = if wrap == ProseWrap::Always {
+            let label_wrap = if prose.wrap == ProseWrap::Always {
                 ProseWrap::Never
             } else {
-                wrap
+                prose.wrap
             };
             let mut label = Prose::new(
                 prose.source,
@@ -847,7 +849,7 @@ impl<'a> Formatter<'a, '_, '_> {
             } else {
                 context.inside_resolved_link(&scope)
             };
-            self.collect_inlines(block, children, label_wrap, context, &mut label);
+            self.collect_inlines(block, children, soft_break, context, &mut label);
             label.atom("]");
             prose.append(&label.into_text(), bracket_fragment);
         }
