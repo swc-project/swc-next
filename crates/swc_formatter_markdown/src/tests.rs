@@ -880,6 +880,27 @@ fn inline_links() {
         "[top]:\n  #topic\n  \"long title\"\n\n[top]\n"
     );
 
+    let source = "[x]: /url trailing text\n\nSee [x] here.\n";
+    let result = format(source, narrow, wrap);
+    assert_eq!(result, "[x]\\: /url\ntrailing\ntext\n\nSee [x]\nhere.\n");
+    assert!(parse(&result).definition("x").is_none());
+
+    let source = "See [x]: /url trailing text\n";
+    assert_eq!(
+        format(source, narrow, wrap),
+        "See [x]:\n/url\ntrailing\ntext\n"
+    );
+
+    let never = SyntaxOptions {
+        prose_wrap: ProseWrap::Never,
+        ..options
+    };
+    let source = "[a](<\nb>)\n";
+    assert_eq!(format(source, layout, never), "[a]\\(< b>)\n");
+
+    let source = "[a](<b c>)\n";
+    assert_eq!(format(source, layout, never), source);
+
     for prose_wrap in [ProseWrap::Preserve, ProseWrap::Always, ProseWrap::Never] {
         let syntax = SyntaxOptions {
             prose_wrap,

@@ -258,6 +258,32 @@ impl<'a> Prose<'a> {
         self.append(text, Fragment::Inline);
     }
 
+    fn reference_suffix_needs_escape(&self, block: &Block, node: &Inline, link: &Link) -> bool {
+        let LinkTarget::Reference { kind, .. } = link.target else {
+            return false;
+        };
+        let suffix = &self.source.document.source[node.span.end..block.span.end];
+        match suffix.as_bytes().first() {
+            // Ending the line after a destination could register a paragraph-leading definition.
+            Some(b':') => {
+                self.wrap == ProseWrap::Always
+                    && self.buffer.is_empty()
+                    && kind == ReferenceKind::Shortcut
+                    && matches!(node.kind, InlineKind::Link(_))
+            }
+            // Folding a newline in an angle destination could turn a literal parenthesis
+            // after a reference into the start of an inline link.
+            Some(b'(') => {
+                self.wrap != ProseWrap::Preserve
+                    && (self.wrap == ProseWrap::Always || block.lines.len() > 1)
+                    && suffix[1..]
+                        .trim_start_matches([' ', '\t'])
+                        .starts_with(['<', '\r', '\n'])
+            }
+            _ => false,
+        }
+    }
+
     fn text(&mut self, text: &str) {
         let bytes = text.as_bytes();
         if self.wrap == ProseWrap::Preserve && normalized_spaces(text) {
@@ -659,7 +685,12 @@ impl<'a> Formatter<'a, '_, '_> {
                     self.inline_container(block, children, wrap, marker, context, prose);
                 }
                 InlineKind::Link(link) | InlineKind::Image(link) => {
-                    self.link(block, node, self.document.link(*link), wrap, context, prose);
+                    let link = self.document.link(*link);
+                    let escape = prose.reference_suffix_needs_escape(block, node, link);
+                    self.link(block, node, link, wrap, context, prose);
+                    if escape {
+                        prose.atom("\\");
+                    }
                 }
             }
         }
