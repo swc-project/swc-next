@@ -1,0 +1,36 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+export const handlers = {
+  onClick(event) { return true; }, // eslint-disable-line no-unused-vars
+};
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"always"}
+---------- Output ----------
+export const handlers =
+  {
+    onClick(event) { return true; }, // eslint-disable-line no-unused-vars
+  };
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+export const handlers =
+  {
+    onClick(event) { return true }, // eslint-disable-line no-unused-vars
+  }
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+export const handlers = {
+  onClick(event) { return true; }, // eslint-disable-line no-unused-vars
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+export const handlers = {
+  onClick(event) { return true }, // eslint-disable-line no-unused-vars
+}

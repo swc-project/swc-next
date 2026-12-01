@@ -408,12 +408,33 @@ impl Formatter<'_, '_> {
             return RuntimeListLint::default();
         };
         let owns_marker = lines.list_owns_line(list, directives);
-        // A marker owned by the containing expression can still cover the
-        // operands. Only a marker owned by the list can constrain its opener.
+        // A marker owned by the containing expression can still cover its operands.
         RuntimeListLint {
             owns_marker,
             protect_items: owns_marker || lines.intersects(content),
         }
+    }
+
+    pub(super) fn runtime_call_lint(
+        &self,
+        list: Span,
+        content: Span,
+        callee_end: u32,
+        opening: Option<Span>,
+    ) -> (RuntimeListLint, Option<LineConstraint>) {
+        let lint = self.runtime_list_lint(list, content);
+        let opening = opening.filter(|_| lint.protect_items).and_then(|gap| {
+            if lint.owns_marker
+                && let Some(owned) = self.lint_list_opening_constraint(gap)
+            {
+                return Some(owned);
+            }
+            // A suffix beyond the call can cover both the callee and its first operand.
+            // Breaking after the opener would leave the callee outside that line.
+            let line = self.lint_line_at(callee_end.checked_sub(1)?)?;
+            (gap.end < line.end).then_some(LineConstraint::SameLine)
+        });
+        (lint, opening)
     }
 
     pub(super) fn lint_list_opening_constraint(&self, gap: Span) -> Option<LineConstraint> {
@@ -436,8 +457,8 @@ impl Formatter<'_, '_> {
         Some(self.source_line_constraint(start, next))
     }
 
-    /// A suffix inside a multiline child belongs to that child. A suffix
-    /// after a separate clause cannot bind the braces of a preceding block.
+    /// A directive can cover tokens on both sides of the brace even when
+    /// its comment belongs to the header, a child, or an enclosing list.
     pub(super) fn lint_brace_owns_line(
         &self,
         brace: u32,
@@ -451,26 +472,42 @@ impl Formatter<'_, '_> {
         let Some(marker) = line.marker else {
             return true;
         };
-        // The header owns its marker when the covered operand precedes the body.
-        // A standalone marker targeting the entire control statement still owns its braces.
+        let opening = brace == body.start;
+        let adjacent = adjacent_item();
+        let covers_adjacent = adjacent.is_some_and(|item| {
+            let edge = if opening { item.start } else { item.end - 1 };
+            line.span.start <= edge && edge < line.span.end
+        });
         if line.from_next_line
             && control_header.is_some_and(|head| {
                 head.start <= marker.start && marker.end <= head.end && line.span.start < head.end
             })
         {
-            return false;
+            return covers_adjacent;
         }
         if body.end <= marker.start {
-            return self
+            let gap = self
                 .source(Span::new(body.end, marker.start))
-                .chars()
-                .all(super::source::is_source_whitespace);
+                .trim_matches(super::source::is_source_whitespace);
+            // A list separator or the start of `else` cannot take the
+            // covered statement's place on this line.
+            return gap.is_empty()
+                || covers_adjacent
+                    && (gap == ","
+                        || control_header.is_some()
+                            && gap.strip_prefix("else").is_some_and(|rest| {
+                                rest.trim_matches(super::source::is_source_whitespace) == "{"
+                            }));
         }
-        !adjacent_item().is_some_and(|item| {
+        let child_contains_marker = adjacent.is_some_and(|item| {
             item.start <= marker.start
                 && marker.end <= item.end
                 && (item.start < line.span.start || line.span.end < item.end)
-        })
+        });
+        !child_contains_marker
+            || covers_adjacent
+                && opening
+                && control_header.is_some_and(|head| line.span.start <= head.start)
     }
 
     /// Keep a real closing token with the covered source line before it.

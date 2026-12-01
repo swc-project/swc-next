@@ -7,16 +7,14 @@ for (const name of (values(  key  ) // eslint-disable-line no-undef
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
-for (const name of values(
-  key) // eslint-disable-line no-undef
+for (const name of values(key) // eslint-disable-line no-undef
 )
   consume(name);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-for (const name of values(
-  key) // eslint-disable-line no-undef
+for (const name of values(key) // eslint-disable-line no-undef
 )
   consume(name)
 

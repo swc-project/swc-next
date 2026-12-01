@@ -10,8 +10,7 @@ do { work(); } while ((read(value) /* eslint-disable-line no-undef */
 do {
   work();
 } while (
-  read(
-    value) /* eslint-disable-line no-undef */
+  read(value) /* eslint-disable-line no-undef */
 );
 
 ---------- Options ----------
@@ -20,8 +19,7 @@ do {
 do {
   work()
 } while (
-  read(
-    value) /* eslint-disable-line no-undef */
+  read(value) /* eslint-disable-line no-undef */
 )
 
 ---------- Options ----------

@@ -2679,23 +2679,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 });
             }
         }
-        let lint = first.map_or_else(Default::default, |_| {
-            self.runtime_list_lint(
+        let (lint, covered_opening) = first.map_or_else(Default::default, |argument| {
+            self.runtime_call_lint(
                 Span::new(content.start.min(opening), delimiters.end),
                 content,
+                callee_span.end,
+                source_opening
+                    .is_none()
+                    .then(|| Span::new(opening + 1, argument.node.span(ast).start)),
             )
         });
         let protect_runtime_items = lint.protect_items;
-        let covered_opening = if lint.owns_marker && source_opening.is_none() {
-            first.and_then(|argument| {
-                self.lint_list_opening_constraint(Span::new(
-                    opening + 1,
-                    argument.node.span(ast).start,
-                ))
-            })
-        } else {
-            None
-        };
         let fixed_frame = frame.is_fixed();
         // An emitted empty separator expands the actual call group below.
         let expand =

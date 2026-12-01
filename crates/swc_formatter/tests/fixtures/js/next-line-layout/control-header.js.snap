@@ -9,37 +9,25 @@ read(  missing  ))) { run(); }
 ---------- Output ----------
 if (
   // eslint-disable-next-line no-undef
-  read(missing)
-) {
-  run();
-}
+  read(  missing  )) { run(); }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 if (
   // eslint-disable-next-line no-undef
-  read(missing)
-) {
-  run()
-}
+  read(  missing  )) { run() }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 if (
   // eslint-disable-next-line no-undef
-  read(missing)
-) {
-  run();
-}
+  read(  missing  )) { run(); }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 if (
   // eslint-disable-next-line no-undef
-  read(missing)
-) {
-  run()
-}
+  read(  missing  )) { run() }

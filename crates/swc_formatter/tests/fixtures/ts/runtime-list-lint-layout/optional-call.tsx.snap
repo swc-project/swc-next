@@ -10,8 +10,7 @@ const el = <Widget value={(resolveValue?.(  key . name  ) // eslint-disable-line
 const el = (
   <Widget
     value={
-      resolveValue?.(
-        key . name) // eslint-disable-line no-undef
+      resolveValue?.(key . name) // eslint-disable-line no-undef
     }
   />
 );
@@ -22,8 +21,7 @@ const el = (
 const el = (
   <Widget
     value={
-      resolveValue?.(
-        key . name) // eslint-disable-line no-undef
+      resolveValue?.(key . name) // eslint-disable-line no-undef
     }
   />
 )

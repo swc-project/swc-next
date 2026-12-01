@@ -180,6 +180,7 @@ struct Condition<'ast> {
     expression: Expr,
     position: ExpressionPosition,
     closing: u32,
+    covered_close: Option<LineConstraint>,
     leading: &'ast [Comment],
     mode: ContentMode,
     inline: bool,
@@ -357,10 +358,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else {
                     self.content_mode(leading)
                 };
+                let covered = self
+                    .lint_line_at(opening)
+                    .is_some_and(|line| closing < line.end);
                 let inline = before_opening.is_empty()
                     && leading.is_empty()
                     && trailing.is_empty()
-                    && self.condition_is_inline(expression);
+                    && (covered || self.condition_is_inline(expression));
                 let header = ConditionHeader::Canonical {
                     keyword_end,
                     opening,
@@ -377,13 +381,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             self.trailing_content_mode(Span::new(span.end, closing), true)
         };
+        let covered_close = self
+            .lint_line_at(closing)
+            .filter(|line| line.start < span.end && body_start < line.end);
         Ok(Condition {
             header,
             expression,
             position: ExpressionPosition::ControlCondition(ControlCondition::Test),
             closing,
+            covered_close: covered_close.map(|_| LineConstraint::SameLine),
             leading,
-            mode,
+            mode: if covered_close.is_some_and(|line| opening < line.start) {
+                // A break inside the wrapped test can move the body off its covered line.
+                ContentMode::Verbatim
+            } else {
+                mode
+            },
             inline,
         })
     }
@@ -487,6 +500,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             expression,
             position,
             closing,
+            covered_close,
             leading,
             mode,
             inline,
@@ -552,7 +566,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.indent(write_contents)?
             };
             if !inline {
-                self.line_constraint(end, closing)
+                covered_close
+                    .unwrap_or_else(|| self.line_constraint(end, closing))
                     .write(writer, FlatSeparator::Empty, |writer| {
                         if line_comment {
                             writer.hard_line();
