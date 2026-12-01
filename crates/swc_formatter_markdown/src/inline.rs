@@ -13,7 +13,11 @@ use swc_next_markdown_parser::{
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
 
-use crate::{Formatter, ProseWrap, blocks::write_source_lines, link_text};
+use crate::{
+    Formatter, ProseWrap,
+    blocks::{write_inline_lines, write_source_lines},
+    link_text,
+};
 
 #[derive(Clone, Copy, Default, Eq, Ord, PartialEq, PartialOrd)]
 enum Separation {
@@ -83,6 +87,10 @@ impl Word {
         }
     }
 
+    fn write(self, prose: &Prose<'_>, writer: &mut Writer<'_>) {
+        write_inline_lines(writer, &self.value(&prose.buffer), prose.alignment);
+    }
+
     fn liquid_needs_following_word(self, buffer: &str) -> bool {
         let text = self.text(buffer).trim_end();
         if !text.ends_with('}') {
@@ -113,6 +121,7 @@ pub(super) struct ProseBuffers {
 
 struct Prose<'a> {
     wrap: ProseWrap,
+    alignment: &'a str,
     words: Vec<Word>,
     buffer: String,
     current: Word,
@@ -215,6 +224,7 @@ impl<'a> Prose<'a> {
     fn new(
         source: &'a InlineSource<'a>,
         wrap: ProseWrap,
+        alignment: &'a str,
         mut buffers: ProseBuffers,
         capacity: usize,
     ) -> Self {
@@ -223,6 +233,7 @@ impl<'a> Prose<'a> {
         buffers.text.reserve(capacity);
         Self {
             wrap,
+            alignment,
             words: buffers.words,
             buffer: buffers.text,
             current: Word::default(),
@@ -377,6 +388,7 @@ impl<'a> Prose<'a> {
                 _ => {
                     result.push_str(part.before.trailing_spaces());
                     result.push('\n');
+                    result.push_str(self.alignment);
                 }
             }
             result.push_str(&part.value(&self.buffer));
@@ -469,6 +481,7 @@ impl<'a> Formatter<'a, '_, '_> {
         nodes: &[Inline],
         wrap: ProseWrap,
         at_document_start: bool,
+        alignment: &str,
         writer: &mut Writer<'a>,
     ) {
         if wrap != ProseWrap::Always
@@ -497,6 +510,7 @@ impl<'a> Formatter<'a, '_, '_> {
         let mut prose = Prose::new(
             &source,
             wrap,
+            alignment,
             std::mem::take(&mut self.prose_buffers),
             capacity,
         );
@@ -516,14 +530,14 @@ impl<'a> Formatter<'a, '_, '_> {
                         writer.fill_entry(|writer| write_separator(writer, part.before));
                     }
                     writer.fill_entry(|writer| {
-                        write_source_lines(writer, &part.value(&prose.buffer));
+                        part.write(&prose, writer);
                         // A Markdown hard break belongs to the content being
                         // laid out, like a newline inside an inline node.
                         while let Some(part) =
                             parts.next_if(|part| part.before >= Separation::ExplicitLine)
                         {
                             write_separator(writer, part.before);
-                            write_source_lines(writer, &part.value(&prose.buffer));
+                            part.write(&prose, writer);
                         }
                     });
                 }
@@ -531,7 +545,7 @@ impl<'a> Formatter<'a, '_, '_> {
         } else {
             for part in &prose.words {
                 write_separator(writer, part.before);
-                write_source_lines(writer, &part.value(&prose.buffer));
+                part.write(&prose, writer);
             }
         }
         self.prose_buffers = ProseBuffers {
@@ -582,7 +596,7 @@ impl<'a> Formatter<'a, '_, '_> {
             return Cow::Borrowed(text);
         }
         let source = InlineSource::new(self.document, block, nodes);
-        let mut prose = Prose::new(&source, ProseWrap::Never, ProseBuffers::default(), 0);
+        let mut prose = Prose::new(&source, ProseWrap::Never, "", ProseBuffers::default(), 0);
         self.collect_inlines(block, nodes, prose.wrap, Emphasis::default(), &mut prose);
         Cow::Owned(prose.into_text())
     }
@@ -791,7 +805,13 @@ impl<'a> Formatter<'a, '_, '_> {
             } else {
                 wrap
             };
-            let mut label = Prose::new(prose.source, label_wrap, ProseBuffers::default(), 0);
+            let mut label = Prose::new(
+                prose.source,
+                label_wrap,
+                prose.alignment,
+                ProseBuffers::default(),
+                0,
+            );
             label.atom("[");
             self.collect_inlines(block, children, label_wrap, context, &mut label);
             label.atom("]");
@@ -878,6 +898,7 @@ impl<'a> Formatter<'a, '_, '_> {
         &self,
         block: &Block,
         definition: &Definition,
+        alignment: &str,
         writer: &mut Writer<'a>,
     ) {
         let label = self.inline_source(block, definition.label);
@@ -891,7 +912,7 @@ impl<'a> Formatter<'a, '_, '_> {
             writer.space();
             writer.text(destination);
             writer.space();
-            write_source_lines(writer, title);
+            write_inline_lines(writer, title, alignment);
             return;
         }
         let wrap = self.options.prose_wrap == ProseWrap::Always;

@@ -183,13 +183,15 @@ impl<'a> Formatter<'a, '_, '_> {
                 continuation_indent,
                 ..
             } if !first => {
-                // Math handles this prefix together with its fence indentation.
-                if matches!(
-                    block.kind,
-                    BlockKind::IndentedCode(_)
-                        | BlockKind::Html
-                        | BlockKind::Extension(BlockExtension::Math { .. })
-                ) {
+                // Verbatim blocks carry their source indent. Indented code and
+                // display math establish their own content columns.
+                if prints_verbatim(&block.kind)
+                    || matches!(
+                        block.kind,
+                        BlockKind::IndentedCode(_)
+                            | BlockKind::Extension(BlockExtension::Math { .. })
+                    )
+                {
                     ""
                 } else {
                     writer.text(continuation_indent);
@@ -204,10 +206,10 @@ impl<'a> Formatter<'a, '_, '_> {
                 let must_break = matches!(block.kind, BlockKind::IndentedCode(_));
                 writer.group(must_break, |writer| {
                     writer.soft_line();
-                    formatter.block(block, container, previous, list, writer)
+                    formatter.block(block, container, previous, list, alignment, writer)
                 })
             } else {
-                formatter.block(block, container, previous, list, writer)
+                formatter.block(block, container, previous, list, alignment, writer)
             }
         })
     }
@@ -218,6 +220,7 @@ impl<'a> Formatter<'a, '_, '_> {
         container: Container,
         previous: Option<&Block>,
         list_layout: ListLayout,
+        alignment: &str,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         let first = previous.is_none();
@@ -229,10 +232,13 @@ impl<'a> Formatter<'a, '_, '_> {
                     self.document.inlines(*inlines),
                     self.options.prose_wrap,
                     at_document_start,
+                    alignment,
                     writer,
                 );
             }
-            BlockKind::Heading(heading) => self.heading(block, heading, at_document_start, writer),
+            BlockKind::Heading(heading) => {
+                self.heading(block, heading, at_document_start, alignment, writer)
+            }
             BlockKind::ThematicBreak => {
                 let follows_paragraph =
                     previous.is_some_and(|block| matches!(block.kind, BlockKind::Paragraph(_)));
@@ -273,17 +279,10 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
             }
             BlockKind::List(list) => {
-                let before_marker = match container {
-                    Container::Item {
-                        continuation_indent,
-                        ..
-                    } if !first => continuation_indent.len(),
-                    _ => 0,
-                };
                 let parent_aligned = self.lists_aligned;
                 self.lists_aligned =
                     parent_aligned && list_layout.minimum_indent == 0 && self.is_aligned_list(list);
-                let result = self.list(list, list_layout, before_marker, writer);
+                let result = self.list(list, list_layout, alignment.len(), writer);
                 self.lists_aligned = parent_aligned;
                 result?;
             }
@@ -299,7 +298,9 @@ impl<'a> Formatter<'a, '_, '_> {
                     self.unlabelled_fence(code, writer);
                 }
             }
-            BlockKind::Definition(definition) => self.definition(block, definition, writer),
+            BlockKind::Definition(definition) => {
+                self.definition(block, definition, alignment, writer)
+            }
             BlockKind::Table(table) => self.table(block, table, writer),
             BlockKind::Extension(BlockExtension::Footnote { label, blocks }) => {
                 self.footnote(*label, blocks, writer)?;
@@ -332,6 +333,7 @@ impl<'a> Formatter<'a, '_, '_> {
         block: &Block,
         heading: &Heading,
         at_document_start: bool,
+        alignment: &str,
         writer: &mut Writer<'a>,
     ) {
         let children = self.document.inlines(heading.children);
@@ -341,6 +343,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 children,
                 self.options.prose_wrap,
                 at_document_start,
+                alignment,
                 writer,
             );
             if let Some(underline) = heading.closing {
@@ -355,7 +358,7 @@ impl<'a> Formatter<'a, '_, '_> {
             return;
         };
         writer.space();
-        self.inlines(block, children, ProseWrap::Never, false, writer);
+        self.inlines(block, children, ProseWrap::Never, false, alignment, writer);
 
         // A final, space-separated run of literal hashes would become the closer.
         if let Some(closing) = heading.closing
@@ -506,7 +509,6 @@ impl<'a> Formatter<'a, '_, '_> {
         before_marker: usize,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
-        let mut previous: Option<(usize, bool)> = None;
         let start = list.start.unwrap_or(1);
         let item_number = |item: &ListItem| {
             self.text(item.marker)
@@ -519,18 +521,15 @@ impl<'a> Formatter<'a, '_, '_> {
             && (start != 0 || list.items.get(2).and_then(item_number) == Some(1));
         let tab_width = usize::from(self.context.print_options().indent_width.value());
         for (index, item) in list.items.iter().enumerate() {
-            if let Some((end, loose)) = previous {
-                writer.literal_line_with_indent();
-                if loose || has_blank_line(&self.document.source[end..item.span.start]) {
-                    writer.hard_line();
-                }
-            }
             let blocks = item.blocks.as_slice();
             let mut children = blocks
                 .iter()
                 .filter(|block| !matches!(block.kind, BlockKind::Blank));
             let first = children.next();
-            let mut loose = false;
+            let next = list.items.get(index + 1);
+            let mut loose = next.is_some_and(|next| {
+                has_blank_line(&self.document.source[item.span.end..next.span.start])
+            });
             // The blank line before a sibling block ends an empty item.
             let mut minimum_indent = if first.is_some() {
                 layout.minimum_indent
@@ -692,7 +691,12 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
                 result?;
             }
-            previous = Some((item.span.end, loose));
+            if next.is_some() {
+                writer.literal_line_with_indent();
+                if loose {
+                    writer.hard_line();
+                }
+            }
         }
         Ok(())
     }
@@ -841,8 +845,23 @@ fn formats_children(kind: &BlockKind) -> bool {
     )
 }
 
+fn prints_verbatim(kind: &BlockKind) -> bool {
+    matches!(
+        kind,
+        BlockKind::Html
+            | BlockKind::Ignore(_)
+            | BlockKind::Raw
+            | BlockKind::Recovery(_)
+            | BlockKind::Extension(
+                BlockExtension::Liquid { .. }
+                    | BlockExtension::Alert { .. }
+                    | BlockExtension::DescriptionList { .. }
+            )
+    )
+}
+
 fn minimum_list_indent_before(list: &List, block: &Block, source: &str) -> usize {
-    if matches!(block.kind, BlockKind::Html) {
+    if prints_verbatim(&block.kind) {
         // A verbatim sibling must fall short of the preceding item's body.
         let indent = block.lines.first().map_or(0, |line| line.indent(source));
         let shortest_item = if list.ordered { 3 } else { 2 };
@@ -886,21 +905,32 @@ fn has_blank_line(gap: &str) -> bool {
 }
 
 pub(super) fn write_source_lines(writer: &mut Writer<'_>, source: &str) {
-    write_lines(writer, source, |writer, text| writer.text_copied(text));
+    write_lines(writer, source, "", Writer::text_copied);
+}
+
+pub(super) fn write_inline_lines(writer: &mut Writer<'_>, source: &str, alignment: &str) {
+    write_lines(writer, source, alignment, Writer::text_copied);
 }
 
 pub(super) fn write_borrowed_lines<'a>(writer: &mut Writer<'a>, source: &'a str) {
-    write_lines(writer, source, |writer, text| writer.text(text));
+    write_lines(writer, source, "", |writer, text| writer.text(text));
 }
 
 fn write_lines<'text, 'doc>(
     writer: &mut Writer<'doc>,
     mut source: &'text str,
+    alignment: &str,
     text: impl Fn(&mut Writer<'doc>, &'text str),
 ) {
     while let Some(index) = memchr::memchr2(b'\r', b'\n', source.as_bytes()) {
         text(writer, &source[..index]);
-        writer.literal_line_with_indent();
+        // A verbatim line keeps the container prefix but skips the current
+        // block's hanging indent, which would become part of the content.
+        if alignment.is_empty() {
+            writer.literal_line_with_indent();
+        } else {
+            writer.dedent(Writer::literal_line_with_indent);
+        }
         let rest = &source[index..];
         source = &rest[1 + usize::from(rest.starts_with("\r\n"))..];
     }

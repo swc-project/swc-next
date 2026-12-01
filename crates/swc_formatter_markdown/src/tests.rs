@@ -152,6 +152,60 @@ fn blocks() {
 }
 
 #[test]
+fn list_items() {
+    let layout = PrintOptions::default();
+    let wider = PrintOptions {
+        indent_width: 4.try_into().unwrap(),
+        ..layout
+    };
+    let syntax = SyntaxOptions::default();
+
+    for layout in [layout, wider] {
+        let source = "- [x] read `a\n    b`\n  and more\n";
+        assert_eq!(
+            format(source, layout, syntax),
+            "- [x] read `a\n    b`\n      and more\n"
+        );
+
+        let source = "- [ ] see [`a\n  b`\n  documentation](url)\n";
+        assert_eq!(
+            format(source, layout, syntax),
+            "- [ ] see [`a\n  b`\n      documentation](url)\n"
+        );
+
+        let source = "- item\n\n  {% include foo.html %}\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "-   item\n\n  {{ value }}\n";
+        assert_eq!(format(source, layout, syntax), "-  item\n\n  {{ value }}\n");
+    }
+
+    let source = "> 1. First\n>\n>    Read `left\n>    right`.\n";
+    assert_eq!(
+        format(source, wider, syntax),
+        "> 1. First\n>\n>     Read `left\n>    right`.\n"
+    );
+
+    let source = "- text\n\n  [a]: /url \"multi\n    line title\"\n";
+    assert_eq!(
+        format(source, wider, syntax),
+        "- text\n\n    [a]: /url \"multi\n    line title\"\n"
+    );
+
+    for prose_wrap in [ProseWrap::Preserve, ProseWrap::Always, ProseWrap::Never] {
+        let syntax = SyntaxOptions {
+            prose_wrap,
+            ..syntax
+        };
+        let source = "- a\n  > q\n\n- b\n  > r\n";
+        assert_eq!(
+            format(source, layout, syntax),
+            "- a\n\n  > q\n\n- b\n  > r\n"
+        );
+    }
+}
+
+#[test]
 fn list_html() {
     use swc_next_markdown_parser::Block;
 
