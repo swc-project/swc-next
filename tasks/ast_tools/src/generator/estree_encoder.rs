@@ -713,7 +713,7 @@ fn field_source(node: &str, field: &str) -> String {
             "n.type.startsWith(\"TSAbstract\")".into()
         }
         ("BindingProperty", "shorthand") => "n.shorthand".into(),
-        ("JsxText", "value") => "n.value ?? n.raw ?? \"\"".into(),
+        ("JsxText", "value") => "jsxTextValue(n)".into(),
         ("TsMappedType", "optional") => "n.optional === false ? null : n.optional".into(),
         _ => format!("n.{js}"),
     }
@@ -1571,6 +1571,29 @@ const HELPERS: &str = r#"  function clearState() {
       raw[raw.length - 1] === quote && raw.slice(1, -1) === node.value
       ? raw
       : "";
+  }
+
+  function escapeJsxText(value) {
+    return value.replace(/[&<>{}]/g, (ch) => {
+      switch (ch) {
+        case "&": return "&amp;";
+        case "<": return "&lt;";
+        case ">": return "&gt;";
+        case "{": return "&#123;";
+        case "}": return "&#125;";
+        default: return ch;
+      }
+    });
+  }
+
+  function jsxTextValue(node) {
+    const value = node.value;
+    const raw = node.raw;
+    if (typeof value !== "string") return typeof raw === "string" ? raw : "";
+    if (typeof raw === "string" && (raw === value || raw.includes("&"))) {
+      return raw;
+    }
+    return escapeJsxText(value);
   }
 
 "#;
