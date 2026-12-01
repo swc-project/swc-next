@@ -25638,6 +25638,44 @@
         "prettierNative": "do {\n  work()\n} while ( // eslint-disable-next-line no-undef\n  sentinelReceiver(sentinelArg)\n)\n"
       }
     ],
+    "js/nested-lint-statements/covered-runtime-comma.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,);\n",
+        "prettierNative": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,)\n",
+        "prettierNative": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,\n)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,);\n",
+        "prettierNative": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,)\n",
+        "prettierNative": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,\n)\n"
+      }
+    ],
     "js/nested-lint-statements/else-line.js": [
       {
         "options": {

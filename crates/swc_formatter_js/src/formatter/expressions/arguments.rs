@@ -326,9 +326,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .and_then(|_| self.covered_runtime_list_close(lint, slot.span, slot.remaining.end))
         {
             Some(closing) => Some(closing),
-            None if lint.protect_items => self
-                .runtime_lint_close(&item, tail.as_ref())?
-                .map(DelimitedClose::Fixed),
+            None if lint.protect_items => self.runtime_lint_close(&item, tail.as_ref()),
             None => None,
         };
         let constraint = runtime_close
@@ -676,14 +674,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 closing,
                 DelimitedClose::Fixed(_) | DelimitedClose::CoveredRuntimeLine { .. }
             )
-            && let Some(constraint) = self.runtime_lint_close(&item, tail.as_ref())?
+            && let Some(covered) = self.runtime_lint_close(&item, tail.as_ref())
         {
-            let mut boundary = self.finish_delimited_item_with_closing(
-                item,
-                tail,
-                DelimitedClose::Fixed(constraint),
-                writer,
-            )?;
+            let constraint = covered.constraint(self, item.item_span.end, item.span.end);
+            let mut boundary =
+                self.finish_delimited_item_with_closing(item, tail, covered, writer)?;
             boundary.terminal_close = Some(constraint);
             return Ok(boundary);
         }
@@ -696,16 +691,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         item: &PreparedItem,
         tail: Option<&ExpressionTail<'ast>>,
-    ) -> Result<Option<LineConstraint>, FormatError> {
+    ) -> Option<DelimitedClose> {
         if !matches!(item.following, FollowingItem::End)
             || self.diagnostic_range_is_sensitive(item.span)
         {
-            return Ok(None);
+            return None;
         }
         let end = tail.map_or(item.item_span.end, |tail| tail.source_end);
-        let comments = self.comments.between(Span::new(end, item.span.end))?;
+        let comments = self.source_comments_in_range(Span::new(end, item.span.end));
         let end = comments.last().map_or(end, |comment| comment.span.end);
-        Ok(self.lint_closing_constraint(end, item.span.end))
+        self.lint_closing_constraint(end, item.span.end)?;
+        Some(DelimitedClose::CoveredRuntimeLine {
+            source_comma: self
+                .find_source_token(Span::new(item.item_span.end, item.span.end), ",")
+                .is_some(),
+        })
     }
 
     fn finish_delimited_item_with_array_comments(
