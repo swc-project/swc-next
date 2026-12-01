@@ -412,8 +412,6 @@ impl<'ast> AssignmentBoundary<'ast> {
 pub(in crate::formatter) struct InitializerSource {
     /// An ignore before the equals sign binds the value and its preceding source line.
     pub(in crate::formatter) suppressed_before_equals: bool,
-    /// An untyped declarator or enum member owns the head exposed by a released value pair.
-    owns_released_head: bool,
     tail: InitializerTail,
 }
 
@@ -428,13 +426,7 @@ enum InitializerTail {
 impl InitializerSource {
     pub(in crate::formatter) const VALUE: Self = Self {
         suppressed_before_equals: false,
-        owns_released_head: false,
         tail: InitializerTail::Value,
-    };
-
-    pub(in crate::formatter) const DECLARATOR: Self = Self {
-        owns_released_head: true,
-        ..Self::VALUE
     };
 
     pub(in crate::formatter) const BOUND_VALUE: Self = Self {
@@ -2328,14 +2320,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.source_line_constraint(comment.span.end, operator_span.start);
         }
         if self.has_suppression
-            && initializer.owns_released_head
+            && !boundary.own_line
             && boundary.mode == ContentMode::Formatted
             && let ExprData::ParenthesizedExpression(pair) = rhs.content.data
             && let Some((operand, ContentMode::Verbatim)) =
                 self.source_parentheses_head_operand(pair, context)
         {
             let head = Span::new(pair.span(self.ast).start, operand.span(self.ast).start);
-            boundary.own_line |= self
+            // On reparse, a directive on the operator's line can attach to the left side.
+            boundary.own_line = self
                 .source_comments_in_range(head)
                 .first()
                 .is_some_and(|comment| self.layout_line_starts_line(comment.span.start));
