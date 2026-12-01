@@ -1089,7 +1089,19 @@ impl<'a> Parser<'a> {
         let label = self.input.span(open + 1, pos);
         let after = pos + 1;
         let checkpoint = self.store.checkpoint();
-        let (next, target) = self.link_target(open + 1, pos, end)?;
+        let (next, target) = if bytes[after..end].first() == Some(&b'(')
+            && let Some((next, destination, title)) = self.inline_link_fields(after + 1, end)
+        {
+            (
+                next,
+                LinkTarget::Inline {
+                    destination: self.input.span(destination.start, destination.end),
+                    title: title.map(|s| self.input.span(s.start, s.end)),
+                },
+            )
+        } else {
+            self.reference_target(open + 1, pos, end)?
+        };
         if matches!(inactive, Some(InactiveLink::Shortcut))
             && matches!(
                 target,
@@ -1184,17 +1196,17 @@ impl<'a> Parser<'a> {
             );
         }
         let children = self.store.append(merged_text(&mut children));
+        // Each delimiter occupies one source byte, even across projected lines.
+        let delimiters = |start, end| {
+            let span = self.input.span(start, end);
+            [
+                Span::new(span.start, span.start + 1),
+                Span::new(span.end - 1, span.end),
+            ]
+        };
         let link = self.store.push_link(Link {
-            brackets: [
-                self.input.span(open, open + 1),
-                self.input.span(pos, pos + 1),
-            ],
-            target_delimiters: (next != after).then(|| {
-                [
-                    self.input.span(after, after + 1),
-                    self.input.span(next - 1, next),
-                ]
-            }),
+            brackets: delimiters(open, pos + 1),
+            target_delimiters: (next != after).then(|| delimiters(after, next)),
             label,
             children,
             target,
@@ -1213,9 +1225,12 @@ impl<'a> Parser<'a> {
     // A full reference's second label can also start a link with its own target.
     // Look up that target before keeping the unresolved reference as a source node.
     fn overlapping_link(&mut self, start: usize, after: usize, end: usize) -> bool {
+        if self.input.text.as_bytes()[after] == b'(' {
+            return self.inline_link_fields(after + 1, end).is_some();
+        }
         let checkpoint = self.store.checkpoint();
         let resolves = self
-            .link_target(start + 1, after - 1, end)
+            .reference_target(start + 1, after - 1, end)
             .is_some_and(|(next, target)| next > after && self.link_may_resolve(&target));
         self.store.rewind(checkpoint);
         resolves
@@ -1230,7 +1245,25 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn link_target(
+    fn inline_link_fields(
+        &mut self,
+        begin: usize,
+        end: usize,
+    ) -> Option<(usize, Span, Option<Span>)> {
+        let limit = end.min(begin.saturating_add(self.work));
+        match link::inline_target(&self.input.text.as_bytes()[..limit], begin) {
+            Ok(fields) => {
+                self.work -= fields.0 - begin;
+                Some(fields)
+            }
+            Err(at) => {
+                self.work = self.work.saturating_sub(at - begin);
+                None
+            }
+        }
+    }
+
+    fn reference_target(
         &mut self,
         label_start: usize,
         close: usize,
@@ -1238,27 +1271,8 @@ impl<'a> Parser<'a> {
     ) -> Option<(usize, LinkTarget)> {
         let text = &self.input.text;
         let after = close + 1;
-        let suffix = text.as_bytes()[after..end].first();
-        if suffix == Some(&b'(') {
-            let begin = after + 1;
-            let limit = end.min(begin.saturating_add(self.work));
-            match link::inline_target(&text.as_bytes()[..limit], begin) {
-                Ok((finish, dest, title)) => {
-                    self.work -= finish - begin;
-                    return Some((
-                        finish,
-                        LinkTarget::Inline {
-                            destination: self.input.span(dest.start, dest.end),
-                            title: title.map(|s| self.input.span(s.start, s.end)),
-                        },
-                    ));
-                }
-                Err(at) => self.work = self.work.saturating_sub(at - begin),
-            }
-        }
-
         let mut raw = label_start..close;
-        let (next, label, kind) = if suffix == Some(&b'[')
+        let (next, label, kind) = if text.as_bytes()[after..end].first() == Some(&b'[')
             && let Some(second_close) = self.reference_label_end(after + 1, end)
         {
             let second = after + 1..second_close;

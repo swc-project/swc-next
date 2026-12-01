@@ -123,17 +123,13 @@ pub(super) fn destination(bytes: &[u8], start: usize) -> Result<Span, usize> {
     (depth == 0).then(|| Span::new(start, pos)).ok_or(pos)
 }
 
-fn following_title(bytes: &[u8], destination_end: usize) -> Result<(usize, Option<Span>), usize> {
-    let mut pos = skip_space(bytes, destination_end);
-    let mut title = None;
-    if pos != destination_end
-        && let Some(close) = bytes.get(pos).copied().and_then(title_closer)
-    {
-        let end = delimited_end(bytes, pos + 1, close)?;
-        title = Some(Span::new(pos, end));
-        pos = skip_space(bytes, end);
-    }
-    Ok((pos, title))
+fn title_after_space(bytes: &[u8], after_space: usize) -> Result<(usize, Option<Span>), usize> {
+    let start = skip_space(bytes, after_space);
+    let Some(close) = bytes.get(start).copied().and_then(title_closer) else {
+        return Ok((start, None));
+    };
+    let end = delimited_end(bytes, start + 1, close)?;
+    Ok((skip_space(bytes, end), Some(Span::new(start, end))))
 }
 
 /// Read the destination and optional title following a label. An inline target
@@ -149,9 +145,12 @@ pub fn link_suffix_fields(suffix: &str) -> Option<(Span, Option<Span>)> {
             if destination.is_empty() {
                 return None;
             }
-            let title = following_title(bytes, destination.end)
-                .ok()
-                .and_then(|(_, title)| title);
+            let title = match bytes.get(destination.end) {
+                Some(b' ' | b'\t' | b'\n' | b'\r') => title_after_space(bytes, destination.end + 1)
+                    .ok()
+                    .and_then(|(_, title)| title),
+                _ => None,
+            };
             Some((destination, title))
         }
         _ => None,
@@ -163,7 +162,12 @@ pub(super) fn inline_target(
     start: usize,
 ) -> Result<(usize, Span, Option<Span>), usize> {
     let destination = destination(bytes, skip_space(bytes, start))?;
-    let (pos, title) = following_title(bytes, destination.end)?;
+    match bytes.get(destination.end) {
+        Some(b')') => return Ok((destination.end + 1, destination, None)),
+        Some(b' ' | b'\t' | b'\n' | b'\r') => {}
+        _ => return Err(destination.end),
+    }
+    let (pos, title) = title_after_space(bytes, destination.end + 1)?;
     (bytes.get(pos) == Some(&b')'))
         .then_some((pos + 1, destination, title))
         .ok_or(pos)
