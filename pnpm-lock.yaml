@@ -469,7 +469,14 @@ importers:
 
   packages/types: {}
 
-  packages/walker: {}
+  packages/walker:
+    devDependencies:
+      '@rslib/core':
+        specifier: 'catalog:'
+        version: 1.0.7(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   tasks/benchmark/js-plugin:
     dependencies:
