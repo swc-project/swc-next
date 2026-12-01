@@ -45481,6 +45481,44 @@
         "prettierNative": "export function getJSDocRoot(\n  node: Node,\n): JSDoc | undefined {\n  /* note */ /* eslint-disable-line no-restricted-syntax */\n  return node\n}\n"
       }
     ],
+    "ts/lint-line-return-type/covered-object-parameter-indent.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "class A {\n  method(\n    value: string,\n    options = {\n      x: missing, y: 2 }): void { // eslint-disable-line no-undef\n    run();\n  }\n}\n",
+        "prettierNative": "class A {\n  method(\n    value: string,\n    options = {\n      x: missing,\n      y: 2,\n    },\n  ): void {\n    // eslint-disable-line no-undef\n    run();\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class A {\n  method(\n    value: string,\n    options = {\n      x: missing, y: 2 }): void { // eslint-disable-line no-undef\n    run()\n  }\n}\n",
+        "prettierNative": "class A {\n  method(\n    value: string,\n    options = {\n      x: missing,\n      y: 2,\n    },\n  ): void {\n    // eslint-disable-line no-undef\n    run()\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "class A {\n  method(\n    value: string,\n    options = {\n      x: missing, y: 2 }): void { // eslint-disable-line no-undef\n    run();\n  }\n}\n",
+        "prettierNative": "class A {\n  method(\n    value: string,\n    options = {\n      x: missing,\n      y: 2,\n    },\n  ): void {\n    // eslint-disable-line no-undef\n    run();\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class A {\n  method(\n    value: string,\n    options = {\n      x: missing, y: 2 }): void { // eslint-disable-line no-undef\n    run()\n  }\n}\n",
+        "prettierNative": "class A {\n  method(\n    value: string,\n    options = {\n      x: missing,\n      y: 2,\n    },\n  ): void {\n    // eslint-disable-line no-undef\n    run()\n  }\n}\n"
+      }
+    ],
     "ts/lint-line-return-type/curried-arrow-multiline.ts": [
       {
         "options": {

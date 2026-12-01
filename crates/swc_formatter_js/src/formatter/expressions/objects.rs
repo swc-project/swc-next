@@ -18,6 +18,7 @@ use crate::formatter::comments::{
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 
 use crate::formatter::literals::StringContext;
+use crate::formatter::source::{is_source_horizontal_whitespace, is_source_whitespace};
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{
     FormatError, QuoteProperties, QuoteStyle, TrailingCommas,
@@ -245,6 +246,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let property: ObjectPropertyKind = ast.get_node_in_sub_range(id);
             self.line_breaks(object.span(ast).start + 1, property.span(ast).start) != 0
         })
+    }
+
+    /// Reindenting a covered first property may change its leading whitespace
+    /// while preserving every source token and physical line.
+    pub(in crate::formatter) fn covered_first_property_gap(
+        &self,
+        object: ObjectExpression,
+        line_start: u32,
+    ) -> Option<Span> {
+        let ast = self.ast;
+        let opening = object.span(ast).start + 1;
+        let first: ObjectPropertyKind = ast.get_node_in_sub_range(object.properties(ast).first()?);
+        let first = first.span(ast).start;
+        if line_start <= opening || first < line_start {
+            return None;
+        }
+        let before = self.source(Span::new(opening, line_start));
+        let indent = self.source(Span::new(line_start, first));
+        if !before.chars().all(is_source_whitespace)
+            || !indent.chars().all(is_source_horizontal_whitespace)
+        {
+            return None;
+        }
+        let before_break = before
+            .strip_suffix("\r\n")
+            .or_else(|| before.strip_suffix(['\r', '\n']))?;
+        Some(Span::new(opening + before_break.len() as u32, first))
     }
 
     pub(super) fn format_object(

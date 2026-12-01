@@ -1,7 +1,7 @@
 //! Actual runtime parameter boundaries and receiver/formal/rest ownership.
 
 use swc_next_ecma_ast::{
-    Ast, BindingPattern, Comment, Decorator, FormalParameter, FormalParameterItemData,
+    Ast, BindingPattern, Comment, Decorator, ExprData, FormalParameter, FormalParameterItemData,
     FormalParameterPatternData, FormalParameterRest, FormalParameters, FunctionBody, GetSpan,
     MethodDefinition, Span, SubRange, TsParameterProperty, TsThisParameter,
 };
@@ -768,20 +768,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     if protect_runtime_items {
                         self.protect_runtime_item(&mut item);
                     }
-                    if (has_previous || !hug)
-                        && covered_line_start
-                            .is_some_and(|start| span.start < start && start < span.end)
+                    let tail = if (has_previous || !hug)
+                        && let Some(start) = covered_line_start
+                        && span.start < start
+                        && start < span.end
                     {
+                        self.format_covered_parameter(parameter, start, item.mode, writer)?;
                         item.set_leading_mode(ContentMode::Verbatim);
-                    }
-                    let hug = if has_previous { None } else { hugged_parameter };
-                    let prepared = if has_previous {
                         None
                     } else {
-                        first_parameter.take()
+                        let hug = if has_previous { None } else { hugged_parameter };
+                        let prepared = if has_previous {
+                            None
+                        } else {
+                            first_parameter.take()
+                        };
+                        self.format_runtime_parameter(parameter, item.mode, hug, prepared, writer)?
                     };
-                    let tail =
-                        self.format_runtime_parameter(parameter, item.mode, hug, prepared, writer)?;
                     if next.is_none() && private_boundary.is_none() {
                         let source_closing = DelimitedClose::Terminal(
                             self.terminal_close_boundary(content, || Some((span, end))),
@@ -866,6 +869,45 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             SignatureParameterLayout::Forced => writer.group(true, write),
         }
+    }
+
+    #[cold]
+    fn format_covered_parameter(
+        &mut self,
+        entry: RuntimeParameterEntry,
+        line_start: u32,
+        mode: ContentMode,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        let span = entry.span;
+        if mode == ContentMode::Formatted
+            && let Some(gap) = self.covered_parameter_opening(entry, line_start)
+        {
+            self.format_remaining_verbatim(Span::new(span.start, gap.start), writer)?;
+            return writer.indent(|writer| {
+                writer.hard_line();
+                self.format_remaining_verbatim(Span::new(gap.end, span.end), writer)
+            });
+        }
+        self.format_remaining_verbatim(span, writer)
+    }
+
+    fn covered_parameter_opening(
+        &self,
+        entry: RuntimeParameterEntry,
+        line_start: u32,
+    ) -> Option<Span> {
+        let ast = self.ast;
+        let RuntimeParameter::Callable(CallableParameter::Formal(parameter)) = entry.node else {
+            return None;
+        };
+        let ExprData::ObjectExpression(object) = ast.expr_data(parameter.initializer(ast)?) else {
+            return None;
+        };
+        if self.has_suppression_in(entry.span) {
+            return None;
+        }
+        self.covered_first_property_gap(object, line_start)
     }
 
     fn format_runtime_parameter(
