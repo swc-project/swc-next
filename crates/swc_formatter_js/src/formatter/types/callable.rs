@@ -116,6 +116,8 @@ pub(in crate::formatter) enum SignatureReturnBody<'ast> {
     Off,
     Observe,
     Recorded(Fragment<'ast>),
+    /// Sibling bodies or a nested signature control their own groups.
+    SeparateGroups,
 }
 
 #[derive(Default)]
@@ -696,24 +698,36 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let recorded = writer.record_with_value(|writer| write(self, result, writer));
         let observed = std::mem::replace(&mut self.signature_return_body, outer);
         let (doc, output) = recorded?;
-        // A type body preserves a printed break after its opening brace on
-        // the next pass. Give the parameters their own group whenever the
-        // body already expands or could not stay flat even after a broken `)`.
-        let independent_parameters = object_return
-            || doc.preferred_breaks()
-            || match observed {
-                SignatureReturnBody::Recorded(body) => body.try_flat().is_some_and(|flat| {
-                    writer.flat_child_line_exceeds_width(
-                        parameters,
-                        doc,
-                        flat,
-                        ")".len(),
-                        continuation_width,
-                        self.options.into(),
-                    )
-                }),
-                _ => false,
-            };
+        if matches!(
+            self.signature_return_body,
+            SignatureReturnBody::Observe | SignatureReturnBody::Recorded(_)
+        ) && (object_return
+            || matches!(
+                observed,
+                SignatureReturnBody::Recorded(_) | SignatureReturnBody::SeparateGroups
+            ))
+        {
+            self.signature_return_body = SignatureReturnBody::SeparateGroups;
+        }
+        // A type body preserves a break after its opening brace on the next pass.
+        // Only a single local body can tell us whether breaking the parameters
+        // would let it fit. Keep the signature group when other bodies choose
+        // their own breaks, including when those breaks are already in the source.
+        let independent_parameters = match observed {
+            SignatureReturnBody::SeparateGroups => false,
+            _ if object_return || doc.preferred_breaks() => true,
+            SignatureReturnBody::Recorded(body) => body.try_flat().is_some_and(|flat| {
+                writer.flat_child_line_exceeds_width(
+                    parameters,
+                    doc,
+                    flat,
+                    ")".len(),
+                    continuation_width,
+                    self.options.into(),
+                )
+            }),
+            SignatureReturnBody::Off | SignatureReturnBody::Observe => false,
+        };
         Ok((
             RecordedSignature {
                 parameters,
@@ -730,10 +744,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
         write: impl FnOnce(&mut Self, &mut Writer<'ast>) -> Result<TypeOutput<'ast>, FormatError>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
-        if !matches!(self.signature_return_body, SignatureReturnBody::Observe)
-            || self.diagnostic_range_is_sensitive(span)
-        {
-            return write(self, writer);
+        match self.signature_return_body {
+            SignatureReturnBody::Off | SignatureReturnBody::SeparateGroups => {
+                return write(self, writer);
+            }
+            _ if self.diagnostic_range_is_sensitive(span) => return write(self, writer),
+            SignatureReturnBody::Recorded(_) => {
+                self.signature_return_body = SignatureReturnBody::SeparateGroups;
+                return write(self, writer);
+            }
+            SignatureReturnBody::Observe => {}
         }
         self.signature_return_body = SignatureReturnBody::Off;
         let (body, output) = writer.record_with_value(|writer| write(self, writer))?;
