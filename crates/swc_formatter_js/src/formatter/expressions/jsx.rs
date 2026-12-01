@@ -1428,6 +1428,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ExprData::BinaryExpression(_)
                 | ExprData::LogicalExpression(_)
                 | ExprData::ConditionalExpression(_) => return child,
+                ExprData::StringLiteral(literal) if child => {
+                    // An explicit whitespace run is one child. Breaks belong
+                    // to its edges, where they cannot change its text value.
+                    return self
+                        .ast
+                        .get_wtf8(literal.value(self.ast))
+                        .as_str()
+                        .is_some_and(|value| value.len() > 1 && value.bytes().all(|b| b == b' '));
+                }
                 ExprData::AwaitExpression(awaited) => {
                     let argument = self.expression_content(awaited.argument(self.ast));
                     let argument_span = argument.expression.span(self.ast);

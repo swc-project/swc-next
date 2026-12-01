@@ -146,7 +146,7 @@ struct JsxChildrenStream {
     contains_text: bool,
     seen_expression: bool,
     has_empty_line: bool,
-    reflow_text_edges: bool,
+    opaque_text_edges: bool,
 }
 
 impl JsxChildrenStream {
@@ -336,9 +336,9 @@ impl JsxChildrenStream {
                                 single_character, ..
                             },
                         ) => {
-                            // A source line between braced children and text is
-                            // structural unless the text itself is being reflowed.
-                            let optional = !text_line || self.reflow_text_edges;
+                            // A space expression owns its own separator. An
+                            // unrelated text/child source line stays structural.
+                            let optional = !text_line || self.opaque_text_edges;
                             if single_character && (!self_closing || optional)
                                 || !self_closing && optional
                             {
@@ -484,7 +484,6 @@ struct JsxChildExpression {
 #[derive(Clone, Copy)]
 enum JsxChildExpressionKind {
     Expression,
-    Atom,
     Space,
     Template,
 }
@@ -521,21 +520,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     _ => false,
                 }
             });
-        // A line ending in an explicit space is part of a wrapped text run.
-        stream.reflow_text_edges = children.iter().any(|id| {
-            let child = ast.get_node_in_sub_range(id);
-            if !matches!(
-                ast.jsx_child_data(child),
-                JsxChildData::JsxExpressionContainer(_)
-            ) {
-                return false;
-            }
-            let span = child.span(ast);
-            matches!(self.source(span), r#"{" "}"# | "{' '}")
-                && ast.source()[span.end as usize..]
-                    .trim_start_matches(crate::formatter::source::is_source_horizontal_whitespace)
-                    .starts_with(['\r', '\n'])
-        });
         let mut prepared_text = Vec::new();
         // Plain ASCII text has no protected edges to coordinate.
         if prepare_text {
@@ -545,7 +529,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let mut chunks =
                         JsxTextChunks::new(ast.get_utf8(text.value(ast)), text.span(ast));
                     prepared_text.extend(chunks.by_ref());
-                    stream.reflow_text_edges |= chunks.preserves_whitespace;
+                    stream.opaque_text_edges |= chunks.preserves_whitespace;
                 }
             }
         }
@@ -722,18 +706,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .then(|| self.expression_content(original));
         let printed = content.as_ref().map_or(data, |content| content.data);
         let kind = match printed {
-            ExprData::IdentifierReference(_)
-            | ExprData::NumericLiteral(_)
-            | ExprData::BooleanLiteral(_)
-            | ExprData::NullLiteral(_)
-            | ExprData::ThisExpression(_) => JsxChildExpressionKind::Atom,
             ExprData::TemplateLiteral(_) | ExprData::TaggedTemplateExpression(_) => {
                 JsxChildExpressionKind::Template
             }
             ExprData::StringLiteral(literal)
-                if self
-                    .source_comments_in_range(container.span(self.ast))
-                    .is_empty()
+                if self.ast.get_wtf8(literal.value(self.ast)).as_str() == Some(" ")
+                    && self
+                        .source_comments_in_range(container.span(self.ast))
+                        .is_empty()
                     && !matches!(
                         self.line_constraint(
                             container.span(self.ast).start,
@@ -742,13 +722,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         LineConstraint::NewLine(_)
                     ) =>
             {
-                // Only one space can act as a text separator. Longer values
-                // participate in the layout as ordinary expression children.
-                if self.ast.get_wtf8(literal.value(self.ast)).as_str() == Some(" ") {
-                    JsxChildExpressionKind::Space
-                } else {
-                    JsxChildExpressionKind::Atom
-                }
+                JsxChildExpressionKind::Space
             }
             _ => JsxChildExpressionKind::Expression,
         };

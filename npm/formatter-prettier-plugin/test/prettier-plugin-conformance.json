@@ -48,6 +48,63 @@
         "prettierFormatter": "call(`a\tb`, foo, bar);\n"
       }
     ],
+    "js/jsx/significant-spaces/diagnostic-leading/input.jsx": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcFormatter": "// @ts-ignore\nconst value = (<MissingPanel>{\" \"}\n    {\" \"}\n    {uncoveredAfterSpace}\n  </MissingPanel>\n);\n",
+        "prettierFormatter": "// @ts-ignore\nconst value = (<MissingPanel>{\" \"}\n    {\" \"}{uncoveredAfterSpace}\n  </MissingPanel>\n);\n"
+      }
+    ],
+    "js/jsx/source-boundaries/space-source.jsx": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcFormatter": "// @ts-ignore\nconst value0 = (<MissingPanel>{\" \"}\n    {\" \"}\n    {uncoveredAfterSpace}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value1 = (<MissingPanel>{coveredBeforeSpace}{\" \"}\n    {\" \"}\n    {uncoveredAfterSpace}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value2 = (<MissingPanel>{\" \"}\n    {\" \"}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value3 = (<MissingPanel>{coveredBeforeSpace}{\" \"}\n    {\" \"}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value4 = (<MissingPanel>{(\n        \" \"\n      )\n    }\n    {uncoveredAfterSpace}\n  </MissingPanel>\n);\n",
+        "prettierFormatter": "// @ts-ignore\nconst value0 = (<MissingPanel>{\" \"}\n    {\" \"}{uncoveredAfterSpace}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value1 = (<MissingPanel>{coveredBeforeSpace}{\" \"}\n    {\" \"}\n    {uncoveredAfterSpace}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value2 = (<MissingPanel>{\" \"}\n    {\" \"}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value3 = (<MissingPanel>{coveredBeforeSpace}{\" \"}\n    {\" \"}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value4 = (<MissingPanel>{(\n        \" \"\n      )\n    }\n    {uncoveredAfterSpace}\n  </MissingPanel>\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcFormatter": "// @ts-ignore\nconst value0 = (<MissingPanel>{\" \"}\n    {\" \"}\n    {uncoveredAfterSpace}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value1 = (<MissingPanel>{coveredBeforeSpace}{\" \"}\n    {\" \"}\n    {uncoveredAfterSpace}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value2 = (<MissingPanel>{\" \"}\n    {\" \"}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value3 = (<MissingPanel>{coveredBeforeSpace}{\" \"}\n    {\" \"}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value4 = (<MissingPanel>{(\n        \" \"\n      )\n    }\n    {uncoveredAfterSpace}\n  </MissingPanel>\n);\n",
+        "prettierFormatter": "// @ts-ignore\nconst value0 = (<MissingPanel>{\" \"}\n    {\" \"}{uncoveredAfterSpace}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value1 = (<MissingPanel>{coveredBeforeSpace}{\" \"}\n    {\" \"}{uncoveredAfterSpace}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value2 = (<MissingPanel>{\" \"}\n    {\" \"}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value3 = (<MissingPanel>{coveredBeforeSpace}{\" \"}\n    {\" \"}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value4 = (<MissingPanel>{(\n        \" \"\n      )\n    }\n    {uncoveredAfterSpace}\n  </MissingPanel>\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 100,
+          "indentStyle": "space",
+          "trailingCommas": "none"
+        },
+        "swcFormatter": "// @ts-ignore\nconst value0 = (<MissingPanel>{\" \"}\n    {\" \"}\n    {uncoveredAfterSpace}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value1 = (<MissingPanel>{coveredBeforeSpace}{\" \"}\n    {\" \"}\n    {uncoveredAfterSpace}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value2 = (<MissingPanel>{\" \"}\n    {\" \"}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value3 = (<MissingPanel>{coveredBeforeSpace}{\" \"}\n    {\" \"}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value4 = (<MissingPanel>{(\n        \" \"\n      )\n    }\n    {uncoveredAfterSpace}\n  </MissingPanel>\n);\n",
+        "prettierFormatter": "// @ts-ignore\nconst value0 = (<MissingPanel>{\" \"}\n    {\" \"}{uncoveredAfterSpace}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value1 = (<MissingPanel>{coveredBeforeSpace}{\" \"}\n    {\" \"}{uncoveredAfterSpace}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value2 = (<MissingPanel>{\" \"}\n    {\" \"}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value3 = (<MissingPanel>{coveredBeforeSpace}{\" \"}\n    {\" \"}\n  </MissingPanel>\n);\n\n// @ts-ignore\nconst value4 = (<MissingPanel>{(\n        \" \"\n      )\n    }\n    {uncoveredAfterSpace}\n  </MissingPanel>\n);\n"
+      }
+    ],
+    "js/jsx/source-boundaries/text-edges.jsx": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcFormatter": "// @ts-ignore\nconst value0 = <MissingPanel> hello world café &amp; {coveredText} tail words </MissingPanel>;\n\n// @ts-ignore\nconst value1 = <MissingPanel>  café &amp; {coveredLiteral}​</MissingPanel>;\n\n// @ts-ignore\nconst value2 = (<MissingPanel> \n    café &amp; {uncoveredLiteral}​</MissingPanel>\n);\n",
+        "prettierFormatter": "// @ts-ignore\nconst value0 = <MissingPanel> hello world café &amp; {coveredText} tail words </MissingPanel>;\n\n// @ts-ignore\nconst value1 = <MissingPanel>  café &amp; {coveredLiteral}​</MissingPanel>;\n\n// @ts-ignore\nconst value2 = (<MissingPanel> \n    café &amp; {\n      uncoveredLiteral\n    }​</MissingPanel>\n);\n"
+      }
+    ],
+    "jsx/opaque-run-review/fill.jsx": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcFormatter": "const a2 = (\n  <div>\n    gamma{\"  \"}\n    <i>delta</i>{\" \"}\n    &amp;\n  </div>\n);\n",
+        "prettierFormatter": "const a2 = (\n  <div>\n    gamma{\"  \"}\n    <i>\n      delta\n    </i>{\" \"}\n    &amp;\n  </div>\n);\n"
+      }
+    ],
     "ts/type-tuple/conditional-check-union-tabs/input.ts": [
       {
         "options": {
@@ -33263,6 +33320,25 @@
         },
         "swcPlugin": "v = a ? (\n  <B />\n) // @ts-ignore\n\n: (h(x));\n",
         "prettierNative": "v = a ? (\n  <B /> // @ts-ignore\n) : (\n  h(x)\n);\n"
+      }
+    ],
+    "jsx/whitespace-expression-values/adjacent.jsx": [
+      {
+        "options": {
+          "lineWidth": 12,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "<div>\n  {\"  \"}{\" \"}\n</div>;\n",
+        "prettierNative": "<div>\n  {\n    \"  \"\n  }{\" \"}\n</div>;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 12,
+          "indentStyle": "space",
+          "quoteStyle": "single"
+        },
+        "swcPlugin": "<div>\n  {'  '}{' '}\n</div>;\n",
+        "prettierNative": "<div>\n  {\n    '  '\n  }{' '}\n</div>;\n"
       }
     ],
     "jsx/whitespace-expression-values/numeric-references.jsx": [
