@@ -50653,6 +50653,26 @@
         "prettierNative": "function* mask() {\n  // prettier-ignore\n  low = value  <<  count;\n  high = bits << (typeof (yield read<T>));\n}\n"
       }
     ],
+    "ts/statements/shift-asi/await-generic-call.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high = value << count;\nawait read(make<string>())\n",
+        "prettierNative": "const high = value << count\nawait read(make<string>())\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high =\n  value << count;\nawait read(\n  make<string>(),\n)\n",
+        "prettierNative": "const high =\n  value << count\nawait read(\n  make<string>(),\n)\n"
+      }
+    ],
     "ts/statements/shift-asi/call-argument.ts": [
       {
         "options": {
@@ -50671,6 +50691,26 @@
         },
         "swcPlugin": "const high =\n  value << count;\nread(make<T>())\n",
         "prettierNative": "const high =\n  value << count\nread(make<T>())\n"
+      }
+    ],
+    "ts/statements/shift-asi/chained-generic-call.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high = value << count;\nread(make<T>()).then(done)\n",
+        "prettierNative": "const high = value << count\nread(make<T>()).then(done)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high =\n  value << count;\nread(\n  make<T>(),\n).then(done)\n",
+        "prettierNative": "const high =\n  value << count\nread(\n  make<T>(),\n).then(done)\n"
       }
     ],
     "ts/statements/shift-asi/comparison.ts": [
@@ -50869,6 +50909,26 @@
         },
         "swcPlugin": "const low =\n  value << count;\ncached =\n  /* prettier-ignore */ typeof (read<T>)\n",
         "prettierNative": "const low =\n  value << count\ncached =\n  /* prettier-ignore */ typeof (read<T>)\n"
+      }
+    ],
+    "ts/statements/shift-asi/qualified-generic-call.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high = value << count;\nread(make<Api.Box<string>>())\n",
+        "prettierNative": "const high = value << count\nread(make<Api.Box<string>>())\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high =\n  value << count;\nread(\n  make<\n    Api.Box<string>\n  >(),\n)\n",
+        "prettierNative": "const high =\n  value << count\nread(\n  make<\n    Api.Box<string>\n  >(),\n)\n"
       }
     ],
     "ts/statements/static-header/decorated-first/input.ts": [

@@ -6,8 +6,8 @@ use swc_next_ecma_ast::{
     ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, AssignmentOperator, Ast,
     BinaryOperator, BindingPatternData, CallExpression, ClassBody, DeclData, Expr, ExprData,
     FunctionBody, GetSpan, JsxElement, JsxFragment, StmtData, TsType, TsTypeAssertion, TsTypeData,
-    TsTypeParameterDeclaration, TsTypeParameterInstantiation, UnaryOperator, VariableDeclaration,
-    Visit, VisitWith,
+    TsTypeNameData, TsTypeParameterDeclaration, TsTypeParameterInstantiation, UnaryOperator,
+    VariableDeclaration, Visit, VisitWith,
 };
 
 use super::super::{ExpressionOrType, StatementItem};
@@ -244,15 +244,28 @@ fn expression_lookahead(
                 } else {
                     callee
                 };
-                // A bare callee can be read as another type parameter. The
-                // speculative parser can reach an angle inside its arguments.
-                return if matches!(ast.expr_data(callee), ExprData::IdentifierReference(_))
-                    && call_arguments_have_angle(ast, node)
-                {
-                    ClosingAngle
-                } else {
-                    Ends
-                };
+                match ast.expr_data(callee) {
+                    // A bare callee can be read as another type parameter. A
+                    // following member or call cannot undo this earlier prefix.
+                    ExprData::IdentifierReference(_) => {
+                        return if call_arguments_have_angle(ast, node) {
+                            ClosingAngle
+                        } else {
+                            Ends
+                        };
+                    }
+                    ExprData::MemberExpression(_) | ExprData::CallExpression(_) => {
+                        tail = Ends;
+                        callee
+                    }
+                    _ => return Ends,
+                }
+            }
+            ExprData::AwaitExpression(node) => {
+                // In this speculative parse, the contextual await token can
+                // precede the same runtime call prefix as a bare statement.
+                tail = Ends;
+                node.argument(ast)
             }
             ExprData::YieldExpression(node) => match node.argument(ast) {
                 Some(argument) => argument,
@@ -367,7 +380,21 @@ impl<'ast, 'source> ClosingAngleSearch<'ast, 'source> {
             };
             let last = self.ast.get_node_in_sub_range(last);
             let nested = match self.ast.ts_type_data(last) {
-                TsTypeData::TsTypeReference(reference) => reference.type_arguments(self.ast),
+                TsTypeData::TsTypeReference(reference) => {
+                    let nested = reference.type_arguments(self.ast);
+                    if nested.is_some()
+                        && matches!(
+                            self.ast.ts_type_name_data(reference.type_name(self.ast)),
+                            TsTypeNameData::TsQualifiedName(_)
+                        )
+                    {
+                        // A qualified name can complete the recovery before
+                        // the consecutive closing angles disambiguate it.
+                        self.found = true;
+                        return;
+                    }
+                    nested
+                }
                 _ => None,
             };
             if nested.is_none() && !has_outer_close {
