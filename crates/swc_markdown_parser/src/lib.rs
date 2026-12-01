@@ -1012,6 +1012,47 @@ mod tests {
     }
 
     #[test]
+    fn inline_html() {
+        fn inline_kinds(source: &str, options: ParseOptions) -> Vec<SyntaxKind> {
+            let doc = parse_with_options(source, options);
+            doc.syntax().children()[0]
+                .children()
+                .into_iter()
+                .map(|node| node.kind)
+                .collect()
+        }
+
+        for dialect in [Dialect::Markdown, Dialect::Extended] {
+            let options = ParseOptions {
+                dialect,
+                ..Default::default()
+            };
+
+            let kinds = inline_kinds("a<!>b", options);
+            assert_eq!(kinds, [SyntaxKind::Text]);
+
+            let kinds = inline_kinds("Use <! before [the name](#name) and > after it.", options);
+            assert_eq!(
+                kinds,
+                [
+                    SyntaxKind::Text,
+                    SyntaxKind::Link {
+                        image: false,
+                        reference: None,
+                    },
+                    SyntaxKind::Text,
+                ]
+            );
+
+            let kinds = inline_kinds("a <!d> b", options);
+            assert_eq!(
+                kinds,
+                [SyntaxKind::Text, SyntaxKind::InlineHtml, SyntaxKind::Text]
+            );
+        }
+    }
+
+    #[test]
     fn inline_delimiters() {
         let doc = parse("a <!--> b <!---> c");
         let comments: Vec<_> = paragraph(&doc, &doc.blocks[0])

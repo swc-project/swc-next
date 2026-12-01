@@ -834,7 +834,7 @@ impl<'a> Parser<'a> {
             Some(("?>", 2))
         } else if src.starts_with("<![CDATA[") {
             Some(("]]>", 9))
-        } else if src.starts_with("<!") {
+        } else if starts_html_declaration(src) {
             Some((">", 2))
         } else {
             None
@@ -1383,6 +1383,10 @@ pub(crate) fn link_label_has_text(label: &str) -> bool {
     label
         .bytes()
         .any(|byte| !matches!(byte, b' ' | b'\t' | b'\n' | b'\r'))
+}
+
+pub(crate) fn starts_html_declaration(source: &str) -> bool {
+    matches!(source.as_bytes(), [b'<', b'!', byte, ..] if byte.is_ascii_alphabetic())
 }
 
 /// Scan one ordinary HTML tag and report its byte length or the inspected prefix.
