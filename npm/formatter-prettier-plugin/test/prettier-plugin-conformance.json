@@ -26009,6 +26009,44 @@
         "prettierNative": "// eslint-disable-next-line no-undef\nconst flags = { enabled: legacyFeature ? true : false }\n"
       }
     ],
+    "js/nested-lint-statements/conditional-operator-comment.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function f() {\n  const x = cond\n    // eslint-disable-next-line no-undef\n    ? first\n    : other;\n}\n",
+        "prettierNative": "function f() {\n  const x = cond\n    ? // eslint-disable-next-line no-undef\n      first\n    : other;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function f() {\n  const x = cond\n    // eslint-disable-next-line no-undef\n    ? first\n    : other\n}\n",
+        "prettierNative": "function f() {\n  const x = cond\n    ? // eslint-disable-next-line no-undef\n      first\n    : other\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function f() {\n  const x = cond\n    // eslint-disable-next-line no-undef\n    ? first\n    : other;\n}\n",
+        "prettierNative": "function f() {\n  const x = cond\n    ? // eslint-disable-next-line no-undef\n      first\n    : other;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function f() {\n  const x = cond\n    // eslint-disable-next-line no-undef\n    ? first\n    : other\n}\n",
+        "prettierNative": "function f() {\n  const x = cond\n    ? // eslint-disable-next-line no-undef\n      first\n    : other\n}\n"
+      }
+    ],
     "js/nested-lint-statements/covered-call.js": [
       {
         "options": {
