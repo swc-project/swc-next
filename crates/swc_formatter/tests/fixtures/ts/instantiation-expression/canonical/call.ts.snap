@@ -6,4 +6,4 @@ const value = (fn<T>)();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const value = fn<T>();
+const value = (fn<T>)();

@@ -149,7 +149,7 @@ impl PreparedItem {
         self.mode = Self::content_mode(self.item_span, mode, self.suppression);
     }
 
-    fn content_mode(
+    pub(super) fn content_mode(
         item: Span,
         leading: ContentMode,
         suppression: Option<DelimitedSuppression>,
@@ -1671,7 +1671,6 @@ impl<'ast> SourceArguments<'ast> {
         CallCallee {
             expression: self.callee,
             access: self.access(),
-            has_type_arguments: self.type_arguments.is_some(),
             curried_call: self.curried_callee,
             mode: if self.call_mode == ContentMode::Verbatim {
                 self.call_mode
@@ -2440,7 +2439,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let items = list
             .arguments
             .iter()
-            .map(|id| super::comparisons::comparison_argument(ast, ast.get_node_in_sub_range(id)));
+            .map(|id| Some(ast.get_node_in_sub_range(id)));
         self.with_comparison_list(items, list.delimiters.end - 1, |formatter| {
             formatter.format_source_argument_list(list, tail, recording, writer)
         })

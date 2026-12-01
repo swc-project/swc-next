@@ -1,14 +1,16 @@
 //! TypeScript relational syntax across runtime comma lists.
 
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, ArrowFunctionBodyData, Ast, BinaryExpression, BinaryOperator,
-    CommentKind, Expr, ExprData, GetSpan, Span, UnaryOperator,
+    Argument, ArgumentData, ArrowFunctionBodyData, BinaryExpression, BinaryOperator, CommentKind,
+    Expr, ExprData, GetSpan, MemberExpression, PropertyKeyData, Span, UnaryOperator,
 };
 
 use swc_next_ecma_parser::{TokenReader, TokenTag};
 
+use super::arguments::PreparedItem;
 use super::binary::{BinaryLike, BinaryOperatorKind, OperandSide};
 use super::{ExpressionContext, ExpressionHeadStep, ExpressionPosition, Formatter};
+use crate::formatter::array_slots::array_slots;
 use crate::formatter::comments::CommentBinding;
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing};
 
@@ -24,17 +26,10 @@ pub(super) enum ComparisonOperatorGap {
     RetainCommentBoundary,
 }
 
-pub(super) fn comparison_argument(ast: &Ast<'_>, argument: Argument) -> Option<Expr> {
-    match ast.argument_data(argument) {
-        ArgumentData::Expr(expression) => Some(expression),
-        ArgumentData::SpreadElement(_) => None,
-    }
-}
-
 impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn with_comparison_list<T>(
         &mut self,
-        items: impl Iterator<Item = Option<Expr>>,
+        items: impl Iterator<Item = Option<Argument>>,
         end: u32,
         format: impl FnOnce(&mut Self) -> T,
     ) -> T {
@@ -55,7 +50,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     // Keep the RHS on the operator's line whenever this is only a layout choice.
     fn prepare_comparison_list(
         &self,
-        items: impl Iterator<Item = Option<Expr>>,
+        items: impl Iterator<Item = Option<Argument>>,
         end: u32,
     ) -> ComparisonList {
         let ast = self.ast;
@@ -63,27 +58,32 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut opening: Option<BinaryExpression> = None;
         let mut angles = 0;
         let mut previous = None;
-        let mut items = items.peekable();
-        while let Some(item) = items.next() {
-            let Some(item) = item else {
+        // Array printing uses the next real element as the suppression boundary.
+        // Each intervening hole still breaks the run of comparison operands.
+        let mut items = array_slots(items).peekable();
+        while let Some(slot) = items.next() {
+            if slot.holes != 0 {
+                opening = None;
+                angles = 0;
+            }
+            let Some(ArgumentData::Expr(item)) =
+                slot.value.map(|argument| ast.argument_data(argument))
+            else {
                 opening = None;
                 angles = 0;
                 continue;
             };
+            let following = items.peek();
             if let (Some(less), Some(previous)) = (opening, previous)
-                && let Some(greater) = self.list_comparison(item, OperandSide::Left)
+                && let Some((greater, mode)) = self.closing_list_comparison(
+                    item,
+                    previous,
+                    following.and_then(|slot| slot.value),
+                    end,
+                )
                 && greater.operator(ast).as_str().len() <= angles
             {
-                let following = items.peek().copied().flatten().map(|node| node.span(ast));
-                let needs_fence = self.comparison_requires_fence(greater)
-                    || self.comparison_gap_is_ignored(
-                        greater,
-                        previous,
-                        item.span(ast),
-                        following,
-                        end,
-                    );
-                if needs_fence {
+                if self.comparison_requires_fence(greater, mode) {
                     list.parentheses.push(less.right(ast).span(ast).start);
                     list.operators.push((
                         greater.right(ast).span(ast).start,
@@ -98,11 +98,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 opening = None;
                 angles = 0;
             }
-            if items.peek().is_none() {
+            if following.is_none() {
                 break;
             }
             previous = Some(item.span(ast));
-            if let Some(less) = self.list_comparison(item, OperandSide::Right) {
+            if let Some((less, _)) =
+                self.list_comparison(item, OperandSide::Right, ContentMode::Formatted)
+            {
                 angles += self.comparison_open_angles(less);
                 opening = Some(less);
             } else if opening.is_some() && !self.comparison_type_spelling(item) {
@@ -115,7 +117,38 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         list
     }
 
-    fn list_comparison(&self, mut expression: Expr, side: OperandSide) -> Option<BinaryExpression> {
+    fn closing_list_comparison(
+        &self,
+        item: Expr,
+        previous: Span,
+        following: Option<Argument>,
+        list_end: u32,
+    ) -> Option<(BinaryExpression, ContentMode)> {
+        let mode = if self.has_suppression {
+            let span = item.span(self.ast);
+            let (next, following) = following.map_or((list_end, DelimitedFollowing::End), |next| {
+                (next.span(self.ast).start, DelimitedFollowing::Node)
+            });
+            let leading = self
+                .delimited_suppression(previous, span.start, DelimitedFollowing::Node)
+                .map_or(ContentMode::Formatted, |source| source.following);
+            PreparedItem::content_mode(
+                span,
+                leading,
+                self.delimited_suppression(span, next, following),
+            )
+        } else {
+            ContentMode::Formatted
+        };
+        self.list_comparison(item, OperandSide::Left, mode)
+    }
+
+    fn list_comparison(
+        &self,
+        mut expression: Expr,
+        side: OperandSide,
+        mut mode: ContentMode,
+    ) -> Option<(BinaryExpression, ContentMode)> {
         let ast = self.ast;
         let closing = side == OperandSide::Left;
         let mut position = ExpressionPosition::Nested;
@@ -138,7 +171,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     node.right(ast)
                 })
             {
-                return Some(node);
+                return Some((node, mode));
             }
             (expression, position) = match data {
                 ExprData::ArrowFunctionExpression(node) => {
@@ -154,6 +187,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 ExprData::ConditionalExpression(node) => {
                     if closing {
+                        if mode == ContentMode::Formatted && self.has_suppression {
+                            let (_, test) = self
+                                .conditional_statement_head_operand(
+                                    node,
+                                    ExpressionContext::at(position),
+                                )
+                                .ok()?;
+                            mode = test.content_mode;
+                        }
                         (node.test(ast), ExpressionPosition::ConditionalTest)
                     } else {
                         (
@@ -164,6 +206,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 _ => {
                     let binary = BinaryLike::from_data(data, ast)?;
+                    if closing
+                        && self.has_suppression
+                        && mode == ContentMode::Formatted
+                        && self.binary_has_ignored_left(expression)
+                    {
+                        mode = ContentMode::Verbatim;
+                    }
                     (
                         if closing { binary.left } else { binary.right },
                         ExpressionPosition::BinaryOperand {
@@ -192,29 +241,40 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     // Ordinary calls and arithmetic already rule out a speculative type list.
     fn comparison_type_spelling(&self, mut expression: Expr) -> bool {
         let ast = self.ast;
+        // A type query takes a qualified name, while an import type takes a type argument.
+        let mut type_query = false;
         loop {
             match self.expression_data(expression) {
                 ExprData::IdentifierReference(_)
                 | ExprData::ThisExpression(_)
-                | ExprData::NumericLiteral(_)
-                | ExprData::BigIntLiteral(_)
+                | ExprData::Super(_)
                 | ExprData::BooleanLiteral(_)
-                | ExprData::StringLiteral(_)
                 | ExprData::NullLiteral(_)
-                | ExprData::TemplateLiteral(_)
                 | ExprData::ArrayExpression(_)
-                | ExprData::ObjectExpression(_)
                 | ExprData::TsInstantiationExpression(_) => return true,
-                ExprData::BinaryExpression(binary) => {
+                ExprData::NumericLiteral(_)
+                | ExprData::BigIntLiteral(_)
+                | ExprData::StringLiteral(_)
+                | ExprData::TemplateLiteral(_)
+                | ExprData::ObjectExpression(_) => return !type_query,
+                ExprData::BinaryExpression(binary) if !type_query => {
                     return matches!(
                         binary.operator(ast),
                         BinaryOperator::BitwiseAnd | BinaryOperator::BitwiseOr
                     );
                 }
-                ExprData::MemberExpression(member) if !member.optional(ast) => {
+                ExprData::MemberExpression(member)
+                    if self.comparison_type_access(member, type_query) =>
+                {
                     expression = member.object(ast);
                 }
-                ExprData::ArrowFunctionExpression(arrow) => {
+                ExprData::ImportExpression(import) => {
+                    type_query = false;
+                    expression = import.source(ast);
+                }
+                // TypeScript also reads JSDoc non-null types in speculative type arguments.
+                ExprData::TsNonNullExpression(node) => expression = node.expression(ast),
+                ExprData::ArrowFunctionExpression(arrow) if !type_query => {
                     let ArrowFunctionBodyData::Expr(body) =
                         ast.arrow_function_body_data(arrow.body(ast))
                     else {
@@ -222,29 +282,88 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     };
                     expression = body;
                 }
-                ExprData::UnaryExpression(unary)
-                    if unary.operator(ast) == UnaryOperator::Negate =>
-                {
-                    return matches!(
-                        self.expression_data(unary.argument(ast)),
-                        ExprData::NumericLiteral(_) | ExprData::BigIntLiteral(_)
-                    );
+                ExprData::UnaryExpression(unary) if !type_query => {
+                    expression = unary.argument(ast);
+                    match unary.operator(ast) {
+                        UnaryOperator::Typeof => type_query = true,
+                        UnaryOperator::LogicalNot => {}
+                        UnaryOperator::Negate => {
+                            return matches!(
+                                self.expression_data(expression),
+                                ExprData::NumericLiteral(_) | ExprData::BigIntLiteral(_)
+                            );
+                        }
+                        _ => return false,
+                    }
                 }
                 _ => return false,
             }
         }
     }
 
-    fn comparison_requires_fence(&self, greater: BinaryExpression) -> bool {
+    fn comparison_type_access(&self, member: MemberExpression, type_query: bool) -> bool {
+        let ast = self.ast;
+        if member.optional(ast) {
+            return false;
+        }
+        if member.computed(ast) {
+            let PropertyKeyData::Expr(index) = ast.property_key_data(member.property(ast)) else {
+                return false;
+            };
+            return match self.expression_data(index) {
+                // A contextual type operator can be followed by a parenthesized type.
+                ExprData::CallExpression(call) => {
+                    let ExprData::IdentifierReference(operator) =
+                        self.expression_data(call.callee(ast))
+                    else {
+                        return false;
+                    };
+                    let arguments = call.arguments(ast);
+                    matches!(
+                        ast.get_utf8(operator.name(ast)),
+                        "keyof" | "readonly" | "unique"
+                    ) && !call.optional(ast)
+                        && call.type_arguments(ast).is_none()
+                        && arguments.len() <= 1
+                        && arguments.first().is_none_or(|id| {
+                            matches!(
+                                ast.argument_data(ast.get_node_in_sub_range(id)),
+                                ArgumentData::Expr(_)
+                            )
+                        })
+                }
+                ExprData::NewExpression(_) | ExprData::ChainExpression(_) => false,
+                _ => true,
+            };
+        }
+        // A dot continues a qualified name, before any type-level suffix.
+        match self.expression_data(member.object(ast)) {
+            ExprData::MemberExpression(prefix) => !prefix.computed(ast),
+            ExprData::TsNonNullExpression(_) => false,
+            ExprData::ThisExpression(_) => type_query,
+            _ => true,
+        }
+    }
+
+    fn comparison_requires_fence(&self, greater: BinaryExpression, mode: ContentMode) -> bool {
         let ast = self.ast;
         let left = greater.left(ast).span(ast);
         let right = greater.right(ast);
-        if self.comparison_rhs_can_follow_type_arguments(greater.operator(ast), right) {
+        let can_follow = match mode {
+            ContentMode::Verbatim => self.copied_comparison_rhs_can_follow_type_arguments(right),
+            ContentMode::Formatted => {
+                self.comparison_rhs_can_follow_type_arguments(greater.operator(ast), right)
+            }
+        };
+        if can_follow {
             return true;
         }
         let right_span = right.span(ast);
         let comments = self.source_comments_in_range(Span::new(left.start, right_span.start));
-        if comments.is_empty() {
+        if comments.is_empty()
+            && (mode == ContentMode::Formatted
+                || self.source_line_breaks(left.end, right_span.start) == 0)
+        {
             return false;
         }
         // Only inline, unbound block comments can move with the optional break.
@@ -254,7 +373,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let Some(operator) = self.find_token(gap, comments, token) else {
             return true;
         };
-        comments[0].span.start <= operator
+        comments
+            .first()
+            .is_some_and(|comment| comment.span.start <= operator)
             || comments
                 .iter()
                 .any(|comment| comment.kind != CommentKind::Block)
@@ -263,40 +384,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.comment_binding(comments, gap, Some(right_span)),
                 CommentBinding::Unbound
             )
-    }
-
-    fn comparison_gap_is_ignored(
-        &self,
-        greater: BinaryExpression,
-        previous: Span,
-        item: Span,
-        following: Option<Span>,
-        list_end: u32,
-    ) -> bool {
-        let ast = self.ast;
-        if !self.has_suppression {
-            return false;
-        }
-        let gap = Span::new(
-            greater.left(ast).span(ast).end,
-            greater.right(ast).span(ast).start,
-        );
-        let comments = self.source_comments_in_range(gap);
-        let token = greater.operator(ast).as_str();
-        let Some(operator) = self.find_token(gap, comments, token) else {
-            return false;
-        };
-        if self.source_line_breaks(operator + token.len() as u32, gap.end) == 0 {
-            return false;
-        }
-        let (next, following) = following.map_or((list_end, DelimitedFollowing::End), |span| {
-            (span.start, DelimitedFollowing::Node)
-        });
-        self.delimited_suppression(previous, item.start, DelimitedFollowing::Node)
-            .is_some_and(|suppression| suppression.following == ContentMode::Verbatim)
-            || self
-                .delimited_suppression(item, next, following)
-                .is_some_and(|suppression| suppression.preceding == Some(item))
     }
 
     // A copied comparison retains its RHS opening even when formatting that operand
@@ -340,35 +427,36 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         });
         let head = loop {
             let data = self.ast.expr_data(expression);
-            if let ExprData::ParenthesizedExpression(pair) = data {
+            let (child, next) = if let ExprData::ParenthesizedExpression(pair) = data {
                 let Some((inner, mode)) = self.source_parentheses_head_operand(pair, context)
                 else {
                     return true;
                 };
-                if self.comparison_head_comments_require_fence(pair.span(self.ast).start, inner) {
+                (inner, context.with_content_mode(mode))
+            } else {
+                if self.expression_is_parenthesized(data, context) {
                     return true;
                 }
-                context.content_mode = mode;
-                expression = inner;
-                continue;
-            }
-            if self.expression_is_parenthesized(data, context) {
+                if context.is_verbatim() {
+                    return self.copied_comparison_rhs_can_follow_type_arguments(expression);
+                }
+                match self.printed_operand_head_step(data, context) {
+                    Ok(ExpressionHeadStep::Operand(child, next)) => (child, next),
+                    Ok(ExpressionHeadStep::Verbatim(owner)) => {
+                        return self.copied_comparison_rhs_can_follow_type_arguments(owner);
+                    }
+                    Ok(ExpressionHeadStep::Leaf) => break data,
+                    Err(_) => return true,
+                }
+            };
+            let start = expression.span(self.ast).start;
+            if start < child.span(self.ast).start
+                && self.comparison_head_comments_require_fence(start, child)
+            {
                 return true;
             }
-            if context.is_verbatim() {
-                return self.copied_comparison_rhs_can_follow_type_arguments(expression);
-            }
-            match self.printed_operand_head_step(data, context) {
-                Ok(ExpressionHeadStep::Operand(child, next)) => {
-                    expression = child;
-                    context = next;
-                }
-                Ok(ExpressionHeadStep::Verbatim(owner)) => {
-                    return self.copied_comparison_rhs_can_follow_type_arguments(owner);
-                }
-                Ok(ExpressionHeadStep::Leaf) => break data,
-                Err(_) => return true,
-            }
+            expression = child;
+            context = next;
         };
         match head {
             ExprData::TemplateLiteral(_)

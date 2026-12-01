@@ -597,6 +597,80 @@ fn comparison_arguments() {
         "send((a < b), c > /* prettier-ignore */ threshold)\n"
     );
 
+    let output = format_ts_as_needed("send((a < b), c > (value) // prettier-ignore\n);");
+    assert!(output.contains("(a < b),"));
+    assert!(output.contains("c > (value), // prettier-ignore"));
+
+    let output =
+        format_ts_as_needed("const values = [(a < b), /* prettier-ignore */ c > (value)];");
+    assert!(output.contains("[(a < b), /* prettier-ignore */ c > (value)]"));
+
+    let output = format_ts_as_needed("send((a < b), c > (value) // prettier-ignore\n && y);");
+    assert!(output.contains("(a < b),"));
+
+    let output = format_ts_as_needed("send((a < b), c > (// note\nvalue + n) + y);");
+    assert!(output.contains("(a < b),"));
+
+    let output = format_ts_as_needed("send((a < b), c > value // prettier-ignore\n);");
+    assert!(!output.contains("(a < b)"));
+
+    let output = format_ts_as_needed("send((a < b), typeof value > (x => x)(n));");
+    assert!(output.contains("(a < b), typeof value >"));
+
+    let output =
+        format_ts_as_needed("const terms = [(a < typeof entry.name), c > /rx/.test(value)];");
+    assert!(output.contains("(a < typeof entry.name), c >"));
+
+    let output = format_ts_as_needed("send((a < flag!), c > `raw`);");
+    assert!(output.contains("(a < flag!),"));
+
+    let output = format_ts_as_needed("send((a < b), !flag > `raw`);");
+    assert!(output.contains("(a < b), !flag >"));
+
+    let output = format_ts_as_needed("send((a < b), typeof item[Key] > (x => x)(n));");
+    assert!(output.contains("(a < b),"));
+
+    let output = format_ts_as_needed("send((a < b), typeof item[key()] > (x => x)(n));");
+    assert!(output.starts_with("send(a < b,"));
+
+    let output = format_ts_as_needed("send((a < b), typeof lookup() > (x => x)(n));");
+    assert!(output.starts_with("send(a < b,"));
+
+    let output = format_ts_as_needed("send((a < b), c > fn<T>, /* prettier-ignore */ ...values);");
+    assert!(output.contains("(a < b),"));
+
+    let output =
+        format_ts_as_needed("const arr = [(a < b), c > fn<T>, , /* prettier-ignore */ x];");
+    assert_eq!(
+        output,
+        "const arr = [(a < b), c > (fn<T>), , /* prettier-ignore */ x]\n"
+    );
+
+    let output =
+        format_ts_as_needed("const arr = [(a < b), c > await g(), , , /* prettier-ignore */ x];");
+    assert_eq!(
+        output,
+        "const arr = [(a < b), c > (await g()), , , /* prettier-ignore */ x]\n"
+    );
+
+    let output = format_ts_as_needed(
+        "async function f() { send(a < b, c > await limit(), ...rest,\n// prettier-ignore\nlookup(1,2)); }",
+    );
+    assert!(output.contains("(a < b),"));
+
+    let output =
+        format_ts_as_needed("collect((before < start), names[keyof(entry)] > `prefix-${id}`);");
+    assert!(output.contains("collect((before < start),"));
+
+    let output = format_ts_as_needed("collect((a < b), names[keyof()] > `value`);");
+    assert!(output.contains("collect((a < b),"));
+
+    let output = format_ts_as_needed("collect((a < b), names[keyof(...entries)] > `value`);");
+    assert!(output.contains("collect(a < b,"));
+
+    let output = format_ts_as_needed("collect((before < start), names[lookup(entry)] > `value`);");
+    assert!(output.contains("collect(before < start,"));
+
     let output = format_ts_as_needed("send((a < b), c > config.limit);");
     assert_eq!(output, "send(a < b, c > config.limit)\n");
 }
@@ -656,6 +730,87 @@ fn operand_statement_boundaries() {
 
     let output = check("import alias = require;\n(fn)<T>;");
     assert_eq!(output, "import alias = require\nfn<T>\n");
+}
+
+#[test]
+fn instantiation_expression_parents() {
+    let check = format_ts_as_needed;
+
+    let output = check("x = ((/* c */ fn)<X>)();");
+    assert_eq!(output, "x = ((/* c */ fn)<X>)()\n");
+
+    let output = check("new ((/* c */ Fn)<X>)();");
+    assert_eq!(output, "new ((/* c */ Fn)<X>)()\n");
+
+    let output = check("class A extends ((/* c */ B)<X>) {}");
+    assert_eq!(output, "class A extends ((/* c */ B)<X>) {}\n");
+
+    let ts = ParserOptions {
+        lang: Lang::Ts,
+        comments: CommentMode::Flat,
+        preserve_parens: true,
+        ..ParserOptions::default()
+    };
+    let narrow = FormatOptions {
+        line_width: 20,
+        ..FormatOptions::prettier()
+    };
+    let output = format_checked("const z = (fn<T> // c\n)();", ts, narrow);
+    assert_eq!(output, "const z = (\n  fn<T> // c\n)();\n");
+
+    let output = check("// @ts-expect-error\nconst result = (foo<number>)();");
+    assert_eq!(
+        output,
+        "// @ts-expect-error\nconst result = (foo<number>)()\n"
+    );
+
+    let output = check("// @ts-expect-error\nconst result = new (Generic<number>)();");
+    assert_eq!(
+        output,
+        "// @ts-expect-error\nconst result = new (Generic<number>)()\n"
+    );
+
+    let output = check("// @ts-expect-error\nclass D<T> extends (db?.read<T>) {}");
+    assert_eq!(
+        output,
+        "// @ts-expect-error\nclass D<T> extends (db?.read<T>) {}\n"
+    );
+
+    let output = check("const result = foo<number>();");
+    assert_eq!(output, "const result = foo<number>()\n");
+
+    let output = check("const result = new Generic<number>();");
+    assert_eq!(output, "const result = new Generic<number>()\n");
+
+    let output = check("class D<T> extends db.read<T> {}");
+    assert_eq!(output, "class D<T> extends db.read<T> {}\n");
+}
+
+#[test]
+fn instantiation_operand_comments() {
+    let ts = ParserOptions {
+        lang: Lang::Ts,
+        comments: CommentMode::Flat,
+        preserve_parens: true,
+        ..ParserOptions::default()
+    };
+    for semicolons in [Semicolons::Always, Semicolons::AsNeeded] {
+        let options = FormatOptions {
+            line_width: 20,
+            semicolons,
+            ..FormatOptions::prettier()
+        };
+        let check = |source| format_checked(source, ts, options);
+
+        let output = check("send((a < b), c > (// note\nfn)<X>);");
+        assert!(output.contains("((\n      // note\n      fn\n    )<X>)"));
+
+        let output = check("c > (// @ts-expect-error\nfn) // prettier-ignore\n<X>;");
+        assert!(output.contains("((// @ts-expect-error\n    fn) // prettier-ignore\n<X>)"));
+
+        let output = check("const r = (// note\nfn)<X>;");
+        assert!(output.contains("// note\n  fn<X>"));
+    }
 }
 
 #[test]

@@ -116,13 +116,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 | ExpressionPosition::TypeBinaryOperand
                 | ExpressionPosition::TypeAssertionOperand
                 | ExpressionPosition::NonNullOperand
-                | ExpressionPosition::InstantiationOperand
+                | ExpressionPosition::InstantiationOperand { .. }
                 | ExpressionPosition::MemberObject(_)
                 | ExpressionPosition::MemberAssignmentObject
                 | ExpressionPosition::CallCallee { .. }
                 | ExpressionPosition::TemplateTag
-                | ExpressionPosition::NewCallee { .. }
-                | ExpressionPosition::Superclass { .. }
+                | ExpressionPosition::NewCallee
+                | ExpressionPosition::Superclass
                 | ExpressionPosition::UpdateArgument
                 | ExpressionPosition::AssignmentTarget
                 | ExpressionPosition::ForInitializer {
@@ -142,7 +142,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Self::jsx_expression_needs_parentheses(position)
             && !matches!(
                 position,
-                ExpressionPosition::CallCallee { .. } | ExpressionPosition::NewCallee { .. }
+                ExpressionPosition::CallCallee { .. } | ExpressionPosition::NewCallee
             )
     }
 

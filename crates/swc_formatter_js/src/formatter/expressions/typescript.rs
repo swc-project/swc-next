@@ -238,14 +238,6 @@ struct TypeOperatorRun<'a> {
 }
 
 impl<'ast> ExpressionContext<'ast> {
-    pub(super) fn instantiation_operand(self, mode: ContentMode) -> Self {
-        self.type_operand(
-            ExpressionPosition::InstantiationOperand,
-            mode,
-            TailOwner::ParentOperation,
-        )
-    }
-
     fn type_binary_operand(self, mode: ContentMode) -> Self {
         self.type_operand(
             ExpressionPosition::TypeBinaryOperand,
@@ -532,6 +524,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )
     }
 
+    pub(super) fn instantiation_operand_context(
+        &self,
+        node: TsInstantiationExpression,
+        context: ExpressionContext<'ast>,
+        mode: ContentMode,
+    ) -> ExpressionContext<'ast> {
+        let enclosed =
+            self.expression_is_parenthesized(ExprData::TsInstantiationExpression(node), context);
+        context.type_operand(
+            ExpressionPosition::InstantiationOperand { enclosed },
+            mode,
+            TailOwner::ParentOperation,
+        )
+    }
+
     pub(super) fn format_instantiation(
         &mut self,
         node: TsInstantiationExpression,
@@ -546,7 +553,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )?;
         let tail = self.format_expression(
             expression,
-            context.instantiation_operand(arguments.callee_mode),
+            self.instantiation_operand_context(node, context, arguments.callee_mode),
             writer,
         )?;
         self.format_expression_type_arguments(arguments, tail, writer)?;
@@ -564,7 +571,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.prepare_binary_type_expression(expression, annotation, operator, &context)?;
         writer.group(false, |writer| {
             let receiver = (context.is_call_or_member_receiver()
-                || matches!(context.position, ExpressionPosition::NewCallee { .. }))
+                || matches!(context.position, ExpressionPosition::NewCallee))
                 && context.parentheses_owner == ParenthesesOwner::Expression;
             let closing = if receiver {
                 self.expression_closing_constraint(annotation.span(self.ast).end)
@@ -1327,7 +1334,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         | ExprData::MemberExpression(_)
                         | ExprData::TsNonNullExpression(_)
                         | ExprData::ChainExpression(_)
-                ) && !self.comments.in_range(expression_span).is_empty()
+                ) && !self.source_comments_in_range(expression_span).is_empty()
                 {
                     let expression = content.expression;
                     let (chain, head) = self.prepare_assertion_chain(
@@ -1479,7 +1486,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     )
             }
             TypeAssertionOperandHead::Prepared { head, .. } => comments_require_line(
-                head.head.comments,
+                self.source_comments_in_range(Span::new(post_angle_start, head.head.content_start)),
                 head.head.content_start,
                 head.head.layout,
             ),
@@ -1495,7 +1502,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             context.content_mode = content.mode;
             if content.leading().is_some_and(|leading| {
                 comments_require_line(
-                    self.comments.in_range(leading),
+                    self.source_comments_in_range(leading),
                     leading.end,
                     CommentRunLayout::Leading(leading.end),
                 )
@@ -1528,7 +1535,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ContentMode::Verbatim => self.ast.expr_data(expression),
                 ContentMode::Formatted => {
                     let content = self.expression_content(expression);
-                    let head = self.comments.in_range(Span::new(
+                    let head = self.source_comments_in_range(Span::new(
                         expression.span(self.ast).start,
                         content.expression.span(self.ast).start,
                     ));
@@ -1567,17 +1574,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(self.shift_suspension_needs_grammar_barrier(child, context.position));
         };
         let expression = node.expression(self.ast);
-        let expression_span = expression.span(self.ast);
-        let suffix = Span::new(
-            node.type_annotation(self.ast).span(self.ast).end,
-            expression_span.start,
-        );
-        let comments = self.comments.in_range(suffix);
-        let Some(closing) = self.find_token(suffix, comments, ">") else {
-            return Err(self.unsupported("type assertion closing token", node));
-        };
+        let closing = self.type_assertion_closing(node)?.closing;
         Ok(
-            self.source_line_breaks(closing + 1, expression_span.start) != 0
+            self.source_line_breaks(closing + 1, expression.span(self.ast).start) != 0
                 || self
                     .raw_type_assertion_head_needs_grammar_barrier(self.ast.expr_data(expression)),
         )
@@ -1696,10 +1695,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_expression_tail(tail, writer)?;
             match head.closing {
                 TypeExpressionGap::Source(span) => {
-                    self.format_verbatim(span, writer)?;
+                    self.format_verbatim_with_comments(
+                        span,
+                        self.source_comments_in_range(span),
+                        writer,
+                    )?;
                     Ok(None)
                 }
                 TypeExpressionGap::Formatted(boundary) => {
+                    let boundary = boundary.pending(&self.comments);
                     self.format_comment_boundary(&boundary, writer)?;
                     Ok(Some(boundary.gap()))
                 }
@@ -1742,6 +1746,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
             TypeAssertionOperandHead::Boundary { before, content } => {
+                let before = match before {
+                    TypeExpressionGap::Formatted(boundary) => {
+                        TypeExpressionGap::Formatted(boundary.pending(&self.comments))
+                    }
+                    other => other,
+                };
                 match before {
                     TypeExpressionGap::Formatted(boundary)
                         if boundary.comments().first().is_some_and(|comment| {
@@ -1792,7 +1802,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         match gap {
-            TypeExpressionGap::Source(span) => self.format_verbatim(span, writer),
+            TypeExpressionGap::Source(span) => self.format_verbatim_with_comments(
+                span,
+                self.source_comments_in_range(span),
+                writer,
+            ),
             TypeExpressionGap::Formatted(boundary) => {
                 self.format_comment_boundary(&boundary, writer)?;
                 boundary.gap().write(writer, separator, |_| {});
@@ -1805,7 +1819,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 pub(super) fn type_expression_needs_parentheses(
     data: ExprData,
     position: ExpressionPosition,
-    ast: &Ast<'_>,
 ) -> Option<bool> {
     match data {
         ExprData::TsAsExpression(_) | ExprData::TsSatisfiesExpression(_) => Some(matches!(
@@ -1821,14 +1834,14 @@ pub(super) fn type_expression_needs_parentheses(
                 | ExpressionPosition::UpdateArgument
                 | ExpressionPosition::CallCallee { .. }
                 | ExpressionPosition::TemplateTag
-                | ExpressionPosition::NewCallee { .. }
-                | ExpressionPosition::Superclass { .. }
+                | ExpressionPosition::NewCallee
+                | ExpressionPosition::Superclass
                 | ExpressionPosition::ConditionalTest
                 | ExpressionPosition::ConditionalConsequent
                 | ExpressionPosition::ConditionalAlternate
                 | ExpressionPosition::TypeAssertionOperand
                 | ExpressionPosition::NonNullOperand
-                | ExpressionPosition::InstantiationOperand
+                | ExpressionPosition::InstantiationOperand { .. }
         )),
         ExprData::TsTypeAssertion(_) => Some(matches!(
             position,
@@ -1842,11 +1855,11 @@ pub(super) fn type_expression_needs_parentheses(
                 | ExpressionPosition::UpdateArgument
                 | ExpressionPosition::CallCallee { .. }
                 | ExpressionPosition::TemplateTag
-                | ExpressionPosition::NewCallee { .. }
-                | ExpressionPosition::Superclass { .. }
+                | ExpressionPosition::NewCallee
+                | ExpressionPosition::Superclass
                 | ExpressionPosition::TypeBinaryOperand
                 | ExpressionPosition::NonNullOperand
-                | ExpressionPosition::InstantiationOperand
+                | ExpressionPosition::InstantiationOperand { .. }
                 | ExpressionPosition::BinaryOperand {
                     operator: BinaryOperatorKind::Binary(
                         BinaryOperator::BitwiseOr
@@ -1863,9 +1876,7 @@ pub(super) fn type_expression_needs_parentheses(
                     side: OperandSide::Left,
                 }
         )),
-        ExprData::TsInstantiationExpression(node) => {
-            Some(instantiation::needs_parentheses(node, position, ast))
-        }
+        ExprData::TsInstantiationExpression(_) => Some(instantiation::needs_parentheses(position)),
         _ => None,
     }
 }
@@ -2119,6 +2130,95 @@ mod tests {
                 }
             }
         })
+    }
+
+    #[test]
+    fn shift_type_assertion_boundaries() {
+        use super::{BinaryOperator, BinaryOperatorKind, OperandSide};
+
+        fn check(source: &str, formatted_barrier: bool, raw_barrier: bool, copy_operand: bool) {
+            with_first_expression(source, |formatter, expression| {
+                let ast = formatter.ast;
+                let ExprData::BinaryExpression(shift) = ast.expr_data(expression) else {
+                    panic!("expected a binary shift")
+                };
+                let data = formatter.expression_data(shift.right(ast));
+                let ExprData::TsTypeAssertion(assertion) = data else {
+                    panic!("expected an angle assertion")
+                };
+                let context = ExpressionContext::at(ExpressionPosition::BinaryOperand {
+                    operator: BinaryOperatorKind::Binary(BinaryOperator::LeftShift),
+                    side: OperandSide::Right,
+                });
+                let comments = ast.comments();
+                for claimed in 0..=comments.len() {
+                    let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
+                    f.comments.claim(&comments[..claimed]).unwrap();
+                    let prepared = f.prepare_type_assertion(assertion, context).unwrap();
+                    assert_eq!(prepared.grammar_barrier, formatted_barrier);
+                    assert_eq!(
+                        f.source_shift_operand_needs_grammar_barrier(data, context)
+                            .unwrap(),
+                        raw_barrier
+                    );
+                    assert_eq!(prepared.operand.context.is_verbatim(), copy_operand);
+                    let mut writer = Writer::new(f.allocator);
+                    let output = f
+                        .format_prepared_type_assertion(
+                            prepared.head,
+                            prepared.operand,
+                            &mut writer,
+                        )
+                        .unwrap();
+                    f.format_expression_tail(output.pending, &mut writer)
+                        .unwrap();
+                    assert!(f.comments.first().is_none());
+                    let printed = writer.finish().print(f.options.into());
+                    for (index, comment) in comments.iter().enumerate() {
+                        assert_eq!(
+                            printed
+                                .matches(f.source(comment.span).lines().next().unwrap())
+                                .count(),
+                            usize::from(index >= claimed)
+                        );
+                    }
+                }
+            });
+        }
+
+        check(
+            "value << ((<T /* fake >\n */>operand));",
+            false,
+            false,
+            false,
+        );
+
+        check("value << ((<T> // operand\nvalue));", true, true, false);
+
+        check("value << ((<T>`template`));", true, true, false);
+
+        check(
+            "value << ((<T> /* inline */ operand));",
+            false,
+            false,
+            false,
+        );
+
+        check(
+            "value << ((<T> /* prettier-ignore */ fn . field));",
+            false,
+            false,
+            true,
+        );
+
+        check(
+            "value << ((<T /* prettier-ignore */ >operand));",
+            false,
+            false,
+            false,
+        );
+
+        check("value << ((<T>\noperand));", false, true, false);
     }
 
     #[test]

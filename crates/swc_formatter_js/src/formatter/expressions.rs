@@ -82,20 +82,17 @@ pub(super) enum ExpressionPosition {
     TypeBinaryOperand,
     TypeAssertionOperand,
     NonNullOperand,
-    InstantiationOperand,
-    Superclass {
-        has_type_arguments: bool,
+    InstantiationOperand {
+        enclosed: bool,
     },
+    Superclass,
     SpreadArgument,
     MemberObject(AccessKind),
     CallCallee {
         access: AccessKind,
-        has_type_arguments: bool,
         curried_call: Option<CallExpression>,
     },
-    NewCallee {
-        has_type_arguments: bool,
-    },
+    NewCallee,
     MemberAssignmentObject,
     SequenceMember,
     ForSequenceMember,
@@ -134,7 +131,7 @@ impl ExpressionPosition {
                 | Self::TypeBinaryOperand
                 | Self::NonNullOperand
                 | Self::TemplateTag
-                | Self::InstantiationOperand
+                | Self::InstantiationOperand { .. }
         )
     }
 }
@@ -457,7 +454,7 @@ impl<'ast> ExpressionContext<'ast> {
         Self {
             position,
             arrow_layout: match position {
-                ExpressionPosition::CallCallee { .. } | ExpressionPosition::NewCallee { .. } => {
+                ExpressionPosition::CallCallee { .. } | ExpressionPosition::NewCallee => {
                     arrows::ArrowLayout::Callee
                 }
                 ExpressionPosition::AssignmentRight(_)
@@ -963,7 +960,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             position,
             ExpressionPosition::UnaryArgument(_)
                 | ExpressionPosition::CallCallee { .. }
-                | ExpressionPosition::NewCallee { .. }
+                | ExpressionPosition::NewCallee
                 | ExpressionPosition::MemberObject(_)
                 | ExpressionPosition::MemberAssignmentObject
         )
@@ -976,7 +973,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ExpressionPosition::MemberObject(_)
                     | ExpressionPosition::MemberAssignmentObject
                     | ExpressionPosition::CallCallee { .. }
-                    | ExpressionPosition::NewCallee { .. }
+                    | ExpressionPosition::NewCallee
                     | ExpressionPosition::NonNullOperand
                     | ExpressionPosition::TypeBinaryOperand
             )
@@ -1207,7 +1204,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     } else {
                         context.content_mode
                     };
-                    (expression, context.instantiation_operand(mode))
+                    (
+                        expression,
+                        self.instantiation_operand_context(node, context, mode),
+                    )
                 }
                 ExprData::ChainExpression(chain) => (chain.expression(self.ast), context),
                 ExprData::ConditionalExpression(conditional) => {
@@ -1452,7 +1452,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 _ => true,
             });
         }
-        let data = if matches!(position, ExpressionPosition::Superclass { .. }) {
+        let data = if matches!(position, ExpressionPosition::Superclass) {
             let mut operand = data;
             let mut non_null = None;
             loop {
@@ -1509,7 +1509,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if matches!(
             position,
-            ExpressionPosition::Superclass { .. } | ExpressionPosition::ArrowBody
+            ExpressionPosition::Superclass | ExpressionPosition::ArrowBody
         ) && matches!(data, ExprData::Class(node) if !node.decorators(self.ast).is_empty())
         {
             return Some(true);
@@ -1547,24 +1547,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return Some(true);
         }
-        if let Some(needed) =
-            typescript::type_expression_needs_parentheses(data, position, self.ast)
-        {
-            return Some(
-                needed
-                    || matches!(
-                        (data, position),
-                        (
-                            ExprData::TsInstantiationExpression(_),
-                            ExpressionPosition::NewCallee { .. }
-                        )
-                    ) && self.new_callee_spine_needs_parentheses(data, mode),
-            );
+        if let Some(needed) = typescript::type_expression_needs_parentheses(data, position) {
+            return Some(needed);
         }
         // Both TypeScript suffixes attach to left-hand-side expressions.
         if matches!(
             position,
-            ExpressionPosition::NonNullOperand | ExpressionPosition::InstantiationOperand
+            ExpressionPosition::NonNullOperand | ExpressionPosition::InstantiationOperand { .. }
         ) && matches!(
             data,
             ExprData::UnaryExpression(_) | ExprData::UpdateExpression(_)
@@ -1576,7 +1565,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExpressionPosition::TypeBinaryOperand
                 | ExpressionPosition::TypeAssertionOperand
                 | ExpressionPosition::NonNullOperand
-                | ExpressionPosition::InstantiationOperand
+                | ExpressionPosition::InstantiationOperand { .. }
         ) && matches!(
             data,
             ExprData::ArrowFunctionExpression(_)
@@ -1617,8 +1606,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         | ExpressionPosition::MemberObject(_)
                         | ExpressionPosition::MemberAssignmentObject
                         | ExpressionPosition::CallCallee { .. }
-                        | ExpressionPosition::NewCallee { .. }
-                        | ExpressionPosition::Superclass { .. }
+                        | ExpressionPosition::NewCallee
+                        | ExpressionPosition::Superclass
                         | ExpressionPosition::ConditionalTest
                 ));
             }
@@ -1632,12 +1621,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         | ExpressionPosition::MemberObject(_)
                         | ExpressionPosition::MemberAssignmentObject
                         | ExpressionPosition::CallCallee { .. }
-                        | ExpressionPosition::NewCallee { .. }
-                        | ExpressionPosition::Superclass { .. }
+                        | ExpressionPosition::NewCallee
+                        | ExpressionPosition::Superclass
                         | ExpressionPosition::ConditionalTest
                         | ExpressionPosition::TypeBinaryOperand
                         | ExpressionPosition::NonNullOperand
-                        | ExpressionPosition::InstantiationOperand
+                        | ExpressionPosition::InstantiationOperand { .. }
                 );
                 let awaited_yield = matches!(data, ExprData::YieldExpression(_))
                     && matches!(position, ExpressionPosition::AwaitArgument);
@@ -1652,12 +1641,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             ..
                         }
                         | ExpressionPosition::MemberAssignmentObject
-                        | ExpressionPosition::NewCallee { .. }
+                        | ExpressionPosition::NewCallee
                         | ExpressionPosition::NonNullOperand
                 ));
             }
             ExprData::NewExpression(constructor) => {
-                if matches!(position, ExpressionPosition::Superclass { .. }) {
+                if matches!(position, ExpressionPosition::Superclass) {
                     return Some(true);
                 }
                 if mode == ContentMode::Formatted
@@ -1667,7 +1656,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             | ExpressionPosition::TemplateTag
                             | ExpressionPosition::MemberObject(_)
                             | ExpressionPosition::MemberAssignmentObject
-                            | ExpressionPosition::NewCallee { .. }
+                            | ExpressionPosition::NewCallee
                     )
                 {
                     return Some(false);
@@ -1709,12 +1698,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             | ExprData::TsInstantiationExpression(_) => {}
             _ => return None,
         }
-        if matches!(position, ExpressionPosition::NewCallee { .. })
+        if matches!(position, ExpressionPosition::NewCallee)
             && self.new_callee_spine_needs_parentheses(data, mode)
         {
             return Some(true);
         }
-        if matches!(position, ExpressionPosition::Superclass { .. }) {
+        if matches!(position, ExpressionPosition::Superclass) {
             return Some(matches!(
                 data,
                 ExprData::ArrowFunctionExpression(_)
@@ -1732,9 +1721,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ));
         }
         Some(match (position, data) {
-            (ExpressionPosition::NewCallee { .. }, ExprData::Class(_)) => true,
+            (ExpressionPosition::NewCallee, ExprData::Class(_)) => true,
             (
-                ExpressionPosition::NewCallee { .. } | ExpressionPosition::CallCallee { .. },
+                ExpressionPosition::NewCallee | ExpressionPosition::CallCallee { .. },
                 ExprData::Function(_),
             ) => true,
             (
@@ -1747,7 +1736,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 | ExprData::ConditionalExpression(_),
             ) => true,
             (
-                ExpressionPosition::CallCallee { .. } | ExpressionPosition::NewCallee { .. },
+                ExpressionPosition::CallCallee { .. } | ExpressionPosition::NewCallee,
                 ExprData::UnaryExpression(_)
                 | ExprData::UpdateExpression(_)
                 | ExprData::BinaryExpression(_)
