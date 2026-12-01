@@ -3096,11 +3096,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         boundary: SourceParentheses,
         comments: impl FnOnce() -> &'ast [Comment],
     ) -> bool {
-        if !self.covered_item_end.is_some_and(|covered| {
-            boundary.inner.end <= covered.line.start
-                && covered.endpoints.start < boundary.outer.end
-                && boundary.outer.end <= covered.endpoints.end
-        }) {
+        if !self
+            .expression_line_context
+            .covered_item()
+            .is_some_and(|covered| {
+                boundary.inner.end <= covered.line.start
+                    && covered.endpoints.start < boundary.outer.end
+                    && boundary.outer.end <= covered.endpoints.end
+            })
+        {
             return false;
         }
         let comments = comments();

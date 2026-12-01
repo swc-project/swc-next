@@ -72,7 +72,7 @@ pub(crate) struct Formatter<'ast, 'source> {
     label_chain_head: Option<LabelChainHead>,
     /// Actual final delimiter in the current diagnostic formatting scope.
     terminal_close: Option<u32>,
-    covered_item_end: Option<expressions::CoveredItemEnd>,
+    expression_line_context: expressions::ExpressionLineContext,
     source_object_observation: SourceObjectObservation,
     signature_return_body: types::callable::SignatureReturnBody<'ast>,
     tuple_check_opening: Option<types::TupleCheckOpening>,
@@ -174,6 +174,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } = FileCommentAnalysis::new(ast, allocator);
         let has_suppression = lint_lines.has_suppressions();
         let terminal_close = diagnostic_lines.document_close(ast.source());
+        let expression_line_context = if diagnostic_lines.is_empty() {
+            expressions::ExpressionLineContext::Unconstrained
+        } else {
+            expressions::ExpressionLineContext::SourceDiagnostics
+        };
         let mut formatter = Self {
             ast,
             allocator,
@@ -194,7 +199,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             comparison_lists: Vec::new(),
             label_chain_head: None,
             terminal_close,
-            covered_item_end: None,
+            expression_line_context,
             source_object_observation: SourceObjectObservation::Inactive,
             signature_return_body: types::callable::SignatureReturnBody::Off,
             tuple_check_opening: None,

@@ -456,7 +456,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         prepared_cache: Option<&PreparedUnaryOperand<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        if let Some(end) = self.covered_item_end
+        if let Some(end) = self.expression_line_context.covered_item()
             && let Some(plan) = self.prepare_lint_unary_operand(unary, end)
         {
             return self.format_lint_unary_operand(&plan, writer);
