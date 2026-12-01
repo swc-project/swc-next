@@ -4386,6 +4386,52 @@ fn fill_measurement_boundaries() {
 }
 
 #[test]
+fn fill_after_separator_break() {
+    let print = |forced| {
+        flat_width_document(15, |writer| {
+            writer.indent(|writer| {
+                writer.indent(|writer| {
+                    writer.hard_line();
+                    writer.fill(|writer| {
+                        writer.fill_entry(|writer| writer.text("{aaaaa}"));
+                        writer.fill_entry(|writer| {
+                            if forced {
+                                writer.hard_line_without_break_parent();
+                            } else {
+                                writer.soft_line();
+                            }
+                        });
+                        writer.fill_entry(|writer| writer.text("Done."));
+                        let space = |writer: &mut Writer<'_>| {
+                            writer.if_break("{\" \"}");
+                            writer.if_flat(" ");
+                            writer.soft_line();
+                        };
+                        writer.fill_entry(space);
+                        writer.fill_entry(|writer| {
+                            writer.group(false, |writer| {
+                                writer.text("<b>");
+                                writer.indent(|writer| {
+                                    writer.soft_line();
+                                    writer.text("bold");
+                                });
+                                writer.soft_line();
+                                writer.text("</b>");
+                            });
+                        });
+                        writer.fill_entry(space);
+                        writer.fill_entry(|writer| writer.text("x"));
+                    });
+                });
+            });
+        })
+    };
+    let soft = print(false);
+    let hard = print(true);
+    assert_eq!(soft, hard);
+}
+
+#[test]
 fn conditional_text_and_tab_indentation() {
     let allocator = Allocator::new();
     let options = PrintOptions {
