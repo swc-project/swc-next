@@ -1614,6 +1614,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         }
         let SourceParenthesesComments { head, tail } = self.source_parentheses_comments(boundary);
+        if self.covered_terminal_parentheses(boundary, || tail) {
+            return None;
+        }
         if self.has_suppression
             && !head.is_empty()
             && let ParenthesisInner::Expression(child) = boundary.inner_target
@@ -2891,6 +2894,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 mode: context.content_mode,
             };
         }
+        if self.covered_terminal_parentheses(boundary, || self.source_comments_in_range(trailing)) {
+            return SourceParenthesesChoice::Retained {
+                kind: RetainedParentheses::Lint(LintOperandBody::Formatted),
+                mode: context.content_mode,
+            };
+        }
         let source_head_owns_suppression_line = || {
             self.suppressed_comment_runs(comments.head, child_span.start)
                 .any(|(run, position)| {
@@ -3078,6 +3087,49 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             mode: context.content_mode,
             ignored_child,
         }
+    }
+
+    /// Keep the closer when releasing its tail would separate the final token
+    /// from the marker or remove the line owned by a next-line marker.
+    fn covered_terminal_parentheses(
+        &self,
+        boundary: SourceParentheses,
+        comments: impl FnOnce() -> &'ast [Comment],
+    ) -> bool {
+        if !self.covered_item_end.is_some_and(|covered| {
+            boundary.inner.end <= covered.line.start
+                && covered.endpoints.start < boundary.outer.end
+                && boundary.outer.end <= covered.endpoints.end
+        }) {
+            return false;
+        }
+        let comments = comments();
+        comments.last().is_some_and(|last| {
+            last.kind == CommentKind::Line
+                || self.source_line_breaks(boundary.inner.end, last.span.end) != 0
+                || comments.iter().any(|comment| {
+                    self.is_next_line_directive(comment.span)
+                        && self.source_line_breaks(comment.span.end, boundary.outer.end - 1) == 1
+                })
+        })
+    }
+
+    /// The signed operand can inspect the literal even when the list keeps
+    /// an enclosing pair for its terminal line.
+    pub(super) fn covered_terminal_parentheses_child(
+        &self,
+        pair: ParenthesizedExpression,
+    ) -> Option<Expr> {
+        let child = pair.expression(self.ast);
+        let boundary = SourceParentheses {
+            outer: pair.span(self.ast),
+            inner: child.span(self.ast),
+            inner_target: ParenthesisInner::Expression(child),
+        };
+        self.covered_terminal_parentheses(boundary, || {
+            self.source_parentheses_comments(boundary).tail
+        })
+        .then_some(child)
     }
 
     pub(in crate::formatter) fn format_expression_with_leading_comments(

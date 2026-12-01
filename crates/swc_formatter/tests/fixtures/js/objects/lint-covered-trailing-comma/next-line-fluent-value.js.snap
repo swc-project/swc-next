@@ -1,0 +1,39 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const config = {
+  // eslint-disable-next-line comma-dangle
+  plugin: registry.getIdentifiedPlugins().findCustomIntegration(currentDeployment, pluginRegistry)
+};
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always","trailingCommas":"all"}
+---------- Output ----------
+const config = {
+  // eslint-disable-next-line comma-dangle
+  plugin: registry.getIdentifiedPlugins().findCustomIntegration(currentDeployment, pluginRegistry),
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed","trailingCommas":"all"}
+---------- Output ----------
+const config = {
+  // eslint-disable-next-line comma-dangle
+  plugin: registry.getIdentifiedPlugins().findCustomIntegration(currentDeployment, pluginRegistry),
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always","trailingCommas":"none"}
+---------- Output ----------
+const config = {
+  // eslint-disable-next-line comma-dangle
+  plugin: registry.getIdentifiedPlugins().findCustomIntegration(currentDeployment, pluginRegistry)
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed","trailingCommas":"none"}
+---------- Output ----------
+const config = {
+  // eslint-disable-next-line comma-dangle
+  plugin: registry.getIdentifiedPlugins().findCustomIntegration(currentDeployment, pluginRegistry)
+}

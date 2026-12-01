@@ -8,30 +8,32 @@ function lookup(value = ((read(key)) /* eslint-disable-next-line no-undef */
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 function lookup(
-  value = read(
-    key,
-  ) /* eslint-disable-next-line no-undef */,
-) { return fallback; }
+  value = (
+    read(
+      key,
+    ) /* eslint-disable-next-line no-undef */
+  )) { return fallback; }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 function lookup(
-  value = read(
-    key,
-  ) /* eslint-disable-next-line no-undef */,
-) { return fallback }
+  value = (
+    read(
+      key,
+    ) /* eslint-disable-next-line no-undef */
+  )) { return fallback }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 function lookup(
-  value = read(key) /* eslint-disable-next-line no-undef */,
-) { return fallback; }
+  value = (read(key) /* eslint-disable-next-line no-undef */
+  )) { return fallback; }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 function lookup(
-  value = read(key) /* eslint-disable-next-line no-undef */,
-) { return fallback }
+  value = (read(key) /* eslint-disable-next-line no-undef */
+  )) { return fallback }

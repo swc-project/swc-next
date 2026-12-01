@@ -13,6 +13,7 @@ use super::parentheses::{
 use super::{ExpressionContext, ExpressionPosition, Formatter};
 use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
+    PreparedCommentAdjacency,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
@@ -389,7 +390,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             .peek()
                             .map_or(content.end, |next| next.span(ast).start);
                         let gap = Span::new(property_span.end, next_start);
-                        let boundary = self.object_boundary(gap, terminal);
+                        let anchored_comma = if terminal
+                            && self.options.trailing_commas != TrailingCommas::None
+                            && self.has_lint_line_directives()
+                            && self.lint_gap_is_covered(gap.start, gap.end)
+                        {
+                            self.find_source_token(gap, ",").filter(|&comma| {
+                                self.lint_attaches_to_detached_comma(property_span.end, comma)
+                            })
+                        } else {
+                            None
+                        };
+                        let comment_start = anchored_comma.map_or(gap.start, |comma| comma + 1);
+                        let boundary =
+                            self.object_boundary(Span::new(comment_start, gap.end), terminal);
                         let suppression = self.delimited_suppression(
                             property_span,
                             next_start,
@@ -415,6 +429,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 .as_ref()
                                 .is_some_and(|source| source.preceding.is_some())
                                 || self.diagnostic_range_is_sensitive(gap));
+                        let terminal_line = if terminal && self.has_lint_line_directives() {
+                            self.lint_line_at(property_span.end - 1)
+                        } else {
+                            None
+                        };
                         let protected_gap = preserves_gap.then(|| {
                             let mut source =
                                 self.prepare_delimited_source_gap(gap, DelimitedFollowing::Node);
@@ -437,24 +456,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             self.format_verbatim(property_span, writer)?;
                             None
                         } else {
-                            match ast.object_property_kind_data(property) {
-                                ObjectPropertyKindData::ObjectProperty(property) => self
-                                    .format_object_property(
-                                        property,
-                                        quoting,
-                                        preserves_gap,
-                                        writer,
-                                    )?,
-                                ObjectPropertyKindData::SpreadElement(spread) => {
-                                    let frame = if preserves_gap {
-                                        self.source_comment_frame(spread.argument(ast))
-                                    } else {
-                                        None
-                                    };
-                                    self.format_spread_element(spread, mode, frame, writer)?
-                                        .pending
-                                }
-                            }
+                            self.with_covered_item_end(
+                                property_span.end,
+                                terminal_line,
+                                |formatter| match ast.object_property_kind_data(property) {
+                                    ObjectPropertyKindData::ObjectProperty(property) => formatter
+                                        .format_object_property(
+                                            property,
+                                            quoting,
+                                            preserves_gap,
+                                            writer,
+                                        ),
+                                    ObjectPropertyKindData::SpreadElement(spread) => {
+                                        let frame = if preserves_gap {
+                                            formatter.source_comment_frame(spread.argument(ast))
+                                        } else {
+                                            None
+                                        };
+                                        formatter
+                                            .format_spread_element(spread, mode, frame, writer)
+                                            .map(|output| output.pending)
+                                    }
+                                },
+                            )?
                         };
                         let (end, next_leading) = if let Some(source) = protected_gap {
                             let tail_end = tail
@@ -485,23 +509,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             });
                             let trailing_comma =
                                 self.options.trailing_commas != TrailingCommas::None;
-                            let covered_close = terminal
-                                && self
-                                    .lint_closing_constraint(property_span.end, content.end)
-                                    .is_some();
-                            let source_comma =
-                                covered_close && self.find_source_token(gap, ",").is_some();
                             let write_comma = |writer: &mut Writer<'ast>| {
-                                if !terminal || source_comma {
+                                if !terminal {
                                     writer.text(",");
-                                } else if !covered_close && trailing_comma {
+                                } else if anchored_comma.is_none() && trailing_comma {
                                     writer.if_break(",");
                                 }
                             };
                             if comma_before_tail {
                                 write_comma(writer);
                             }
-                            let adjacency = self.format_expression_tail_adjacency(tail, writer)?;
+                            let mut adjacency =
+                                self.format_expression_tail_adjacency(tail, writer)?;
+                            if let Some(comma) = anchored_comma {
+                                self.format_commented_object_comma(
+                                    gap.start, comma, adjacency, writer,
+                                )?;
+                                adjacency = PreparedCommentAdjacency::default();
+                            }
                             self.comments.claim(boundary.inline)?;
                             self.format_inline_trailing_comments_after(
                                 boundary.inline,
@@ -578,21 +603,47 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         property = next;
                     }
                 })?;
-                self.lint_closing_constraint(end, content.end)
-                    .unwrap_or_else(|| self.line_constraint(end, content.end))
-                    .write_breakable(
-                        writer,
-                        FlatSeparator::space_if(self.options.bracket_spacing),
-                    );
+                let closing = self
+                    .enclosing_lint_close(content, end)
+                    .unwrap_or_else(|| self.line_constraint(end, content.end));
+                closing.write_breakable(
+                    writer,
+                    FlatSeparator::space_if(self.options.bracket_spacing),
+                );
                 writer.text("}");
                 Ok(())
             }
         }
     }
 
+    fn format_commented_object_comma(
+        &mut self,
+        item_end: u32,
+        comma: u32,
+        adjacency: PreparedCommentAdjacency,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        let comments = self.comments.claim_between(Span::new(item_end, comma))?;
+        self.format_comment_run_after(
+            comments,
+            CommentRunLayout::SourceAfter(item_end),
+            adjacency,
+            writer,
+        )?;
+        let end = comments.last().map_or(item_end, |comment| comment.span.end);
+        self.source_line_constraint(end, comma)
+            .write(writer, FlatSeparator::Empty, |_| {});
+        writer.if_break(",");
+        Ok(())
+    }
+
     fn object_boundary(&self, span: Span, terminal: bool) -> ObjectBoundary<'ast> {
         let comments = self.comments.in_range(span);
-        let comma = self.find_token(span, comments, ",");
+        let comma = if terminal {
+            None
+        } else {
+            self.find_token(span, comments, ",")
+        };
         let mut inline_end = span.start;
         let mut count = 0;
         for (index, comment) in comments.iter().enumerate() {
