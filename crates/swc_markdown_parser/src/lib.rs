@@ -1122,6 +1122,66 @@ mod tests {
     }
 
     #[test]
+    fn html_blocks() {
+        fn kinds(node: SyntaxCursor<'_>) -> Vec<SyntaxKind> {
+            node.children()
+                .into_iter()
+                .map(|child| child.kind)
+                .collect()
+        }
+
+        let heading = SyntaxKind::Heading {
+            level: 1,
+            setext: false,
+        };
+        for dialect in [Dialect::Markdown, Dialect::Extended] {
+            let options = ParseOptions {
+                dialect,
+                ..Default::default()
+            };
+
+            let doc = parse_with_options("<SCRIPT/>\n\n# Heading", options);
+            assert_eq!(
+                kinds(doc.syntax()),
+                [SyntaxKind::Paragraph, SyntaxKind::Blank, heading]
+            );
+            assert_eq!(kinds(doc.syntax().children()[0]), [SyntaxKind::InlineHtml]);
+
+            let doc = parse_with_options("text\n<script/>\nmore", options);
+            assert_eq!(kinds(doc.syntax()), [SyntaxKind::Paragraph]);
+
+            let doc = parse_with_options("<div/x>\n\n# Heading", options);
+            assert_eq!(
+                kinds(doc.syntax()),
+                [SyntaxKind::Paragraph, SyntaxKind::Blank, heading]
+            );
+
+            let doc = parse_with_options("text\n<div/>\nmore", options);
+            assert_eq!(
+                kinds(doc.syntax()),
+                [SyntaxKind::Paragraph, SyntaxKind::Html]
+            );
+
+            let doc = parse_with_options("<script defer/>\n\n# Heading", options);
+            assert_eq!(kinds(doc.syntax()), [SyntaxKind::Html]);
+
+            let doc = parse_with_options("<pre><script></script>\n\n*text*\n</pre>", options);
+            assert_eq!(
+                kinds(doc.syntax()),
+                [SyntaxKind::Html, SyntaxKind::Blank, SyntaxKind::Paragraph]
+            );
+            assert_eq!(doc.text(doc.blocks[0].span), "<pre><script></script>");
+
+            let doc = parse_with_options("> <pre>\n> </SCRIPT>\n> text\ncontinued", options);
+            assert_eq!(kinds(doc.syntax()), [SyntaxKind::Quote]);
+            assert_eq!(
+                kinds(doc.syntax().children()[0]),
+                [SyntaxKind::Html, SyntaxKind::Paragraph]
+            );
+        }
+    }
+
+    #[test]
     fn continuation_boundaries() {
         let doc = parse("[^a]: text\n\n    more\n\n[^b]: next");
         assert_eq!(doc.text(doc.blocks[0].span), "[^a]: text\n\n    more");

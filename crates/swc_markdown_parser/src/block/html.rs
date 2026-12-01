@@ -4,7 +4,7 @@ use crate::{SourceLine, inline};
 #[derive(Clone, Copy)]
 pub(super) enum HtmlEnd {
     Marker(&'static str),
-    RawTag(&'static str),
+    RawTag,
     Blank,
     CompleteTag,
 }
@@ -12,15 +12,24 @@ impl HtmlEnd {
     pub(super) fn closes_on(self, source: &str, line: SourceLine) -> bool {
         match self {
             Self::Marker(end) => line.content.text(source).contains(end),
-            Self::RawTag(end) => line
-                .content
-                .text(source)
-                .as_bytes()
-                .windows(end.len())
-                .any(|bytes| bytes.eq_ignore_ascii_case(end.as_bytes())),
+            Self::RawTag => has_raw_end_tag(line.content.text(source)),
             Self::Blank | Self::CompleteTag => line.blank(source),
         }
     }
+}
+
+fn is_raw_tag_name(name: &str) -> bool {
+    ["pre", "script", "style", "textarea"]
+        .iter()
+        .any(|tag| name.eq_ignore_ascii_case(tag))
+}
+
+fn has_raw_end_tag(text: &str) -> bool {
+    text.match_indices("</").any(|(start, _)| {
+        let tail = &text[start + 2..];
+        let name_end = tail.bytes().take_while(u8::is_ascii_alphabetic).count();
+        tail.as_bytes().get(name_end) == Some(&b'>') && is_raw_tag_name(&tail[..name_end])
+    })
 }
 
 pub(super) fn complete_html_tag(source: &str, line: SourceLine) -> bool {
@@ -44,38 +53,23 @@ pub(super) fn html_mode(s: &str) -> Option<HtmlEnd> {
             return Some(HtmlEnd::Marker(close));
         }
     }
-    if rest
-        .strip_prefix('!')
-        .and_then(|s| s.as_bytes().first())
-        .is_some_and(u8::is_ascii_alphabetic)
-    {
+    if inline::starts_html_declaration(s) {
         return Some(HtmlEnd::Marker(">"));
     }
-    let name = rest.strip_prefix('/').unwrap_or(rest);
+    let closing_tag = rest.strip_prefix('/');
+    let name = closing_tag.unwrap_or(rest);
     let end = name
         .bytes()
         .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
         .count();
-    if end == 0
-        || name
-            .as_bytes()
-            .get(end)
-            .is_some_and(|b| !matches!(b, b'>' | b' ' | b'\t' | b'/'))
-    {
+    let (tag, tail) = name.split_at(end);
+    let raw_boundary = matches!(tail.as_bytes().first(), None | Some(b'>' | b' ' | b'\t'));
+    if tag.is_empty() || (!raw_boundary && !tail.starts_with("/>")) {
         return None;
     }
-    let tag = &name[..end];
-    if !rest.starts_with('/') {
-        for (raw, closing) in [
-            ("pre", "</pre>"),
-            ("script", "</script>"),
-            ("style", "</style>"),
-            ("textarea", "</textarea>"),
-        ] {
-            if tag.eq_ignore_ascii_case(raw) {
-                return Some(HtmlEnd::RawTag(closing));
-            }
-        }
+    if closing_tag.is_none() && is_raw_tag_name(tag) {
+        // A raw opening tag also cannot start a type 7 block.
+        return raw_boundary.then_some(HtmlEnd::RawTag);
     }
     const BLOCK: &[&str] = &[
         "address",

@@ -918,7 +918,7 @@ fn opaque(
         }
     }
     if let Some(mode) = html_mode(s) {
-        let includes_closer = matches!(mode, HtmlEnd::Marker(_) | HtmlEnd::RawTag(_));
+        let includes_closer = matches!(mode, HtmlEnd::Marker(_) | HtmlEnd::RawTag);
         let n = lines
             .iter()
             .position(|&line| mode.closes_on(source, line))
