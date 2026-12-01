@@ -15671,43 +15671,6 @@
         "prettierNative": "(a) =>\n\t(b) =>\n\t(\n\t\t/* prettier-ignore */\n\t) =>\n\t\ta + b;\n"
       }
     ],
-    "js/expressions/empty-parameter-suppression/cast-arrow-chain.js": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "(\n  a,\n) => /** @type {() => number} */ (\n  (/* prettier-ignore */)=>1+2\n);\n",
-        "prettierNative": "(a) =>\n  /** @type {() => number} */ (\n    (/* prettier-ignore */)=>1+2\n  );\n"
-      },
-      {
-        "options": {
-          "lineWidth": 1,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "(\n  a,\n) => /** @type {() => number} */ (\n  (/* prettier-ignore */)=>1+2\n);\n",
-        "prettierNative": "(\n  a,\n) =>\n  /** @type {() => number} */ (\n    (/* prettier-ignore */)=>1+2\n  );\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space",
-          "semicolons": "as-needed",
-          "trailingCommas": "none"
-        },
-        "swcPlugin": ";(\n  a\n) => /** @type {() => number} */ (\n  (/* prettier-ignore */)=>1+2\n)\n",
-        "prettierNative": ";(a) =>\n  /** @type {() => number} */ (\n    (/* prettier-ignore */)=>1+2\n  )\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "tab",
-          "indentWidth": 4
-        },
-        "swcPlugin": "(\n\ta,\n) => /** @type {() => number} */ (\n\t(/* prettier-ignore */)=>1+2\n);\n",
-        "prettierNative": "(a) =>\n\t/** @type {() => number} */ (\n\t\t(/* prettier-ignore */)=>1+2\n\t);\n"
-      }
-    ],
     "js/expressions/fluent-chain/annotation-and-suppression/input.mjs": [
       {
         "options": {

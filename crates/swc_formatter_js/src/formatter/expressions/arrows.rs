@@ -733,6 +733,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             _ => {
                 // A retained template pair owns its breaks; other body shapes can still hug.
                 while let ExprData::ParenthesizedExpression(parenthesized) = data {
+                    // A JSDoc cast owns its pair. Give it a body break independently
+                    // of the expression that the pair encloses.
+                    if self.parenthesis_has_type_cast(parenthesized.span(self.ast).start) {
+                        return false;
+                    }
                     data = self.ast.expr_data(parenthesized.expression(self.ast));
                 }
                 return matches!(
