@@ -337,40 +337,38 @@ impl<'a> Prose<'a> {
     }
 
     fn text(&mut self, text: &str) {
-        match text_spacing(text) {
-            TextSpacing::Unbroken => {
-                self.append(text, Fragment::Text);
-                return;
-            }
-            TextSpacing::Irregular => {
-                self.normalize_text(text);
-                return;
-            }
-            TextSpacing::Spaced => {}
-        }
-        let body = text.strip_prefix(' ').unwrap_or(text);
         if self.wrap == ProseWrap::Preserve {
-            // The whole run belongs to this line. A pending separator has
-            // already supplied the space at its leading edge.
+            if !normalized_spaces(text) {
+                return self.normalize_text(text);
+            }
+            // This run shares the line. A pending separator supplies the leading space.
             let value = if self.current.is_empty() || self.current.end < self.buffer.len() {
-                body
+                text.strip_prefix(' ').unwrap_or(text)
             } else {
                 text
             };
-            if !value.is_empty() {
+            if let Some(&last) = value.as_bytes().last() {
                 self.buffer.push_str(value);
-                self.current.end = self.buffer.len() - usize::from(value.ends_with(' '));
+                self.current.end = self.buffer.len() - usize::from(last == b' ');
             }
             return;
         }
+        let body = text.strip_prefix(' ').unwrap_or(text);
+        let body = body.strip_suffix(' ').unwrap_or(body);
+        let split_words = match text_spacing(body) {
+            TextSpacing::Unbroken => false,
+            TextSpacing::Spaced if !body.starts_with(' ') && !body.ends_with(' ') => {
+                !self.groups_spaces(body.as_bytes().first(), false)
+            }
+            // An outside space adjacent to a space in the body also needs normalization.
+            _ => return self.normalize_text(text),
+        };
         if text.starts_with(' ') {
             self.separate(Separation::Space);
         }
-        // A normalized run has at most one space at either edge.
-        let body = body.strip_suffix(' ').unwrap_or(body);
         let start = self.buffer.len();
         self.append(body, Fragment::Text);
-        if !self.groups_spaces(body.as_bytes().first(), false) {
+        if split_words {
             // The normalized bytes already contain the separators. Record
             // the words in that range without copying each one separately.
             for offset in memchr::memchr_iter(b' ', body.as_bytes()) {
@@ -446,18 +444,46 @@ impl<'a> Prose<'a> {
         };
     }
 
-    fn starts_table_delimiter(&self, index: usize) -> bool {
-        let text = self.words[index].text(&self.buffer);
-        if text == "|" {
-            // Padding after the opening pipe puts the first cell in the next word.
-            return self.words.get(index + 1).is_some_and(|next| {
-                let cell = next.text(&self.buffer);
-                next.before < Separation::HardLine
-                    && cell.starts_with([':', '-'])
-                    && is_table_delimiter_row(cell)
-            });
+    fn starts_table_delimiter(&self, index: usize, text: &str) -> bool {
+        match text.as_bytes().first() {
+            Some(b'|') if text.len() == 1 => {
+                // Padding after the opening pipe puts the first cell in the next word.
+                self.words.get(index + 1).is_some_and(|next| {
+                    let cell = next.text(&self.buffer);
+                    next.before < Separation::HardLine
+                        && cell.starts_with([':', '-'])
+                        && is_table_delimiter_row(cell)
+                })
+            }
+            Some(b'|' | b':' | b'-') => is_table_delimiter_row(text),
+            _ => false,
         }
-        text.starts_with(['|', ':', '-']) && is_table_delimiter_row(text)
+    }
+
+    fn requires_prefix_word(&self, index: usize, word: &str) -> bool {
+        match word.as_bytes().first() {
+            Some(b'|' | b':' | b'-') if self.starts_table_delimiter(index, word) => true,
+            Some(b'<') => {
+                html_interrupts_paragraph(word.split(['\r', '\n']).next().unwrap_or(word))
+            }
+            Some(b'>') => true,
+            Some(b'[') => starts_footnote_definition(word),
+            Some(b':') => self.source.document.dialect() == Dialect::Extended && word == ":",
+            Some(b'$') => starts_display_math(word),
+            Some(b'{') => {
+                let first_line = word.split(['\r', '\n']).next().unwrap_or(word);
+                liquid_block_delimiter(first_line).is_some()
+            }
+            Some(b'#') => word.len() <= 6 && word.bytes().all(|byte| byte == b'#'),
+            Some(b'+') => word.len() == 1,
+            Some(b'`') => word.starts_with("```"),
+            Some(b'~') => word.starts_with("~~~"),
+            Some(b'=' | b'-' | b'*' | b'_') => word
+                .bytes()
+                .all(|byte| matches!(byte, b'=' | b'-' | b'*' | b'_')),
+            Some(b'0'..=b'9') => ordered_marker(word).is_some(),
+            _ => false,
+        }
     }
 
     // After a required break, attach the delimiter to the first word that rules out
@@ -585,7 +611,7 @@ impl<'a> Prose<'a> {
                 if setext {
                     word.prefix = LinePrefix::Escape;
                 } else if word.prefix == LinePrefix::None {
-                    if wrap == ProseWrap::Always && self.starts_table_delimiter(index) {
+                    if wrap == ProseWrap::Always && self.starts_table_delimiter(index, value) {
                         (join_through, word.prefix) = self.anchor_table_delimiter(index);
                     } else {
                         join_through = index
@@ -607,8 +633,7 @@ impl<'a> Prose<'a> {
                     || previous_group.ends_with_text && word.starts_with_text && cjk()
                     || ends_with_unescaped_backslash(left)
                     || previous_word.liquid_needs_following_word(&self.buffer)
-                    || self.starts_table_delimiter(index)
-                    || requires_prefix_word(value, self.source.document.dialect()))
+                    || self.requires_prefix_word(index, value))
             {
                 self.words[count - 1].join(word);
             } else {
@@ -1434,30 +1459,12 @@ fn ordered_marker(word: &str) -> Option<&str> {
     })
 }
 
-fn requires_prefix_word(word: &str, dialect: Dialect) -> bool {
-    match word.as_bytes().first() {
-        Some(b'<') => html_interrupts_paragraph(word.split(['\r', '\n']).next().unwrap_or(word)),
-        Some(b'>') => true,
-        Some(b'[') => starts_footnote_definition(word),
-        Some(b':') => dialect == Dialect::Extended && word == ":",
-        Some(b'$') => starts_display_math(word),
-        Some(b'{') => {
-            let first_line = word.split(['\r', '\n']).next().unwrap_or(word);
-            liquid_block_delimiter(first_line).is_some()
-        }
-        Some(b'#') => word.len() <= 6 && word.bytes().all(|byte| byte == b'#'),
-        Some(b'+') => word.len() == 1,
-        Some(b'`') => word.starts_with("```"),
-        Some(b'~') => word.starts_with("~~~"),
-        Some(b'=' | b'-' | b'*' | b'_') => word
-            .bytes()
-            .all(|byte| matches!(byte, b'=' | b'-' | b'*' | b'_')),
-        Some(b'0'..=b'9') => ordered_marker(word).is_some(),
-        _ => false,
-    }
-}
-
 fn has_ambiguous_cjk_boundary(previous: &str, next: &str) -> bool {
+    if previous.as_bytes().last().is_some_and(u8::is_ascii)
+        && next.as_bytes().first().is_some_and(u8::is_ascii)
+    {
+        return false;
+    }
     let (Some(previous), Some(next)) = (previous.chars().next_back(), next.chars().next()) else {
         return false;
     };
