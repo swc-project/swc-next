@@ -6339,6 +6339,150 @@
         "prettierNative": "switch (x) {\n  // eslint-disable-line no-undef\n}\n"
       }
     ],
+    "js/control-flow-packets/switch-diagnostic-lines/inline-next-line-after-switch.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (kind) {\n  case 0:\n    break;\n  /* eslint-disable-next-line no-undef */ case 1: missingBody(); }\nmissingAfter();\n",
+        "prettierNative": "switch (kind) {\n  case 0:\n    break;\n  /* eslint-disable-next-line no-undef */ case 1:\n    missingBody();\n}\nmissingAfter();\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (kind) {\n  case 0:\n    break\n  /* eslint-disable-next-line no-undef */ case 1: missingBody() }\nmissingAfter()\n",
+        "prettierNative": "switch (kind) {\n  case 0:\n    break\n  /* eslint-disable-next-line no-undef */ case 1:\n    missingBody()\n}\nmissingAfter()\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (kind) {\n  case 0:\n    break;\n  /* eslint-disable-next-line no-undef */ case 1: missingBody(); }\nmissingAfter();\n",
+        "prettierNative": "switch (kind) {\n  case 0:\n    break;\n  /* eslint-disable-next-line no-undef */ case 1:\n    missingBody();\n}\nmissingAfter();\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (kind) {\n  case 0:\n    break\n  /* eslint-disable-next-line no-undef */ case 1: missingBody() }\nmissingAfter()\n",
+        "prettierNative": "switch (kind) {\n  case 0:\n    break\n  /* eslint-disable-next-line no-undef */ case 1:\n    missingBody()\n}\nmissingAfter()\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/inline-next-line-argument.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (kind) {\n  case 0:\n    break;\n  /* eslint-disable-next-line no-undef */ default: registry.lookup(missingFirstArgument,\n      missingTarget);\n}\n",
+        "prettierNative": "switch (kind) {\n  case 0:\n    break;\n  /* eslint-disable-next-line no-undef */ default:\n    registry.lookup(\n      missingFirstArgument,\n      missingTarget,\n    );\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (kind) {\n  case 0:\n    break\n  /* eslint-disable-next-line no-undef */ default: registry.lookup(missingFirstArgument,\n      missingTarget)\n}\n",
+        "prettierNative": "switch (kind) {\n  case 0:\n    break\n  /* eslint-disable-next-line no-undef */ default:\n    registry.lookup(\n      missingFirstArgument,\n      missingTarget,\n    )\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (kind) {\n  case 0:\n    break;\n  /* eslint-disable-next-line no-undef */ default: registry.lookup(missingFirstArgument,\n      missingTarget);\n}\n",
+        "prettierNative": "switch (kind) {\n  case 0:\n    break;\n  /* eslint-disable-next-line no-undef */ default:\n    registry.lookup(missingFirstArgument, missingTarget);\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (kind) {\n  case 0:\n    break\n  /* eslint-disable-next-line no-undef */ default: registry.lookup(missingFirstArgument,\n      missingTarget)\n}\n",
+        "prettierNative": "switch (kind) {\n  case 0:\n    break\n  /* eslint-disable-next-line no-undef */ default:\n    registry.lookup(missingFirstArgument, missingTarget)\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/inline-next-line-enclosing-brace.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "function run(kind) {\n  switch (kind) {\n    case 0:\n      break;\n    /* eslint-disable-next-line no-undef */ default: missingBody(); } }\nmissingAfter();\n",
+        "prettierNative": "function run(kind) {\n  switch (kind) {\n    case 0:\n      break;\n    /* eslint-disable-next-line no-undef */ default:\n      missingBody();\n  }\n}\nmissingAfter();\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function run(kind) {\n  switch (kind) {\n    case 0:\n      break\n    /* eslint-disable-next-line no-undef */ default: missingBody() } }\nmissingAfter()\n",
+        "prettierNative": "function run(kind) {\n  switch (kind) {\n    case 0:\n      break\n    /* eslint-disable-next-line no-undef */ default:\n      missingBody()\n  }\n}\nmissingAfter()\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "function run(kind) {\n  switch (kind) {\n    case 0:\n      break;\n    /* eslint-disable-next-line no-undef */ default: missingBody(); } }\nmissingAfter();\n",
+        "prettierNative": "function run(kind) {\n  switch (kind) {\n    case 0:\n      break;\n    /* eslint-disable-next-line no-undef */ default:\n      missingBody();\n  }\n}\nmissingAfter();\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function run(kind) {\n  switch (kind) {\n    case 0:\n      break\n    /* eslint-disable-next-line no-undef */ default: missingBody() } }\nmissingAfter()\n",
+        "prettierNative": "function run(kind) {\n  switch (kind) {\n    case 0:\n      break\n    /* eslint-disable-next-line no-undef */ default:\n      missingBody()\n  }\n}\nmissingAfter()\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/inline-next-line-following-case.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (kind) {\n  case 0:\n    break;\n  /* eslint-disable-next-line no-undef */ case 1: missingBody();\n  case missingLabel: run();\n}\n",
+        "prettierNative": "switch (kind) {\n  case 0:\n    break;\n  /* eslint-disable-next-line no-undef */ case 1:\n    missingBody();\n  case missingLabel:\n    run();\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (kind) {\n  case 0:\n    break\n  /* eslint-disable-next-line no-undef */ case 1: missingBody()\n  case missingLabel: run()\n}\n",
+        "prettierNative": "switch (kind) {\n  case 0:\n    break\n  /* eslint-disable-next-line no-undef */ case 1:\n    missingBody()\n  case missingLabel:\n    run()\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (kind) {\n  case 0:\n    break;\n  /* eslint-disable-next-line no-undef */ case 1: missingBody();\n  case missingLabel: run();\n}\n",
+        "prettierNative": "switch (kind) {\n  case 0:\n    break;\n  /* eslint-disable-next-line no-undef */ case 1:\n    missingBody();\n  case missingLabel:\n    run();\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (kind) {\n  case 0:\n    break\n  /* eslint-disable-next-line no-undef */ case 1: missingBody()\n  case missingLabel: run()\n}\n",
+        "prettierNative": "switch (kind) {\n  case 0:\n    break\n  /* eslint-disable-next-line no-undef */ case 1:\n    missingBody()\n  case missingLabel:\n    run()\n}\n"
+      }
+    ],
     "js/control-flow-packets/switch-diagnostic-lines/inline-next-line.js": [
       {
         "options": {

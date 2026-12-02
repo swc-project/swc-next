@@ -1065,6 +1065,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )?;
             let expression_start = start.expression;
             if let Some((boundary, constraint)) = preceding {
+                // A leading block comment can start on the marker's line and
+                // end on the target's. Its placement does not require an ASI separator.
+                let constraint = if constraint == LineConstraint::Unconstrained
+                    && has_lint_lines
+                    && !leading.is_empty()
+                    && self
+                        .lint_marker_suffix_at(boundary.end().saturating_sub(1))
+                        .is_some_and(|line| next_start < line.end)
+                {
+                    LineConstraint::SameLine
+                } else {
+                    constraint
+                };
                 if start.terminate_previous {
                     writer.text(";");
                 }

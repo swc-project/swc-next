@@ -64,7 +64,7 @@ impl<'ast> FileCommentAnalysis<'ast> {
             lint_markers.record(comment, value);
         }
         let coverage_lines = lint_markers.coverage_lines(source, allocator);
-        let lint_lines = LintLineCoverage::new(source, lint_markers);
+        let lint_lines = LintLineCoverage::new(source, comments, lint_markers);
         let diagnostic_lines = DiagnosticLines::new(source, comments, diagnostic_ends);
         Self {
             coverage_lines,

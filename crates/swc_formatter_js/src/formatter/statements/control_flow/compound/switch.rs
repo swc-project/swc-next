@@ -319,6 +319,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             } else {
                 self.lint_closing_constraint(end, body.end)
+                    .or_else(|| self.lint_gap_constraint(end, body.end))
                     .unwrap_or_else(|| self.line_constraint(end, body.end))
                     .write(writer, FlatSeparator::Space, Writer::hard_line);
             }
@@ -336,11 +337,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .last()
             .map_or(source.span.start, |comment| comment.span.end);
         let directive = !source.comments.is_empty() && self.has_comment_directive_in(source.span);
-        if directive && !source.retains_source() {
+        // A next-line marker only binds the following line. Its own inline
+        // block packet can lead the clause unless that line is itself covered.
+        let clause_leading = directive
+            && following
+            && self.source_line_breaks(source.comments[0].span.start, source.span.end) == 0
+            && self.lint_line_at(source.comments[0].span.start).is_none()
+            && source.comments.iter().all(|&comment| {
+                comment.kind == CommentKind::Block
+                    && matches!(
+                        self.comment_directive(comment),
+                        None | Some(CommentDirective::LintLine(LintLineDirective::NextLine))
+                    )
+            })
+            && self
+                .comment_binding(source.comments, source.span, None)
+                .allows_relocation(None);
+        let source_directive = directive && !clause_leading;
+        if source_directive && !source.retains_source() {
             source.layout = GapLayout::LintLines;
         }
         let following_line = following.then(|| {
-            if directive {
+            if clause_leading {
+                LineConstraint::Unconstrained
+            } else if source_directive {
                 self.source_line_constraint(start, source.span.end)
             } else {
                 self.lint_gap_constraint(start, source.span.end)
@@ -880,27 +900,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             node.colon + 1
         };
         let body_span = Span::new(content_start, node.node.span(ast).end);
-        let marker_line = source_body_gap.and_then(|gap| self.case_next_line_marker_prefix(gap));
-        let mut merged = Vec::new();
         let covered = self.coverage_lines.ranges(body_span);
-        let covered = match (marker_line.as_ref(), covered) {
-            (None, _) => covered,
-            (Some(marker), []) => std::slice::from_ref(marker),
-            (Some(marker), [first, ..]) => {
-                let overlap = covered.partition_point(|line| line.start <= marker.end);
-                let prefix = if overlap == 0 {
-                    *marker
-                } else {
-                    Span::new(
-                        marker.start.min(first.start),
-                        marker.end.max(covered[overlap - 1].end),
-                    )
-                };
-                merged.push(prefix);
-                merged.extend_from_slice(&covered[overlap..]);
-                &merged
-            }
-        };
         let block = node.adjacent_block;
         let retain_last_terminator = (node.trailing.has_suppression()
             && node.following_mode == ContentMode::Verbatim
@@ -1009,22 +1009,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(PreparedCommentAdjacency::after_comments(
             sequence.dangling_line.as_slice(),
         ))
-    }
-
-    /// Statements after an inline next-line marker share its physical line.
-    /// A break between them would give the marker a different target.
-    fn case_next_line_marker_prefix(&self, gap: CompoundGap<'_>) -> Option<Span> {
-        let marker = gap.comments.iter().rev().find(|&&comment| {
-            matches!(
-                self.comment_directive(comment),
-                Some(CommentDirective::LintLine(LintLineDirective::NextLine))
-            )
-        })?;
-        let source = self.ast.source();
-        let end = source[marker.span.end as usize..]
-            .find(['\r', '\n', '\u{2028}', '\u{2029}'])
-            .map_or(source.len() as u32, |end| marker.span.end + end as u32);
-        (gap.span.end < end).then_some(Span::new(gap.span.end, end))
     }
 }
 

@@ -558,7 +558,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let body = class.body(ast);
         let span = class.span(ast);
         let header = Span::new(core_start, body.span(ast).start + 1);
-        if self.lint_line_intersects(header) {
+        // The class body owns the line after a directive inside its header.
+        if self.lint_lines.intersects(header) {
             return Ok(PreparedClassHead::Verbatim);
         }
         let name = class.id(ast);
@@ -837,7 +838,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let body_span = body.span(ast);
         let body_gap = Span::new(end, body_span.start);
         let body_comments = self.source_comments_in_range(body_gap);
-        let opening_source_end = self.class_opening_source_end(body, body_gap);
+        let opening_source_end = self.class_opening_source_end(body);
         // The header owns the comments up to the class body opener.
         let body_boundary = self.prepare_comment_boundary(body_comments, end, body_span.start);
         let mut body_gap = body_boundary.gap();
@@ -1183,38 +1184,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     // Members sharing the opener's line can otherwise displace the covered line
     // after a directive in the header.
-    fn class_opening_source_end(&self, body: ClassBody, gap: Span) -> Option<u32> {
-        if !self.has_line_directive_in(gap) {
+    fn class_opening_source_end(&self, body: ClassBody) -> Option<u32> {
+        if !self.has_lint_line_directives() {
             return None;
         }
-        const LINE_TERMINATORS: [char; 4] = ['\r', '\n', '\u{2028}', '\u{2029}'];
-        let header_start = self
-            .source(gap)
-            .rfind(LINE_TERMINATORS)
-            .map_or(gap.start, |offset| gap.start + offset as u32);
-        if !self.has_line_directive_in(Span::new(header_start, gap.end)) {
-            return None;
-        }
+        let line = self.lint_marker_suffix_at(body.span(self.ast).start)?;
         let first = self.class_body_first_member(body)?.span(self.ast);
-        let span = body.span(self.ast);
-        let source = self.source(span);
-        let offset = source.find(LINE_TERMINATORS)?;
-        let end = span.start + offset as u32;
-        if first.start >= end {
-            return None;
-        }
-        let suffix = &source[offset..];
-        let terminator_width = if suffix.starts_with("\r\n") {
-            2
-        } else {
-            suffix.chars().next()?.len_utf8()
-        };
-        let covered = self.lint_line_at(end + terminator_width as u32)?;
-        (!self
-            .source(covered)
-            .trim_matches(is_source_whitespace)
-            .is_empty())
-        .then_some(end)
+        (first.start < line.end).then_some(line.end)
     }
 
     fn format_class_body(
