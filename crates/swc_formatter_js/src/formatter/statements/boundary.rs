@@ -14,10 +14,12 @@ use swc_next_ecma_parser::{TokenReader, TokenTag};
 
 use super::tails::{
     StatementContent, StatementSourcePacket, StatementSuppressionTail, StatementTailRelation,
+    VerbatimContent,
 };
 use super::{
-    Formatter, PreparedStatement, StatementItem, StatementPrinting, StatementPunctuation,
-    StatementRetention, StatementSequenceKind, StatementSourceLine, StatementSourceTerminator,
+    Formatter, PreparedStatement, StatementItem, StatementMode, StatementPrinting,
+    StatementPunctuation, StatementRetention, StatementSequenceKind, StatementSourceLine,
+    StatementSourceTerminator,
 };
 use crate::formatter::expressions::{
     CopiedRawOwner, ExpressionContext, ExpressionOpening, ExpressionOutput, ExpressionPosition,
@@ -71,13 +73,13 @@ impl FollowingSyntax {
         else {
             return Ok(false);
         };
-        expression_opens_with(
-            formatter,
-            expression,
-            string_statement,
-            printing.preferred_mode(),
-            expected,
-        )
+        let opens =
+            |mode| expression_opens_with(formatter, expression, string_statement, mode, expected);
+        // A trailing separator must work for both spellings of a covered successor.
+        if printing == StatementPrinting::FlatOrSource && opens(printing.fallback_mode())? {
+            return Ok(true);
+        }
+        opens(printing.preferred_mode())
     }
 }
 
@@ -267,6 +269,7 @@ impl ContinuationBoundary {
 
 pub(super) struct StatementGap<'a, 'ast> {
     pub(super) current: &'a PreparedStatement<'ast>,
+    pub(super) content: StatementMode,
     pub(super) next: Option<&'a PreparedStatement<'ast>>,
     pub(super) after_next: Option<StatementItem>,
     pub(super) sequence_end: u32,
@@ -280,9 +283,13 @@ pub(super) struct StatementEnding {
 }
 
 impl<'ast> StatementGap<'_, 'ast> {
-    fn following_syntax(&self, formatter: &Formatter<'ast, '_>) -> Option<FollowingSyntax> {
+    fn following_syntax(
+        &self,
+        formatter: &Formatter<'ast, '_>,
+        style: Semicolons,
+    ) -> Option<FollowingSyntax> {
         if let Some(next) = self.next {
-            if formatter.options.semicolons == Semicolons::AsNeeded
+            if style == Semicolons::AsNeeded
                 && (formatter.ast.is_ts()
                     || formatter.has_suppression
                     || self.current.annotation_tail.is_some())
@@ -373,15 +380,14 @@ impl<'ast> StatementGap<'_, 'ast> {
     pub(super) fn resolve(
         self,
         formatter: &Formatter<'ast, '_>,
-        mode: ContentMode,
         source_line: StatementSourceLine,
         flat_source: bool,
         suppression: Option<&StatementSuppressionTail>,
         shift: &mut ShiftContinuation,
     ) -> Result<StatementEnding, FormatError> {
-        // Without a source-owned separator, explicit semicolons need no lookahead.
+        // Ordinary formatted statements with explicit semicolons need no lookahead.
         if formatter.options.semicolons == Semicolons::Always
-            && !source_line.owns()
+            && matches!(self.content, StatementMode::Formatted)
             && source_line.outgoing.is_none()
             && suppression.is_none()
             && self.current.annotation_tail.is_none()
@@ -393,25 +399,18 @@ impl<'ast> StatementGap<'_, 'ast> {
                 source_packet: None,
             });
         }
-        self.resolve_source_or_asi(
-            formatter,
-            mode,
-            source_line,
-            flat_source,
-            suppression,
-            shift,
-        )
+        self.resolve_source_or_asi(formatter, source_line, flat_source, suppression, shift)
     }
 
     fn resolve_source_or_asi(
         self,
         formatter: &Formatter<'ast, '_>,
-        mode: ContentMode,
         source_line: StatementSourceLine,
         flat_source: bool,
         suppression: Option<&StatementSuppressionTail>,
         shift: &mut ShiftContinuation,
     ) -> Result<StatementEnding, FormatError> {
+        let mode = self.content.content_mode();
         let source = formatter.statement_source_terminator(self.current.span);
         let source_packet = source_line
             .outgoing
@@ -425,7 +424,24 @@ impl<'ast> StatementGap<'_, 'ast> {
                 },
             })
             .or_else(|| suppression.and_then(|tail| tail.source_packet));
-        let following = self.following_syntax(formatter);
+        let style = if formatter.options.semicolons == Semicolons::Always
+            && matches!(
+                self.content,
+                StatementMode::Verbatim(VerbatimContent::FormattedTerminator(_) | VerbatimContent::UnterminatedSource(_))
+            )
+            // The preceding source separator can own the ignore packet and this head.
+            && self.current.source_gap != Some(LineConstraint::SameLine)
+            && source.is_none()
+            && self
+                .current
+                .item
+                .preserves_missing_terminator(formatter.ast)
+        {
+            Semicolons::AsNeeded
+        } else {
+            formatter.options.semicolons
+        };
+        let following = self.following_syntax(formatter, style);
         let punctuation = if source_line.owns()
             && (!flat_source || source_line.incoming.is_some() || source_line.outgoing.is_some())
         {
@@ -461,7 +477,7 @@ impl<'ast> StatementGap<'_, 'ast> {
             } else {
                 None
             };
-            self.asi_punctuation(formatter, mode, following, retained, shift)?
+            self.asi_punctuation(formatter, style, mode, following, retained, shift)?
         };
         let continuation = match (punctuation, following) {
             (StatementPunctuation::Canonical(Semicolons::AsNeeded), Some(kind)) => {
@@ -578,12 +594,12 @@ impl<'ast> StatementGap<'_, 'ast> {
     fn asi_punctuation(
         &self,
         formatter: &Formatter<'ast, '_>,
+        style: Semicolons,
         mode: ContentMode,
         following: Option<FollowingSyntax>,
         retained: Option<StatementSourceTerminator>,
         shift: &mut ShiftContinuation,
     ) -> Result<StatementPunctuation, FormatError> {
-        let style = formatter.options.semicolons;
         if self
             .next
             .is_some_and(|next| next.retention == StatementRetention::BoundEmpty)
@@ -602,6 +618,20 @@ impl<'ast> StatementGap<'_, 'ast> {
             return Ok(punctuation);
         }
         let ast = formatter.ast;
+        // The next expression has no leading guard in explicit-semicolon mode.
+        // A verbatim node that owns its terminator also needs any guard on its tail.
+        let guard_on_tail = formatter.options.semicolons == Semicolons::Always
+            || matches!(
+                self.content,
+                StatementMode::Verbatim(VerbatimContent::UnterminatedSource(_))
+            );
+        if guard_on_tail
+            && let Some(head) = following
+            && !self.current.item.closes_type_declaration(ast)
+            && head.needs_asi_guard(formatter)?
+        {
+            return Ok(StatementPunctuation::Canonical(Semicolons::Always));
+        }
         let bare_let = retained.is_none()
             && self.next.is_some()
             && self.current.item.bare_identifier(ast) == Some("let");
@@ -672,6 +702,23 @@ impl<'ast> StatementGap<'_, 'ast> {
 }
 
 impl StatementItem {
+    fn preserves_missing_terminator(self, ast: &Ast<'_>) -> bool {
+        // Variable declarations and jump/debugger statements format their own
+        // terminator. An ignored export wrapper owns the source of its declaration.
+        let Self::Statement(terminal) = self.terminal_statement(ast) else {
+            return true;
+        };
+        match ast.stmt_data(terminal) {
+            StmtData::BreakStatement(_)
+            | StmtData::ContinueStatement(_)
+            | StmtData::DebuggerStatement(_) => false,
+            StmtData::Declaration(decl) => {
+                !matches!(ast.decl_data(decl), DeclData::VariableDeclaration(_))
+            }
+            _ => true,
+        }
+    }
+
     fn contextual_successor(self, ast: &Ast<'_>) -> Option<ExpressionOpening> {
         let terminal = self.terminal_statement(ast);
         if terminal.bare_identifier(ast) == Some("global") {

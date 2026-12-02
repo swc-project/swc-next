@@ -81,6 +81,9 @@ impl StatementContent {
 #[derive(Clone, Copy)]
 pub(super) enum VerbatimContent {
     SourceNode,
+    /// A source-owned terminator is absent. A guard belongs on this tail:
+    /// a leading guard would become part of the verbatim node on reparse.
+    UnterminatedSource(u32),
     FormattedTerminator(u32),
 }
 
@@ -94,6 +97,24 @@ impl From<StatementContent> for VerbatimContent {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    pub(super) fn verbatim_sequence_content(
+        &self,
+        item: StatementItem,
+        span: Span,
+        content: StatementContent,
+    ) -> VerbatimContent {
+        let raw = self.verbatim_statement_content(item, content);
+        if matches!(
+            (raw, content),
+            (VerbatimContent::SourceNode, StatementContent::Semicolon(_))
+        ) && self.statement_source_terminator(span).is_none()
+        {
+            VerbatimContent::UnterminatedSource(span.end)
+        } else {
+            raw
+        }
+    }
+
     pub(super) fn verbatim_statement_content(
         &self,
         item: StatementItem,

@@ -34657,7 +34657,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "if( ready ) { show( 1 ); } // prettier-ignore\nelse  show( 2 );\n// prettier-ignore\nvalue => value  +  1;\n",
+        "swcPlugin": "if( ready ) { show( 1 ); } // prettier-ignore\nelse  show( 2 );\n// prettier-ignore\nvalue => value  +  1\n",
         "prettierNative": "if( ready ) { show( 1 ); } // prettier-ignore\nelse  show( 2 )\n// prettier-ignore\nvalue => value  +  1\n"
       }
     ],
@@ -35267,6 +35267,28 @@
         },
         "swcPlugin": "\"use strict\" /* prettier-ignore */;\n\"custom\";\n// prettier-ignore\n;\"use asm\";\n",
         "prettierNative": "\"use strict\"; /* prettier-ignore */\n\"custom\";\n// prettier-ignore\n\"use asm\";\n"
+      }
+    ],
+    "js/statements/ignored-terminators/nested-body.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// prettier-ignore\nretry: while (ready) if (active) record(  item  );\n(approved && !locked) || deny();\n",
+        "prettierNative": "// prettier-ignore\nretry: while (ready) if (active) record(  item  )\n(approved && !locked) || deny();\n"
+      }
+    ],
+    "js/statements/ignored-terminators/source-guard.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "previous\n// prettier-ignore\n;(  next  );\n",
+        "prettierNative": "previous;\n// prettier-ignore\n(  next  )\n"
       }
     ],
     "js/statements/jsdoc-empty-owners/block/input.js": [
@@ -41260,24 +41282,6 @@
         },
         "swcPlugin": "class Field {\n  export;\n  y = 2\n}\n\nclass Method {\n  export;\n  m() {}\n}\n\nclass Last {\n  export\n}\n",
         "prettierNative": "class Field {\n  export\n  y = 2\n}\n\nclass Method {\n  export\n  m() {}\n}\n\nclass Last {\n  export\n}\n"
-      }
-    ],
-    "ts/class-prefixes/declare-eol-prefix-ignore.ts": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "declare; // prettier-ignore\nabstract class A<T = number> {}\n",
-        "prettierNative": "declare // prettier-ignore\nabstract class A<T = number> {}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "declare; // prettier-ignore\nabstract class A<\n  T = number,\n> {}\n",
-        "prettierNative": "declare // prettier-ignore\nabstract class A<\n  T = number,\n> {}\n"
       }
     ],
     "ts/class/heritage-parentheses/ignored.ts": [
@@ -53170,6 +53174,46 @@
         },
         "swcPlugin": "namespace N {\n  // prettier-ignore\n  ;\"use strict\";\n}\n",
         "prettierNative": "namespace N {\n  // prettier-ignore\n  \"use strict\";\n}\n"
+      }
+    ],
+    "ts/statements/ignored-terminators/contextual-type.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// prettier-ignore\ntype Ctor   = abstract;\nnew Widget();\n",
+        "prettierNative": "// prettier-ignore\ntype Ctor   = abstract\nnew Widget();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// prettier-ignore\ntype Ctor   = abstract;\nnew Widget()\n",
+        "prettierNative": "// prettier-ignore\ntype Ctor   = abstract\nnew Widget()\n"
+      }
+    ],
+    "ts/statements/ignored-terminators/export-assignment.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// prettier-ignore\nexport = load(  settings  );\n(active && ready) || stop();\n",
+        "prettierNative": "// prettier-ignore\nexport = load(  settings  )\n(active && ready) || stop();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// prettier-ignore\nexport = load(  settings  );\n(active && ready) || stop()\n",
+        "prettierNative": "// prettier-ignore\nexport = load(  settings  )\n;(active && ready) || stop()\n"
       }
     ],
     "ts/statements/omitted-tails/abstract-before-new.ts": [

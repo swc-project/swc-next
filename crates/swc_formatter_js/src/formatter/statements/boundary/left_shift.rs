@@ -13,6 +13,7 @@ use swc_next_ecma_parser::TokenReader;
 
 use super::super::{ExpressionOrType, StatementItem, StatementPrinting};
 use super::StatementGap;
+use crate::Semicolons;
 use crate::formatter::Formatter;
 use crate::formatter::suppression::{ContentMode, ListPredecessor};
 
@@ -54,6 +55,11 @@ impl ShiftContinuation {
             next.item,
             gap.following_printing(formatter, next),
         );
+        if formatter.options.semicolons == Semicolons::Always {
+            // Only this ignored boundary is optional. A later sibling may print
+            // verbatim without resolving the rest of the type-parameter list.
+            return lookahead != TypeParameterLookahead::Ends;
+        }
         self.open = lookahead == TypeParameterLookahead::Continues;
         lookahead == TypeParameterLookahead::ClosingAngle
     }

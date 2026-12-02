@@ -386,10 +386,20 @@ impl StatementPrinting {
     }
 }
 
+#[derive(Clone, Copy)]
 enum StatementMode {
     Formatted,
     Verbatim(VerbatimContent),
     SourceLine,
+}
+
+impl StatementMode {
+    fn content_mode(self) -> ContentMode {
+        match self {
+            Self::Formatted => ContentMode::Formatted,
+            Self::Verbatim(_) | Self::SourceLine => ContentMode::Verbatim,
+        }
+    }
 }
 
 fn statement_body_has_items(
@@ -983,8 +993,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 next.preserve_contextual_opening(self, statement, string_statement)?;
             }
+            let content = if source_line.owns() {
+                StatementMode::SourceLine
+            } else if mode == ContentMode::Verbatim {
+                let grammar = suppression_tail
+                    .as_ref()
+                    .map_or_else(|| self.statement_content(statement), |tail| tail.content);
+                StatementMode::Verbatim(self.verbatim_sequence_content(
+                    statement,
+                    statement_span,
+                    grammar,
+                ))
+            } else {
+                StatementMode::Formatted
+            };
             let mut after_next = statements.peek().copied();
-            if as_needed
+            if (as_needed || protected)
                 && self.has_suppression
                 && after_next.is_some_and(|item| item.empty(ast).is_some())
                 && pending.as_ref().is_some_and(|next| {
@@ -1000,6 +1024,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 source_packet,
             } = StatementGap {
                 current: &prepared,
+                content,
                 next: pending.as_ref(),
                 after_next,
                 sequence_end: span.end,
@@ -1007,7 +1032,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             .resolve(
                 self,
-                mode,
                 source_line,
                 flat_terminator,
                 suppression_tail.as_ref(),
@@ -1190,20 +1214,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }
                         .into()
                     } else {
-                        let content = if source_line.owns() {
-                            StatementMode::SourceLine
-                        } else if mode == ContentMode::Verbatim {
-                            let content = suppression_tail.as_ref().map_or_else(
-                                || self.statement_content(StatementItem::Statement(statement)),
-                                |tail| tail.content,
-                            );
-                            StatementMode::Verbatim(self.verbatim_statement_content(
-                                StatementItem::Statement(statement),
-                                content,
-                            ))
-                        } else {
-                            StatementMode::Formatted
-                        };
                         let layout = StatementLayout {
                             start: expression_start,
                             string_statement,
@@ -1830,10 +1840,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         punctuation: StatementPunctuation,
         writer: &mut Writer<'ast>,
     ) -> Result<PrintedStatement<'ast>, FormatError> {
-        let mode = match content {
-            StatementMode::Formatted => ContentMode::Formatted,
-            StatementMode::Verbatim(_) | StatementMode::SourceLine => ContentMode::Verbatim,
-        };
+        let mode = content.content_mode();
         let data = self.ast.stmt_data(statement);
         if let StmtData::ExpressionStatement(node) = data {
             let expression = node.expression(self.ast);
@@ -2225,7 +2232,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<PrintedStatement<'ast>, FormatError> {
         match content {
-            VerbatimContent::FormattedTerminator(end) => {
+            VerbatimContent::FormattedTerminator(end)
+            | VerbatimContent::UnterminatedSource(end) => {
                 let punctuation =
                     self.verbatim_statement_punctuation(punctuation, span, end, source_fence);
                 self.format_remaining_verbatim(Span::new(span.start, end), writer)?;
