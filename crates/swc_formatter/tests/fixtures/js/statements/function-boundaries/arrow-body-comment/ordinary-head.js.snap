@@ -1,0 +1,30 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+assertion_line: 60
+---
+---------- Input ----------
+const f = () =>
+  /* note */ read(a, b);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+const f = () =>
+  /* note */ read(
+    a,
+    b,
+  );
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
+---------- Output ----------
+const f = () =>
+  /* note */ read(
+    a,
+    b,
+  )
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const f = () =>
+  /* note */ read(a, b);

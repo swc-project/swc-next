@@ -1,0 +1,35 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const text = (
+  /* eslint-disable-next-line no-undef */
+  hiddenTag
+)`raw`;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24}
+---------- Output ----------
+const text =
+  /* eslint-disable-next-line no-undef */
+  hiddenTag`raw`;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+const text =
+  /* eslint-disable-next-line no-undef */
+  hiddenTag`raw`
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const text =
+  /* eslint-disable-next-line no-undef */
+  hiddenTag`raw`;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const text =
+  /* eslint-disable-next-line no-undef */
+  hiddenTag`raw`

@@ -1157,7 +1157,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut chain = self.prepare_chain(expression, context, parts, Some(binding))?;
         let (head_expression, _) = chain.emitted_head();
         let start = head_expression.span(self.ast).start;
-        let comments = self.comments.in_range(Span::new(leading_start, start));
+        let comments = self.source_comments_in_range(Span::new(leading_start, start));
         if let Some(head) = chain.prepared_head.as_mut() {
             head.has_comments = !comments.is_empty();
         }
@@ -1169,7 +1169,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             chain,
             ResolvedExpressionHead {
                 head: NodeHead {
-                    comments,
+                    comments: self.comments.pending_suffix(comments),
                     content_start: start,
                     layout: CommentRunLayout::FlatLeading(start),
                     gap_end: None,
@@ -1969,4 +1969,36 @@ fn write_breakable_tail<'ast>(
             write_group_contents(group, writer);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::with_first_expression;
+
+    #[test]
+    fn assertion_chain_head_comments() {
+        with_first_expression(
+            "<T>(/* note */ api).start().end();",
+            |formatter, expression| {
+                let ast = formatter.ast;
+                let ExprData::TsTypeAssertion(assertion) = ast.expr_data(expression) else {
+                    panic!("expected a type assertion");
+                };
+                let start = assertion.type_annotation(ast).span(ast).end + 1;
+                let context = ExpressionContext::at(ExpressionPosition::TypeAssertionOperand);
+                let check = |formatter: &Formatter<'_, '_>, expected_pending: usize| {
+                    let content = formatter.expression_content(assertion.expression(ast));
+                    let (chain, head) = formatter
+                        .prepare_assertion_chain(content, context, start, CommentBinding::Unbound)
+                        .unwrap();
+                    assert!(chain.prepared_head.unwrap().has_comments);
+                    assert_eq!(head.head.comments.len(), expected_pending);
+                };
+                check(formatter, 1);
+                formatter.comments.claim(ast.comments()).unwrap();
+                check(formatter, 0);
+            },
+        );
+    }
 }

@@ -245,6 +245,21 @@ enum ArrowJsxTail<'ast> {
     Parent(ExpressionTail<'ast>),
 }
 
+#[derive(Clone, Copy)]
+enum ArrowBlockHead {
+    Inline,
+    OwnLine { following: LineConstraint },
+}
+
+impl ArrowBlockHead {
+    fn before(self) -> LineConstraint {
+        match self {
+            Self::Inline => LineConstraint::SameLine,
+            Self::OwnLine { .. } => LineConstraint::NewLine(1),
+        }
+    }
+}
+
 pub(super) struct SourceArrowBody<'a> {
     body: PreparedArrowBody,
     parameter_lint_owner: Option<Span>,
@@ -258,7 +273,7 @@ pub(super) struct SourceArrowBody<'a> {
     trailing_constraint: LineConstraint,
     leading_layout: CommentRunLayout,
     body_starts_line: bool,
-    block_head_line: Option<LineConstraint>,
+    block_head: Option<ArrowBlockHead>,
     hug_body: bool,
     flat_conditional_pair: bool,
     jsx_callback: JsxCallbackContext,
@@ -510,7 +525,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             _ => (body_mode, None, LineConstraint::Unconstrained),
         };
-        let block_head_line = leading
+        let block_head = leading
             .first()
             .filter(|comment| {
                 mode == ContentMode::Formatted
@@ -518,11 +533,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     && comment.kind == CommentKind::Block
             })
             .and_then(|comment| {
+                let concise_start = match &body {
+                    PreparedArrowBody::Expression { content, .. } => {
+                        Some(content.expression.span(self.ast).start)
+                    }
+                    PreparedArrowBody::FunctionBody(_) => None,
+                };
                 if self.layout_position_starts_line(comment.span.start) {
-                    Some(LineConstraint::NewLine(1))
+                    // The leading break belongs to the arrow. The comment's
+                    // gap to the value remains inline when a pair is released.
+                    let following = if concise_start
+                        .zip(leading.last())
+                        .is_some_and(|(start, last)| self.line_breaks(last.span.end, start) == 0)
+                    {
+                        LineConstraint::SameLine
+                    } else {
+                        LineConstraint::NewLine(1)
+                    };
+                    Some(ArrowBlockHead::OwnLine { following })
                 } else {
-                    matches!(body, PreparedArrowBody::Expression { .. })
-                        .then_some(LineConstraint::SameLine)
+                    concise_start.map(|_| ArrowBlockHead::Inline)
                 }
             })
             .filter(|_| {
@@ -530,7 +560,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .iter()
                     .all(|&comment| self.comment_semantics(comment).is_ordinary())
             });
-        let own_line_block_head = matches!(block_head_line, Some(LineConstraint::NewLine(_)));
+        let own_line_block_head = matches!(block_head, Some(ArrowBlockHead::OwnLine { .. }));
         let (leading, body_leading) = if let PreparedArrowBody::FunctionBody(function_body) = body
             && parameters.has_parameters()
             && mode == ContentMode::Formatted
@@ -655,7 +685,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             trailing_constraint,
             leading_layout,
             body_starts_line,
-            block_head_line,
+            block_head,
             hug_body,
             flat_conditional_pair,
             jsx_callback: JsxCallbackContext::Ordinary,
@@ -694,19 +724,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
-    fn arrow_body_hugs_shape(&self, mut data: ExprData) -> bool {
+    fn arrow_body_hugs_shape(&self, data: ExprData) -> bool {
         let (start, template) = match data {
             ExprData::TemplateLiteral(template) => (template.span(self.ast).start, template),
             ExprData::TaggedTemplateExpression(tagged) => {
                 (tagged.span(self.ast).start, tagged.quasi(self.ast))
             }
             _ => {
-                // A retained template pair owns its breaks; other body shapes can still hug.
-                while let ExprData::ParenthesizedExpression(parenthesized) = data {
-                    data = self.ast.expr_data(parenthesized.expression(self.ast));
-                }
+                // A retained template pair has its own opening break.
                 return matches!(
-                    data,
+                    self.expression_or_jsdoc_cast(data),
                     ExprData::ArrayExpression(_)
                         | ExprData::ObjectExpression(_)
                         | ExprData::SequenceExpression(_)
@@ -1538,7 +1565,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             trailing_constraint,
             leading_layout,
             body_starts_line,
-            block_head_line,
+            block_head,
             hug_body,
             flat_conditional_pair,
             jsx_callback,
@@ -1552,7 +1579,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let leading_constraint =
             needs_gap.then(|| match self.line_constraint(operator + 2, first) {
                 LineConstraint::Unconstrained => {
-                    block_head_line.unwrap_or(LineConstraint::Unconstrained)
+                    block_head.map_or(LineConstraint::Unconstrained, ArrowBlockHead::before)
                 }
                 constraint => constraint,
             });
@@ -1560,11 +1587,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             |formatter: &mut Self, writer: &mut Writer<'ast>| -> Result<_, FormatError> {
                 let leading = formatter.comments.pending_suffix(leading);
                 formatter.comments.claim(leading)?;
-                if matches!(block_head_line, Some(LineConstraint::NewLine(_))) {
+                if let Some(ArrowBlockHead::OwnLine { following }) = block_head {
                     // The exterior packet keeps its line even if the expression's
                     // opener disappears or the body has its own leading comments.
-                    formatter.format_comment_run(leading, CommentRunLayout::Source, writer)?;
-                    writer.hard_line();
+                    if !leading.is_empty() {
+                        formatter.format_comment_run(leading, CommentRunLayout::Source, writer)?;
+                        following.write(writer, FlatSeparator::Space, Writer::space);
+                    }
                     return Ok(&[][..]);
                 }
                 Ok(leading)

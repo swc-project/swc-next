@@ -1,0 +1,56 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const x = ((qqqqqqqqqqqqqqqqqq && this.iiiiiiiiiiiiiiiiiiiiiii && this.iiiii.nnnnnnnnn() ? c : d)) ? e : 1;
+---------- Options ----------
+{"lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+const x = (
+	qqqqqqqqqqqqqqqqqq &&
+	this.iiiiiiiiiiiiiiiiiiiiiii &&
+	this.iiiii.nnnnnnnnn()
+		? c
+		: d
+)
+	? e
+	: 1;
+
+---------- Options ----------
+{"lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+const x = (
+	qqqqqqqqqqqqqqqqqq &&
+	this.iiiiiiiiiiiiiiiiiiiiiii &&
+	this.iiiii.nnnnnnnnn()
+		? c
+		: d
+)
+	? e
+	: 1
+
+---------- Options ----------
+{"lineWidth":60,"semicolons":"always"}
+---------- Output ----------
+const x = (
+	qqqqqqqqqqqqqqqqqq &&
+	this.iiiiiiiiiiiiiiiiiiiiiii &&
+	this.iiiii.nnnnnnnnn()
+		? c
+		: d
+)
+	? e
+	: 1;
+
+---------- Options ----------
+{"lineWidth":60,"semicolons":"as-needed"}
+---------- Output ----------
+const x = (
+	qqqqqqqqqqqqqqqqqq &&
+	this.iiiiiiiiiiiiiiiiiiiiiii &&
+	this.iiiii.nnnnnnnnn()
+		? c
+		: d
+)
+	? e
+	: 1

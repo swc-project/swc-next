@@ -10,7 +10,7 @@ use super::{
     Formatter, OperandIndent, ParenthesesOwner, SourceTailOwner, TailBoundary, TailOwner,
 };
 use crate::formatter::comments::{
-    ArrayCommentOwner, CommentBinding, CommentRunLayout, ExpressionTail, NodeHead,
+    ArrayCommentOwner, CommentBinding, CommentRunLayout, CommentSemantics, ExpressionTail, NodeHead,
 };
 use crate::formatter::diagnostics::{DiagnosticCoverage, FlatSeparator, LineConstraint};
 use crate::formatter::literals::StringContext;
@@ -320,6 +320,12 @@ pub(super) struct ReleasedSourceCastHead<'ast> {
     verbatim_removable: bool,
 }
 
+impl<'ast> ReleasedSourceCastHead<'ast> {
+    pub(super) fn head(&self) -> &NodeHead<'ast> {
+        &self.resolved.head
+    }
+}
+
 /// The prepared pair owner selects its body, independently of a leased head.
 pub(super) enum PreparedPairHead<'ast> {
     /// The expression's grammar owner selects its canonical body layout.
@@ -565,6 +571,7 @@ struct HeadDestinationContext {
     computed_receiver: Option<Expr>,
     for_initializer: Option<Span>,
     head_scope: Option<HeadScopeOwner>,
+    jsx_conditional_branch: bool,
 }
 
 impl HeadDestinationContext {
@@ -579,6 +586,7 @@ impl HeadDestinationContext {
             computed_receiver: context.computed_receiver,
             for_initializer,
             head_scope: context.head_scope,
+            jsx_conditional_branch: context.is_jsx_conditional_branch(),
         }
     }
 }
@@ -586,25 +594,7 @@ impl HeadDestinationContext {
 #[derive(Clone, Copy)]
 struct PreparedSourcePair {
     choice: SourceParenthesesChoice,
-    comments: SourcePairComments,
     verbatim_removable: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct SourcePairComments {
-    first: Option<Span>,
-    last: Option<Span>,
-    count: usize,
-}
-
-impl SourcePairComments {
-    fn new(comments: &[Comment]) -> Self {
-        Self {
-            first: comments.first().map(|comment| comment.span),
-            last: comments.last().map(|comment| comment.span),
-            count: comments.len(),
-        }
-    }
 }
 
 impl PreparedHeadDestination {
@@ -1917,6 +1907,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }))
     }
 
+    /// A JSDoc cast supplies the expression shape in JavaScript. In TypeScript
+    /// its source pair may retain the comment while the operand supplies the shape.
+    pub(super) fn expression_or_jsdoc_cast(&self, mut data: ExprData) -> ExprData {
+        while let ExprData::ParenthesizedExpression(pair) = data {
+            if !self.ast.is_ts() && self.parenthesis_has_type_cast(pair.span(self.ast).start) {
+                break;
+            }
+            data = self.ast.expr_data(pair.expression(self.ast));
+        }
+        data
+    }
+
     pub(in crate::formatter) fn parenthesis_has_type_cast(&self, start: u32) -> bool {
         self.source_type_cast(start).is_some()
     }
@@ -2048,12 +2050,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         }
         let comments = self.source_parentheses_comments(removed.source).head;
-        if !comments.contains(&annotation)
-            || self
-                .comments
-                .in_range(Span::new(removed.source.outer.start, inner_span.start))
-                != comments
-        {
+        if !comments.contains(&annotation) {
             return None;
         }
         Some(ReleasedSourceCastHead {
@@ -2079,7 +2076,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mut context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionContext<'ast>, FormatError> {
-        self.comments.claim(released.resolved.head.comments)?;
+        let comments = released.resolved.head.comments;
+        // Only a complete pending packet can move to this emitter. A read-only
+        // layout owner can use the source decision before or after this claim.
+        if self.comments.pending_suffix(comments) != comments {
+            return Ok(context);
+        }
+        self.comments.claim(comments)?;
         context.expression_start = self.format_expression_head(
             released.expression,
             released.resolved.head,
@@ -2099,9 +2102,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     mode: released.mode,
                     ignored_child: None,
                 },
-                comments: SourcePairComments::new(
-                    self.comments.in_range(released.source.span(self.ast)),
-                ),
                 verbatim_removable: released.verbatim_removable,
             }),
         }));
@@ -2551,7 +2551,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.ignored_parentheses_child_with_comments(
             child,
             mode,
-            self.source_parentheses_comments(boundary),
+            &self.source_parentheses_comments(boundary),
         )
     }
 
@@ -2559,7 +2559,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         child: Expr,
         mode: ContentMode,
-        comments: SourceParenthesesComments<'ast>,
+        comments: &SourceParenthesesComments<'ast>,
     ) -> Option<Expr> {
         if !self.has_suppression || mode != ContentMode::Verbatim {
             return None;
@@ -2846,18 +2846,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 mode: context.content_mode,
             };
         }
+        let source_head_owns_suppression_line = || {
+            self.suppressed_comment_runs(comments.head, child_span.start)
+                .any(|(run, position)| {
+                    matches!(position, SuppressionPosition::OwnLine)
+                        || run
+                            .last()
+                            .is_some_and(|last| last.kind == CommentKind::Line)
+                })
+        };
         let protects_operand = match context.position {
             ExpressionPosition::ControlCondition(super::ControlCondition::ProtectedOperand) => true,
             ExpressionPosition::IterationSource(_) if context.is_verbatim() => {
                 // Releasing the pair can put its directive on the operator line,
                 // where it would protect the left operand on the next pass.
-                self.suppressed_comment_runs(comments.head, child_span.start)
-                    .any(|(run, position)| {
-                        matches!(position, SuppressionPosition::OwnLine)
-                            || run
-                                .last()
-                                .is_some_and(|last| last.kind == CommentKind::Line)
-                    })
+                source_head_owns_suppression_line()
             }
             _ => false,
         };
@@ -2976,12 +2979,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
         }
         let ignored_child =
-            self.ignored_parentheses_child_with_comments(child, context.content_mode, comments);
+            self.ignored_parentheses_child_with_comments(child, context.content_mode, &comments);
         if let Some(ignored) = ignored_child
             && (super::raw_tail::raw_expression_has_open_type_end(ignored, self.ast)
                 || !trailing_binding.allows_relocation(None)
                     && context.tail_owner == TailOwner::ParentOperation
                 || self.ignored_operand_owns_operation_head(ignored, context.position)
+                // The branch operator shares its line with the opening pair.
+                // Keep line-owning suppression inside the branch's lexical head.
+                || context.is_jsx_conditional_branch()
+                    && source_head_owns_suppression_line()
                 // The alternate's own tail must stay inside the wrapper around its raw child.
                 || matches!(context.position, ExpressionPosition::ConditionalAlternate)
                     && tail_end != 0
@@ -4220,7 +4227,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let source_pair = if let ExprData::ParenthesizedExpression(pair) = content.data {
             Some(PreparedSourcePair {
                 choice: self.source_parentheses_choice_uncached(pair, context),
-                comments: SourcePairComments::new(self.comments.in_range(pair.span(self.ast))),
                 verbatim_removable: false,
             })
         } else if projected
@@ -4246,21 +4252,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })))
     }
 
-    fn head_destination_comments_match(&self, owner: &PreparedHeadDestination) -> bool {
-        owner.source_pair.is_none_or(|pair| {
-            // Claiming the complete exterior head cannot consume this range.
-            pair.comments
-                == SourcePairComments::new(self.comments.in_range(owner.expression.span(self.ast)))
-        })
-    }
-
     fn head_destination_matches(
         &self,
         owner: &PreparedHeadDestination,
         context: ExpressionContext<'ast>,
     ) -> bool {
         owner.context == HeadDestinationContext::new(context, self.for_initializer_span)
-            && self.head_destination_comments_match(owner)
     }
 
     /// Only the real complete head applies its independent prepared gap permission.
@@ -4461,19 +4458,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .then_some(content.expression.span(self.ast).start);
         }
         let inner_span = inner.span(self.ast);
-        let leading = if ignored_child.is_some()
-            || content
-                .parentheses
-                .is_some_and(|removed| removed.head.has_comments)
-        {
-            self.comments
-                .between(Span::new(span.start, inner_span.start))?
-        } else {
-            &[]
-        };
-        self.comments.claim(leading)?;
+        let head_span = Span::new(span.start, inner_span.start);
+        let has_source_head = content
+            .parentheses
+            .is_some_and(|removed| removed.head.has_comments);
+        let binding = content
+            .parentheses
+            .map_or(CommentBinding::SourceBound, |removed| removed.head.binding);
         let layout = if matches!(context.position, ExpressionPosition::Statement(_)) {
             CommentRunLayout::Source
+        } else if has_source_head
+            && mode == ContentMode::Formatted
+            && ignored_child.is_none()
+            && let Some(layout) =
+                self.released_conditional_branch_head_layout(context, binding, head_span)
+        {
+            layout
         } else if matches!(content.data, ExprData::SequenceExpression(_))
             && context.content_mode == ContentMode::Formatted
             && ignored_child.is_none()
@@ -4481,6 +4481,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             CommentRunLayout::GroupedLeading(inner_span.start)
         } else {
             CommentRunLayout::Leading(inner_span.start)
+        };
+        let leading = if ignored_child.is_some() || has_source_head {
+            self.comments.claim_between(head_span)?
+        } else {
+            &[]
         };
         // A removed outer pair hands the document's last delimiter to the
         // printed value. A generated or verbatim pair still owns its close.
@@ -4495,9 +4500,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && !self.expression_has_generated_head_frame(&content, context))
             .then_some(owner)
         });
-        let binding = content
-            .parentheses
-            .map_or(CommentBinding::SourceBound, |removed| removed.head.binding);
         let owns_source_tail = context.source_tail_owner == SourceTailOwner::Enclosure
             && matches!(
                 content.data,
@@ -5072,7 +5074,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let head_end = sequence_head.map_or(inner_span.start, |head| head.content_start());
         let source_leading = if sequence_head.is_some() {
-            self.comments.in_range(Span::new(span.start, head_end))
+            self.source_comments_in_range(Span::new(span.start, head_end))
         } else {
             source_comments.head
         };
@@ -5092,10 +5094,36 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 CommentBinding::Unbound
             ))
         .then_some(inner_span.start);
+        // An optimizer annotation needs its operand on the same head, so the
+        // layout can break before the whole packet when the opener is uncovered.
+        let break_before_optimizer_head = mode == ContentMode::Formatted
+            && matches!(kind, RetainedParentheses::Annotation)
+            && matches!(
+                context.position,
+                ExpressionPosition::UnaryArgument(_)
+                    | ExpressionPosition::ParenthesizedUnaryArgument(_)
+            )
+            && !source_leading.is_empty()
+            && !self.lint_line_intersects(span)
+            && !self.diagnostic_range_is_sensitive(span)
+            && source_leading.iter().all(|&comment| {
+                comment.kind == CommentKind::Block
+                    && matches!(
+                        self.comment_semantics(comment),
+                        CommentSemantics {
+                            suppression: false,
+                            diagnostic: false,
+                            file_directive: false,
+                            optimizer: true,
+                            type_cast: false,
+                        }
+                    )
+            });
         let opening = if let Some(opening) = self.lint_opening_constraint(span.start + 1, first) {
             opening
         } else if !matches!(kind, RetainedParentheses::FunctionReceiver)
-            && (leading_mode.is_some() || matches!(binding, CommentBinding::SourceBound))
+            && (leading_mode.is_some()
+                || matches!(binding, CommentBinding::SourceBound) && !break_before_optimizer_head)
         {
             self.source_line_constraint(span.start + 1, first)
         } else {
@@ -5133,14 +5161,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let hug = hug
             && !matches!(opening, LineConstraint::NewLine(_))
             && !matches!(closing, LineConstraint::NewLine(_));
-        let operand_indent = if (context.operand_indent == OperandIndent::Parent
-            || matches!(kind, RetainedParentheses::Annotation))
-            && !matches!(kind, RetainedParentheses::Cast)
-            && matches!(boundary.inner_target, ParenthesisInner::Expression(expression) if matches!(self.ast.expr_data(expression), ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_) | ExprData::ParenthesizedExpression(_)))
-        {
-            OperandIndent::Parent
-        } else {
-            OperandIndent::Expression
+        let operand_indent = match boundary.inner_target {
+            // A conditional used as a test borrows the enclosure's indent,
+            // whether the opening was retained from the source or generated.
+            ParenthesisInner::Expression(expression) => match self.ast.expr_data(expression) {
+                ExprData::ConditionalExpression(_)
+                    if Self::conditional_test_pair_is_enclosed(context.position) =>
+                {
+                    OperandIndent::Parent
+                }
+                ExprData::BinaryExpression(_)
+                | ExprData::LogicalExpression(_)
+                | ExprData::ParenthesizedExpression(_)
+                    if (context.operand_indent == OperandIndent::Parent
+                        || matches!(kind, RetainedParentheses::Annotation))
+                        && !matches!(kind, RetainedParentheses::Cast) =>
+                {
+                    OperandIndent::Parent
+                }
+                _ => OperandIndent::Expression,
+            },
+            _ => OperandIndent::Expression,
         };
         let write_contents = |writer: &mut Writer<'ast>, operand_indent| {
             self.comments.claim(pending_head)?;
@@ -5460,7 +5501,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             expression,
             None,
             *context,
-            self.comments.in_range(span),
+            self.source_comments_in_range(span),
             ExposedHeadPurpose::Binding,
         )?
         else {
@@ -5485,6 +5526,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     /// A layout owner may take a breaking packet from an erased opener. Use
     /// the immutable source window so claims cannot change this decision.
     pub(super) fn ordinary_released_expression_head(
+        &self,
+        expression: Expr,
+        content: &ExpressionContent,
+        context: ExpressionContext<'ast>,
+        source_comments: &'ast [Comment],
+    ) -> Result<Option<ReleasedExpressionHead<'ast>>, FormatError> {
+        Ok(self
+            .relocatable_released_expression_head(expression, content, context, source_comments)?
+            .filter(|head| {
+                head.comments.iter().any(|comment| {
+                    comment.kind == CommentKind::Line
+                        || self.line_breaks(comment.span.start, comment.span.end) != 0
+                })
+            }))
+    }
+
+    pub(super) fn relocatable_released_expression_head(
         &self,
         expression: Expr,
         content: &ExpressionContent,
@@ -5523,11 +5581,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return Ok(None);
         }
-        let breaks = comments.iter().any(|comment| {
-            comment.kind == CommentKind::Line
-                || self.line_breaks(comment.span.start, comment.span.end) != 0
-        });
-        Ok(breaks.then_some(ReleasedExpressionHead {
+        Ok(Some(ReleasedExpressionHead {
             comments,
             content_start,
             source: removed.source.outer,
@@ -5725,21 +5779,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         });
         // A transparent pair can also release its head without a replacement
         // pair. The property must choose its RHS indentation for that head now.
-        let released_line = frame.is_none()
-            && content.parentheses.is_some_and(|removed| {
-                removed.head.diagnostic_frontier.is_some()
-                    && !self.expression_has_generated_head_frame(content, context)
-                    && self
-                        .source_parentheses_comments(removed.source)
-                        .head
-                        .iter()
-                        .any(|comment| comment.kind == CommentKind::Line)
-            });
+        let released_line =
+            frame.is_none() && self.released_diagnostic_head_requires_line(content, context);
         let breaks = released_line
             || frame
                 .as_ref()
                 .is_some_and(|frame| frame.has_leading_line_comment());
         (frame, breaks)
+    }
+
+    pub(super) fn released_diagnostic_head_requires_line(
+        &self,
+        content: &ExpressionContent,
+        context: ExpressionContext<'ast>,
+    ) -> bool {
+        content.parentheses.is_some_and(|removed| {
+            removed.head.diagnostic_frontier.is_some()
+                && !self.expression_has_generated_head_frame(content, context)
+                && self
+                    .source_parentheses_comments(removed.source)
+                    .head
+                    .iter()
+                    .any(|comment| comment.kind == CommentKind::Line)
+        })
     }
 
     pub(super) fn format_property_diagnostic_head(
@@ -6592,6 +6654,34 @@ mod tests {
     use super::*;
     use crate::formatter::with_first_expression;
 
+    #[test]
+    fn released_cast_head() {
+        let source = "( // note\n/** @type {() => string} */ (tag));";
+        with_first_expression(source, |formatter, expression| {
+            let context = ExpressionContext::at(ExpressionPosition::TemplateTag);
+            let content = formatter.expression_content(expression);
+            let comments = formatter.ast.comments();
+            let check = |formatter: &Formatter<'_, '_>| {
+                let cast = formatter
+                    .prepare_released_source_cast_head(expression, &content, context)
+                    .unwrap();
+                assert_eq!(cast.head().comments, comments);
+                assert!(matches!(
+                    cast.resolved.binding,
+                    CommentBinding::BoundTo(target) if target == content.expression.span(formatter.ast)
+                ));
+            };
+            check(formatter);
+            for comment in comments {
+                formatter
+                    .comments
+                    .claim(std::slice::from_ref(comment))
+                    .unwrap();
+                check(formatter);
+            }
+        });
+    }
+
     fn check_retained_layout(source: &str, hug: bool) {
         with_first_expression(source, |formatter, expression| {
             let ExprData::ParenthesizedExpression(pair) = formatter.ast.expr_data(expression)
@@ -6624,5 +6714,44 @@ mod tests {
         check_retained_layout("([] /* after */);", false);
 
         check_retained_layout("([/* value */ item]);", true);
+    }
+
+    #[test]
+    fn exposed_operand_head() {
+        with_first_expression("(/* note */ value);", |formatter, expression| {
+            let context = ExpressionContext::at(ExpressionPosition::Nested);
+            let check = |formatter: &Formatter<'_, '_>| {
+                let plan = formatter
+                    .exposed_expression_head(expression, &context)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(plan.head.comments, formatter.ast.comments());
+            };
+            check(formatter);
+            formatter.comments.claim(formatter.ast.comments()).unwrap();
+            check(formatter);
+        });
+    }
+
+    #[test]
+    fn source_pair_destination() {
+        with_first_expression("(value /* prettier-ignore */);", |formatter, expression| {
+            let ExprData::ParenthesizedExpression(pair) = formatter.ast.expr_data(expression)
+            else {
+                panic!("expected a source pair");
+            };
+            let content = formatter.expression_content(expression);
+            let mut context = ExpressionContext::at(ExpressionPosition::Nested);
+            context.head_destination = formatter
+                .prepare_head_destination(&content, context, false, expression, context)
+                .unwrap();
+            let check = |formatter: &Formatter<'_, '_>| {
+                let source = formatter.prepared_source_pair(pair, context).unwrap();
+                assert!(matches!(source.choice, SourceParenthesesChoice::Verbatim));
+            };
+            check(formatter);
+            formatter.comments.claim(formatter.ast.comments()).unwrap();
+            check(formatter);
+        });
     }
 }

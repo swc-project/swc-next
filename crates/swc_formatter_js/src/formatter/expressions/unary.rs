@@ -280,6 +280,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 position,
                 ContentMode::Formatted,
             ) == Some(true)
+                && !self.optimizer_operand_uses_unary_frame(unary, source)
             {
                 context.parentheses_owner = ParenthesesOwner::Expression;
             }
@@ -288,6 +289,45 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source.context
         };
         self.with_head_scope(context, &source.content)
+    }
+
+    /// The generated delimiter gives an exterior optimizer marker the same
+    /// operand frame as the retained annotation pair on the next pass.
+    fn optimizer_operand_uses_unary_frame(
+        &self,
+        unary: UnaryExpression,
+        source: &UnaryOperandSource<'ast>,
+    ) -> bool {
+        if !self.has_target_annotations {
+            return false;
+        }
+        let [comment] = source.leading else {
+            return false;
+        };
+        let Some(removed) = source.content.parentheses else {
+            return false;
+        };
+        if source.context.content_mode != ContentMode::Formatted
+            || !matches!(
+                source.content.data,
+                ExprData::TsAsExpression(_) | ExprData::TsSatisfiesExpression(_)
+            )
+            || comment.kind != CommentKind::Block
+            || comment.span.end > removed.source.outer.start
+            || source.content.has_parentheses_comments()
+            || !source.trailing.is_empty()
+        {
+            return false;
+        }
+        let span = unary.span(self.ast);
+        let semantics = self.comment_semantics(*comment);
+        semantics.optimizer
+            && !semantics.type_cast
+            && !semantics.diagnostic
+            && !semantics.file_directive
+            && !self.diagnostic_range_is_sensitive(span)
+            && !self.lint_line_intersects(span)
+            && !self.has_line_directive_in(span)
     }
 
     pub(super) fn format_unary_output(

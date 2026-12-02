@@ -1,0 +1,44 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const result = flag ? (// prettier-ignore
+  <View data = { value } />
+) : next;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24}
+---------- Output ----------
+const result =
+  flag ? (// prettier-ignore
+    <View data = { value } />
+  ) : (
+    next
+  );
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+const result =
+  flag ? (// prettier-ignore
+    <View data = { value } />
+  ) : (
+    next
+  )
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const result = flag ? (// prettier-ignore
+  <View data = { value } />
+) : (
+  next
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const result = flag ? (// prettier-ignore
+  <View data = { value } />
+) : (
+  next
+)
