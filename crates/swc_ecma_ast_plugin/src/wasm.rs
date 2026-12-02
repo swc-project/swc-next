@@ -1,6 +1,11 @@
 //! Rust wrappers for the SWC AST provider's Wasm exports.
 
-use std::{cell::OnceCell, marker::PhantomData, slice};
+use std::{
+    cell::OnceCell,
+    marker::PhantomData,
+    ptr::{NonNull, with_exposed_provenance},
+    slice,
+};
 
 use swc_next_allocator::{Allocator, hash_map::HashMap as ArenaHashMap, vec::ArenaVec, wtf8::Wtf8};
 use swc_next_ecma_ast::brand::Brand;
@@ -57,10 +62,9 @@ unsafe extern "C" {
     fn ast_walk_nodes(ctx: u32, kinds: *const NodeKind, len: usize) -> u64;
     fn ast_root(ctx: u32) -> u32;
     fn ast_set_root(ctx: u32, node: u32);
-    fn ast_node_kind(ctx: u32, node: u32) -> NodeKind;
+    fn ast_kind_slots(ctx: u32) -> u64;
     fn ast_span(ctx: u32, node: u32) -> u64;
     fn ast_set_span(ctx: u32, node: u32, span: u64);
-    fn ast_node_count(ctx: u32) -> u32;
     fn ast_extra_count(ctx: u32) -> u32;
     fn ast_read_list_slot(ctx: u32, slot: u32) -> u32;
     fn ast_extra_data_start(ctx: u32, node: u32) -> u32;
@@ -94,11 +98,28 @@ unsafe extern "C" {
 /// upholding these invariants.
 pub struct Ast<'a, B = Brand<'static>> {
     handle: u32,
+    kinds: KindSlots,
     owned: bool,
     allocator: &'a Allocator,
     source: OnceCell<&'a str>,
     comments: OnceCell<&'a [Comment]>,
     _brand: PhantomData<fn(B) -> B>,
+}
+
+struct KindSlots {
+    table: *const NonNull<NodeKind>,
+    len: *const u32,
+}
+
+impl KindSlots {
+    // The handle must refer to a live provider-owned AST for all slot reads.
+    unsafe fn for_handle(handle: u32) -> Self {
+        let (table, len) = unpack(unsafe { ast_kind_slots(handle) });
+        Self {
+            table: with_exposed_provenance(table as usize),
+            len: with_exposed_provenance(len as usize),
+        }
+    }
 }
 
 impl<B> Drop for Ast<'_, B> {
@@ -338,24 +359,31 @@ impl<'a, B> Ast<'a, B> {
         AstWtf8::EMPTY
     }
 
+    #[inline]
     pub fn node_count(&self) -> usize {
-        unsafe { ast_node_count(self.handle) as usize }
+        // The provider owns the live length field for this handle.
+        unsafe { self.kinds.len.read() as usize }
     }
 
     pub fn extra_data_count(&self) -> usize {
         unsafe { ast_extra_count(self.handle) as usize }
     }
 
+    #[inline]
     pub fn node_kind(&self, node: NodeId<B>) -> NodeKind {
-        unsafe { ast_node_kind(self.handle, node.index() as u32) }
+        assert!(node.index() < self.node_count(), "node index out of bounds");
+        unsafe { self.node_kind_unchecked(node) }
     }
 
     pub fn span(&self, node: NodeId<B>) -> Span {
         Span::decode(unsafe { ast_span(self.handle, node.index() as u32) })
     }
 
+    #[inline(always)]
     pub(super) unsafe fn node_kind_unchecked(&self, node: NodeId<B>) -> NodeKind {
-        self.node_kind(node)
+        // Reload the pointer slot: a provider mutation can grow or replace the
+        // table. The matching provider stores initialized NodeKind values.
+        unsafe { self.kinds.table.read().as_ptr().add(node.index()).read() }
     }
 
     pub(super) unsafe fn span_unchecked(&self, node: NodeId<B>) -> Span {
@@ -432,8 +460,10 @@ impl<'a> Ast<'a> {
     ///
     /// The caller must uphold the handle invariants of [`Ast`].
     pub unsafe fn new(source: &'a str, allocator: &'a Allocator) -> Self {
+        let handle = unsafe { ast_new(source.as_ptr(), source.len()) };
         Self {
-            handle: unsafe { ast_new(source.as_ptr(), source.len()) },
+            handle,
+            kinds: unsafe { KindSlots::for_handle(handle) },
             owned: true,
             allocator,
             source: OnceCell::from(source),
@@ -485,6 +515,7 @@ pub unsafe fn run(handle: u32, transform: fn(&mut AstCtx<'_>)) {
     let allocator = Allocator::new();
     let mut ctx = AstCtx::from(Ast {
         handle,
+        kinds: unsafe { KindSlots::for_handle(handle) },
         owned: false,
         allocator: &allocator,
         source: OnceCell::new(),

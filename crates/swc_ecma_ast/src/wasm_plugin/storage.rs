@@ -1,5 +1,7 @@
 //! Low-level AST operations for the provider's Wasm exports.
 
+use std::ptr::NonNull;
+
 use crate::{Ast, Comment, ExtraDataId, ExtraDataUnit, NodeId, NodeKind, Span};
 
 #[inline]
@@ -13,6 +15,13 @@ pub fn root(ast: &Ast<'_>) -> NodeId {
 #[inline]
 pub unsafe fn set_root(ast: &mut Ast<'_>, root: NodeId) {
     ast.root = Some(root);
+}
+
+/// Addresses of the live kind-table pointer and length fields. These fields
+/// stay in place while the AST is boxed, even when the table itself grows.
+#[inline]
+pub fn kind_slots(ast: &Ast<'_>) -> (*const NonNull<NodeKind>, *const u32) {
+    (&raw const ast.nodes.kind, &raw const ast.nodes.len)
 }
 
 /// # Safety

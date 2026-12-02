@@ -1,6 +1,6 @@
-//! AST API for SWC Next plugins. On Wasm, AST operations call imports from the
-//! SWC AST module. Native builds use the native AST API, which allows running a
-//! transform directly in Rust tests.
+//! AST API for SWC Next plugins. On Wasm, AST operations use the matching SWC
+//! AST provider and its shared linear memory. Native builds use the native AST
+//! API, which allows running a transform directly in Rust tests.
 //! Enum discriminants used across the Wasm boundary are part of the plugin ABI.
 //!
 //! Compile the plugin as a `cdylib` for `wasm32-unknown-unknown` and export a
