@@ -1,0 +1,26 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+<p>
+  {count}
+  🔥
+  {unit}
+</p>;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+<p>
+  {count}
+  🔥
+  {unit}
+</p>;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+;<p>
+  {count}
+  🔥
+  {unit}
+</p>

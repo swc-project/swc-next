@@ -26571,51 +26571,6 @@
         "prettierNative": "const x = <div>alpha  beta  gamma fourth words</div>;\n"
       }
     ],
-    "js/jsx/source-boundaries/closing-child.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const value0 = (\n  <MissingPanel>\n    {\n      // @ts-expect-error\n      coveredLast}</MissingPanel>);\n\nconst value1 = (\n  <MissingPanel>\n    {\n      // @ts-expect-error\n      coveredLast}\n  </MissingPanel>\n);\n",
-        "prettierNative": "const value0 = (\n  <MissingPanel>\n    {\n      // @ts-expect-error\n      coveredLast\n    }\n  </MissingPanel>\n);\n\nconst value1 = (\n  <MissingPanel>\n    {\n      // @ts-expect-error\n      coveredLast\n    }\n  </MissingPanel>\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 40,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const value0 = (\n  <MissingPanel>\n    {\n      // @ts-expect-error\n      coveredLast}</MissingPanel>);\n\nconst value1 = (\n  <MissingPanel>\n    {\n      // @ts-expect-error\n      coveredLast}\n  </MissingPanel>\n);\n",
-        "prettierNative": "const value0 = (\n  <MissingPanel>\n    {\n      // @ts-expect-error\n      coveredLast\n    }\n  </MissingPanel>\n);\n\nconst value1 = (\n  <MissingPanel>\n    {\n      // @ts-expect-error\n      coveredLast\n    }\n  </MissingPanel>\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const value0 = (\n  <MissingPanel>\n    {\n      // @ts-expect-error\n      coveredLast}</MissingPanel>);\n\nconst value1 = (\n  <MissingPanel>\n    {\n      // @ts-expect-error\n      coveredLast}\n  </MissingPanel>\n);\n",
-        "prettierNative": "const value0 = (\n  <MissingPanel>\n    {\n      // @ts-expect-error\n      coveredLast\n    }\n  </MissingPanel>\n);\n\nconst value1 = (\n  <MissingPanel>\n    {\n      // @ts-expect-error\n      coveredLast\n    }\n  </MissingPanel>\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 12,
-          "indentStyle": "tab",
-          "indentWidth": 3,
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const value0 =\n\t(\n\t\t<MissingPanel>\n\t\t\t{\n\t\t\t\t// @ts-expect-error\n\t\t\t\tcoveredLast}</MissingPanel>)\n\nconst value1 =\n\t(\n\t\t<MissingPanel>\n\t\t\t{\n\t\t\t\t// @ts-expect-error\n\t\t\t\tcoveredLast}\n\t\t</MissingPanel>\n\t)\n",
-        "prettierNative": "const value0 =\n\t(\n\t\t<MissingPanel>\n\t\t\t{\n\t\t\t\t// @ts-expect-error\n\t\t\t\tcoveredLast\n\t\t\t}\n\t\t</MissingPanel>\n\t)\n\nconst value1 =\n\t(\n\t\t<MissingPanel>\n\t\t\t{\n\t\t\t\t// @ts-expect-error\n\t\t\t\tcoveredLast\n\t\t\t}\n\t\t</MissingPanel>\n\t)\n"
-      },
-      {
-        "options": {
-          "lineWidth": 100,
-          "indentStyle": "space",
-          "trailingCommas": "none"
-        },
-        "swcPlugin": "const value0 = (\n  <MissingPanel>\n    {\n      // @ts-expect-error\n      coveredLast}</MissingPanel>);\n\nconst value1 = (\n  <MissingPanel>\n    {\n      // @ts-expect-error\n      coveredLast}\n  </MissingPanel>\n);\n",
-        "prettierNative": "const value0 = (\n  <MissingPanel>\n    {\n      // @ts-expect-error\n      coveredLast\n    }\n  </MissingPanel>\n);\n\nconst value1 = (\n  <MissingPanel>\n    {\n      // @ts-expect-error\n      coveredLast\n    }\n  </MissingPanel>\n);\n"
-      }
-    ],
     "js/jsx/source-boundaries/empty-child.jsx": [
       {
         "options": {
@@ -26667,7 +26622,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "// @ts-ignore\nconst value0 = <>{coveredFirst}{coveredSecond}</>;\n\n// @ts-ignore\nconst value1 = (<>\n    {uncoveredFirst}\n    {\n      uncoveredSecond\n    }\n  </>\n);\n\n// @ts-ignore\nconst value2 = <MissingPanel><>{coveredFirst}{coveredSecond}</></MissingPanel>;\n\nconst value3 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast}</></MissingPanel>);\n\nconst value4 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast}\n    </>\n  </MissingPanel>\n);\n",
+        "swcPlugin": "// @ts-ignore\nconst value0 = <>{coveredFirst}{coveredSecond}</>;\n\n// @ts-ignore\nconst value1 = (<>\n    {uncoveredFirst}\n    {\n      uncoveredSecond\n    }\n  </>\n);\n\n// @ts-ignore\nconst value2 = <MissingPanel><>{coveredFirst}{coveredSecond}</></MissingPanel>;\n\nconst value3 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast\n      }\n    </>\n  </MissingPanel>\n);\n\nconst value4 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast\n      }\n    </>\n  </MissingPanel>\n);\n",
         "prettierNative": "// @ts-ignore\nconst value0 = (\n  <>\n    {coveredFirst}\n    {coveredSecond}\n  </>\n);\n\n// @ts-ignore\nconst value1 = (\n  <>\n    {uncoveredFirst}\n    {\n      uncoveredSecond\n    }\n  </>\n);\n\n// @ts-ignore\nconst value2 = (\n  <MissingPanel>\n    <>\n      {coveredFirst}\n      {\n        coveredSecond\n      }\n    </>\n  </MissingPanel>\n);\n\nconst value3 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast\n      }\n    </>\n  </MissingPanel>\n);\n\nconst value4 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast\n      }\n    </>\n  </MissingPanel>\n);\n"
       },
       {
@@ -26675,7 +26630,7 @@
           "lineWidth": 40,
           "indentStyle": "space"
         },
-        "swcPlugin": "// @ts-ignore\nconst value0 = <>{coveredFirst}{coveredSecond}</>;\n\n// @ts-ignore\nconst value1 = (<>\n    {uncoveredFirst}\n    {uncoveredSecond}\n  </>\n);\n\n// @ts-ignore\nconst value2 = <MissingPanel><>{coveredFirst}{coveredSecond}</></MissingPanel>;\n\nconst value3 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast}</></MissingPanel>);\n\nconst value4 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast}\n    </>\n  </MissingPanel>\n);\n",
+        "swcPlugin": "// @ts-ignore\nconst value0 = <>{coveredFirst}{coveredSecond}</>;\n\n// @ts-ignore\nconst value1 = (<>\n    {uncoveredFirst}\n    {uncoveredSecond}\n  </>\n);\n\n// @ts-ignore\nconst value2 = <MissingPanel><>{coveredFirst}{coveredSecond}</></MissingPanel>;\n\nconst value3 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast\n      }\n    </>\n  </MissingPanel>\n);\n\nconst value4 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast\n      }\n    </>\n  </MissingPanel>\n);\n",
         "prettierNative": "// @ts-ignore\nconst value0 = (\n  <>\n    {coveredFirst}\n    {coveredSecond}\n  </>\n);\n\n// @ts-ignore\nconst value1 = (\n  <>\n    {uncoveredFirst}\n    {uncoveredSecond}\n  </>\n);\n\n// @ts-ignore\nconst value2 = (\n  <MissingPanel>\n    <>\n      {coveredFirst}\n      {coveredSecond}\n    </>\n  </MissingPanel>\n);\n\nconst value3 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast\n      }\n    </>\n  </MissingPanel>\n);\n\nconst value4 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast\n      }\n    </>\n  </MissingPanel>\n);\n"
       },
       {
@@ -26683,7 +26638,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "// @ts-ignore\nconst value0 = <>{coveredFirst}{coveredSecond}</>;\n\n// @ts-ignore\nconst value1 = (<>\n    {uncoveredFirst}\n    {uncoveredSecond}\n  </>\n);\n\n// @ts-ignore\nconst value2 = <MissingPanel><>{coveredFirst}{coveredSecond}</></MissingPanel>;\n\nconst value3 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast}</></MissingPanel>);\n\nconst value4 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast}\n    </>\n  </MissingPanel>\n);\n",
+        "swcPlugin": "// @ts-ignore\nconst value0 = <>{coveredFirst}{coveredSecond}</>;\n\n// @ts-ignore\nconst value1 = (<>\n    {uncoveredFirst}\n    {uncoveredSecond}\n  </>\n);\n\n// @ts-ignore\nconst value2 = <MissingPanel><>{coveredFirst}{coveredSecond}</></MissingPanel>;\n\nconst value3 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast\n      }\n    </>\n  </MissingPanel>\n);\n\nconst value4 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast\n      }\n    </>\n  </MissingPanel>\n);\n",
         "prettierNative": "// @ts-ignore\nconst value0 = (\n  <>\n    {coveredFirst}\n    {coveredSecond}\n  </>\n);\n\n// @ts-ignore\nconst value1 = (\n  <>\n    {uncoveredFirst}\n    {uncoveredSecond}\n  </>\n);\n\n// @ts-ignore\nconst value2 = (\n  <MissingPanel>\n    <>\n      {coveredFirst}\n      {coveredSecond}\n    </>\n  </MissingPanel>\n);\n\nconst value3 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast\n      }\n    </>\n  </MissingPanel>\n);\n\nconst value4 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast\n      }\n    </>\n  </MissingPanel>\n);\n"
       },
       {
@@ -26693,7 +26648,7 @@
           "indentWidth": 3,
           "semicolons": "as-needed"
         },
-        "swcPlugin": "// @ts-ignore\nconst value0 = <>{coveredFirst}{coveredSecond}</>\n\n// @ts-ignore\nconst value1 = (<>\n\t\t{\n\t\t\tuncoveredFirst\n\t\t}\n\t\t{\n\t\t\tuncoveredSecond\n\t\t}\n\t</>\n)\n\n// @ts-ignore\nconst value2 = <MissingPanel><>{coveredFirst}{coveredSecond}</></MissingPanel>\n\nconst value3 =\n\t(\n\t\t<MissingPanel>\n\t\t\t<>\n\t\t\t\t{\n\t\t\t\t\t// @ts-expect-error\n\t\t\t\t\tcoveredLast}</></MissingPanel>)\n\nconst value4 =\n\t(\n\t\t<MissingPanel>\n\t\t\t<>\n\t\t\t\t{\n\t\t\t\t\t// @ts-expect-error\n\t\t\t\t\tcoveredLast}\n\t\t\t</>\n\t\t</MissingPanel>\n\t)\n",
+        "swcPlugin": "// @ts-ignore\nconst value0 = <>{coveredFirst}{coveredSecond}</>\n\n// @ts-ignore\nconst value1 = (<>\n\t\t{\n\t\t\tuncoveredFirst\n\t\t}\n\t\t{\n\t\t\tuncoveredSecond\n\t\t}\n\t</>\n)\n\n// @ts-ignore\nconst value2 = <MissingPanel><>{coveredFirst}{coveredSecond}</></MissingPanel>\n\nconst value3 =\n\t(\n\t\t<MissingPanel>\n\t\t\t<>\n\t\t\t\t{\n\t\t\t\t\t// @ts-expect-error\n\t\t\t\t\tcoveredLast\n\t\t\t\t}\n\t\t\t</>\n\t\t</MissingPanel>\n\t)\n\nconst value4 =\n\t(\n\t\t<MissingPanel>\n\t\t\t<>\n\t\t\t\t{\n\t\t\t\t\t// @ts-expect-error\n\t\t\t\t\tcoveredLast\n\t\t\t\t}\n\t\t\t</>\n\t\t</MissingPanel>\n\t)\n",
         "prettierNative": "// @ts-ignore\nconst value0 =\n\t(\n\t\t<>\n\t\t\t{\n\t\t\t\tcoveredFirst\n\t\t\t}\n\t\t\t{\n\t\t\t\tcoveredSecond\n\t\t\t}\n\t\t</>\n\t)\n\n// @ts-ignore\nconst value1 =\n\t(\n\t\t<>\n\t\t\t{\n\t\t\t\tuncoveredFirst\n\t\t\t}\n\t\t\t{\n\t\t\t\tuncoveredSecond\n\t\t\t}\n\t\t</>\n\t)\n\n// @ts-ignore\nconst value2 =\n\t(\n\t\t<MissingPanel>\n\t\t\t<>\n\t\t\t\t{\n\t\t\t\t\tcoveredFirst\n\t\t\t\t}\n\t\t\t\t{\n\t\t\t\t\tcoveredSecond\n\t\t\t\t}\n\t\t\t</>\n\t\t</MissingPanel>\n\t)\n\nconst value3 =\n\t(\n\t\t<MissingPanel>\n\t\t\t<>\n\t\t\t\t{\n\t\t\t\t\t// @ts-expect-error\n\t\t\t\t\tcoveredLast\n\t\t\t\t}\n\t\t\t</>\n\t\t</MissingPanel>\n\t)\n\nconst value4 =\n\t(\n\t\t<MissingPanel>\n\t\t\t<>\n\t\t\t\t{\n\t\t\t\t\t// @ts-expect-error\n\t\t\t\t\tcoveredLast\n\t\t\t\t}\n\t\t\t</>\n\t\t</MissingPanel>\n\t)\n"
       },
       {
@@ -26702,7 +26657,7 @@
           "indentStyle": "space",
           "trailingCommas": "none"
         },
-        "swcPlugin": "// @ts-ignore\nconst value0 = <>{coveredFirst}{coveredSecond}</>;\n\n// @ts-ignore\nconst value1 = (<>\n    {uncoveredFirst}\n    {uncoveredSecond}\n  </>\n);\n\n// @ts-ignore\nconst value2 = <MissingPanel><>{coveredFirst}{coveredSecond}</></MissingPanel>;\n\nconst value3 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast}</></MissingPanel>);\n\nconst value4 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast}\n    </>\n  </MissingPanel>\n);\n",
+        "swcPlugin": "// @ts-ignore\nconst value0 = <>{coveredFirst}{coveredSecond}</>;\n\n// @ts-ignore\nconst value1 = (<>\n    {uncoveredFirst}\n    {uncoveredSecond}\n  </>\n);\n\n// @ts-ignore\nconst value2 = <MissingPanel><>{coveredFirst}{coveredSecond}</></MissingPanel>;\n\nconst value3 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast\n      }\n    </>\n  </MissingPanel>\n);\n\nconst value4 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast\n      }\n    </>\n  </MissingPanel>\n);\n",
         "prettierNative": "// @ts-ignore\nconst value0 = (\n  <>\n    {coveredFirst}\n    {coveredSecond}\n  </>\n);\n\n// @ts-ignore\nconst value1 = (\n  <>\n    {uncoveredFirst}\n    {uncoveredSecond}\n  </>\n);\n\n// @ts-ignore\nconst value2 = (\n  <MissingPanel>\n    <>\n      {coveredFirst}\n      {coveredSecond}\n    </>\n  </MissingPanel>\n);\n\nconst value3 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast\n      }\n    </>\n  </MissingPanel>\n);\n\nconst value4 = (\n  <MissingPanel>\n    <>\n      {\n        // @ts-expect-error\n        coveredLast\n      }\n    </>\n  </MissingPanel>\n);\n"
       }
     ],
@@ -26712,7 +26667,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "// @ts-expect-error\nconst value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error\n      coveredSecond}</MissingPanel>);\n",
+        "swcPlugin": "// @ts-expect-error\nconst value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error\n      coveredSecond\n    }\n  </MissingPanel>\n);\n",
         "prettierNative": "// @ts-expect-error\nconst value0 = (\n  <MissingPanel>\n    {coveredFirst}\n    {\n      // @ts-expect-error\n      coveredSecond\n    }\n  </MissingPanel>\n);\n"
       },
       {
@@ -26720,7 +26675,7 @@
           "lineWidth": 40,
           "indentStyle": "space"
         },
-        "swcPlugin": "// @ts-expect-error\nconst value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error\n      coveredSecond}</MissingPanel>);\n",
+        "swcPlugin": "// @ts-expect-error\nconst value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error\n      coveredSecond\n    }\n  </MissingPanel>\n);\n",
         "prettierNative": "// @ts-expect-error\nconst value0 = (\n  <MissingPanel>\n    {coveredFirst}\n    {\n      // @ts-expect-error\n      coveredSecond\n    }\n  </MissingPanel>\n);\n"
       },
       {
@@ -26728,7 +26683,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "// @ts-expect-error\nconst value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error\n      coveredSecond}</MissingPanel>);\n",
+        "swcPlugin": "// @ts-expect-error\nconst value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error\n      coveredSecond\n    }\n  </MissingPanel>\n);\n",
         "prettierNative": "// @ts-expect-error\nconst value0 = (\n  <MissingPanel>\n    {coveredFirst}\n    {\n      // @ts-expect-error\n      coveredSecond\n    }\n  </MissingPanel>\n);\n"
       },
       {
@@ -26738,7 +26693,7 @@
           "indentWidth": 3,
           "semicolons": "as-needed"
         },
-        "swcPlugin": "// @ts-expect-error\nconst value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error\n\t\t\tcoveredSecond}</MissingPanel>)\n",
+        "swcPlugin": "// @ts-expect-error\nconst value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error\n\t\t\tcoveredSecond\n\t\t}\n\t</MissingPanel>\n)\n",
         "prettierNative": "// @ts-expect-error\nconst value0 =\n\t(\n\t\t<MissingPanel>\n\t\t\t{\n\t\t\t\tcoveredFirst\n\t\t\t}\n\t\t\t{\n\t\t\t\t// @ts-expect-error\n\t\t\t\tcoveredSecond\n\t\t\t}\n\t\t</MissingPanel>\n\t)\n"
       },
       {
@@ -26747,7 +26702,7 @@
           "indentStyle": "space",
           "trailingCommas": "none"
         },
-        "swcPlugin": "// @ts-expect-error\nconst value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error\n      coveredSecond}</MissingPanel>);\n",
+        "swcPlugin": "// @ts-expect-error\nconst value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error\n      coveredSecond\n    }\n  </MissingPanel>\n);\n",
         "prettierNative": "// @ts-expect-error\nconst value0 = (\n  <MissingPanel>\n    {coveredFirst}\n    {\n      // @ts-expect-error\n      coveredSecond\n    }\n  </MissingPanel>\n);\n"
       }
     ],
@@ -48521,6 +48476,26 @@
         "prettierNative": "declare namespace JSX {\n  interface IntrinsicElements {\n    div: { valid?: string; children?: unknown }\n  }\n}\nconst element = (\n  <div\n    {\n      ...{} /*\n // @ts-ignore */ /* prettier-ignore */\n    }\n    invalidProp=\"invalid\"\n  />\n)\n"
       }
     ],
+    "ts/jsx/directive-containers/covered-siblings.tsx": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const sibling = (\n  <Panel\n    value={\n      // @ts-expect-error\n      missing} wrong=\"value\" />);\n\nconst nextLine = (\n  <Panel\n    value={\n      // @ts-expect-error\n      missing\n    }\n    wrong=\"value\"\n  />\n);\n\nconst child = (\n  <Panel>\n    {\n      // @ts-expect-error\n      missing}<MissingSibling /></Panel>);\n",
+        "prettierNative": "const sibling = (\n  <Panel\n    value={\n      // @ts-expect-error\n      missing\n    }\n    wrong=\"value\"\n  />\n);\n\nconst nextLine = (\n  <Panel\n    value={\n      // @ts-expect-error\n      missing\n    }\n    wrong=\"value\"\n  />\n);\n\nconst child = (\n  <Panel>\n    {\n      // @ts-expect-error\n      missing\n    }\n    <MissingSibling />\n  </Panel>\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const sibling = (\n  <Panel\n    value={\n      // @ts-expect-error\n      missing} wrong=\"value\" />)\n\nconst nextLine = (\n  <Panel\n    value={\n      // @ts-expect-error\n      missing\n    }\n    wrong=\"value\"\n  />\n)\n\nconst child = (\n  <Panel>\n    {\n      // @ts-expect-error\n      missing}<MissingSibling /></Panel>)\n",
+        "prettierNative": "const sibling = (\n  <Panel\n    value={\n      // @ts-expect-error\n      missing\n    }\n    wrong=\"value\"\n  />\n)\n\nconst nextLine = (\n  <Panel\n    value={\n      // @ts-expect-error\n      missing\n    }\n    wrong=\"value\"\n  />\n)\n\nconst child = (\n  <Panel>\n    {\n      // @ts-expect-error\n      missing\n    }\n    <MissingSibling />\n  </Panel>\n)\n"
+      }
+    ],
     "ts/jsx/expression-frames/diagnostics.tsx": [
       {
         "options": {
@@ -48555,6 +48530,26 @@
         },
         "swcPlugin": "declare namespace JSX {\n  interface IntrinsicElements {\n    div: {\n      valid?: string;\n      children?: unknown;\n    };\n  }\n}\nconst element = (\n  <div\n    {\n      ...{} /*\n // @ts-ignore */ /* prettier-ignore */}\n    invalidProp=\"invalid\" />);\n",
         "prettierNative": "declare namespace JSX {\n  interface IntrinsicElements {\n    div: {\n      valid?: string;\n      children?: unknown;\n    };\n  }\n}\nconst element = (\n  <div\n    {\n      ...{} /*\n // @ts-ignore */ /* prettier-ignore */\n    }\n    invalidProp=\"invalid\"\n  />\n);\n"
+      }
+    ],
+    "ts/jsx/initializer-heads/covered-opening.tsx": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const value = (\n  // @ts-expect-error\n  <Panel value=\"bad\">\n    {missingChild}\n  </Panel>\n);\n\nconst short =\n  // @ts-ignore\n  <Panel value=\"bad\" />;\n",
+        "prettierNative": "const value = (\n  // @ts-expect-error\n  <Panel value=\"bad\">{missingChild}</Panel>\n);\n\nconst short = (\n  // @ts-ignore\n  <Panel value=\"bad\" />\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const value = (\n  // @ts-expect-error\n  <Panel value=\"bad\">\n    {missingChild}\n  </Panel>\n)\n\nconst short =\n  // @ts-ignore\n  <Panel value=\"bad\" />\n",
+        "prettierNative": "const value = (\n  // @ts-expect-error\n  <Panel value=\"bad\">{missingChild}</Panel>\n)\n\nconst short = (\n  // @ts-ignore\n  <Panel value=\"bad\" />\n)\n"
       }
     ],
     "ts/jsx/layout-ownership/directive-attribute.tsx": [

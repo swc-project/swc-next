@@ -43,14 +43,19 @@ const value3 = (
     <>
       {
         // @ts-expect-error
-        coveredLast}</></MissingPanel>);
+        coveredLast
+      }
+    </>
+  </MissingPanel>
+);
 
 const value4 = (
   <MissingPanel>
     <>
       {
         // @ts-expect-error
-        coveredLast}
+        coveredLast
+      }
     </>
   </MissingPanel>
 );
@@ -76,14 +81,19 @@ const value3 = (
     <>
       {
         // @ts-expect-error
-        coveredLast}</></MissingPanel>);
+        coveredLast
+      }
+    </>
+  </MissingPanel>
+);
 
 const value4 = (
   <MissingPanel>
     <>
       {
         // @ts-expect-error
-        coveredLast}
+        coveredLast
+      }
     </>
   </MissingPanel>
 );
@@ -109,14 +119,19 @@ const value3 = (
     <>
       {
         // @ts-expect-error
-        coveredLast}</></MissingPanel>);
+        coveredLast
+      }
+    </>
+  </MissingPanel>
+);
 
 const value4 = (
   <MissingPanel>
     <>
       {
         // @ts-expect-error
-        coveredLast}
+        coveredLast
+      }
     </>
   </MissingPanel>
 );
@@ -147,7 +162,11 @@ const value3 =
 			<>
 				{
 					// @ts-expect-error
-					coveredLast}</></MissingPanel>)
+					coveredLast
+				}
+			</>
+		</MissingPanel>
+	)
 
 const value4 =
 	(
@@ -155,7 +174,8 @@ const value4 =
 			<>
 				{
 					// @ts-expect-error
-					coveredLast}
+					coveredLast
+				}
 			</>
 		</MissingPanel>
 	)
@@ -181,14 +201,19 @@ const value3 = (
     <>
       {
         // @ts-expect-error
-        coveredLast}</></MissingPanel>);
+        coveredLast
+      }
+    </>
+  </MissingPanel>
+);
 
 const value4 = (
   <MissingPanel>
     <>
       {
         // @ts-expect-error
-        coveredLast}
+        coveredLast
+      }
     </>
   </MissingPanel>
 );

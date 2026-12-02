@@ -186,3 +186,8 @@ pub(super) fn jsx_text_may_need_edge_protection(text: &str) -> bool {
         || text.contains("&#")
         || memchr::memchr2(b'\x0b', b'\x0c', text.as_bytes()).is_some()
 }
+
+pub(super) fn jsx_text_has_trailing_inline_space(text: &str) -> bool {
+    let end = text.trim_end_matches([' ', '\t']);
+    end.len() != text.len() && !end.ends_with(['\r', '\n'])
+}

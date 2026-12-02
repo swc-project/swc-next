@@ -1,0 +1,61 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const attribute = <Foo onChange={({ target }) => (value) => update(target, value)} />;
+const child = <Foo>{({ target }) => (value) => update(target, value)}</Foo>;
+const flat = <Foo onChange={(a) => (b) => update(a, b)} />;
+const hugged = <Foo onChange={({ target }) => (value) => ({ target, value })} />;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const attribute = (
+  <Foo
+    onChange={({ target }) =>
+      (value) =>
+        update(target, value)
+      }
+  />
+);
+const child = (
+  <Foo>
+    {({ target }) =>
+      (value) =>
+        update(target, value)
+      }
+  </Foo>
+);
+const flat = <Foo onChange={(a) => (b) => update(a, b)} />;
+const hugged = (
+  <Foo
+    onChange={({ target }) =>
+      (value) => ({ target, value })}
+  />
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const attribute = (
+  <Foo
+    onChange={({ target }) =>
+      (value) =>
+        update(target, value)
+      }
+  />
+)
+const child = (
+  <Foo>
+    {({ target }) =>
+      (value) =>
+        update(target, value)
+      }
+  </Foo>
+)
+const flat = <Foo onChange={(a) => (b) => update(a, b)} />
+const hugged = (
+  <Foo
+    onChange={({ target }) =>
+      (value) => ({ target, value })}
+  />
+)

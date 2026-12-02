@@ -7,7 +7,7 @@ use super::{
     ExpressionContext, ExpressionPosition, Formatter, JsxCallbackContext, OperandIndent,
     ParenthesesOwner, TailOwner,
 };
-use crate::formatter::comments::{CommentBinding, ExpressionTail, NodeHead};
+use crate::formatter::comments::{CommentBinding, CommentRoles, ExpressionTail, NodeHead};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
@@ -121,6 +121,76 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )
     }
 
+    /// A complete diagnostic packet can move inside the JSX frame while
+    /// keeping its role, its source gaps, and the first covered JSX token.
+    pub(super) fn prepare_diagnostic_jsx_initializer_head(
+        &self,
+        content: &ExpressionContent,
+        leading: &[Comment],
+        context: ExpressionContext<'ast>,
+    ) -> Option<&'ast [Comment]> {
+        if self.diagnostic_lines.is_empty()
+            || context.content_mode != ContentMode::Formatted
+            || context.parentheses_owner != ParenthesesOwner::Expression
+            || !matches!(
+                context.position,
+                ExpressionPosition::Initializer(_)
+                    | ExpressionPosition::AssignmentRight(_)
+                    | ExpressionPosition::ArrowBody
+                    | ExpressionPosition::ExportDefault
+            )
+        {
+            return None;
+        }
+        let has_children = match content.data {
+            ExprData::JsxElement(element) => !element.children(self.ast).is_empty(),
+            ExprData::JsxFragment(fragment) => !fragment.children(self.ast).is_empty(),
+            _ => false,
+        };
+        if !has_children {
+            return None;
+        }
+        let span = content.expression.span(self.ast);
+        if self.source_line_breaks(span.start, span.end) == 0 {
+            return None;
+        }
+        let (opening, closing) = if let Some(removed) = content.parentheses {
+            if removed.tail.is_some()
+                || self.diagnostic_line_is_sensitive(removed.source.outer.start)
+                || !matches!(removed.head.lexical_binding, CommentBinding::Unbound)
+            {
+                return None;
+            }
+            (removed.source.outer.start, removed.source.outer.end - 1)
+        } else {
+            (span.start, span.end)
+        };
+        let start = leading
+            .first()
+            .map_or(opening, |comment| opening.min(comment.span.start));
+        let comments = self.source_comments_in_range(Span::new(start, span.start));
+        let first = comments.first()?;
+        if self.diagnostic_line_is_sensitive(first.span.start)
+            || !self.source_position_starts_line(first.span.start)
+            || self
+                .diagnostic_head_coverage(comments, span.start)
+                .is_none()
+            || self.lint_gap_is_covered(start, span.start)
+            || self.coverage_lines.intersects(Span::new(start, span.end))
+            || self.jsx_closer_constraint(span.end, closing) == LineConstraint::SameLine
+            || comments.iter().any(|&comment| {
+                !self
+                    .comment_roles(comment)
+                    .difference(CommentRoles::DIAGNOSTIC)
+                    .is_empty()
+                    || self.comment_directive(comment).is_some()
+            })
+        {
+            return None;
+        }
+        Some(comments)
+    }
+
     pub(super) fn format_jsx_expression<T>(
         &mut self,
         span: Span,
@@ -136,7 +206,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let callback_body = matches!(context.jsx_callback, JsxCallbackContext::Body);
         let opening = self.line_constraint(span.start, span.start);
-        let closing = self.line_constraint(span.end, span.end);
+        let closing = self.jsx_closer_constraint(span.end, span.end);
         writer.group(callback_body, |writer| {
             if required {
                 writer.text("(");

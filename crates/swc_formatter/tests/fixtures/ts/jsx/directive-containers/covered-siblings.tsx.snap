@@ -1,0 +1,65 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const sibling = <Panel value={
+  // @ts-expect-error
+  missing} wrong="value" />;
+
+const nextLine = <Panel value={
+  // @ts-expect-error
+  missing}
+  wrong="value" />;
+
+const child = <Panel>{
+  // @ts-expect-error
+  missing}<MissingSibling /></Panel>;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const sibling = (
+  <Panel
+    value={
+      // @ts-expect-error
+      missing} wrong="value" />);
+
+const nextLine = (
+  <Panel
+    value={
+      // @ts-expect-error
+      missing
+    }
+    wrong="value"
+  />
+);
+
+const child = (
+  <Panel>
+    {
+      // @ts-expect-error
+      missing}<MissingSibling /></Panel>);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const sibling = (
+  <Panel
+    value={
+      // @ts-expect-error
+      missing} wrong="value" />)
+
+const nextLine = (
+  <Panel
+    value={
+      // @ts-expect-error
+      missing
+    }
+    wrong="value"
+  />
+)
+
+const child = (
+  <Panel>
+    {
+      // @ts-expect-error
+      missing}<MissingSibling /></Panel>)

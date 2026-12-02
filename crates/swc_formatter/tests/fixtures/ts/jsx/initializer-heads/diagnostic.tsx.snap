@@ -1,0 +1,91 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const declared = (
+  // @ts-expect-error
+  <Panel value="bad" {...props}>
+    {children} text
+  </Panel>
+);
+
+assigned =
+  /* @ts-ignore */
+  <Panel value="bad" {...props}>
+    {children} text
+  </Panel>;
+
+const arrow = () => (
+  // @ts-ignore
+  <Panel value="bad" {...props}>
+    {children} text
+  </Panel>
+);
+
+export default (
+  // @ts-expect-error
+  <Panel value="bad" {...props}>
+    {children} text
+  </Panel>
+);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const declared = (
+  // @ts-expect-error
+  <Panel value="bad" {...props}>
+    {children} text
+  </Panel>
+);
+
+assigned = (
+  /* @ts-ignore */
+  <Panel value="bad" {...props}>
+    {children} text
+  </Panel>
+);
+
+const arrow = () => (
+  // @ts-ignore
+  <Panel value="bad" {...props}>
+    {children} text
+  </Panel>
+);
+
+export default (
+  // @ts-expect-error
+  <Panel value="bad" {...props}>
+    {children} text
+  </Panel>
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const declared = (
+  // @ts-expect-error
+  <Panel value="bad" {...props}>
+    {children} text
+  </Panel>
+)
+
+assigned = (
+  /* @ts-ignore */
+  <Panel value="bad" {...props}>
+    {children} text
+  </Panel>
+)
+
+const arrow = () => (
+  // @ts-ignore
+  <Panel value="bad" {...props}>
+    {children} text
+  </Panel>
+)
+
+export default (
+  // @ts-expect-error
+  <Panel value="bad" {...props}>
+    {children} text
+  </Panel>
+)

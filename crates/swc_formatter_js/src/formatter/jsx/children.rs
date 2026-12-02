@@ -2,7 +2,10 @@
 
 mod text;
 
-use self::text::{JsxSeparator, JsxTextChunk, JsxTextChunks, jsx_text_may_need_edge_protection};
+use self::text::{
+    JsxSeparator, JsxTextChunk, JsxTextChunks, jsx_text_has_trailing_inline_space,
+    jsx_text_may_need_edge_protection,
+};
 use swc_next_ecma_ast::{
     Expr, ExprData, GetSpan, JsxChild, JsxChildData, JsxExpressionContainer, JsxExpressionData,
     Span, SubRange,
@@ -103,7 +106,8 @@ impl JsxBoundaryLine {
 #[derive(Clone, Copy)]
 enum JsxContentEdge {
     Word {
-        single_character: bool,
+        single_utf16_unit: bool,
+        before_self_closing: bool,
         starts_with_space: bool,
         ends_with_space: bool,
     },
@@ -136,6 +140,46 @@ impl JsxContentEdge {
             }
         )
     }
+
+    fn line_to(self, next: Self, text_line: bool, opaque_text_edges: bool) -> JsxBoundaryLine {
+        use JsxBoundaryLine::{Hard, Inline, Soft};
+
+        let (single_unit, adjacent_self_closing, following_self_closing) = match (self, next) {
+            (
+                Self::Word {
+                    single_utf16_unit, ..
+                },
+                Self::NonText { self_closing, .. },
+            ) => (single_utf16_unit, self_closing, self_closing),
+            (
+                Self::NonText { self_closing, .. },
+                Self::Word {
+                    single_utf16_unit,
+                    before_self_closing,
+                    ..
+                },
+            ) => (single_utf16_unit, self_closing, before_self_closing),
+            _ if text_line => return Hard,
+            (Self::WhitespaceLiteral { leading }, Self::NonText { nested_jsx, .. })
+                if leading || !nested_jsx =>
+            {
+                return Hard;
+            }
+            (Self::WhitespaceLiteral { .. }, _) => return Soft,
+            (_, Self::WhitespaceLiteral { .. }) | (Self::Word { .. }, Self::Word { .. }) => {
+                return Inline;
+            }
+            (Self::NonText { .. }, Self::NonText { .. }) => return Hard,
+        };
+        // A source line tests the sibling after the entire text run, even
+        // when deciding whether its first word can join the preceding child.
+        let join = if text_line && !opaque_text_edges {
+            single_unit && !following_self_closing
+        } else {
+            single_unit || !adjacent_self_closing
+        };
+        if join { Soft } else { Hard }
+    }
 }
 
 #[derive(Default)]
@@ -154,6 +198,7 @@ impl JsxChildrenStream {
         &mut self,
         chunks: impl Iterator<Item = (JsxTextChunk<'ast>, Span)>,
         text_span: Span,
+        before_self_closing: bool,
         formatter: &Formatter<'ast, '_>,
         writer: &mut Writer<'ast>,
     ) -> bool {
@@ -166,7 +211,8 @@ impl JsxChildrenStream {
                     ends_with_space,
                 } => {
                     let edge = JsxContentEdge::Word {
-                        single_character: text.chars().nth(1).is_none(),
+                        single_utf16_unit: text.encode_utf16().nth(1).is_none(),
+                        before_self_closing,
                         starts_with_space,
                         ends_with_space,
                     };
@@ -323,44 +369,9 @@ impl JsxChildrenStream {
                 let constraint =
                     jsx_line_constraint(formatter, previous_end, source.start, touches_space);
                 constraint.write(writer, FlatSeparator::Empty, |writer| {
-                    match (previous, next) {
-                        (
-                            JsxContentEdge::Word {
-                                single_character, ..
-                            },
-                            JsxContentEdge::NonText { self_closing, .. },
-                        )
-                        | (
-                            JsxContentEdge::NonText { self_closing, .. },
-                            JsxContentEdge::Word {
-                                single_character, ..
-                            },
-                        ) => {
-                            // A space expression owns its own separator. An
-                            // unrelated text/child source line stays structural.
-                            let optional = !text_line || self.opaque_text_edges;
-                            if single_character && (!self_closing || optional)
-                                || !self_closing && optional
-                            {
-                                writer.soft_line();
-                            } else {
-                                writer.hard_line();
-                            }
-                        }
-                        _ if text_line => writer.hard_line(),
-                        // A nested JSX child can choose its own layout when
-                        // this boundary breaks.
-                        (
-                            JsxContentEdge::WhitespaceLiteral { leading },
-                            JsxContentEdge::NonText { nested_jsx, .. },
-                        ) if leading || !nested_jsx => writer.hard_line(),
-                        (JsxContentEdge::WhitespaceLiteral { .. }, _) => writer.soft_line(),
-                        (_, JsxContentEdge::WhitespaceLiteral { .. }) => {}
-                        (JsxContentEdge::NonText { .. }, JsxContentEdge::NonText { .. }) => {
-                            writer.hard_line()
-                        }
-                        (JsxContentEdge::Word { .. }, JsxContentEdge::Word { .. }) => {}
-                    }
+                    previous
+                        .line_to(next, text_line, self.opaque_text_edges)
+                        .write(writer);
                 });
             }
         });
@@ -536,7 +547,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut prepared_text = prepared_text.into_iter().peekable();
         let mut previous_ignore = false;
         writer.fill_with_empty_line_policy(|writer| {
-            for id in children.iter() {
+            for (index, id) in children.iter().enumerate() {
                 let child = ast.get_node_in_sub_range(id);
                 let data = ast.jsx_child_data(child);
                 let expression = match data {
@@ -582,14 +593,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 if let JsxChildData::JsxText(text) = data {
                     let span = text.span(ast);
+                    let raw = ast.get_utf8(text.value(ast));
+                    // A trailing same-line space separates this text run from the next tag.
+                    let before_self_closing = children
+                        .get_node(ast, index + 1)
+                        .and_then(|next| next.as_jsx_element(ast))
+                        .is_some_and(|element| element.opening_element(ast).self_closing(ast))
+                        && !jsx_text_has_trailing_inline_space(raw);
                     let meaningful = if !prepare_text {
-                        let chunks = JsxTextChunks::new(ast.get_utf8(text.value(ast)), span);
-                        stream.text(chunks, span, self, writer)
+                        let chunks = JsxTextChunks::new(raw, span);
+                        stream.text(chunks, span, before_self_closing, self, writer)
                     } else {
                         let chunks = std::iter::from_fn(|| {
                             prepared_text.next_if(|(_, source)| source.end <= span.end)
                         });
-                        stream.text(chunks, span, self, writer)
+                        stream.text(chunks, span, before_self_closing, self, writer)
                     };
                     // Ignore follows the original sibling, not its canonical spelling.
                     if meaningful {
