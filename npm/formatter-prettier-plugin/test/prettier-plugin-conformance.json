@@ -29008,7 +29008,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "if (DEBUG) { log(// eslint-disable-line no-undef\n    event,\n  );\n}\n",
+        "swcPlugin": "if (DEBUG) { log( // eslint-disable-line no-undef\n    event,\n  );\n}\n",
         "prettierNative": "if (DEBUG) {\n  log(\n    // eslint-disable-line no-undef\n    event,\n  );\n}\n"
       },
       {
@@ -29017,7 +29017,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "if (DEBUG) { log(// eslint-disable-line no-undef\n    event,\n  )\n}\n",
+        "swcPlugin": "if (DEBUG) { log( // eslint-disable-line no-undef\n    event,\n  )\n}\n",
         "prettierNative": "if (DEBUG) {\n  log(\n    // eslint-disable-line no-undef\n    event,\n  )\n}\n"
       },
       {
@@ -29026,7 +29026,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "if (DEBUG) { log(// eslint-disable-line no-undef\n    event,\n  );\n}\n",
+        "swcPlugin": "if (DEBUG) { log( // eslint-disable-line no-undef\n    event,\n  );\n}\n",
         "prettierNative": "if (DEBUG) {\n  log(\n    // eslint-disable-line no-undef\n    event,\n  );\n}\n"
       },
       {
@@ -29035,7 +29035,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "if (DEBUG) { log(// eslint-disable-line no-undef\n    event,\n  )\n}\n",
+        "swcPlugin": "if (DEBUG) { log( // eslint-disable-line no-undef\n    event,\n  )\n}\n",
         "prettierNative": "if (DEBUG) {\n  log(\n    // eslint-disable-line no-undef\n    event,\n  )\n}\n"
       }
     ],
@@ -32728,6 +32728,206 @@
         },
         "swcPlugin": "/* eslint-disable-next-line\n no-undef\n*/\nfirst(); second();\n",
         "prettierNative": "/* eslint-disable-next-line\n no-undef\n*/\nfirst();\nsecond();\n"
+      }
+    ],
+    "js/statement-source-lines/opener-same-line/array-hole.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "items = [// eslint-disable-line no-undef\n  ,\n  1,\n];\n",
+        "prettierNative": "items = [\n  ,\n  // eslint-disable-line no-undef\n  1,\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "items = [// eslint-disable-line no-undef\n  ,\n  1,\n]\n",
+        "prettierNative": "items = [\n  ,\n  // eslint-disable-line no-undef\n  1,\n]\n"
+      }
+    ],
+    "js/statement-source-lines/opener-same-line/block-packet.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "lookup({ /* lookup is injected */ /* eslint-disable-line no-undef */\n  },\n);\n",
+        "prettierNative": "lookup({\n  /* lookup is injected */\n  /* eslint-disable-line no-undef */\n});\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "lookup({ /* lookup is injected */ /* eslint-disable-line no-undef */\n  },\n)\n",
+        "prettierNative": "lookup({\n  /* lookup is injected */\n  /* eslint-disable-line no-undef */\n})\n"
+      }
+    ],
+    "js/statement-source-lines/opener-same-line/empty-array.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "items = [ // eslint-disable-line no-undef\n];\n",
+        "prettierNative": "items = [\n  // eslint-disable-line no-undef\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "items = [ // eslint-disable-line no-undef\n]\n",
+        "prettierNative": "items = [\n  // eslint-disable-line no-undef\n]\n"
+      }
+    ],
+    "js/statement-source-lines/opener-same-line/empty-call.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "lookup( // eslint-disable-line no-undef\n);\n",
+        "prettierNative": "lookup(\n  // eslint-disable-line no-undef\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "lookup( // eslint-disable-line no-undef\n)\n",
+        "prettierNative": "lookup(\n  // eslint-disable-line no-undef\n)\n"
+      }
+    ],
+    "js/statement-source-lines/opener-same-line/empty-object.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "lookup({ // eslint-disable-line no-undef\n  },\n);\n",
+        "prettierNative": "lookup({\n  // eslint-disable-line no-undef\n});\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "lookup({ // eslint-disable-line no-undef\n  },\n)\n",
+        "prettierNative": "lookup({\n  // eslint-disable-line no-undef\n})\n"
+      }
+    ],
+    "js/statement-source-lines/opener-same-line/next-line-closer.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "lookup(\n  /* eslint-disable-next-line no-undef -- fallback is injected */\n) || fallback;\n",
+        "prettierNative": "lookup(/* eslint-disable-next-line no-undef -- fallback is injected */) ||\n  fallback;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "lookup(\n  /* eslint-disable-next-line no-undef -- fallback is injected */\n) || fallback\n",
+        "prettierNative": "lookup(/* eslint-disable-next-line no-undef -- fallback is injected */) ||\n  fallback\n"
+      }
+    ],
+    "js/statement-source-lines/opener-same-line/populated-array.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "items = [ // eslint-disable-line no-undef\n  1,\n];\n",
+        "prettierNative": "items = [\n  // eslint-disable-line no-undef\n  1,\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "items = [ // eslint-disable-line no-undef\n  1,\n]\n",
+        "prettierNative": "items = [\n  // eslint-disable-line no-undef\n  1,\n]\n"
+      }
+    ],
+    "js/statement-source-lines/opener-same-line/populated-call.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "lookup( // eslint-disable-line no-undef\n  1,\n);\n",
+        "prettierNative": "lookup(\n  // eslint-disable-line no-undef\n  1,\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "lookup( // eslint-disable-line no-undef\n  1,\n)\n",
+        "prettierNative": "lookup(\n  // eslint-disable-line no-undef\n  1,\n)\n"
+      }
+    ],
+    "js/statement-source-lines/opener-same-line/populated-object.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "settings = { // eslint-disable-line no-undef\n  mode: 1,\n};\n",
+        "prettierNative": "settings = {\n  // eslint-disable-line no-undef\n  mode: 1,\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "settings = { // eslint-disable-line no-undef\n  mode: 1,\n}\n",
+        "prettierNative": "settings = {\n  // eslint-disable-line no-undef\n  mode: 1,\n}\n"
+      }
+    ],
+    "js/statement-source-lines/opener-same-line/separate-callee.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "lookup\n( // eslint-disable-line no-undef\n);\n",
+        "prettierNative": "lookup(\n  // eslint-disable-line no-undef\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "lookup\n( // eslint-disable-line no-undef\n)\n",
+        "prettierNative": "lookup(\n  // eslint-disable-line no-undef\n)\n"
       }
     ],
     "js/statement-source-lines/parameters-next/input.js": [

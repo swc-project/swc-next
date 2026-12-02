@@ -281,26 +281,37 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         group: Option<GroupId>,
         writer: &mut Writer<'ast>,
     ) -> Result<bool, FormatError> {
-        let first = source.array.elements(self.ast).iter().find_map(|id| {
-            let argument: Option<Argument> = self.ast.get_node_in_sub_range(id);
-            argument
-        });
+        let elements = source.array.elements(self.ast);
+        if elements.is_empty() {
+            let comments = self.comments.claim_between(source.content)?;
+            writer.text("[");
+            self.format_empty_list_comments(source.content, comments, writer)?;
+            writer.text("]");
+            return Ok(false);
+        }
+        let mut elements = elements.iter().map(|id| self.ast.get_node_in_sub_range(id));
+        let head: Option<Argument> = elements.next().flatten();
+        let first = head.or_else(|| elements.flatten().next());
         let lint = first.map_or_else(Default::default, |_| {
             self.runtime_list_lint(source.array.span(self.ast), source.content)
         });
-        let opening = first
-            .filter(|_| lint.owns_marker)
-            .and_then(|argument| {
-                self.lint_list_opening_constraint(Span::new(
-                    source.content.start,
-                    argument.span(self.ast).start,
-                ))
-            })
-            .unwrap_or_else(|| self.opening_line_constraint(source.content));
+        let opening = first.filter(|_| lint.owns_marker).and_then(|argument| {
+            self.lint_list_opening_constraint(Span::new(
+                source.content.start,
+                argument.span(self.ast).start,
+            ))
+        });
         let mut numeric_comments = source.numeric_comments.take();
         writer.text("[");
         let closing = writer.indent(|writer| {
-            opening.write_breakable(writer, FlatSeparator::Empty);
+            if head.is_none()
+                && let Some(opening) = opening
+            {
+                // The first hole owns its comma and the comments before it.
+                opening.write_breakable(writer, FlatSeparator::Empty);
+            } else {
+                self.write_list_opening(source.content, opening, writer);
+            }
             match source.layout {
                 ListLayout::Lines => {
                     self.format_array_items(&source, group, lint, numeric_comments.as_mut(), writer)

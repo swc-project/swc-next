@@ -1300,7 +1300,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let before = formatter.comments.between(Span::new(source_end, opening))?;
                     if before.is_empty() && tail.is_none() {
                         if source_end != opening {
-                            let gap = formatter.line_constraint(source_end, opening);
+                            let gap = if first.is_none()
+                                && formatter.has_line_directive_in(Span::new(
+                                    opening + 1,
+                                    delimiters.end - 1,
+                                )) {
+                                formatter.token_gap_constraint(source_end, opening)
+                            } else {
+                                formatter.line_constraint(source_end, opening)
+                            };
                             gap.write(writer, FlatSeparator::Empty, |_| {});
                         }
                         return Ok((opening + 1, has_outside_prefix));
@@ -1418,9 +1426,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     has_outside_prefix,
                 });
             }
-            if self.comments.between(content)?.is_empty() {
+            let comments = self.comments.between(content)?;
+            if comments.is_empty() {
                 writer.text("(");
                 writer.text(")");
+                return Ok(FormattedArguments {
+                    tail: None,
+                    has_outside_prefix,
+                });
+            }
+            if content.start == opening + 1 && self.has_line_directive_in(content) {
+                self.comments.claim(comments)?;
+                group.write(false, writer, |writer| {
+                    writer.text("(");
+                    self.format_empty_list_comments(content, comments, writer)?;
+                    writer.text(")");
+                    Ok::<_, FormatError>(())
+                })?;
                 return Ok(FormattedArguments {
                     tail: None,
                     has_outside_prefix,
@@ -1557,9 +1579,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             .following
                             .write_breakable(writer, FlatSeparator::Empty);
                     } else {
-                        let opening = covered_opening
-                            .unwrap_or_else(|| self.opening_line_constraint(content));
-                        opening.write_breakable(writer, FlatSeparator::Empty);
+                        self.write_list_opening(content, covered_opening, writer);
                     }
                 }
                 let mut arguments = arguments
