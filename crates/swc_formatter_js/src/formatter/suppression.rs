@@ -330,27 +330,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if gap.break_parent {
             writer.break_parent();
         }
-        let (mut start, comments) = self.claim_source_gap(gap.source, writer)?;
-        for &comment in comments {
-            let prefix = self.source(Span::new(start, comment.span.start));
-            let trimmed = prefix.trim_end_matches(is_source_horizontal_whitespace);
-            let before_line = trimmed
-                .strip_suffix("\r\n")
-                .or_else(|| trimmed.strip_suffix(['\r', '\n', '\u{2028}', '\u{2029}']));
-            if let Some(before_line) = before_line {
-                // The gap retains its physical lines and punctuation, while
-                // an own-line comment belongs to the enclosing syntax indent.
-                // The printer trims horizontal indentation before a hard line.
-                // Exclude it from the group's width on the first pass as well.
-                writer.literal_text(before_line.trim_end_matches([' ', '\t']));
-                writer.hard_line();
-            } else if !trimmed.is_empty() || !self.source_position_starts_line(start) {
-                writer.literal_text(prefix);
-            }
-            self.format_source_comment_text(comment, policy, writer)?;
-            start = comment.span.end;
-        }
-        writer.literal_text(self.source(Span::new(start, gap.source.end)));
+        self.format_indented_source_gap(gap.source, policy, writer)?;
         Ok(gap)
     }
 

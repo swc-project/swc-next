@@ -174,6 +174,13 @@ impl<'ast> ConditionLineSuffix<'ast> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConditionLayout {
+    Breakable,
+    Inline,
+    SourceLines,
+}
+
 struct Condition<'ast> {
     header: ConditionHeader<'ast>,
     expression: Expr,
@@ -183,7 +190,7 @@ struct Condition<'ast> {
     covered_continuation: Option<u32>,
     leading: &'ast [Comment],
     mode: ContentMode,
-    inline: bool,
+    layout: ConditionLayout,
     lint_line_end: Option<std::num::NonZeroU32>,
 }
 
@@ -406,7 +413,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 mode
             },
-            inline,
+            layout: if inline {
+                ConditionLayout::Inline
+            } else {
+                ConditionLayout::Breakable
+            },
             lint_line_end,
         })
     }
@@ -499,6 +510,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(())
     }
 
+    fn format_lint_header_gap(
+        &mut self,
+        span: Span,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        let gap = self.format_delimited_source_gap(
+            span,
+            crate::formatter::suppression::DelimitedFollowing::Node,
+            writer,
+        )?;
+        self.source_line_constraint(gap.end, span.end)
+            .write(writer, FlatSeparator::Space, |_| {});
+        Ok(())
+    }
+
     fn format_covered_condition_test(
         &mut self,
         expression: Expr,
@@ -537,9 +563,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             covered_continuation,
             leading,
             mode,
-            inline,
+            layout,
             lint_line_end,
         } = condition;
+        let inline = layout == ConditionLayout::Inline;
+        let retain_frame_lines = layout == ConditionLayout::SourceLines;
         let span = expression.span(self.ast);
         let (opening_constraint, covered_contents) = match header {
             ConditionHeader::Source(source) => {
@@ -557,13 +585,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 opening,
                 before_opening,
             } => {
-                self.format_control_header_gap(before_opening, keyword_end, opening, writer)?;
+                if retain_frame_lines {
+                    self.format_lint_header_gap(Span::new(keyword_end, opening), writer)?;
+                } else {
+                    self.format_control_header_gap(before_opening, keyword_end, opening, writer)?;
+                }
                 writer.text("(");
                 let first = leading
                     .first()
                     .map_or(span.start, |comment| comment.span.start.max(opening + 1));
                 let covered_line = self.lint_line_at(opening);
-                let constraint = if covered_line.is_some()
+                let constraint = if retain_frame_lines
+                    || covered_line.is_some()
                     || lint_line_end.is_some_and(|end| opening < end.get())
                 {
                     self.source_line_constraint(opening + 1, first)
@@ -637,7 +670,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             if !inline {
                 let closing_gap = covered_close.unwrap_or_else(|| {
-                    if lint_line_end.is_some_and(|line_end| end <= line_end.get()) {
+                    if retain_frame_lines
+                        || lint_line_end.is_some_and(|line_end| end <= line_end.get())
+                    {
                         self.source_line_constraint(end, closing)
                     } else {
                         self.line_constraint(end, closing)
@@ -909,16 +944,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let first = leading
             .first()
             .map_or(span.start, |comment| comment.span.start);
-        let constraint = self.line_constraint(head_end, first);
-        let constraint = if constraint == LineConstraint::Unconstrained
-            && matches!(role, ControlledBodyRole::Alternate)
-            && self.has_lint_line_directives()
-        {
-            self.lint_opening_constraint(head_end, first)
-                .unwrap_or(constraint)
-        } else {
-            constraint
-        };
+        let constraint = self.token_gap_constraint(head_end, first);
         let leading_line = leading.first().is_some_and(|comment| {
             self.line_breaks(head_end, comment.span.start) != 0
                 || !matches!(role, ControlledBodyRole::Label)

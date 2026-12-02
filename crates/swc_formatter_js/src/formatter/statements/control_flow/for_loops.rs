@@ -19,7 +19,9 @@ use crate::formatter::expressions::{
     ExpressionContext, ExpressionPosition, ForInitializerGrammar, IterationSourceKind, TailOwner,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
-use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
+use crate::formatter::suppression::{
+    ContentMode, DelimitedFollowing, DelimitedSourceGap, SuppressionPosition,
+};
 use crate::formatter::variables::VariableContext;
 use crate::{FormatError, document::Writer};
 
@@ -139,10 +141,34 @@ enum HeaderGapOutput<'ast> {
         adjacency: PreparedCommentAdjacency,
         head_layout: CommentRunLayout,
     },
-    Source {
-        following: LineConstraint,
-        comment_end: bool,
-    },
+    Source(HeaderSourceGap),
+}
+
+struct HeaderSourceGap {
+    gap: DelimitedSourceGap,
+    start_on_new_line: bool,
+    comment_end: bool,
+}
+
+impl HeaderSourceGap {
+    fn breaks(&self) -> bool {
+        self.start_on_new_line
+            || self.gap.contains_line
+            || matches!(self.gap.following, LineConstraint::NewLine(_))
+    }
+
+    fn format<'ast>(
+        mut self,
+        formatter: &mut Formatter<'ast, '_>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<LineConstraint, FormatError> {
+        if self.start_on_new_line {
+            formatter.start_source_gap_on_new_line(&mut self.gap, writer);
+        }
+        formatter
+            .format_prepared_delimited_source_gap(self.gap, writer)
+            .map(|gap| gap.following)
+    }
 }
 
 struct PreparedHeaderItem<'ast, 'header> {
@@ -933,14 +959,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 };
                 let fixed_break = !classic
-                    && matches!(
-                        output,
-                        HeaderGapOutput::Source {
-                            following: LineConstraint::NewLine(_),
-                            ..
-                        }
-                    );
-                let mut write_item = |writer: &mut Writer<'ast>| {
+                    && matches!(&output, HeaderGapOutput::Source(source) if source.breaks());
+                let write_item = |writer: &mut Writer<'ast>| {
                     let mut layout = CommentRunLayout::GroupedLeading(item.node.span.start);
                     let comments = match output {
                         HeaderGapOutput::Canonical {
@@ -953,15 +973,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             following.constraint().write(writer, flat, default);
                             leading
                         }
-                        HeaderGapOutput::Source {
-                            following,
-                            comment_end,
-                        } => {
-                            let flat = if comment_end {
+                        HeaderGapOutput::Source(source) => {
+                            let flat = if source.comment_end {
                                 FlatSeparator::Space
                             } else {
                                 flat
                             };
+                            let following = source.format(self, writer)?;
                             following.write(writer, flat, default);
                             &[]
                         }
@@ -999,7 +1017,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
             match self.format_for_final_gap(header, pending, operator_tail, writer)? {
-                HeaderGapOutput::Source { following, .. } => Ok(CommentGap::Source(following)),
+                HeaderGapOutput::Source(source) => {
+                    source.format(self, writer).map(CommentGap::Source)
+                }
                 HeaderGapOutput::Canonical {
                     leading: [],
                     following,
@@ -1165,18 +1185,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if self.lint_gap_is_covered(covered_edge, gap.span.end) {
                 source.following = self.source_line_constraint(source.end, gap.span.end);
             }
-            if adjacency.ends_in_line_comment() && !source.leading_line && !gap.comments.is_empty()
-            {
-                self.start_source_gap_on_new_line(&mut source, writer);
-            }
-            let source = self.format_prepared_delimited_source_gap(source, writer)?;
-            return Ok(HeaderGapOutput::Source {
-                following: source.following,
+            return Ok(HeaderGapOutput::Source(HeaderSourceGap {
+                gap: source,
+                start_on_new_line: adjacency.ends_in_line_comment()
+                    && !source.leading_line
+                    && !gap.comments.is_empty(),
                 comment_end: gap
                     .comments
                     .last()
                     .is_some_and(|comment| comment.span.end == source.end),
-            });
+            }));
         }
         let mut start = pending
             .as_ref()

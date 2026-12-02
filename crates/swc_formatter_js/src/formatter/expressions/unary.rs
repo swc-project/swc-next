@@ -481,26 +481,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut source = self.prepare_unary_operand_source(unary);
         let span = unary.span(self.ast);
         if source.preserve_signed_operand_lines {
-            let operator_end = span.start + operator.as_str().len() as u32;
-            if !self.diagnostic_range_is_sensitive(span)
-                && let ExprData::ParenthesizedExpression(pair) =
-                    self.ast.expr_data(unary.argument(self.ast))
-                && !self
-                    .source_has_comment_in_range(Span::new(operator_end, pair.span(self.ast).start))
-                && self.source_line_breaks(operator_end, pair.span(self.ast).start) == 0
-                && let ExprData::NumericLiteral(magnitude) =
-                    self.ast.expr_data(pair.expression(self.ast))
-                && let Some(head) = source.leading.first()
-                && self.line_breaks(pair.span(self.ast).start + 1, head.span.start) != 0
-                && let Some(line) = self.lint_line_at(magnitude.span(self.ast).start)
-            {
-                // The pair supplies indentation while the covered literal keeps its spelling.
-                write_operator(writer);
-                self.format_lint_operand_parentheses(pair, source.context, line, writer)?;
-                return Ok(ExpressionOutput::closed(None));
-            }
-            // The directive can also target the operand's original delimiters.
-            self.format_remaining_verbatim(span, writer)?;
+            self.format_lint_signed_operand(unary, &source, writer)?;
             return Ok(ExpressionOutput::closed(None));
         }
         write_operator(writer);
@@ -594,17 +575,58 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_prepared_unary_operand(&prepared, writer)
     }
 
-    fn format_lint_unary_operand(
+    fn format_lint_signed_operand(
         &mut self,
-        plan: &PreparedLintUnaryOperand<'ast>,
+        unary: UnaryExpression,
+        source: &UnaryOperandSource<'ast>,
         writer: &mut Writer<'ast>,
-    ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        let operator = plan.owner.operator(self.ast);
-        let operator_end = plan.owner.span(self.ast).start + operator.as_str().len() as u32;
-        let argument = plan.owner.argument(self.ast);
-        let line = plan.line;
-        let span = argument.span(self.ast);
-        let exterior = Span::new(operator_end, span.start);
+    ) -> Result<(), FormatError> {
+        let span = unary.span(self.ast);
+        if self.diagnostic_range_is_sensitive(span) {
+            return self.format_remaining_verbatim(span, writer);
+        }
+        let operator = unary.operator(self.ast).as_str();
+        let operator_end = span.start + operator.len() as u32;
+        let argument = unary.argument(self.ast);
+        let argument_span = argument.span(self.ast);
+        match self.ast.expr_data(argument) {
+            ExprData::NumericLiteral(_)
+                if !source.context.is_verbatim()
+                    && self.source_line_breaks(span.start, span.end) == 0 =>
+            {
+                // Keep the signed token sequence and its numeric spelling on the covered line.
+                self.format_lint_unary_prefix(unary, argument_span.start, writer)?;
+                writer.text(self.source(argument_span));
+                Ok(())
+            }
+            ExprData::ParenthesizedExpression(pair)
+                if !self
+                    .source_has_comment_in_range(Span::new(operator_end, argument_span.start))
+                    && self.source_line_breaks(operator_end, argument_span.start) == 0
+                    && let ExprData::NumericLiteral(magnitude) =
+                        self.ast.expr_data(pair.expression(self.ast))
+                    && let Some(head) = source.leading.first()
+                    && self.line_breaks(argument_span.start + 1, head.span.start) != 0
+                    && let Some(line) = self.lint_line_at(magnitude.span(self.ast).start) =>
+            {
+                // The pair supplies indentation while the covered literal keeps its spelling.
+                writer.text(operator);
+                self.format_lint_operand_parentheses(pair, source.context, line, writer)
+            }
+            // The directive can also target the operand's original delimiters.
+            _ => self.format_remaining_verbatim(span, writer),
+        }
+    }
+
+    fn format_lint_unary_prefix(
+        &mut self,
+        unary: UnaryExpression,
+        operand_start: u32,
+        writer: &mut Writer<'ast>,
+    ) -> Result<ContentMode, FormatError> {
+        let operator = unary.operator(self.ast);
+        let operator_end = unary.span(self.ast).start + operator.as_str().len() as u32;
+        let exterior = Span::new(operator_end, operand_start);
         let leading = self.source_comments_in_range(exterior);
         let mode = self.content_mode(leading);
         let comments = self.comments.between(exterior)?;
@@ -617,7 +639,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer,
         )?;
         if let Some(last) = leading.last() {
-            self.comment_gap_after(*last, span.start, writer);
+            self.comment_gap_after(*last, operand_start, writer);
         } else {
             let separator = if matches!(
                 operator,
@@ -627,9 +649,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 FlatSeparator::Empty
             };
-            self.source_line_constraint(operator_end, span.start)
+            self.source_line_constraint(operator_end, operand_start)
                 .write(writer, separator, |_| {});
         }
+        Ok(mode)
+    }
+
+    fn format_lint_unary_operand(
+        &mut self,
+        plan: &PreparedLintUnaryOperand<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
+        let argument = plan.owner.argument(self.ast);
+        let line = plan.line;
+        let span = argument.span(self.ast);
+        let mode = self.format_lint_unary_prefix(plan.owner, span.start, writer)?;
         let context = plan.source.context.with_content_mode(mode);
         let output = match self.ast.expr_data(argument) {
             ExprData::ParenthesizedExpression(pair) => {

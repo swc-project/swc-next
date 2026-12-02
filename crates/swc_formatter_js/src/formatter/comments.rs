@@ -12,7 +12,7 @@ use swc_next_ecma_ast::{Comment, CommentKind, Span};
 
 use super::Formatter;
 use super::line_layout::{FlatSeparator, LineConstraint};
-use super::source::{is_source_whitespace, lines, split_line};
+use super::source::{is_source_horizontal_whitespace, is_source_whitespace, lines, split_line};
 use crate::{FormatError, document::Writer};
 
 pub(super) enum PreparedBoundaryComments<'ast> {
@@ -85,6 +85,8 @@ pub(super) enum CommentRunLayout {
     },
     Leading(u32),
     GroupedLeading(u32),
+    /// A retained delimiter keeps these comments and the following token on their source lines.
+    RetainedLeading(u32),
     InlineLeading(u32),
     FlatLeading(u32),
     Lines,
@@ -337,6 +339,22 @@ pub(super) struct CommentBoundary<'ast> {
 }
 
 impl<'ast> CommentBoundary<'ast> {
+    pub(super) fn new(
+        comments: &'ast [Comment],
+        source_end: u32,
+        constraint: impl FnOnce(u32) -> LineConstraint,
+    ) -> Self {
+        let gap = match comments.last() {
+            Some(last) if last.kind == CommentKind::Line => CommentGap::LineComment,
+            last => CommentGap::Source(constraint(last.map_or(source_end, |last| last.span.end))),
+        };
+        Self {
+            comments,
+            source_end,
+            gap,
+        }
+    }
+
     /// Adjacent tokens have no intervening comments or source line break.
     pub(super) fn adjacent(position: u32) -> Self {
         Self {
@@ -586,6 +604,37 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(())
     }
 
+    /// Keep the physical lines of a source gap and indent its own-line comments.
+    pub(super) fn format_indented_source_gap(
+        &mut self,
+        span: Span,
+        policy: SourceCommentText,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        let (mut start, comments) = self.claim_source_gap(span, writer)?;
+        for &comment in comments {
+            let prefix = self.source(Span::new(start, comment.span.start));
+            let trimmed = prefix.trim_end_matches(is_source_horizontal_whitespace);
+            let before_line = trimmed
+                .strip_suffix("\r\n")
+                .or_else(|| trimmed.strip_suffix(['\r', '\n', '\u{2028}', '\u{2029}']));
+            if let Some(before_line) = before_line {
+                // The gap retains its physical lines and punctuation, while
+                // an own-line comment belongs to the enclosing syntax indent.
+                // The printer trims horizontal indentation before a hard line.
+                // Exclude it from the group's width on the first pass as well.
+                writer.literal_text(before_line.trim_end_matches([' ', '\t']));
+                writer.hard_line();
+            } else if !trimmed.is_empty() || !self.source_position_starts_line(start) {
+                writer.literal_text(prefix);
+            }
+            self.format_source_comment_text(comment, policy, writer)?;
+            start = comment.span.end;
+        }
+        writer.literal_text(self.source(Span::new(start, span.end)));
+        Ok(())
+    }
+
     fn prepare_source_comment_text(
         &self,
         comment: Comment,
@@ -643,18 +692,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         source_end: u32,
         next_start: u32,
     ) -> CommentBoundary<'ast> {
-        let last = comments.last();
-        let end = last.map_or(source_end, |comment| comment.span.end);
-        let gap = if last.is_some_and(|comment| comment.kind == CommentKind::Line) {
-            CommentGap::LineComment
-        } else {
-            CommentGap::Source(self.line_constraint(end, next_start))
-        };
-        CommentBoundary {
-            comments,
-            source_end,
-            gap,
-        }
+        CommentBoundary::new(comments, source_end, |end| {
+            self.line_constraint(end, next_start)
+        })
     }
 
     pub(super) fn comment_boundary_binding(
@@ -1394,13 +1434,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         next_start: u32,
         inline: bool,
     ) -> PreparedLeadingCommentGap {
-        if let Some(constraint) = self.next_line_tool_gap(Comment::new(span, kind), next_start) {
-            return PreparedLeadingCommentGap {
-                source_breaks: self.source_line_breaks(span.end, next_start),
-                gap: CommentGap::Source(constraint),
-            };
-        }
-        let constraint = self.line_constraint(span.end, next_start);
+        let constraint = self
+            .next_line_tool_gap(Comment::new(span, kind), next_start)
+            .or_else(|| self.lint_next_line_gap_constraint(span.end, next_start))
+            .unwrap_or_else(|| self.line_constraint(span.end, next_start));
         let breaks = match constraint {
             LineConstraint::SameLine => 0,
             LineConstraint::NewLine(count) => count,
@@ -1778,6 +1815,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 } else if !nestled && !line_suffix {
                     match layout {
+                        CommentRunLayout::RetainedLeading(_) => self
+                            .source_line_constraint(previous.span.end, prepared.span.start)
+                            .write(writer, FlatSeparator::Space, Writer::space),
                         CommentRunLayout::SourceProjected(source_end)
                             if previous.span.end <= source_end
                                 && source_end < prepared.span.start
@@ -1869,6 +1909,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             previous = Some(prepared);
         }
         match (layout, previous) {
+            (CommentRunLayout::RetainedLeading(next), Some(previous)) => self
+                .source_line_constraint(previous.span.end, next)
+                .write(writer, FlatSeparator::Space, Writer::space),
             (CommentRunLayout::SourceLeading { next, placement }, Some(previous)) => self
                 .leading_comment_gap_with_placement(&previous, next, true, Some(placement), writer),
             (CommentRunLayout::Leading(next), Some(previous)) => self

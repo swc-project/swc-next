@@ -2782,6 +2782,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         .flatten()
     }
 
+    pub(super) fn binary_operand_keeps_covered_opener(
+        &self,
+        pair: ParenthesizedExpression,
+        context: ExpressionContext<'ast>,
+    ) -> bool {
+        if !matches!(context.position, ExpressionPosition::BinaryOperand { .. }) {
+            return false;
+        }
+        let Some(line) = self.lint_line_at(pair.span(self.ast).start) else {
+            return false;
+        };
+        let child = pair.expression(self.ast);
+        if child.span(self.ast).start < line.end {
+            return false;
+        }
+        let data = match self.ast.expr_data(child) {
+            ExprData::ChainExpression(chain) => self.ast.expr_data(chain.expression(self.ast)),
+            data => data,
+        };
+        // The required pair keeps the first operand off the operator's covered line.
+        self.expression_is_parenthesized(data, context)
+    }
+
     fn source_parentheses_choice_uncached(
         &self,
         parenthesized: ParenthesizedExpression,
@@ -2842,23 +2865,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.content_mode(comments.head)
             };
         }
-        let child_data = match self.ast.expr_data(child) {
-            ExprData::ChainExpression(chain) => self.ast.expr_data(chain.expression(self.ast)),
-            data => data,
-        };
-        if matches!(context.position, ExpressionPosition::BinaryOperand { .. })
-            && self
-                .lint_line_at(span.start)
-                .is_some_and(|line| line.end <= child_span.start)
-            && self.expression_is_parenthesized(child_data, context)
-        {
-            // The operator's covered line ends at the real opener. A fresh
-            // pair could flatten the first operand onto that covered line.
+        if self.binary_operand_keeps_covered_opener(parenthesized, context) {
             return SourceParenthesesChoice::Retained {
                 kind: RetainedParentheses::Operand,
                 mode: context.content_mode,
             };
         }
+        let child_data = match self.ast.expr_data(child) {
+            ExprData::ChainExpression(chain) => self.ast.expr_data(chain.expression(self.ast)),
+            data => data,
+        };
         let instantiation_pair = matches!(child_data, ExprData::TsInstantiationExpression(_))
             && self.expression_is_parenthesized(child_data, context);
         if instantiation_pair || matches!(context.position, ExpressionPosition::NonNullOperand) {
@@ -5133,7 +5149,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )
             )
             && !self.lint_gap_is_covered(span.start, first);
-        let opening = if let Some(opening) = self.lint_opening_constraint(span.start + 1, first) {
+        let lint_opening = self.lint_opening_constraint(span.start + 1, first);
+        let opening = if let Some(opening) = lint_opening {
             opening
         } else if matches!(kind, RetainedParentheses::Lint(_)) && !group_lint_opening
             || !matches!(kind, RetainedParentheses::FunctionReceiver)
@@ -5178,6 +5195,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .retains_gap(Span::new(last - 1, span.end - 1));
         let leading_layout = if covered_opening {
             CommentRunLayout::Source
+        } else if lint_opening.is_some()
+            && leading
+                .first()
+                .is_some_and(|comment| self.lint_gap_is_covered(comment.span.start, head_end))
+        {
+            CommentRunLayout::RetainedLeading(head_end)
         } else if annotation {
             head_destination.layout(head_end)
         } else {

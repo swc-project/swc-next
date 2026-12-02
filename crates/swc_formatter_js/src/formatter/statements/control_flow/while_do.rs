@@ -7,8 +7,9 @@ use super::super::{
     StatementPunctuation, StatementTailRelation,
 };
 use super::{
-    Condition, ConditionHeader, ConditionLineSuffix, ConditionPrefix, ControlCondition,
-    ControlledBodyContent, ControlledBodyEnd, ControlledBodyRole, ControlledBodyShape,
+    Condition, ConditionHeader, ConditionLayout, ConditionLineSuffix, ConditionPrefix,
+    ControlCondition, ControlledBodyContent, ControlledBodyEnd, ControlledBodyRole,
+    ControlledBodyShape,
 };
 use crate::formatter::line_layout::LineConstraint;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
@@ -148,7 +149,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some(keyword_boundary) = keyword_boundary
             && (condition_suffix.is_some() || statement_suffix)
         {
-            condition.inline = false;
+            condition.layout = ConditionLayout::Breakable;
             writer.group(false, |writer| {
                 writer.text("do");
                 let printed = self.format_controlled_body(body, writer)?;

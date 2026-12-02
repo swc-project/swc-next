@@ -3,7 +3,8 @@
 use swc_next_ecma_ast::{Comment, CommentKind, Expr, StmtData};
 
 use super::super::{
-    PreparedStatement, StatementBoundary, StatementItem, StatementSequenceKind, StatementSourceLine,
+    PreparedStatement, StatementBoundary, StatementItem, StatementPrinting, StatementSequenceKind,
+    StatementSourceLine,
 };
 use crate::formatter::Formatter;
 use crate::formatter::comments::{CommentBinding, CommentRoles, HeadGapPlacement, NodeHead};
@@ -37,7 +38,13 @@ impl StatementStart {
             terminate_previous: false,
         };
         if formatter.options.semicolons == Semicolons::AsNeeded {
-            let mut guarded = line.follows_lint_line();
+            let first_case = matches!(first, Some(StatementSequenceKind::Case { .. }));
+            // The case opening can already have emitted the first statement's
+            // ignore packet. Its colon separates that target from prior code.
+            let mut guarded = line.follows_lint_line()
+                || first_case
+                    && current.printing == StatementPrinting::Suppressed
+                    && leading.is_empty();
             if let Some((boundary, constraint)) = preceding {
                 start.terminate_previous = constraint == LineConstraint::SameLine
                     && !boundary.has_terminator()
@@ -48,8 +55,7 @@ impl StatementStart {
                 start.expression = ExpressionStart::StatementPending;
             }
             let first_program = matches!(first, Some(StatementSequenceKind::Program { .. }));
-            let ignored_case = mode == ContentMode::Verbatim
-                && matches!(first, Some(StatementSequenceKind::Case { .. }));
+            let ignored_case = mode == ContentMode::Verbatim && first_case;
             if first_program
                 || !leading.is_empty() && (ignored_case || formatter.has_file_directives)
             {

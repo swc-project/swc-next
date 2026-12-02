@@ -493,6 +493,40 @@ impl Formatter<'_, '_> {
             .then(|| self.source_line_constraint(start, end))
     }
 
+    /// A gap cannot split covered tokens or pull an uncovered token onto their line.
+    pub(super) fn token_gap_constraint(&self, start: u32, end: u32) -> LineConstraint {
+        if self.lint_gap_is_covered(start.saturating_sub(1), end) {
+            self.source_line_constraint(start, end)
+        } else {
+            self.line_constraint(start, end)
+        }
+    }
+
+    /// A next-line directive can cover either edge of a comment gap.
+    pub(super) fn lint_next_line_gap_constraint(
+        &self,
+        comment_end: u32,
+        next_start: u32,
+    ) -> Option<LineConstraint> {
+        let lines = &self.lint_lines;
+        if comment_end > next_start
+            || lines
+                .effective
+                .as_ref()
+                .is_none_or(|directives| !directives.has_next_line)
+        {
+            return None;
+        }
+        [comment_end.saturating_sub(1), next_start]
+            .into_iter()
+            .any(|edge| {
+                lines
+                    .covered_line_at(edge)
+                    .is_some_and(|line| line.from_next_line)
+            })
+            .then(|| self.source_line_constraint(comment_end, next_start))
+    }
+
     /// A directive targeting the header keyword owns that header's physical line.
     #[inline]
     pub(super) fn lint_header_line_end(&self, keyword_end: u32) -> Option<NonZeroU32> {
