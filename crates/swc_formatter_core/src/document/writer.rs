@@ -871,6 +871,12 @@ impl<'a> Writer<'a> {
         self.write_fragment(transform::remove_lines(self.allocator, fragment));
     }
 
+    /// Emits a scope's primary layout without optional lines or width-dependent alternatives.
+    /// Named group bindings and required lines remain in the recorded scope.
+    pub fn write_inline_fragment(&mut self, fragment: Fragment<'a>) {
+        self.write_fragment(transform::inline(self.allocator, fragment));
+    }
+
     pub fn write_neutral_fragment(&mut self, NeutralFragment(fragment): NeutralFragment<'a>) {
         if matches!(
             fragment.capabilities(),

@@ -22,12 +22,6 @@ use crate::{
 };
 
 #[derive(Clone, Copy)]
-pub(super) enum ArrayLayout {
-    Normal,
-    InlineTemplateSlot,
-}
-
-#[derive(Clone, Copy)]
 pub(super) enum ArrayArgumentArity {
     Single,
     Multiple,
@@ -114,10 +108,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         array: ArrayExpression,
         opening: BodyOpening,
-        layout: ArrayLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let source = self.source_array(array, false, layout)?;
+        let source = self.source_array(array, false)?;
         self.format_source_array(source, opening, writer)
     }
 
@@ -125,7 +118,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         array: ArrayExpression,
         include_reference: bool,
-        parent: ArrayLayout,
     ) -> Result<SourceArray<'ast>, FormatError> {
         let elements = array.elements(self.ast);
         let span = array.span(self.ast);
@@ -149,7 +141,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let comments = self.comments.between(content)?;
                 let first_end = first.span(self.ast).end;
                 let fill_line = self.array_has_inline_line_comments(comments, first_end);
-                let layout = if fill_line || matches!(parent, ArrayLayout::InlineTemplateSlot) {
+                let layout = if fill_line {
                     ListLayout::Lines
                 } else {
                     ListLayout::Fill
@@ -228,7 +220,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<RecordedArrayArgument<'ast>, FormatError> {
         let include_reference = matches!(arity, ArrayArgumentArity::Multiple);
-        let source = self.source_array(array, include_reference, ArrayLayout::Normal)?;
+        let source = self.source_array(array, include_reference)?;
         let source = match source {
             SourceArray::Formatted(source) => source,
             source => {

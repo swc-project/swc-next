@@ -4,7 +4,6 @@ use swc_next_ecma_ast::{
     Comment, Expr, ExprData, GetSpan, Span, TaggedTemplateExpression, TemplateLiteral,
 };
 
-use super::arrays::ArrayLayout;
 use super::{
     AccessKind, ExpressionContext, ExpressionPosition, ExpressionTypeArguments, OperandIndent,
     TailOwner,
@@ -165,14 +164,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     TemplateSlotLayout::Child => OperandIndent::Expression,
                     TemplateSlotLayout::Boundaries(_) => OperandIndent::Parent,
                 };
-                let array_layout = if slot.source_newline {
-                    ArrayLayout::Normal
-                } else {
-                    ArrayLayout::InlineTemplateSlot
-                };
-                let context = context
-                    .with_array_layout(array_layout)
-                    .with_operand_indent(operand_indent);
+                let context = context.with_operand_indent(operand_indent);
                 let tail = match content {
                     Some(content) => formatter.format_prepared_expression_with_leading_comments(
                         expression, content, head, context, writer,

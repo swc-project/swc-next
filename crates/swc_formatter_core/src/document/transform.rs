@@ -20,6 +20,10 @@ pub(super) fn remove_lines<'a>(allocator: &'a Allocator, root: Fragment<'a>) -> 
     rewrite(allocator, root, Operation::RemoveLines)
 }
 
+pub(super) fn inline<'a>(allocator: &'a Allocator, root: Fragment<'a>) -> Fragment<'a> {
+    rewrite(allocator, root, Operation::Inline)
+}
+
 pub(super) fn replace_end_of_line<'a>(doc: Doc<'a>, replacement: Option<Doc<'a>>) -> Doc<'a> {
     let allocator = doc.allocator;
     let mut group_count = doc.group_count;
@@ -74,9 +78,16 @@ pub(super) fn import_doc<'a>(
 #[derive(Clone, Copy)]
 pub(super) enum Operation<'a> {
     RemoveLines,
+    Inline,
     ReplaceEndOfLine(Fragment<'a>),
     Remap(u32),
     Clean,
+}
+
+impl Operation<'_> {
+    fn removes_lines(self) -> bool {
+        matches!(self, Self::RemoveLines | Self::Inline)
+    }
 }
 
 pub(super) fn children<'a>(
@@ -89,9 +100,15 @@ pub(super) fn children<'a>(
         | Instruction::FlatFragment { elements, summary } => push(Fragment { elements, summary }),
         Instruction::IfBreak(c) | Instruction::FlatIfBreak(c) => {
             push(c.flat);
-            if !matches!(operation, Operation::RemoveLines) {
+            if !operation.removes_lines() {
                 push(c.broken);
             }
+        }
+        Instruction::CompactGroup(group) if matches!(operation, Operation::Inline) => {
+            push(group.primary())
+        }
+        Instruction::SourceGroup(group) if matches!(operation, Operation::Inline) => {
+            push(group.primary())
         }
         Instruction::CompactGroup(group) => group.source_fragments().for_each(push),
         Instruction::SourceGroup(group) => group.source_fragments().for_each(push),
@@ -185,7 +202,7 @@ fn rewrite<'a>(
                 ends.pop();
             }
             if let [element] = scope {
-                if matches!(operation, Operation::RemoveLines)
+                if operation.removes_lines()
                     && matches!(
                         element,
                         Instruction::SoftLine
@@ -279,12 +296,39 @@ pub(super) fn map_element<'a>(
 ) -> Option<Instruction<'a>> {
     use Instruction as I;
 
-    if matches!(operation, Operation::RemoveLines) {
+    if operation.removes_lines() {
         match element {
             I::NormalLine | I::NormalLiteralLine => return Some(I::text(Text::new(" "))),
             I::TextIfFlat { source, width } => return Some(I::Text { source, width }),
             I::IfBreak(c) => return Some(I::fragment(lookup(c.flat))),
             I::FlatIfBreak(c) => return Some(I::flat_fragment(FlatFragment(lookup(c.flat)))),
+            _ => {}
+        }
+    }
+
+    if matches!(operation, Operation::Inline) {
+        match element {
+            I::CompactGroup(group) => return Some(I::fragment(lookup(group.primary()))),
+            I::SourceGroup(group) => {
+                let contents = lookup(group.primary());
+                let Some(id) = group.id() else {
+                    return Some(I::fragment(contents));
+                };
+                let group = summarize_array(
+                    allocator,
+                    [
+                        I::StartGroup {
+                            request: group.request(),
+                            effect: Default::default(),
+                            id: Some(id),
+                            end_offset: 2,
+                        },
+                        I::fragment(contents),
+                        I::EndGroup,
+                    ],
+                );
+                return Some(I::fragment(group));
+            }
             _ => {}
         }
     }

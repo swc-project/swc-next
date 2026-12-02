@@ -32,25 +32,6 @@ impl fmt::Display for CursorError {
 
 impl std::error::Error for CursorError {}
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum FitState {
-    Measured,
-    // Groups can inherit Flat, while Fill still needs its own measurement.
-    Unmeasured,
-    // A forced break under Flat requires a new group decision.
-    Remeasure,
-}
-
-impl FitState {
-    fn invalidate_line(&mut self, mode: Mode) {
-        if mode == Mode::Flat {
-            *self = Self::Remeasure;
-        } else if *self == Self::Measured {
-            *self = Self::Unmeasured;
-        }
-    }
-}
-
 /// Selects the probe boundary and initial scope together, with static dispatch.
 trait ProbeKind {
     const BOUNDED: bool;
@@ -86,10 +67,6 @@ trait ProbeKind {
 
     fn line(&mut self, _pending_line: bool) -> bool {
         false
-    }
-
-    fn line_break_fits(&self) -> bool {
-        true
     }
 
     fn layout_dependency(&mut self) -> bool {
@@ -157,7 +134,7 @@ pub(super) fn flat_fits_at_column(
         &[],
         &OutputView {
             column,
-            fit_state: FitState::Unmeasured,
+            remeasure_group: false,
         },
         options,
         Mode::Flat,
@@ -239,12 +216,6 @@ impl ProbeKind for FillProbe<'_> {
 
     fn line(&mut self, pending_line: bool) -> bool {
         pending_line && self.checkpoint_only()
-    }
-
-    fn line_break_fits(&self) -> bool {
-        // A forced break in a separator ends the pair just as a soft
-        // separator that cannot fit does. Its next item gets a fresh mode.
-        self.completed_entries.is_multiple_of(2)
     }
 
     fn layout_dependency(&mut self) -> bool {
@@ -352,7 +323,7 @@ impl FillStack {
                     result: &mut measurement,
                     entry_depth: 1,
                     completed_entries: 0,
-                    can_batch: output.fit_state != FitState::Remeasure && !has_line_suffix,
+                    can_batch: !output.remeasure_group && !has_line_suffix,
                     next_item_in_bounds: true,
                     line_width: usize::from(options.line_width),
                 },
@@ -568,7 +539,21 @@ impl<'parents, 'scratch, P: Copy + Into<T>, T: Copy> BorrowedStack<'parents, 'sc
 
 struct OutputView {
     column: usize,
-    fit_state: FitState,
+    remeasure_group: bool,
+}
+
+impl OutputView {
+    // Every group consumes the request, including groups that force a break.
+    fn start_group(&mut self, mode: Mode) -> bool {
+        let remeasure = std::mem::take(&mut self.remeasure_group);
+        mode == Mode::Flat && !remeasure
+    }
+
+    fn invalidate_line(&mut self, mode: Mode) {
+        // A physical break in flat mode invalidates the next group's fit on
+        // this line. A later break in broken mode starts a fresh line.
+        self.remeasure_group = mode == Mode::Flat;
+    }
 }
 
 struct EmittedIndent<S> {
@@ -818,7 +803,7 @@ fn print_impl<
         cursors: [None; 2],
         view: OutputView {
             column: 0,
-            fit_state: FitState::Measured,
+            remeasure_group: false,
         },
         pending_indent: M::State::default(),
         model: M::default(),
@@ -858,7 +843,7 @@ fn print_impl<
                     None,
                     &mut mode,
                     &mut indent,
-                    &mut output.view.fit_state,
+                    &mut output.view,
                 );
                 continue;
             }
@@ -878,8 +863,7 @@ fn print_impl<
             Instruction::Fragment { elements, .. } => cursor.enter(elements.get(), false, None),
             Instruction::FlatFragment { elements, .. } => cursor.enter(elements.get(), true, None),
             Instruction::CompactGroup(group) => {
-                let inherit_flat =
-                    mode == Mode::Flat && output.view.fit_state != FitState::Remeasure;
+                let inherit_flat = output.view.start_group(mode);
                 let (selected, selected_mode) = group.select(inherit_flat, |fragment| {
                     probe.fits(
                         ProbeRequest {
@@ -901,7 +885,6 @@ fn print_impl<
                         group_modes,
                     )
                 });
-                output.record_group_mode(selected_mode, inherit_flat);
                 cursor.enter(selected.elements(), false, Some(mode));
                 mode = selected_mode;
             }
@@ -909,8 +892,7 @@ fn print_impl<
                 if !SOURCE {
                     unreachable!("source groups require their printer specialization");
                 }
-                let inherit_flat =
-                    mode == Mode::Flat && output.view.fit_state != FitState::Remeasure;
+                let inherit_flat = output.view.start_group(mode);
                 let (selected, selected_mode) = group.select(inherit_flat, |fragment| {
                     probe.fits(
                         ProbeRequest {
@@ -932,7 +914,6 @@ fn print_impl<
                         group_modes,
                     )
                 });
-                output.record_group_mode(selected_mode, inherit_flat);
                 if let Some(id) = group.id() {
                     group_modes[id.index()] = Some(selected_mode);
                 }
@@ -948,7 +929,7 @@ fn print_impl<
                             Some(source_element),
                             &mut mode,
                             &mut indent,
-                            &mut output.view.fit_state,
+                            &mut output.view,
                         );
                         continue;
                     }
@@ -999,7 +980,7 @@ fn print_impl<
                         Some(source_element),
                         &mut mode,
                         &mut indent,
-                        &mut output.view.fit_state,
+                        &mut output.view,
                     );
                     continue;
                 }
@@ -1017,7 +998,7 @@ fn print_impl<
                         Some(source_element),
                         &mut mode,
                         &mut indent,
-                        &mut output.view.fit_state,
+                        &mut output.view,
                     );
                     continue;
                 }
@@ -1079,8 +1060,7 @@ fn print_impl<
             } => {
                 let expand =
                     group_expands::<SOURCE>(&probe.group_effects, request, effect, source_element);
-                let inherit_flat =
-                    mode == Mode::Flat && output.view.fit_state != FitState::Remeasure;
+                let inherit_flat = output.view.start_group(mode);
                 let flat = !expand
                     && (inherit_flat
                         || probe.fits(
@@ -1100,7 +1080,6 @@ fn print_impl<
                             group_modes,
                         ));
                 let group_mode = if flat { Mode::Flat } else { Mode::Break };
-                output.record_group_mode(group_mode, inherit_flat);
                 if let Some(id) = id {
                     group_modes[id.index()] = Some(group_mode);
                 }
@@ -1111,8 +1090,7 @@ fn print_impl<
                 summary,
                 end_offset,
             } => {
-                let inherit_flat =
-                    mode == Mode::Flat && output.view.fit_state != FitState::Remeasure;
+                let inherit_flat = output.view.start_group(mode);
                 let request = ProbeRequest {
                     current: cursor.current,
                     pending: &cursor.suspended,
@@ -1147,7 +1125,6 @@ fn print_impl<
                         )
                     };
                 let group_mode = if flat { Mode::Flat } else { Mode::Break };
-                output.record_group_mode(group_mode, inherit_flat);
                 modes.push(GroupState { restore_mode: mode });
                 mode = group_mode;
             }
@@ -1280,15 +1257,6 @@ fn print_impl<
 }
 
 impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLOTS> {
-    // An inherited mode consumes the request without refreshing its measurement.
-    fn record_group_mode(&mut self, mode: Mode, inherited: bool) {
-        if mode == Mode::Break {
-            self.view.fit_state = FitState::Unmeasured;
-        } else if !inherited {
-            self.view.fit_state = FitState::Measured;
-        }
-    }
-
     #[inline]
     fn write_indent(&mut self, options: PrintOptions) {
         if !self.model.is_empty(self.pending_indent) {
@@ -1391,7 +1359,7 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
 
     fn literal_line(&mut self, indent: M::State, options: PrintOptions, mode: Mode) {
         self.write_indent(options);
-        self.view.fit_state.invalidate_line(mode);
+        self.view.invalidate_line(mode);
         self.text.push_str(options.line_ending.as_str());
         self.view.column = self.model.width(indent, options);
         self.pending_indent = indent;
@@ -1424,12 +1392,12 @@ fn flush_suffixes<'a, S: Copy>(
     line: Option<&'a Instruction<'a>>,
     mode: &mut Mode,
     indent: &mut S,
-    fit_state: &mut FitState,
+    output: &mut OutputView,
 ) {
     debug_assert!(!suffixes.is_empty(), "flush requires pending suffixes");
     if let Some(line) = line {
         // The line invalidates the fit before the suffixes it flushes run.
-        fit_state.invalidate_line(*mode);
+        output.invalidate_line(*mode);
         cursor.enter(std::slice::from_ref(line), false, None);
     }
     for suffix in suffixes.drain(..).rev() {
@@ -1637,7 +1605,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                 | Instruction::NormalLiteralLine
                 | Instruction::LiteralLine
                 | Instruction::LiteralLineOnly
-                | Instruction::LiteralLineAtCurrentIndent => return kind.line_break_fits(),
+                | Instruction::LiteralLineAtCurrentIndent => return true,
                 Instruction::StartGroup {
                     request,
                     effect,

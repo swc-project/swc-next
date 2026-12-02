@@ -180,7 +180,6 @@ fn member_receiver_context<'ast>(
     };
     let mut receiver = ExpressionContext::at(position)
         .with_parent_head(context)
-        .with_array_layout(context.array_layout)
         .with_tail_owner(TailOwner::ParentOperation)
         .with_content_mode(mode);
     receiver.member_layout = context.member_layout;

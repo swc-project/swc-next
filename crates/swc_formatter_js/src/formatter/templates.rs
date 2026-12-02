@@ -40,7 +40,7 @@ impl TemplateQuasi<'_> {
 pub(super) struct TemplateSlot {
     pub(super) content: Span,
     pub(super) interior: Span,
-    pub(super) source_newline: bool,
+    source_newline: bool,
 }
 
 /// The child or its interpolation boundaries own finite-width layout.
@@ -218,8 +218,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return Ok(());
             }
             if !content.has_intrinsic_lines() {
-                // Keep local group bindings even when the slot is laid out inline.
-                writer.write_fragment_without_lines(content);
+                // Local group bindings can prevent a flat view. The slot still
+                // owns the inline decision, including its child's alternatives.
+                writer.write_inline_fragment(content);
                 return Ok(());
             }
         }
