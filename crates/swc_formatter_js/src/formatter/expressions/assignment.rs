@@ -188,7 +188,7 @@ enum AssignmentLayout {
     ChainTail,
 }
 
-struct RhsContent {
+pub(super) struct RhsContent {
     data: ExprData,
     unary_operand: Option<Expr>,
     head_is_framed: bool,
@@ -2542,40 +2542,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .prepared_unary_operand
             .and_then(|operand| operand.formatted_layout_body())
         {
-            return self.property_rhs_content_layout(
+            return self.rhs_content_layout(
                 RhsContent {
                     data: body.data,
                     unary_operand: Some(body.expression),
                     head_is_framed: true,
                 },
                 prefix_start,
-                false,
             );
         }
-        self.property_rhs_layout(data, prefix_start, false)
+        self.assignment_right_fluid_content(data)
+            .map_or(RhsLayout::BreakAfterOperator, |content| {
+                self.rhs_content_layout(content, prefix_start)
+            })
     }
 
-    pub(in crate::formatter) fn property_rhs_layout(
-        &self,
-        data: ExprData,
-        prefix_start: u32,
-        has_short_key: bool,
-    ) -> RhsLayout {
-        let Some(content) = self.assignment_right_fluid_content(data) else {
-            return RhsLayout::BreakAfterOperator;
-        };
-        self.property_rhs_content_layout(content, prefix_start, has_short_key)
-    }
-
-    fn property_rhs_content_layout(
-        &self,
-        content: RhsContent,
-        prefix_start: u32,
-        has_short_key: bool,
-    ) -> RhsLayout {
-        if has_short_key {
-            return RhsLayout::NeverBreakAfterOperator;
-        }
+    pub(super) fn rhs_content_layout(&self, content: RhsContent, prefix_start: u32) -> RhsLayout {
         if self.assignment_right_prefers_operator_break(content, prefix_start) {
             return RhsLayout::BreakAfterOperator;
         }
@@ -2608,7 +2590,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// Return the inspected operand unless the existing RHS rule requires an outer break.
     /// Callers can continue classifying it without walking the unary prefix again.
-    fn assignment_right_fluid_content(&self, mut data: ExprData) -> Option<RhsContent> {
+    pub(super) fn assignment_right_fluid_content(&self, mut data: ExprData) -> Option<RhsContent> {
         let mut content = RhsContent {
             data,
             unary_operand: None,
