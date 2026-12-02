@@ -1,10 +1,9 @@
-import type { Doc, Plugin } from "prettier";
+import type { Plugin } from "prettier";
 
 interface Root {
   type: "SWCFMT";
-  start: number;
-  end: number;
-  doc: Doc;
+  source: string;
+  lang: "jsx" | "ts" | "tsx";
 }
 
 export declare const languages: Plugin<Root>["languages"];

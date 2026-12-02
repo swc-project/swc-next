@@ -3,8 +3,60 @@ import test from "node:test";
 import {
   printDocBufferSync,
   printDocBufferWithCursorSync,
+  printRange,
 } from "@swc-next/formatter";
 import { encodeDoc } from "@swc-next/formatter/document";
+
+test("range printing accepts an independent producer's Doc", () => {
+  const source = "before(); old(); after( );";
+  const start = source.indexOf("old");
+  const docBuffer = encodeDoc({
+    type: "group",
+    contents: ["newCall(", { type: "line", soft: true }, ");"],
+  }).buffer;
+  const document = { start, end: start + 6, docBuffer };
+  assert.deepEqual(printRange(source, document, { lineWidth: 14 }), {
+    start,
+    end: start + 6,
+    replacement: "newCall(\n);",
+  });
+  assert.deepEqual(
+    printRange(source, { ...document, docBuffer: encodeDoc("").buffer }),
+    {
+      start,
+      end: start + 6,
+      replacement: "",
+    },
+  );
+});
+
+test("invalid range inputs and conflicting cursor markers report errors", () => {
+  const docBuffer = encodeDoc("text").buffer;
+  assert.throws(
+    () => printRange("😀", { start: 1, end: 2, docBuffer }),
+    RangeError,
+  );
+  assert.throws(
+    () => printRange("😀", { start: 0, end: 1, docBuffer }),
+    RangeError,
+  );
+  assert.throws(
+    () => printRange("x", { start: 0, end: 2, docBuffer }),
+    RangeError,
+  );
+  assert.throws(
+    () => printRange("x", { start: 0, end: 1, docBuffer: [] }),
+    TypeError,
+  );
+  assert.throws(() =>
+    printRange("x", { start: 0, end: 1, docBuffer: Uint8Array.of(0) }),
+  );
+  const cursor = encodeDoc({ type: "cursor" }).buffer;
+  assert.throws(
+    () => printRange("x", { start: 0, end: 1, docBuffer: cursor }),
+    /cursor/i,
+  );
+});
 
 test("document printing forwards layout options and preserves input strings", () => {
   const { buffer } = encodeDoc({

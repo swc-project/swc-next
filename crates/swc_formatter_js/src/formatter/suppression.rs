@@ -421,6 +421,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         comments: &'ast [Comment],
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
+        self.preserve_range_in(span);
         let pending = self.comments.claim_between(span)?;
         let mut start = span.start;
         for comment in &comments[..comments.len() - pending.len()] {
@@ -436,6 +437,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         span: Span,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
+        self.preserve_range_in(span);
         self.comments.claim_between(span)?;
         self.write_verbatim_source(span, writer);
         Ok(())

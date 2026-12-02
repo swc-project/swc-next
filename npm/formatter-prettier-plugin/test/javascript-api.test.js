@@ -6,7 +6,10 @@ import { encodeDoc } from "@swc-next/protocol/document";
 import { encodeFormatterConfig } from "@swc-next/protocol/formatter";
 import * as prettier from "prettier";
 import { builders, printer, utils } from "prettier/doc";
-import { formatJsDocBufferSync } from "../dist/binding.js";
+import {
+  formatJsDocBufferSync,
+  formatJsRangeDocBufferSync,
+} from "../dist/binding.js";
 import { decodeDoc } from "../src-js/decode.js";
 import { formatJsDoc } from "../src-js/javascript/format.js";
 
@@ -190,6 +193,73 @@ test("source failures expose UTF-16 offsets without leaking error buffers", () =
       assert.ok(error instanceof SyntaxError);
       assert.equal(source.slice(error.start, error.end), "=");
       assert.equal(error.loc, undefined);
+      return true;
+    },
+  );
+});
+
+test("range binding selects complete statements at UTF-16 offsets", () => {
+  const source = 'const text="😀";\nconst  xs=get();\n[0].forEach(log);';
+  const start = source.indexOf("xs");
+  const buffer = formatJsDoc(
+    formatJsRangeDocBufferSync,
+    source,
+    script,
+    syntax,
+    start,
+    start + 1,
+  );
+  assert.equal(printDocBufferSync(buffer), "const xs = get();");
+});
+
+test("both parser calls only wrap the source and print uses the requested range", async () => {
+  const source = 'const text="😀";\nconst  xs=get();\n[0].forEach(log);\n\n';
+  const parser = javascript.parsers.swc;
+  const swcPrinter = javascript.printers[parser.astFormat];
+  const start = source.indexOf("xs");
+  const options = {
+    rangeStart: start,
+    rangeEnd: start + 1,
+    semi: false,
+  };
+  const root = parser.parse(source, options);
+  assert.deepEqual(root, { type: "SWCFMT", source, lang: "jsx" });
+  const { startNode, endNode } = swcPrinter.getRangeNodes(
+    [root],
+    [root],
+    options,
+  );
+  const fragment = source.slice(
+    parser.locStart(startNode),
+    parser.locEnd(endNode),
+  );
+  assert.equal(fragment, source.trimEnd());
+  const innerOptions = {
+    ...options,
+    rangeStart: 0,
+    rangeEnd: Infinity,
+  };
+  const parsed = parser.parse(fragment, innerOptions);
+  assert.deepEqual(parsed, { type: "SWCFMT", source: fragment, lang: "jsx" });
+  const node = await swcPrinter.preprocess(parsed, innerOptions);
+  const doc = swcPrinter.print({ node }, innerOptions);
+  assert.equal(
+    printer
+      .printDocToString(doc, { printWidth: 80, tabWidth: 2 })
+      .formatted.trimEnd(),
+    fragment.replace("const  xs=get();", "const xs = get();"),
+  );
+});
+
+test("printing reports syntax errors at the original UTF-16 location", async () => {
+  const source = 'const a=1;\n"😀"; const = 2;';
+  assert.equal(javascript.parsers.swc.parse(source).source, source);
+  await assert.rejects(
+    prettier.format(source, { parser: "swc", plugins: [javascript] }),
+    (error) => {
+      assert.ok(error instanceof SyntaxError);
+      assert.deepEqual(error.loc.start, { line: 2, column: 13 });
+      assert.ok(error.codeFrame.includes('"😀"; const = 2;'));
       return true;
     },
   );

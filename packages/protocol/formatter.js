@@ -63,6 +63,55 @@ export function encodeFormatterConfig(options) {
   return encodeConfig(options, [...layout, ...syntax]);
 }
 
+export function validateSourceRange(source, range) {
+  if (typeof source !== "string")
+    throw new TypeError("source must be a string");
+  if (range === null || typeof range !== "object") {
+    throw new TypeError("range must be an object with start and end");
+  }
+  const { start, end } = range;
+  if (
+    !Number.isInteger(start) ||
+    !Number.isInteger(end) ||
+    start < 0 ||
+    end < start ||
+    end > source.length
+  ) {
+    throw new RangeError(
+      "range must be an ordered pair of UTF-16 offsets within source",
+    );
+  }
+  return { start, end };
+}
+
+/** Read the JS producer's single range record without decoding Doc instructions. */
+export function decodeRangeRecord(records, sourceLength) {
+  if (records.length === 0) return null;
+  const [record] = records;
+  if (records.length !== 1 || record.byteLength !== 8)
+    throw new Error("Invalid formatter range record");
+  const view = new DataView(
+    record.buffer,
+    record.byteOffset,
+    record.byteLength,
+  );
+  const start = view.getUint32(0, true);
+  const end = view.getUint32(4, true);
+  if (start >= end || end > sourceLength)
+    throw new Error("Invalid formatter source range");
+  return { start, end };
+}
+
+/** Only the source line containing the start affects the replacement's layout. */
+export function rangeLineContext(source, start) {
+  let lineStart = start;
+  while (lineStart > 0 && !/[\n\r\u2028\u2029]/u.test(source[lineStart - 1]))
+    lineStart--;
+  const prefix = source.slice(lineStart, start);
+  const indent = prefix.match(/^\s*/u)[0].replace(/^\uFEFF+/u, "");
+  return { prefix, indent };
+}
+
 /** Decode SWCD success or SWCE failure without constructing a printer Doc. */
 export function decodeFormatDocOutput(buffer, source) {
   const invalid = () => new Error("Invalid formatter result buffer");

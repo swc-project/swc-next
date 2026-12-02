@@ -7,6 +7,10 @@
       "types": "./dist/javascript/index.d.ts",
       "import": "./dist/javascript/index.js"
     },
+    "./javascript/native": {
+      "types": "./dist/javascript/native.d.ts",
+      "import": "./dist/javascript/native.js"
+    },
     "./markdown": {
       "types": "./dist/markdown/index.d.ts",
       "import": "./dist/markdown/index.js"
@@ -17,12 +21,18 @@
     "dist/binding.js",
     "dist/javascript/index.d.ts",
     "dist/javascript/index.js",
+    "dist/javascript/native.d.ts",
     "dist/markdown/index.d.ts",
     "dist/markdown/index.js"
   ],
   "license": "Apache-2.0",
   "peerDependencies": {
     "prettier": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "prettier": {
+      "optional": true
+    }
   },
   "description": "Experimental and unstable JavaScript, TypeScript, and Markdown formatting through SWC and Prettier",
   "repository": {
@@ -43,6 +53,7 @@
     "prepack": "pnpm build:js"
   },
   "devDependencies": {
+    "@babel/code-frame": "catalog:",
     "@napi-rs/cli": "catalog:",
     "@swc-next/formatter": "workspace:*",
     "@swc-next/protocol": "workspace:*",

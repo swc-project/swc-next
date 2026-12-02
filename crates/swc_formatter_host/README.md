@@ -6,6 +6,8 @@ Formatting sessions for SWC Next document producers. Provides shared layout opti
 
 Use `FormatSession` with a language-specific producer or an encoded document. Language formatters provide parsing and syntax options; applications provide embedded-language dispatch. See the [crate API](src/lib.rs) for session usage and document lifetimes.
 
+For producers that implement `RangeDocumentProducer`, call `FormatSession::produce_range` with one UTF-8 byte range. The returned `RangeDocument` carries the actual source range and layout. Call `print` for the replacement text or `into_document` to pass that layout to another printer.
+
 ## Testing
 
 Unit tests cover formatting sessions, embedded-language dispatch, and error handling.

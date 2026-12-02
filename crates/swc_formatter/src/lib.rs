@@ -134,6 +134,20 @@ pub mod bridge {
         )
     }
 
+    /// Print a decoded replacement at its original column and indentation.
+    pub fn print_range_doc(
+        bytes: &[u8],
+        line_prefix: &str,
+        indent: &str,
+        options: Option<PrintConfig>,
+    ) -> Result<String, String> {
+        with_decoded_doc(bytes, options, |document, layout| {
+            document
+                .print_with_line_prefix(line_prefix, indent, layout)
+                .map_err(|error| error.to_string())
+        })
+    }
+
     /// Print a versioned document and encode its emitted cursor markers.
     pub fn print_doc_with_cursor(
         bytes: &[u8],
