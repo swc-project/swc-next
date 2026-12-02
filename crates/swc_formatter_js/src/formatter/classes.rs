@@ -1,10 +1,10 @@
 //! Class heads and members retain real keys, signatures, and source terminators.
 
 use swc_next_ecma_ast::{
-    BindingIdentifier, Class, ClassBody, ClassElement, ClassElementData, CommentKind, Expr,
-    ExprData, GetSpan, MethodDefinitionKind, PropertyDefinition, PropertyKey, PropertyKeyData,
-    Span, StaticBlock, StmtData, SubRange, TsClassImplements, TsFunction, TsIndexSignature,
-    TsMethodDefinition, TsType, TsTypeAnnotation, TsTypeParameterDeclaration,
+    BindingIdentifier, Class, ClassBody, ClassElement, ClassElementData, Comment, CommentKind,
+    Expr, ExprData, GetSpan, MethodDefinitionKind, PropertyDefinition, PropertyKey,
+    PropertyKeyData, Span, StaticBlock, StmtData, SubRange, TsClassImplements, TsFunction,
+    TsIndexSignature, TsMethodDefinition, TsType, TsTypeAnnotation, TsTypeParameterDeclaration,
 };
 
 pub(in crate::formatter) mod member_prefix;
@@ -940,12 +940,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let Some((first, rest)) = comments.split_first() else {
             return SuperclassComments::None;
         };
-        if mode == ContentMode::Verbatim
-            || !matches!(
-                self.ast.expr_data(expression),
-                ExprData::ParenthesizedExpression(_)
-            )
-        {
+        if mode == ContentMode::Verbatim {
+            return SuperclassComments::Operand;
+        }
+        if !self.superclass_has_operand_comments(expression, comments) {
+            return SuperclassComments::None;
+        }
+        if !matches!(
+            self.ast.expr_data(expression),
+            ExprData::ParenthesizedExpression(_)
+        ) {
             return SuperclassComments::Operand;
         }
         let last = rest.last().unwrap_or(first);
@@ -983,6 +987,70 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         SuperclassComments::Operand
+    }
+
+    /// Callee and receiver gaps contribute to heritage layout. Inside the
+    /// child delimiters, the argument list or computed lookup owns its layout.
+    #[cold]
+    fn superclass_has_operand_comments(
+        &self,
+        mut expression: Expr,
+        mut comments: &[Comment],
+    ) -> bool {
+        let ast = self.ast;
+        while let Some(first) = comments.first() {
+            let (head, types, opener) = match ast.expr_data(expression) {
+                ExprData::CallExpression(call) => (
+                    call.callee(ast),
+                    call.type_arguments(ast),
+                    (!call.arguments(ast).is_empty()).then_some(b'('),
+                ),
+                ExprData::MemberExpression(member) => (
+                    member.object(ast),
+                    None,
+                    member.computed(ast).then_some(b'['),
+                ),
+                ExprData::TsInstantiationExpression(node) => {
+                    (node.expression(ast), Some(node.type_arguments(ast)), None)
+                }
+                ExprData::ParenthesizedExpression(node) => (node.expression(ast), None, None),
+                ExprData::ChainExpression(node) => (node.expression(ast), None, None),
+                ExprData::TsNonNullExpression(node) => (node.expression(ast), None, None),
+                _ => return true,
+            };
+            let head_span = head.span(ast);
+            if first.span.start < head_span.start {
+                return true;
+            }
+            let split = comments.partition_point(|comment| comment.span.end <= head_span.end);
+            let (head_comments, mut suffix) = comments.split_at(split);
+            let mut end = head_span.end;
+            if let Some(types) = types {
+                let types = types.span(ast);
+                if suffix
+                    .first()
+                    .is_some_and(|comment| types.start <= comment.span.start)
+                {
+                    end = types.end;
+                    suffix = &suffix[suffix.partition_point(|comment| comment.span.end <= end)..];
+                }
+            }
+            // The first comment sees only punctuation and whitespace since
+            // its preceding operand, so a delimiter here belongs to this suffix.
+            if suffix.first().is_some_and(|comment| {
+                opener.is_none_or(|opener| {
+                    !self
+                        .source(Span::new(end, comment.span.start))
+                        .as_bytes()
+                        .contains(&opener)
+                })
+            }) {
+                return true;
+            }
+            expression = head;
+            comments = head_comments;
+        }
+        false
     }
 
     fn format_class_heritage(
@@ -1559,14 +1627,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             },
         );
         let member = ast.class_element_data(node);
-        // Parameters own their coverage; a field owns its initializer.
-        let lint_owner = if matches!(member, ClassElementData::PropertyDefinition(_)) {
-            span
-        } else {
-            Span::new(span.start, span.start + 1)
+        // Real bodies and signatures handle their coverage independently.
+        let lint_mode = match member {
+            ClassElementData::MethodDefinition(_) | ClassElementData::StaticBlock(_) => false,
+            ClassElementData::PropertyDefinition(_) => self.lint_line_intersects(span),
+            _ => self.lint_line_at(span.start).is_some(),
         };
         let mode = if mode == ContentMode::Verbatim
-            || self.lint_line_intersects(lint_owner)
+            || lint_mode
             || sibling
                 .as_ref()
                 .and_then(|source| source.preceding)
@@ -2325,7 +2393,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } = field;
         let mut tail = None;
         let mut punctuation_tail = None;
-        let clean_width = writer.write_with_clean_text_width(|writer| {
+        let write_left = |writer: &mut Writer<'ast>| {
             self.format_class_member_prefix(&prefix, writer)?;
             let prefix_end = if let Some(ClassFieldAccessor::Token(accessor)) = accessor {
                 if !prefix.is_formatted() && (prefix.has_modifiers() || prefix.is_source()) {
@@ -2367,7 +2435,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 None
             };
             Ok::<_, FormatError>(())
-        })?;
+        };
+        let fixed_left = if initializer.is_none() {
+            write_left(writer)?;
+            false
+        } else if computed.is_some() && key_mode == ContentMode::Formatted {
+            !writer.write_with_line_breaks(write_left)?
+        } else {
+            writer.write_with_clean_text_width(write_left)?.is_some()
+        };
+
         let tail = if let Some(FieldInitializer {
             right,
             mut layout,
@@ -2375,21 +2452,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             decorated,
         }) = initializer
         {
-            // Structured and decorated heads have separate layout scopes, so
-            // their literal continuations must participate in line fitting.
-            if (clean_width.is_none() || decorated)
+            // A breakable or decorated field head leaves room for a separate
+            // initializer continuation.
+            if (!fixed_left || decorated)
                 && literal_continuation
                 && let InitializerLayout::Formatted { rhs_layout, .. } = &mut layout
             {
                 *rhs_layout = RhsLayout::Fluid;
             }
-            if clean_width.is_some()
-                && computed.is_none()
+            if fixed_left
                 && key_mode == ContentMode::Formatted
-                && matches!(
-                    self.ast.property_key_data(key),
-                    PropertyKeyData::IdentifierName(_)
-                )
+                && (computed.is_some() && !decorated
+                    || computed.is_none()
+                        && matches!(
+                            self.ast.property_key_data(key),
+                            PropertyKeyData::IdentifierName(_)
+                        ))
                 && let InitializerLayout::Formatted {
                     boundary,
                     rhs_layout,
@@ -2621,7 +2699,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         let boundary = self.prepare_comment_boundary(comments, span.start + 6, opening);
-        let gap = if incoming.is_some() && !matches!(boundary.gap(), CommentGap::LineComment) {
+        let gap = if let Some(constraint) =
+            self.lint_gap_constraint(boundary.end().saturating_sub(1), opening)
+        {
+            CommentGap::Source(constraint)
+        } else if incoming.is_some() && !matches!(boundary.gap(), CommentGap::LineComment) {
             CommentGap::Source(self.source_line_constraint(boundary.end(), opening))
         } else if let Some(&last) = comments.last()
             && last.kind == CommentKind::Block

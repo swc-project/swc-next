@@ -1,0 +1,33 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+export class TaskFolders extends Context.Service<TaskFolders, {
+  /** Read the plan for a project. */
+  readonly plan: (input: { readonly projectId: ProjectId }) => Effect.Effect<TaskFolderPlan | null, TaskFolderError>;
+}>() {}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+export class TaskFolders extends Context.Service<
+  TaskFolders,
+  {
+    /** Read the plan for a project. */
+    readonly plan: (input: {
+      readonly projectId: ProjectId;
+    }) => Effect.Effect<TaskFolderPlan | null, TaskFolderError>;
+  }
+>() {}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+export class TaskFolders extends Context.Service<
+  TaskFolders,
+  {
+    /** Read the plan for a project. */
+    readonly plan: (input: {
+      readonly projectId: ProjectId
+    }) => Effect.Effect<TaskFolderPlan | null, TaskFolderError>
+  }
+>() {}

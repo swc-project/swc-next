@@ -660,6 +660,17 @@ impl<'a> Writer<'a> {
         Ok(super::text::clean_text_width(&self.elements[start..]))
     }
 
+    /// Writes once and checks the appended primary document for line instructions
+    /// or multiline text.
+    pub fn write_with_line_breaks<E>(
+        &mut self,
+        write: impl FnOnce(&mut Self) -> Result<(), E>,
+    ) -> Result<bool, E> {
+        let start = self.elements.len();
+        write(self)?;
+        Ok(query::has_line_breaks_in(&self.elements[start..]))
+    }
+
     /// Observes this construction scope without scanning its instruction stream.
     pub fn write_with_intrinsic_lines<T, E>(
         &mut self,

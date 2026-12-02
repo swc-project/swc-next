@@ -1,0 +1,38 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const sizes = {
+  [key as string]: `${measure(element.firstChild, element.lastChild)}px`,
+  [item = 1]: tag`value: ${longConfigurationEntry.currentValue}`,
+  [catalog[entry]]: 1234567890123456789012345678901234567890,
+};
+---------- Options ----------
+{"indentStyle":"space","lineWidth":35}
+---------- Output ----------
+const sizes = {
+  [key as string]: `${measure(element.firstChild, element.lastChild)}px`,
+  [(item = 1)]: tag`value: ${longConfigurationEntry.currentValue}`,
+  [catalog[entry]]:
+    1234567890123456789012345678901234567890,
+};
+
+---------- Options ----------
+{"indentStyle":"space","indentWidth":4,"lineWidth":35}
+---------- Output ----------
+const sizes = {
+    [key as string]: `${measure(element.firstChild, element.lastChild)}px`,
+    [(item = 1)]: tag`value: ${longConfigurationEntry.currentValue}`,
+    [catalog[entry]]:
+        1234567890123456789012345678901234567890,
+};
+
+---------- Options ----------
+{"indentStyle":"tab","indentWidth":8,"lineWidth":35}
+---------- Output ----------
+const sizes = {
+	[key as string]: `${measure(element.firstChild, element.lastChild)}px`,
+	[(item = 1)]: tag`value: ${longConfigurationEntry.currentValue}`,
+	[catalog[entry]]:
+		1234567890123456789012345678901234567890,
+};

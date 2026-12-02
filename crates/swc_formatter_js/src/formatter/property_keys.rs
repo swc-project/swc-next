@@ -8,7 +8,9 @@ use swc_next_ecma_ast::{
 
 use super::Formatter;
 use super::comments::{CommentRunLayout, NodeHead};
-use super::expressions::{ExpressionContext, ExpressionPosition, OperandIndent};
+use super::expressions::{
+    ExpressionContext, ExpressionPosition, OperandIndent, targets::SimpleTarget,
+};
 use super::line_layout::{FlatSeparator, LineConstraint};
 use super::literals::StringContext;
 use super::suppression::ContentMode;
@@ -253,6 +255,59 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    pub(super) fn is_short_object_key(
+        &self,
+        key: PropertyKey,
+        computed: bool,
+        width: usize,
+    ) -> bool {
+        if width >= usize::from(self.options.indent_width.value()) + 3 {
+            return false;
+        }
+        if !computed {
+            return true;
+        }
+
+        // These expression printers can emit only text even though their
+        // reference counterparts retain call, access, or delimiter scopes.
+        let ast = self.ast;
+        let PropertyKeyData::Expr(mut expression) = ast.property_key_data(key) else {
+            return false;
+        };
+        loop {
+            expression = match self.expression_data(expression) {
+                ExprData::UnaryExpression(unary) => unary.argument(ast),
+                ExprData::UpdateExpression(update) => {
+                    SimpleTarget::new(ast, update.argument(ast)).expression()
+                }
+                ExprData::AwaitExpression(awaited) => awaited.argument(ast),
+                ExprData::YieldExpression(yielded) => {
+                    let Some(argument) = yielded.argument(ast) else {
+                        return true;
+                    };
+                    argument
+                }
+                ExprData::TsNonNullExpression(assertion) => assertion.expression(ast),
+                ExprData::TsAsExpression(assertion) => assertion.expression(ast),
+                ExprData::TsSatisfiesExpression(assertion) => assertion.expression(ast),
+                ExprData::TsTypeAssertion(assertion) => assertion.expression(ast),
+                ExprData::TsInstantiationExpression(instantiation) => instantiation.expression(ast),
+                ExprData::MemberExpression(_)
+                | ExprData::CallExpression(_)
+                | ExprData::ChainExpression(_)
+                | ExprData::NewExpression(_)
+                | ExprData::ImportExpression(_)
+                | ExprData::TemplateLiteral(_)
+                | ExprData::TaggedTemplateExpression(_)
+                | ExprData::ArrayExpression(_)
+                | ExprData::ObjectExpression(_)
+                | ExprData::Function(_)
+                | ExprData::ArrowFunctionExpression(_) => return false,
+                _ => return true,
+            };
+        }
+    }
+
     pub(super) fn format_property_key(
         &mut self,
         key: PropertyKey,
@@ -352,7 +407,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && comments
                 .last()
                 .is_some_and(|comment| comment.span.end <= child_span.end);
-        let opening_constraint = self.opening_line_constraint(content);
+        let class_method = matches!(context, PropertyKeyContext::ClassMethod { .. });
+        let lint_opening = class_method
+            .then(|| self.lint_opening_constraint(content.start, key_span.start))
+            .flatten();
+        let opening_constraint =
+            lint_opening.unwrap_or_else(|| self.opening_line_constraint(content));
         let closing_constraint = if self.has_suppression {
             let comments = self.comments.in_range(Span::new(key_span.end, closing));
             if self.content_mode(comments) == ContentMode::Verbatim {
@@ -367,23 +427,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         // A function owns comments within its own span; other packets select
         // the bracket frame before child width decisions.
-        let transparent = !has_comments
-            || (mode == ContentMode::Formatted
-                && opening_constraint == LineConstraint::Unconstrained
-                && !self.diagnostic_range_is_sensitive(computed)
-                && (function_owns_comments
-                    || (comments.iter().all(|comment| {
-                        comment.kind == CommentKind::Block
-                            && self.line_breaks(comment.span.start, comment.span.end) == 0
-                            && (!self.layout_line_starts_line(comment.span.start)
-                                || child_span.start <= comment.span.start
-                                    && comment.span.end <= child_span.end)
-                            && self.comment_roles(*comment).is_empty()
-                            && !self.comment_is_jsdoc_binding(*comment)
-                            && self.comment_directive(*comment).is_none()
-                    }) && self
-                        .comment_binding(comments, content, None)
-                        .allows_relocation(None))));
+        let transparent = !matches!(lint_opening, Some(LineConstraint::NewLine(_)))
+            && (!has_comments
+                || (mode == ContentMode::Formatted
+                    && opening_constraint == LineConstraint::Unconstrained
+                    && !self.diagnostic_range_is_sensitive(computed)
+                    && (function_owns_comments
+                        || (comments.iter().all(|comment| {
+                            comment.kind == CommentKind::Block
+                                && self.line_breaks(comment.span.start, comment.span.end) == 0
+                                && (!self.layout_line_starts_line(comment.span.start)
+                                    || child_span.start <= comment.span.start
+                                        && comment.span.end <= child_span.end)
+                                && self.comment_roles(*comment).is_empty()
+                                && !self.comment_is_jsdoc_binding(*comment)
+                                && self.comment_directive(*comment).is_none()
+                        }) && self
+                            .comment_binding(comments, content, None)
+                            .allows_relocation(None)))));
         let method = matches!(
             context,
             PropertyKeyContext::ObjectMethod
@@ -438,11 +499,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             )?;
             let tail = self.capture_expression_tail(Span::new(key_span.end, closing), tail)?;
-            let tail_constraint = self.line_constraint_after_comments(
-                tail.as_ref().map_or(&[], |tail| tail.comments),
-                key_span.end,
-                closing,
-            );
+            let comments = tail.as_ref().map_or(&[][..], |tail| tail.comments);
+            let end = comments
+                .last()
+                .map_or(key_span.end, |comment| comment.span.end);
+            let lint_closing = class_method
+                .then(|| self.lint_gap_constraint(end.saturating_sub(1), closing))
+                .flatten();
+            let tail_constraint = lint_closing.unwrap_or_else(|| {
+                self.line_constraint_after_comments(comments, key_span.end, closing)
+            });
             self.format_expression_tail(tail, writer)?;
             Ok::<_, FormatError>((tail_constraint, indent_inner))
         })?;

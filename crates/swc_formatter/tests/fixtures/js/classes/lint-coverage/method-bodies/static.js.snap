@@ -1,0 +1,35 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+class Entry {
+  // eslint-disable-next-line no-restricted-syntax
+  static /* header */
+  {
+    /* body */
+    register( );
+  }
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+class Entry {
+  // eslint-disable-next-line no-restricted-syntax
+  static /* header */
+  {
+    /* body */
+    register();
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
+---------- Output ----------
+class Entry {
+  // eslint-disable-next-line no-restricted-syntax
+  static /* header */
+  {
+    /* body */
+    register()
+  }
+}

@@ -1,0 +1,26 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const { key: // property
+    // describes the local binding
+    value } = source;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const {
+  // property
+  key:
+    // describes the local binding
+    value,
+} = source;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const {
+  // property
+  key:
+    // describes the local binding
+    value,
+} = source
