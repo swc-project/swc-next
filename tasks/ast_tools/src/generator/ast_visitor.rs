@@ -108,22 +108,14 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
                                 generate_field_to_extra_data(field_ty, quote!(field_value), schema);
                             if unit_count == 2 {
                                 quote! {
-                                    let ast = visitor.ast();
-                                    let offset = ExtraDataId::from_usize_unchecked(unsafe {
-                                        _extra_start.unchecked_add(#index)
-                                    });
                                     unsafe {
-                                        ast.write_extra_data(offset, #val_expr);
+                                        visitor.ast().write_extra_data_cold(_extra_start, #index, #val_expr);
                                     }
                                 }
                             } else {
                                 quote! {
-                                    let ast = visitor.ast();
-                                    let offset = ExtraDataId::from_usize_unchecked(unsafe {
-                                        _extra_start.unchecked_add(#index)
-                                    });
                                     unsafe {
-                                        *ast.extra_data.get_unchecked_mut(offset) = #val_expr;
+                                        visitor.ast().write_extra_unit_cold(_extra_start, #index, #val_expr);
                                     }
                                 }
                             }

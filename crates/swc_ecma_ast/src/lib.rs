@@ -484,6 +484,38 @@ impl Ast<'_> {
         start
     }
 
+    #[cold]
+    #[inline(never)]
+    pub(crate) unsafe fn write_extra_unit_cold(
+        &mut self,
+        start: usize,
+        field_offset: usize,
+        value: ExtraDataUnit,
+    ) {
+        let offset = unsafe { start.unchecked_add(field_offset) };
+        debug_assert!(offset < self.extra_data.len());
+        unsafe {
+            *self
+                .extra_data
+                .get_unchecked_mut(ExtraDataId::from_usize_unchecked(offset)) = value;
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub(crate) unsafe fn write_extra_data_cold(
+        &mut self,
+        start: usize,
+        field_offset: usize,
+        value: ExtraData,
+    ) {
+        let offset = unsafe { start.unchecked_add(field_offset) };
+        debug_assert!(offset + 2 <= self.extra_data.len());
+        unsafe {
+            self.write_extra_data(ExtraDataId::from_usize_unchecked(offset), value);
+        }
+    }
+
     #[inline]
     fn next_extra_data_id(&self) -> ExtraDataId {
         self.extra_data.next_idx()
