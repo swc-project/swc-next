@@ -6,9 +6,9 @@
 //! `swc_next_ecma_ast_plugin::wasm_plugin!(transform)` and pass
 //! `-C link-arg=--global-base=1114112` to rustc.
 //!
-//! The runtime composes both modules into a component with one linear memory,
-//! one stack and the guest allocator. It compiles the component with
-//! inlining enabled within and across modules. Create a worker per concurrent caller with
+//! The runtime links both core modules at load time with one linear memory,
+//! one stack and the guest allocator. Provider calls become local Wasm calls
+//! eligible for inlining. Create a worker per concurrent caller with
 //! [`WasmPluginModule::instantiate`].
 
 mod compose;
@@ -20,9 +20,7 @@ use swc_next_ecma_ast::{
     wasm_plugin::{ABI_VERSION, DESCRIPTOR_WORDS, SECTION_COUNT, SOURCE, Sections},
 };
 use wasmtime::{
-    Cache, Config, Engine, Inlining, Result, Store,
-    component::{Component, Func, InstancePre, Linker, TypedFunc, WasmList},
-    ensure,
+    Cache, Config, Engine, Inlining, Instance, Memory, Module, Result, Store, TypedFunc, ensure,
     error::Context,
 };
 
@@ -30,7 +28,6 @@ use wasmtime::{
 pub struct WasmPluginRuntime {
     engine: Engine,
     provider: compose::Prepared,
-    template: Vec<u8>,
 }
 
 impl WasmPluginRuntime {
@@ -42,7 +39,6 @@ impl WasmPluginRuntime {
         Ok(Self {
             engine: Engine::new(&config)?,
             provider: compose::prepare(ast_wasm).context("preparing the AST provider")?,
-            template: compose::template()?,
         })
     }
 
@@ -56,18 +52,17 @@ impl WasmPluginRuntime {
     /// program root, and passing valid enum discriminants to the provider.
     /// Allocator callbacks must respect any AST borrow active in the provider.
     pub unsafe fn compile(&self, wasm: &[u8]) -> anyhow::Result<WasmPluginModule> {
-        let bytes = compose::compose(&self.template, &self.provider, wasm)?;
-        let component = Component::from_binary(&self.engine, &bytes)
-            .context("compiling the composed Wasm plugin")?;
-        let pre = Linker::new(&self.engine).instantiate_pre(&component)?;
-        Ok(WasmPluginModule { pre })
+        let bytes = compose::compose(&self.provider, wasm)?;
+        let module = Module::from_binary(&self.engine, &bytes)
+            .context("compiling the linked Wasm plugin")?;
+        Ok(WasmPluginModule { module })
     }
 }
 
 /// A compiled plugin that can instantiate independent workers.
 #[derive(Clone)]
 pub struct WasmPluginModule {
-    pre: InstancePre<()>,
+    module: Module,
 }
 
 impl WasmPluginModule {
@@ -75,7 +70,7 @@ impl WasmPluginModule {
     pub fn instantiate(&self) -> anyhow::Result<WasmPlugin> {
         Ok(WasmPlugin {
             module: self.clone(),
-            instance: Some(PluginInstance::new(&self.pre)?),
+            instance: Some(PluginInstance::new(&self.module)?),
         })
     }
 }
@@ -94,7 +89,7 @@ impl WasmPlugin {
     /// The next invocation starts with a fresh Wasmtime store after a failure.
     pub fn transform(&mut self, ast: &mut AstCtx<'_>) -> anyhow::Result<()> {
         if self.instance.is_none() {
-            self.instance = Some(PluginInstance::new(&self.module.pre)?);
+            self.instance = Some(PluginInstance::new(&self.module.module)?);
         }
         let result = self.instance.as_mut().unwrap().transform(ast);
         if result.is_err() {
@@ -106,43 +101,39 @@ impl WasmPlugin {
 
 struct PluginInstance {
     store: Store<()>,
+    memory: Memory,
     // Both handles refer to allocations in this store's linear memory.
     descriptor: u32,
     previous_ast: Option<u32>,
-    reserve: TypedFunc<(u32, u32, u32, u32, u32, u32, u32), (u32,)>,
-    begin: TypedFunc<(u32, u32, u32), (u32,)>,
-    transform: TypedFunc<(u32,), ()>,
+    reserve: TypedFunc<(u32, u32, u32, u32, u32, u32, u32), u32>,
+    begin: TypedFunc<(u32, u32, u32), u32>,
+    transform: TypedFunc<u32, ()>,
     describe: TypedFunc<(u32, u32), ()>,
-    view: TypedFunc<(), (WasmList<u8>,)>,
-    select: TypedFunc<(u32, u32), ()>,
-    write: Func,
 }
 
 impl PluginInstance {
-    fn new(pre: &InstancePre<()>) -> Result<Self> {
-        let mut store = Store::new(pre.component().engine(), ());
-        let instance = pre.instantiate(&mut store)?;
-        let abi = instance.get_typed_func::<(), (u64,)>(&mut store, "abi")?;
-        let (abi_version,) = abi.call(&mut store, ())?;
+    fn new(module: &Module) -> Result<Self> {
+        let mut store = Store::new(module.engine(), ());
+        let instance = Instance::new(&mut store, module, &[])?;
+        let abi = instance.get_typed_func::<(), u64>(&mut store, "swc_ast_abi")?;
+        let abi_version = abi.call(&mut store, ())?;
         ensure!(
             abi_version == ABI_VERSION,
             "incompatible SWC AST provider transfer ABI version {abi_version}, expected {ABI_VERSION}"
         );
         let allocate_descriptor =
-            instance.get_typed_func::<(), (u32,)>(&mut store, "allocate-descriptor")?;
-        let (descriptor,) = allocate_descriptor.call(&mut store, ())?;
+            instance.get_typed_func::<(), u32>(&mut store, "swc_ast_allocate_descriptor")?;
+        let descriptor = allocate_descriptor.call(&mut store, ())?;
         Ok(Self {
             descriptor,
             previous_ast: None,
-            reserve: instance.get_typed_func(&mut store, "reserve")?,
-            begin: instance.get_typed_func(&mut store, "begin")?,
-            transform: instance.get_typed_func(&mut store, "transform")?,
-            describe: instance.get_typed_func(&mut store, "describe")?,
-            view: instance.get_typed_func(&mut store, "view")?,
-            select: instance.get_typed_func(&mut store, "select")?,
-            write: instance
-                .get_func(&mut store, "write")
-                .context("missing write function")?,
+            reserve: instance.get_typed_func(&mut store, "swc_ast_reserve")?,
+            begin: instance.get_typed_func(&mut store, "swc_ast_begin")?,
+            transform: instance.get_typed_func(&mut store, "swc_ast_transform")?,
+            describe: instance.get_typed_func(&mut store, "swc_ast_describe")?,
+            memory: instance
+                .get_memory(&mut store, "memory")
+                .context("missing plugin memory")?,
             store,
         })
     }
@@ -153,7 +144,7 @@ impl PluginInstance {
             .dimensions()
             .context("AST exceeds Wasm plugin ABI limits")?;
         let previous = self.previous_ast.take().unwrap_or(0);
-        let (input_handle,) = self
+        let input_handle = self
             .reserve
             .call(
                 &mut self.store,
@@ -168,34 +159,30 @@ impl PluginInstance {
                 ),
             )
             .context("reserving plugin AST memory")?;
-        let (memory,) = self.view.call(&mut self.store, ())?;
-        let (_, _, reserved) = read_descriptor(memory.as_le_slice(&self.store), self.descriptor)?;
+        let memory = self.memory.data_mut(&mut self.store);
+        let (_, _, reserved) = read_descriptor(memory, self.descriptor)?;
         let source = reserved[SOURCE].clone();
-        let write = self.write.typed::<(&[u8],), ()>(&self.store)?;
         for (range, bytes) in reserved.into_iter().zip(input.bytes) {
             ensure!(
                 range.len() == bytes.len(),
                 "incorrect plugin input section size"
             );
             if !bytes.is_empty() {
-                self.select
-                    .call(&mut self.store, (range.start as u32, bytes.len() as u32))?;
-                write.call(&mut self.store, (bytes,))?;
+                memory[range].copy_from_slice(bytes);
             }
         }
 
-        let (handle,) = self
+        let handle = self
             .begin
             .call(&mut self.store, (input_handle, input.root, input.flags))?;
         self.transform
-            .call(&mut self.store, (handle,))
+            .call(&mut self.store, handle)
             .context("executing Wasm plugin")?;
 
         self.describe
             .call(&mut self.store, (handle, self.descriptor))
             .context("reading the Wasm AST result")?;
-        let (memory,) = self.view.call(&mut self.store, ())?;
-        let memory = memory.as_le_slice(&self.store);
+        let memory = self.memory.data(&self.store);
         let (root, flags, sections) = read_descriptor(memory, self.descriptor)?;
         ensure!(
             sections[SOURCE] == source,

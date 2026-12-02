@@ -32,7 +32,7 @@ wasm_plugin       = [
 [target.'cfg(all(not(target_family = "wasm"), target_endian = "little"))'.dependencies]
 anyhow       = { workspace = true, optional = true }
 wasm-encoder = { workspace = true, optional = true }
-wasmparser   = { workspace = true, optional = true }
+wasmparser   = { workspace = true, optional = true, features = ["validate"] }
 wasmtime     = { workspace = true, optional = true }
 wat          = { workspace = true, optional = true }
 
