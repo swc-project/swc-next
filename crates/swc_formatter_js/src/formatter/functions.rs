@@ -12,7 +12,7 @@ use super::source::is_source_horizontal_whitespace;
 use super::statements::{
     BracedBodyLayout, FunctionBodyLayout, IncomingStatement, StatementBodyLeading,
 };
-use super::suppression::{ContentMode, SuppressionPosition};
+use super::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use super::types::TypeGap;
 use super::types::callable::{SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget};
 use super::types::generics::{TypeListKind, TypeListPrefix, TypeParameterContext};
@@ -304,6 +304,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         signature.set_leading_mode(name_modes.following);
         let prefix_end = name.map_or(header_end, |name| name.span(ast).end);
+        let parameter_gap = self.source_parameter_prefix_gap(&signature, prefix_end);
         let signature = self.prepare_function_signature(signature, prefix_end)?;
         if let Some(name) = name
             && signature.name_mode(name) == ContentMode::Verbatim
@@ -319,7 +320,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_source_token_gap(keyword_end, star, false, writer)?;
             writer.text("*");
         }
-        if name.is_some() || !has_generics {
+        if name.is_some() || !has_generics && parameter_gap.is_none() {
             self.format_source_token_gap(header_end, head_end, true, writer)?;
         }
         if let Some(name) = name {
@@ -329,12 +330,37 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 writer.text(ast.get_utf8(name.name(ast)));
             }
-            if !has_generics {
-                self.format_source_token_gap(name_span.end, header_start, false, writer)?;
-            }
+        }
+        if let Some(gap) = parameter_gap {
+            self.format_parameter_prefix_source_gap(gap, writer)?;
+        } else if name.is_some() && !has_generics {
+            self.format_source_token_gap(prefix_end, header_start, false, writer)?;
         }
         self.format_function_signature_with_shape(signature, callback_shape, writer)
     }
+
+    fn source_parameter_prefix_gap(
+        &self,
+        signature: &SourceFunctionSignature<'ast>,
+        prefix_end: u32,
+    ) -> Option<Span> {
+        if !self.has_lint_line_directives() || signature.has_generics() {
+            return None;
+        }
+        let gap = Span::new(prefix_end, signature.span.start);
+        self.lint_gap_owns_next_line(gap).then_some(gap)
+    }
+
+    fn format_parameter_prefix_source_gap(
+        &mut self,
+        gap: Span,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        let source = self.format_delimited_source_gap(gap, DelimitedFollowing::Node, writer)?;
+        source.following.write(writer, FlatSeparator::Empty, |_| {});
+        Ok(())
+    }
+
     pub(super) fn function_name_modes(&self, span: Span) -> FunctionNameModes {
         let mut modes = FunctionNameModes {
             name: ContentMode::Formatted,

@@ -14,7 +14,7 @@ use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::{
     Formatter,
-    suppression::{ContentMode, DelimitedFollowing, SuppressionPosition},
+    suppression::{ContentMode, SuppressionPosition},
 };
 use crate::{FormatError, document::Writer};
 
@@ -263,13 +263,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })?;
         let computed = prefix.computed;
         let key_span = key.span(ast);
-        let mut parameter_gap =
-            if self.has_lint_line_directives() && !has_generics && signature.has_parameters() {
-                let gap = Span::new(prefix.end(ast), header_start);
-                self.lint_gap_owns_next_line(gap).then_some(gap)
-            } else {
-                None
-            };
+        let mut parameter_gap = self.source_parameter_prefix_gap(&signature, prefix.end(ast));
         let modes = match kind {
             _ if has_generics || prefix.question.is_some() => FunctionNameModes {
                 name: ContentMode::Formatted,
@@ -674,8 +668,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         if let Some(gap) = parameter_gap {
-            let source = self.format_delimited_source_gap(gap, DelimitedFollowing::Node, writer)?;
-            source.following.write(writer, FlatSeparator::Empty, |_| {});
+            self.format_parameter_prefix_source_gap(gap, writer)?;
         } else if !signature.has_generics() {
             self.format_source_token_gap(key_end, signature.span.start, false, writer)?;
         }
