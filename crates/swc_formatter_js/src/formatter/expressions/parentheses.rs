@@ -2912,17 +2912,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 mode: context.content_mode,
             };
         }
-        if matches!(
+        let gap_can_keep_covered_opener = matches!(
             context.position,
             ExpressionPosition::RestrictedArgument | ExpressionPosition::YieldArgument
-        ) && context.parentheses_owner == ParenthesesOwner::Expression
+        ) || context.is_computed_member_receiver()
+            && matches!(
+                child_data,
+                ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_)
+            );
+        if gap_can_keep_covered_opener
+            && context.parentheses_owner == ParenthesesOwner::Expression
             && self
                 .coverage_lines
                 .retains_gap(Span::new(span.start, span.start))
             && self.source_line_breaks(span.start + 1, child_span.start) != 0
         {
-            // The restricted keyword shares its covered line with this opener.
-            // Releasing the pair can move the operand onto that line or end the statement.
+            // Dropping this opener can move the real operand onto its covered line.
             return SourceParenthesesChoice::Retained {
                 kind: RetainedParentheses::Coverage,
                 mode: context.content_mode,
@@ -4044,7 +4049,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if let Some(binary) = super::binary::BinaryLike::from_data(data, self.ast) {
             let _scope = self.recursion_scope(expression)?;
-            if parenthesize && Self::binary_grammar_pair_owns_indent(context.position) {
+            if parenthesize
+                && Self::binary_grammar_pair_can_enclose(context.position)
+                && !context.is_computed_member_receiver()
+            {
                 return writer.group(false, |writer| {
                     self.format_parenthesized_operand(writer, |formatter, writer| {
                         formatter.format_binary_enclosed(binary, writer)
@@ -5332,7 +5340,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             kind,
                             RetainedParentheses::Annotation
                                 | RetainedParentheses::Lint(LintOperandBody::CoveredBinary)
-                        ))
+                        )
+                        || matches!(kind, RetainedParentheses::Coverage)
+                            && context.is_computed_member_receiver())
                         && !matches!(kind, RetainedParentheses::Cast) =>
                 {
                     OperandIndent::Parent
@@ -6612,7 +6622,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let breakable = match content.data {
             ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_) => {
-                Self::binary_grammar_pair_owns_indent(context.position)
+                Self::binary_grammar_pair_can_enclose(context.position)
             }
             ExprData::ConditionalExpression(_) => {
                 matches!(context.position, ExpressionPosition::ConditionalTest)
@@ -6620,7 +6630,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         context.position,
                         ExpressionPosition::MemberObject(_)
                             | ExpressionPosition::MemberAssignmentObject
-                    ) && (context.conditional_closing == super::ConditionalClosing::MemberLine
+                    ) && (context.member_suffix == super::MemberReceiverSuffix::Static
                         || context.conditional_envelope
                             == super::ConditionalEnvelope::OperationHead)
             }
@@ -6651,7 +6661,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let context = if matches!(
             content.data,
             ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_)
-        ) && Self::binary_grammar_pair_owns_indent(context.position)
+        ) && Self::binary_grammar_pair_can_enclose(context.position)
         {
             context.with_operand_indent(OperandIndent::Parent)
         } else {

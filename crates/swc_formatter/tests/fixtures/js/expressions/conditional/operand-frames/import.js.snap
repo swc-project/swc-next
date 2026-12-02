@@ -1,0 +1,38 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+import(path, firstCheck && secondCheck && thirdCheck ? accepted : refused);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+import(
+  path,
+  firstCheck &&
+  secondCheck &&
+  thirdCheck
+    ? accepted
+    : refused
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+import(
+  path,
+  firstCheck &&
+  secondCheck &&
+  thirdCheck
+    ? accepted
+    : refused
+)
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+import(path, firstCheck && secondCheck && thirdCheck ? accepted : refused);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+import(path, firstCheck && secondCheck && thirdCheck ? accepted : refused)

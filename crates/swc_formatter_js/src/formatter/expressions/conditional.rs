@@ -10,7 +10,7 @@ use super::parentheses::{
 };
 use super::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, ExpressionStart, Formatter,
-    IterationSourceKind, OperandIndent, ParenthesesOwner, TailOwner,
+    MemberReceiverSuffix, OperandIndent, ParenthesesOwner, TailOwner,
 };
 use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
@@ -43,13 +43,6 @@ impl ConditionalEnvelope {
             Self::ContinuationRoot | Self::OperationHead => Self::OperationHead,
         }
     }
-}
-
-/// The immediate suffix owns the closing pair's optional break.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ConditionalClosing {
-    Inline,
-    MemberLine,
 }
 
 /// Branches share a root's layout decision; tests begin a separate chain.
@@ -166,13 +159,15 @@ impl<'ast> ExpressionContext<'ast> {
             )
     }
 
+    // The conditional's immediate syntax owner sets the indent for all its binary operands.
     fn conditional_operand_indent(self) -> OperandIndent {
         match self.position {
-            ExpressionPosition::Nested
-            | ExpressionPosition::IterationSource(IterationSourceKind::Of)
-            | ExpressionPosition::RestrictedArgument
+            ExpressionPosition::Nested if self.operand_indent == OperandIndent::CallArgument => {
+                OperandIndent::Expression
+            }
+            ExpressionPosition::RestrictedArgument
             | ExpressionPosition::CallCallee { .. }
-            | ExpressionPosition::NewCallee => self.operand_indent,
+            | ExpressionPosition::NewCallee => OperandIndent::Expression,
             _ => OperandIndent::Parent,
         }
     }
@@ -261,9 +256,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || !chain.is_jsx() && Self::conditional_grammar_pair_has_breakable_close(context);
         let mut context = context.with_expression_start(ExpressionStart::None);
         context.protected_head_start = None;
-        if continuation {
-            context = context.with_operand_indent(OperandIndent::Parent);
-        }
         writer.group(false, |writer| {
             writer.text("(");
             let write = |writer: &mut Writer<'ast>| {
@@ -414,7 +406,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
     ) -> bool {
         context.conditional_envelope == ConditionalEnvelope::OperationHead
-            || context.conditional_closing == ConditionalClosing::MemberLine
+            || context.member_suffix == MemberReceiverSuffix::Static
     }
 
     pub(super) fn resolve_conditional_chain(
@@ -1639,11 +1631,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 mode == ContentMode::Verbatim
                     || !matches!(boundary.next_binding, CommentBinding::Unbound),
             );
-            let operand_indent = if self.is_nullish_conditional_operand(content.data, position) {
-                operand_indent
-            } else {
-                OperandIndent::Parent
-            };
             let mut context = ExpressionContext::at(position)
                 .with_operand_indent(operand_indent)
                 .with_conditional_chain(chain)

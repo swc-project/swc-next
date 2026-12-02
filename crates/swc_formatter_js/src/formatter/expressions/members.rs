@@ -8,8 +8,8 @@ use swc_next_ecma_ast::{
 use super::AccessKind;
 use super::parentheses::ResolvedExpressionHead;
 use super::{
-    ConditionalClosing, ExpressionContext, ExpressionHeadStep, ExpressionPosition, Formatter,
-    MemberLayout, OperandIndent, TailOwner,
+    ExpressionContext, ExpressionHeadStep, ExpressionPosition, Formatter, MemberLayout,
+    MemberReceiverSuffix, OperandIndent, TailOwner,
 };
 use crate::formatter::comments::{
     CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
@@ -185,10 +185,10 @@ fn member_receiver_context<'ast>(
     receiver.member_layout = context.member_layout;
     receiver.member_chain_layout = context.member_chain_layout;
     receiver.conditional_envelope = context.conditional_envelope.chain_head();
-    receiver.conditional_closing = if computed {
-        ConditionalClosing::Inline
+    receiver.member_suffix = if computed {
+        MemberReceiverSuffix::Computed
     } else {
-        ConditionalClosing::MemberLine
+        MemberReceiverSuffix::Static
     };
     if computed
         && access == AccessKind::Ordinary

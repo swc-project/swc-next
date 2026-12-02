@@ -1,0 +1,55 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const candidates = [firstCheck && secondCheck && thirdCheck ? accepted : refused];
+const fallback = [ready ? accepted : primaryCandidate ?? secondaryCandidate];
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+const candidates = [
+  firstCheck &&
+  secondCheck &&
+  thirdCheck
+    ? accepted
+    : refused,
+];
+const fallback = [
+  ready
+    ? accepted
+    : (primaryCandidate ??
+      secondaryCandidate),
+];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+const candidates = [
+  firstCheck &&
+  secondCheck &&
+  thirdCheck
+    ? accepted
+    : refused,
+]
+const fallback = [
+  ready
+    ? accepted
+    : (primaryCandidate ??
+      secondaryCandidate),
+]
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const candidates = [
+  firstCheck && secondCheck && thirdCheck ? accepted : refused,
+];
+const fallback = [ready ? accepted : (primaryCandidate ?? secondaryCandidate)];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const candidates = [
+  firstCheck && secondCheck && thirdCheck ? accepted : refused,
+]
+const fallback = [ready ? accepted : (primaryCandidate ?? secondaryCandidate)]
