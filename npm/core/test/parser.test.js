@@ -29,8 +29,8 @@ test("decoder reads little-endian words from unaligned buffers", () => {
   const buffer = new Uint8Array(backing, 1, 80);
   const view = new DataView(backing, 1, 80);
   view.setUint32(0, 1, true); // node count
-  view.setUint32(4, 2, true); // extra-data unit count
-  view.setUint32(64, 0xffffffff, true); // no hashbang
+  view.setUint32(4, 4, true); // extra-data unit count
+  view.setUint32(56, 0xffffffff, true); // no hashbang
 
   const result = decode(buffer, "");
   assert.deepEqual(result.program, {
@@ -62,11 +62,11 @@ test("decoder preserves nested types through the lazy program getter", () => {
 });
 
 test("decoder rejects unknown diagnostic severities", () => {
-  const buffer = new Uint8Array(73);
+  const buffer = new Uint8Array(65);
   const view = new DataView(buffer.buffer);
   view.setUint32(0, 1, true); // node count
   view.setUint32(24, 1, true); // diagnostic count
-  buffer[72] = 0xff; // diagnostic severity
+  buffer[64] = 0xff; // diagnostic severity
 
   const result = decode(buffer, "");
   assert.throws(

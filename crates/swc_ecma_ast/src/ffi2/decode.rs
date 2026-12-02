@@ -52,6 +52,7 @@ struct Parts<'a> {
     bytes: &'a [u8],
     nodes: usize,
     kinds: usize,
+    node_flags: usize,
     payloads: usize,
     count: usize,
     extra: usize,
@@ -74,7 +75,8 @@ impl<'a> Parts<'a> {
         let count = word(bytes, 0)? as usize;
         let nodes = 8;
         let kinds = end(nodes, count, SPAN_SIZE)?;
-        let payloads = end(end(kinds, count, 1)?, 7, 1)? & !7;
+        let node_flags = end(kinds, count, 1)?;
+        let payloads = end(end(node_flags, count, 1)?, 7, 1)? & !7;
         let extra_info = end(payloads, count, PAYLOAD_SIZE)?;
         let extra_count = word(bytes, extra_info)? as usize;
         let extra = end(extra_info, 4, 1)?;
@@ -110,6 +112,7 @@ impl<'a> Parts<'a> {
             bytes,
             nodes,
             kinds,
+            node_flags,
             payloads,
             count,
             extra,
@@ -165,6 +168,7 @@ impl<'a> Parts<'a> {
             bytes,
             nodes,
             kinds: nodes + 8,
+            node_flags: nodes + 9,
             payloads: nodes + 16,
             count,
             extra,
@@ -196,6 +200,10 @@ impl<'a> Parts<'a> {
     }
     fn kind(&self, id: usize) -> u8 {
         self.bytes[self.kinds + id * if self.interleaved { ROW_SIZE } else { 1 }]
+    }
+    #[cfg(target_endian = "big")]
+    fn node_flags(&self, id: usize) -> u8 {
+        self.bytes[self.node_flags + id * if self.interleaved { ROW_SIZE } else { 1 }]
     }
     fn payload(&self, id: usize) -> &[u8] {
         let stride = if self.interleaved {
@@ -821,6 +829,8 @@ unsafe fn read_tables<'a>(
                 NonNull::new_unchecked(base.bytes.as_ptr().add(base.nodes).cast_mut().cast());
             ast.nodes.kind =
                 NonNull::new_unchecked(base.bytes.as_ptr().add(base.kinds).cast_mut().cast());
+            ast.nodes.flags =
+                NonNull::new_unchecked(base.bytes.as_ptr().add(base.node_flags).cast_mut());
             ast.nodes.data =
                 NonNull::new_unchecked(base.bytes.as_ptr().add(base.payloads).cast_mut().cast());
             ast.nodes.len = reader.count as u32;
@@ -883,6 +893,11 @@ unsafe fn read_tables<'a>(
                             1,
                         );
                         std::ptr::copy_nonoverlapping(
+                            row.as_ptr().add(9),
+                            ast.nodes.flags.as_ptr().add(target),
+                            1,
+                        );
+                        std::ptr::copy_nonoverlapping(
                             row.as_ptr().add(16),
                             ast.nodes.data.as_ptr().add(target).cast::<u8>(),
                             PAYLOAD_SIZE,
@@ -897,6 +912,11 @@ unsafe fn read_tables<'a>(
                     std::ptr::copy_nonoverlapping(
                         part.bytes.as_ptr().add(part.kinds),
                         ast.nodes.kind.as_ptr().add(node_start).cast::<u8>(),
+                        part.count,
+                    );
+                    std::ptr::copy_nonoverlapping(
+                        part.bytes.as_ptr().add(part.node_flags),
+                        ast.nodes.flags.as_ptr().add(node_start),
                         part.count,
                     );
                     std::ptr::copy_nonoverlapping(
@@ -922,9 +942,14 @@ unsafe fn read_tables<'a>(
     for id in 0..reader.count {
         let (part, index) = reader.node(id)?;
         let kind = reader.kind(id)?;
-        let mut raw: [u8; 16] = part.payload(index).try_into().unwrap();
+        let mut raw: [u8; PAYLOAD_SIZE] = part.payload(index).try_into().unwrap();
         crate::generated::ast_payload::swap_payload_endian(&mut raw, kind);
-        ast.add_node(part.span(index)?, kind, NodePayload { raw });
+        ast.add_node(
+            part.span(index)?,
+            kind,
+            part.node_flags(index),
+            NodePayload { raw },
+        );
     }
     #[cfg(target_endian = "big")]
     for id in 0..reader.extra_count {

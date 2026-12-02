@@ -12,7 +12,7 @@ function assertTransfer(program, options, expected) {
   const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
   const nodes = view.getUint32(0, true);
   assert.deepEqual(parts.map(part => part.byteLength), [
-    40, nodes * 8, nodes, nodes * 16, view.getUint32(4, true) * 4,
+    40, nodes * 8, nodes, nodes, nodes * 8, view.getUint32(4, true) * 4,
     view.getUint32(8, true) + view.getUint32(12, true),
   ]);
   const optionBits = encodeGeneratorConfig(options);
@@ -57,13 +57,13 @@ test("section transfers use current buffers after growth", () => {
 test("section transfers borrow overlapping read-only views", () => {
   const parts = encode(parseSync("").program);
   const spans = parts[1];
-  const payloads = parts[3];
+  const extra = parts[5];
   assert.ok(spans.length > 0);
-  assert.deepEqual(spans, payloads.subarray(0, spans.length));
+  assert.deepEqual(spans, extra.subarray(0, spans.length));
 
-  const shared = new Uint8Array(payloads);
+  const shared = new Uint8Array(extra);
   const inputs = parts.map(part => new Uint8Array(part));
   inputs[1] = shared.subarray(0, spans.length);
-  inputs[3] = shared;
+  inputs[5] = shared;
   assert.equal(binding.generateSync(...inputs, encodeGeneratorConfig()), "");
 });

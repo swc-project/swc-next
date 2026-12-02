@@ -187,7 +187,7 @@ fn write_node_case(
                     _ => unreachable!("unexpected flags field type"),
                 };
                 fields.push(DecodedField {
-                    name: field.name.clone(),
+                    name: estree_field_name(&ast.name, &field.name),
                     expression,
                     range: None,
                 });
@@ -270,11 +270,7 @@ fn write_node_case(
         let offset = layout
             .extra_start_offset()
             .expect("extra fields need a payload pointer");
-        writeln!(
-            output,
-            "        const extraId = _i32[(payload + {offset}) >> 2];"
-        )
-        .unwrap();
+        writeln!(output, "        extraId = _i32[(payload + {offset}) >> 2];").unwrap();
     }
     output.push_str(&body);
     writeln!(output, "        break;").unwrap();
@@ -1100,7 +1096,7 @@ const NODE_PREAMBLE: &str = r#"  function node(index) {
     const start = _i32[span >> 2];
     const end = _i32[(span >> 2) + 1];
     const payload = payloads + index * 8;
-    let result;
+    let result, extraId;
     switch (bytes[kinds + index]) {
 "#;
 
