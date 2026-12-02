@@ -407,18 +407,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         boundary: &AssignmentBoundary<'ast>,
         rhs_layout: RhsLayout,
     ) -> (BindingGroup, RhsLayout) {
+        let can_break_left = || {
+            !boundary.rhs_requires_line()
+                && boundary.trailing.is_empty()
+                && !boundary
+                    .before
+                    .iter()
+                    .any(|comment| comment.kind == CommentKind::Line)
+        };
         if let BindingInitializerOwner::Variable {
             annotation: Some(annotation),
         } = owner
-            && self.binding_annotation_breaks_left(annotation)
             && boundary.mode == ContentMode::Formatted
-            && !boundary.own_line
-            && boundary.operator_line.is_empty()
-            && boundary.trailing.is_empty()
-            && !boundary
-                .before
-                .iter()
-                .any(|comment| comment.kind == CommentKind::Line)
+            && self.binding_annotation_breaks_left(annotation)
+            && can_break_left()
         {
             return (BindingGroup::Parent, RhsLayout::NeverBreakAfterOperator);
         }
@@ -428,14 +430,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let shape = self.object_binding_shape(object);
         let group = shape.group;
-        if boundary.own_line
-            || !boundary.operator_line.is_empty()
-            || !boundary.trailing.is_empty()
-            || boundary
-                .before
-                .iter()
-                .any(|comment| comment.kind == CommentKind::Line)
-        {
+        if !can_break_left() {
             return (group, rhs_layout);
         }
         if boundary.mode == ContentMode::Verbatim {

@@ -25420,6 +25420,46 @@
         "prettierNative": "const { x = (\n    /* prettier-ignore */\n    read(  key  )\n  ) } = source\n"
       }
     ],
+    "js/initializers/released-ignore/exterior-inline-defaults.mjs": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function run(x = /* fallback */ /* prettier-ignore */ read(  key  )) {}\n\nconst { x = /* fallback */ /* prettier-ignore */ read(  key  ) } = source;\n",
+        "prettierNative": "function run(x = /* fallback */ (\n  /* prettier-ignore */ read(  key  )\n)) {}\n\nconst { x = /* fallback */ (\n  /* prettier-ignore */ read(  key  )\n) } = source;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function run(x = /* fallback */ /* prettier-ignore */ read(  key  )) {}\n\nconst { x = /* fallback */ /* prettier-ignore */ read(  key  ) } = source\n",
+        "prettierNative": "function run(x = /* fallback */ (\n  /* prettier-ignore */ read(  key  )\n)) {}\n\nconst { x = /* fallback */ (\n  /* prettier-ignore */ read(  key  )\n) } = source\n"
+      }
+    ],
+    "js/initializers/released-ignore/exterior-inline.mjs": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const a = /* fallback */ /* prettier-ignore */ read(  key  );\n",
+        "prettierNative": "const a /* fallback */ = /* prettier-ignore */ read(  key  );\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const a = /* fallback */ /* prettier-ignore */ read(  key  )\n",
+        "prettierNative": "const a /* fallback */ = /* prettier-ignore */ read(  key  )\n"
+      }
+    ],
     "js/initializers/released-ignore/inline-fallback.mjs": [
       {
         "options": {
@@ -45926,6 +45966,26 @@
         "prettierNative": "const [x = (\n  /* prettier-ignore */\n  read(  key  )\n)] = source\n"
       }
     ],
+    "ts/initializers/released-ignore/enum-exterior-inline.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "enum Flags {\n  Read = /* legacy wire value */ /* prettier-ignore */ 1<<2,\n}\n",
+        "prettierNative": "enum Flags {\n  Read /* legacy wire value */ = /* prettier-ignore */ 1<<2,\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "enum Flags {\n  Read = /* legacy wire value */ /* prettier-ignore */ 1<<2,\n}\n",
+        "prettierNative": "enum Flags {\n  Read /* legacy wire value */ = /* prettier-ignore */ 1<<2,\n}\n"
+      }
+    ],
     "ts/initializers/released-ignore/enum-sequence.ts": [
       {
         "options": {
@@ -45944,6 +46004,46 @@
         },
         "swcPlugin": "enum E {\n  A = (\n    // @ts-ignore\n    a, b\n  ),\n}\n",
         "prettierNative": "enum E {\n  A = // @ts-ignore\n  (a, b),\n}\n"
+      }
+    ],
+    "ts/initializers/released-ignore/exterior-break.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "enum Flags {\n  Read =\n    /* legacy wire value */\n    /* prettier-ignore */ 1<<2,\n}\n\nconst value: Map<string, Array<number>> =\n  /* fallback */\n  /* prettier-ignore */ read(  key  );\n",
+        "prettierNative": "enum Flags {\n  Read /* legacy wire value */ = /* prettier-ignore */ 1<<2,\n}\n\nconst value: Map<string, Array<number>> =\n  /* fallback */\n  /* prettier-ignore */ read(  key  );\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "enum Flags {\n  Read =\n    /* legacy wire value */\n    /* prettier-ignore */ 1<<2,\n}\n\nconst value: Map<string, Array<number>> =\n  /* fallback */\n  /* prettier-ignore */ read(  key  )\n",
+        "prettierNative": "enum Flags {\n  Read /* legacy wire value */ = /* prettier-ignore */ 1<<2,\n}\n\nconst value: Map<string, Array<number>> =\n  /* fallback */\n  /* prettier-ignore */ read(  key  )\n"
+      }
+    ],
+    "ts/initializers/released-ignore/typed-declarator-exterior-inline.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const value: Map<\n  string,\n  Array<number>\n> = /* fallback */ /* prettier-ignore */ read(  key  );\n",
+        "prettierNative": "const value: Map<\n  string,\n  Array<number>\n> /* fallback */ = /* prettier-ignore */ read(  key  );\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const value: Map<\n  string,\n  Array<number>\n> = /* fallback */ /* prettier-ignore */ read(  key  )\n",
+        "prettierNative": "const value: Map<\n  string,\n  Array<number>\n> /* fallback */ = /* prettier-ignore */ read(  key  )\n"
       }
     ],
     "ts/instantiation-expression/angle-list-owner.ts": [

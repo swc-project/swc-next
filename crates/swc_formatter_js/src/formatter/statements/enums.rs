@@ -406,7 +406,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // Moving the line comment to the value would split the member's
             // trailing block from its comma and change attachment on reparse.
             RhsLayout::Fluid
-        } else if boundary.own_line || boundary.operator_line_has_suffix() {
+        } else if boundary.rhs_requires_line() {
             RhsLayout::BreakAfterOperator
         } else {
             RhsLayout::NeverBreakAfterOperator
