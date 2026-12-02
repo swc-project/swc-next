@@ -344,7 +344,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         signature: &SourceFunctionSignature<'ast>,
         prefix_end: u32,
     ) -> Option<Span> {
-        if !self.has_lint_line_directives() || signature.has_generics() {
+        if signature.has_generics() {
             return None;
         }
         let gap = Span::new(prefix_end, signature.span.start);

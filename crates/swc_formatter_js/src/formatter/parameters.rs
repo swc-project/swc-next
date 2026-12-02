@@ -735,9 +735,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     if suppressed_tail == Some(parameter.node) {
                         item.set_leading_mode(ContentMode::Verbatim);
                     }
-                    if protect_runtime_items {
-                        self.protect_runtime_item(&mut item);
-                    }
+                    let terminal_line = if protect_runtime_items {
+                        self.protect_runtime_item(&mut item)
+                    } else {
+                        None
+                    };
                     let tail = if (position.separator.is_some() || !hug)
                         && let Some(start) = covered_line_start
                         && span.start < start
@@ -752,7 +754,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         } else {
                             (None, None)
                         };
-                        self.format_runtime_item(&item, |formatter| {
+                        self.with_covered_item_end(span.end, terminal_line, |formatter| {
                             formatter.format_runtime_parameter(
                                 parameter, item.mode, hug, prepared, writer,
                             )

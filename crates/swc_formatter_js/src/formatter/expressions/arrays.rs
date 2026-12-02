@@ -452,8 +452,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )?;
         item.set_leading_mode(slot.mode);
         let output = if lint.protect_items {
-            self.protect_runtime_item(&mut item);
-            self.format_runtime_item(&item, |formatter| {
+            let line = self.protect_runtime_item(&mut item);
+            self.with_covered_item_end(item.item_end(), line, |formatter| {
                 formatter.format_array_item_expression(slot.value, &item, writer)
             })?
         } else {

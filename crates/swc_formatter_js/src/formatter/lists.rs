@@ -160,6 +160,10 @@ pub(super) struct PreparedItem {
 }
 
 impl PreparedItem {
+    pub(super) fn item_end(&self) -> u32 {
+        self.item_span.end
+    }
+
     pub(super) fn retain_coverage_gap(&mut self) {
         self.source_following_mode.get_or_insert_with(|| {
             self.suppression

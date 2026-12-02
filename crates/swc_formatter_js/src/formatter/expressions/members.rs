@@ -924,11 +924,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let next = after
                         .first()
                         .map_or(member.property_span.start, |comment| comment.span.start);
-                    self.token_gap_constraint(operator.end, next).write(
-                        writer,
-                        FlatSeparator::Empty,
-                        |_| {},
-                    );
+                    if operator.end < next {
+                        self.token_gap_constraint(operator.end, next).write(
+                            writer,
+                            FlatSeparator::Empty,
+                            |_| {},
+                        );
+                    }
                     // The dot and key share one tight run; source-only breaks must
                     // not change a block comment's layout on the next pass.
                     self.format_comment_run(

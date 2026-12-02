@@ -966,7 +966,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
     /// Runtime items retain their covered source line and punctuation.
     /// A line-scoped marker also owns its adjoining source gap.
-    pub(in crate::formatter) fn protect_runtime_item(&self, item: &mut PreparedItem) {
+    pub(in crate::formatter) fn protect_runtime_item(
+        &self,
+        item: &mut PreparedItem,
+    ) -> Option<Span> {
         let left = item.item_span.end;
         let covered_line = left.checked_sub(1).and_then(|end| self.lint_line_at(end));
         if item.item_span.start < left
@@ -975,11 +978,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             item.set_leading_mode(ContentMode::Verbatim);
         }
         let Some(next) = item.following.node() else {
-            return;
+            return covered_line.filter(|_| {
+                matches!(item.following, FollowingItem::End) && item.mode == ContentMode::Formatted
+            });
         };
         let right = next.start;
         if left == 0 || left > right || right as usize >= self.ast.source().len() {
-            return;
+            return None;
         }
         let gap = Span::new(left, right);
         // Covered-line spans exclude terminators, so containment also proves
@@ -996,5 +1001,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // Keep an uncovered predecessor off the following covered line.
             item.source_following_mode = Some(ContentMode::Verbatim);
         }
+        None
     }
 }
