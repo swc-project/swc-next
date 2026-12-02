@@ -360,14 +360,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         let group = if mode == ContentMode::Formatted {
-            self.declaration_binding_group(pattern)
+            self.nested_binding_group(pattern)
         } else {
             BindingGroup::Auto
         };
         self.format_binding_pattern(pattern, group, mode, writer)
     }
 
-    pub(super) fn declaration_binding_group(&self, pattern: BindingPattern) -> BindingGroup {
+    pub(super) fn nested_binding_group(&self, pattern: BindingPattern) -> BindingGroup {
         let Some(object) = pattern.as_object_pattern(self.ast) else {
             return BindingGroup::Auto;
         };

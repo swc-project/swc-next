@@ -23,7 +23,7 @@ use crate::{FormatError, document::Writer};
 enum ParameterBinding<'ast> {
     Pattern {
         node: BindingPattern,
-        mode: ContentMode,
+        group: BindingGroup,
     },
     Rest(RestParameterHead<'ast>),
     This(TsThisParameter),
@@ -107,12 +107,9 @@ impl PreparedParameterItem<'_> {
     pub(super) fn share_signature_group(mut self, hug: SignatureParameterHug) -> Self {
         if let ParameterItemState::Formatted(left) = &mut self.0 {
             if matches!(hug, SignatureParameterHug::Object)
-                && let ParameterBinding::Pattern {
-                    node,
-                    mode: ContentMode::Formatted,
-                } = &left.binding
+                && let ParameterBinding::Pattern { node, .. } = left.binding
             {
-                left.binding = ParameterBinding::SignatureObject(*node);
+                left.binding = ParameterBinding::SignatureObject(node);
             }
             left.annotation_in_parameter_group = true;
         }
@@ -154,6 +151,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         node: CallableParameter,
         mode: ContentMode,
+        hug: Option<SignatureParameterHug>,
     ) -> Result<PreparedParameterItem<'ast>, FormatError> {
         if mode == ContentMode::Verbatim {
             return Ok(PreparedParameterItem(ParameterItemState::Source(
@@ -168,12 +166,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             CallableParameter::Rest(rest) => (rest.type_annotation(ast), false),
         };
-        self.prepare_parameter_item(
+        let mut prepared = self.prepare_parameter_item(
             node,
             annotation,
             optional,
             ParameterConsumer::CallableSignature,
-        )
+        )?;
+        if let Some(hug) = hug {
+            return Ok(prepared.share_signature_group(hug));
+        }
+        if let ParameterItemState::Formatted(left) = &mut prepared.0
+            && let ParameterBinding::Pattern { node, group } = &mut left.binding
+        {
+            *group = self.nested_binding_group(*node);
+        }
+        Ok(prepared)
     }
 
     fn prepare_parameter_item(
@@ -274,7 +281,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 (
                     ParameterBinding::Pattern {
                         node: pattern,
-                        mode: ContentMode::Formatted,
+                        group: BindingGroup::Auto,
                     },
                     annotation,
                     pattern.span(ast).end,
@@ -383,7 +390,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         ParameterLeft {
                             binding: ParameterBinding::Pattern {
                                 node: pattern,
-                                mode: ContentMode::Formatted,
+                                group: BindingGroup::Auto,
                             },
                             optional,
                             annotation,
@@ -410,10 +417,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         left: ParameterLeft<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        let shared_annotation = left.annotation.is_some()
-            && matches!(&left.binding, ParameterBinding::Pattern {
-                node, mode: ContentMode::Formatted,
-            } if node.as_object_pattern(self.ast).is_some());
+        let annotation_group = match left.binding {
+            ParameterBinding::Pattern { node, group }
+                if left.annotation.is_some() && node.as_object_pattern(self.ast).is_some() =>
+            {
+                Some(group)
+            }
+            _ => None,
+        };
         let write = |writer: &mut Writer<'ast>| {
             let end = match left.binding {
                 ParameterBinding::This(this) => {
@@ -440,13 +451,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.format_expression_tail(tail, writer)?;
                     end
                 }
-                ParameterBinding::Pattern { node, mode } => {
-                    let group = if shared_annotation {
-                        BindingGroup::Parent
-                    } else {
-                        BindingGroup::Auto
-                    };
-                    let tail = self.format_binding_pattern(node, group, mode, writer)?;
+                ParameterBinding::Pattern { node, group } => {
+                    let group = annotation_group.map_or(group, |_| BindingGroup::Parent);
+                    let tail =
+                        self.format_binding_pattern(node, group, ContentMode::Formatted, writer)?;
                     self.format_expression_tail(tail, writer)?;
                     node.span(self.ast).end
                 }
@@ -467,11 +475,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Ok(None)
             }
         };
-        if shared_annotation {
-            BindingGroup::Auto.write(writer, write)
-        } else {
-            write(writer)
-        }
+        annotation_group
+            .unwrap_or(BindingGroup::Parent)
+            .write(writer, write)
     }
 
     pub(super) fn prepare_typed_formal_parameter(

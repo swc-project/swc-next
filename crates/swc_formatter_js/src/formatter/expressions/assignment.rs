@@ -620,7 +620,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     layout = AssignmentLayout::Ordinary(rhs_layout);
                     group
                 }
-                _ => self.declaration_binding_group(pattern),
+                _ => self.nested_binding_group(pattern),
             };
             target.set_binding_group(group);
         }

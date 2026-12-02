@@ -47,7 +47,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 TypeArgumentOwner::Ordinary,
                 ContentMode::Formatted,
             )?;
-            let group = self.declaration_binding_group(pattern);
+            let group = self.nested_binding_group(pattern);
             return self
                 .format_annotated_binding(binding, group, false, writer)
                 .map(VariableDeclaratorOutput::formatted);

@@ -39845,6 +39845,26 @@
         "prettierNative": "class C {\n  withoutObservableAccess<\n    T,\n  >(\n    value: T,\n  ): T & {\n    observable: X;\n  } {}\n}\n"
       }
     ],
+    "ts/callable-signature-layout/nested-bindings/covered-signature.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\ndeclare function f(x: number, { a, b: { c } }: Unknown): void;\n",
+        "prettierNative": "// @ts-expect-error\ndeclare function f(\n  x: number,\n  {\n    a,\n    b: { c },\n  }: Unknown,\n): void;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\ndeclare function f(x: number, { a, b: { c } }: Unknown): void\n",
+        "prettierNative": "// @ts-expect-error\ndeclare function f(\n  x: number,\n  {\n    a,\n    b: { c },\n  }: Unknown,\n): void\n"
+      }
+    ],
     "ts/callable-signature-layout/nested-type-argument/alias.ts": [
       {
         "options": {
