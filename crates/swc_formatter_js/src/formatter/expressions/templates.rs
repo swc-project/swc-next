@@ -352,7 +352,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut gap = head.gap;
         let mut starts_line = false;
         if let Some(types) = head.types {
-            self.format_expression_type_arguments(types, tail, writer)?;
+            self.format_expression_type_arguments(&types, tail, writer)?;
         } else if let Some(tail) = tail {
             let span = Span::new(tail.source_end, head.quasi.span(self.ast).start);
             let comments = self.source_comments_in_range(span);

@@ -274,6 +274,7 @@ pub(super) struct StatementGap<'a, 'ast> {
     pub(super) after_next: Option<StatementItem>,
     pub(super) sequence_end: u32,
     pub(super) kind: StatementSequenceKind<'ast>,
+    pub(super) coverage_end: Option<u32>,
 }
 
 pub(super) struct StatementEnding {
@@ -367,11 +368,8 @@ impl<'ast> StatementGap<'_, 'ast> {
             | StatementSequenceKind::Static { .. } => {
                 // The closing brace copies its covered gap from the statement's reported end.
                 // Consume the source separator here so that gap begins after the semicolon.
-                !formatter.coverage_lines.is_empty()
-                    && formatter.coverage_lines.intersects(Span::new(
-                        formatter.statement_content_end(self.current.item),
-                        self.sequence_end + 1,
-                    ))
+                self.coverage_end
+                    .is_some_and(|end| formatter.statement_content_end(self.current.item) < end)
             }
         }
     }

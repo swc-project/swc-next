@@ -475,7 +475,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .with_content_mode(arguments.callee_mode)
                     .with_tail_owner(TailOwner::ParentOperation);
                 let tail = self.format_expression(node.expression, context, writer)?;
-                self.format_expression_type_arguments(arguments, tail, writer)?;
+                self.format_expression_type_arguments(&arguments, tail, writer)?;
                 None
             } else {
                 self.format_expression(

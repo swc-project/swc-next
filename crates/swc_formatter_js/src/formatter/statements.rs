@@ -817,6 +817,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )
     }
 
+    /// Coverage is scoped to this sequence, including its closing brace when it has one.
     fn format_statement_sequence_with_lines(
         &mut self,
         mut statements: std::iter::Peekable<impl Iterator<Item = StatementItem> + Clone>,
@@ -827,6 +828,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<StatementSequence, FormatError> {
         let ast = self.ast;
+        let coverage_end = coverage.last().map(|range| range.end);
         let incoming = match kind {
             StatementSequenceKind::Block { incoming, .. }
             | StatementSequenceKind::Function { incoming, .. }
@@ -1007,17 +1009,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 StatementMode::Formatted
             };
-            let mut after_next = statements.peek().copied();
-            if (as_needed || protected)
-                && self.has_suppression
-                && after_next.is_some_and(|item| item.empty(ast).is_some())
-                && pending.as_ref().is_some_and(|next| {
-                    next.needs_suppression_frontier(ast, prepared.annotation_tail.as_ref())
-                })
+            // Only optional punctuation or a copied statement can need the successor's
+            // suppression frontier.
+            let after_next = if self.has_suppression
+                && (as_needed || matches!(content, StatementMode::Verbatim(_)))
             {
-                // The following statement's suppression tail extends past omitted empty owners.
-                after_next = self.next_retained_statement(statements.clone(), preparation);
-            }
+                let after_next = statements.peek().copied();
+                if after_next.is_some_and(|item| item.empty(ast).is_some())
+                    && pending.as_ref().is_some_and(|next| {
+                        next.needs_suppression_frontier(ast, prepared.annotation_tail.as_ref())
+                    })
+                {
+                    // The following statement's suppression tail extends past omitted empty owners.
+                    self.next_retained_statement(statements.clone(), preparation)
+                } else {
+                    after_next
+                }
+            } else {
+                None
+            };
             let StatementEnding {
                 punctuation,
                 continuation: source_candidate,
@@ -1029,6 +1039,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 after_next,
                 sequence_end: span.end,
                 kind,
+                coverage_end,
             }
             .resolve(
                 self,
@@ -1373,9 +1384,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.hard_line();
         }
         if let Some(first) = dangling.first()
-            && !coverage.is_empty()
             && matches!(kind, StatementSequenceKind::Block { .. })
-            && !ranges_in(coverage, Span::new(end, span.end + 1)).is_empty()
+            && coverage_end.is_some_and(|covered_end| end < covered_end)
         {
             // The closer only sees the gap after these comments. Keep the
             // counted lines between the last statement and each comment here.
@@ -2521,7 +2531,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 layout.braces,
             ),
         };
-        let coverage = inherited_lines.unwrap_or_else(|| self.coverage_lines.ranges(span));
         let content = Span::new(span.start + 1, span.end - 1);
         let (opening, empty) = match layout.unwrap_or_else(|| {
             self.prepare_braced_body_layout(content, directives, body, mode, leading)
@@ -2538,6 +2547,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             });
         } else {
+            let coverage = inherited_lines.unwrap_or_else(|| self.coverage_lines.ranges(span));
             let directives = directives
                 .into_iter()
                 .flat_map(|directives| directives.iter())
@@ -2593,8 +2603,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let closing_gap = Span::new(sequence.end, content.end);
             // Removing lines before the closer can move a following statement
             // into an active counted coverage range.
-            if !coverage.is_empty()
-                && !ranges_in(coverage, Span::new(closing_gap.start, span.end)).is_empty()
+            if coverage
+                .last()
+                .is_some_and(|range| closing_gap.start < range.end)
             {
                 self.format_covered_statement_gap(closing_gap, writer)?;
                 writer.text("}");

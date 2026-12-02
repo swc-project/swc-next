@@ -174,10 +174,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         limit: u32,
         relation: StatementTailRelation,
     ) -> Option<StatementSuppressionTail> {
-        if !self.has_suppression {
+        let scope = Span::new(span.start, limit);
+        if !self.has_suppression_in(scope) {
             return None;
         }
-        let comments = self.source_comments_in_range(Span::new(span.start, limit));
+        let comments = self.source_comments_in_range(scope);
         let mut first = comments.len();
         let mut following = limit;
         let mut suppression = false;

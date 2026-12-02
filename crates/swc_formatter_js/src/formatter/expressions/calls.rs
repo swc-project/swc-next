@@ -423,15 +423,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return group.write(false, writer, |writer| {
                 let (tail, frame) = self.format_member_callee(member, callee_context, writer)?;
                 let write = |writer: &mut Writer<'ast>| {
-                    self.format_source_arguments(arguments, tail, writer)
+                    self.format_source_arguments(&arguments, tail, writer)
                 };
                 frame.write(writer, write)
             });
         }
         let group_call = member_callee || arguments.curried_callee.is_some();
-        let write = |writer: &mut Writer<'ast>| {
+        let mut write = |writer: &mut Writer<'ast>| {
             let tail = self.format_expression(arguments.callee, callee_context, writer)?;
-            self.format_source_arguments(arguments, tail, writer)
+            self.format_source_arguments(&arguments, tail, writer)
         };
         if group_call {
             group.write(false, writer, write)

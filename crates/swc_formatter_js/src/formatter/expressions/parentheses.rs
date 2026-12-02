@@ -2447,16 +2447,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    pub(super) fn property_rhs_content(
-        &self,
-        content: &ExpressionContent,
-        mode: ContentMode,
-    ) -> ExprData {
-        let context =
-            ExpressionContext::at(ExpressionPosition::PropertyValue).with_content_mode(mode);
-        self.source_parentheses_rhs_content(content, context)
-    }
-
     pub(in crate::formatter) fn source_parentheses_head_content(
         &self,
         mut data: ExprData,

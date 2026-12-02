@@ -5,7 +5,7 @@ use swc_next_ecma_ast::{
     ObjectPropertyKindData, PropertyKind, Span, SubRange,
 };
 
-use super::assignment::RhsLayout;
+use super::assignment::{RhsContent, RhsLayout};
 use super::parentheses::{
     EmittedHeadAnnotation, ExpressionContent, OptionalJsxHeadFrame, PreparedGeneratedEnclosure,
     ResolvedExpressionHead, SourceOpeningPacket,
@@ -141,6 +141,12 @@ struct PropertyValueHead<'ast> {
     moved_join: CommentGap,
     separator: LineConstraint,
     layout: PropertyHeadLayout,
+}
+
+enum PropertyContinuation {
+    Independent(RhsLayout),
+    FixedKey,
+    ShortKey(RhsContent),
 }
 
 /// The header split and the remaining packet's source edges, prepared in one pass.
@@ -926,26 +932,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .last()
             .map_or(boundary.key_end, |comment| comment.span.end);
         let before_colon_constraint = self.line_constraint(before_colon, boundary.colon.start);
-        let prefix_start = boundary
-            .value
-            .leading
-            .first()
-            .map_or(boundary.value_start, |comment| comment.span.start);
-        let data = (!diagnostic_head_breaks && head_layout == PropertyHeadLayout::Inline)
-            .then(|| self.property_rhs_content(&content, boundary.suppression.value));
-        let fixed_left_value = data.is_some_and(|data| {
-            matches!(
-                data,
-                ExprData::BooleanLiteral(_)
-                    | ExprData::NumericLiteral(_)
-                    | ExprData::TemplateLiteral(_)
-                    | ExprData::TaggedTemplateExpression(_)
-                    | ExprData::Class(_)
-            )
-        });
+        let continuation = if !diagnostic_head_breaks && head_layout == PropertyHeadLayout::Inline {
+            let data = self.source_parentheses_rhs_content(&content, context);
+            self.property_value_continuation(data, boundary.suppression.value)
+        } else {
+            PropertyContinuation::Independent(RhsLayout::BreakAfterOperator)
+        };
         let computed = property.computed(ast) && boundary.suppression.key == ContentMode::Formatted;
-        let require_call = boundary.suppression.value == ContentMode::Formatted
-            && data.is_some_and(|data| self.is_require_call(data));
         writer.group(false, |writer| {
             let mut write_left = |writer: &mut Writer<'ast>| {
                 if let Some(key) = key {
@@ -972,32 +965,39 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 });
                 Ok::<_, FormatError>(())
             };
-            let (short_key, fixed_left) = if data.is_none() || require_call {
-                write_left(writer)?;
-                (false, false)
-            } else if computed
-                && fixed_left_value
-                && boundary.suppression.value == ContentMode::Formatted
-            {
-                (false, !writer.write_with_line_breaks(write_left)?)
-            } else {
-                let width = writer.write_with_clean_text_width(write_left)?;
-                (
-                    width.is_some_and(|width| {
-                        self.is_short_object_key(property.key(ast), computed, width)
-                    }),
-                    width.is_some(),
-                )
-            };
-            let layout = match data {
-                None => RhsLayout::BreakAfterOperator,
-                Some(_) if require_call => RhsLayout::NeverBreakAfterOperator,
-                Some(data) => match self.property_rhs_layout(data, prefix_start, short_key) {
-                    RhsLayout::Fluid if fixed_left_value && fixed_left => {
+            let layout = match continuation {
+                PropertyContinuation::Independent(layout) => {
+                    write_left(writer)?;
+                    layout
+                }
+                PropertyContinuation::FixedKey => {
+                    let fixed = if computed && boundary.suppression.value == ContentMode::Formatted
+                    {
+                        !writer.write_with_line_breaks(write_left)?
+                    } else {
+                        writer.write_with_clean_text_width(write_left)?.is_some()
+                    };
+                    if fixed {
                         RhsLayout::NeverBreakAfterOperator
+                    } else {
+                        RhsLayout::Fluid
                     }
-                    layout => layout,
-                },
+                }
+                PropertyContinuation::ShortKey(content) => {
+                    let width = writer.write_with_clean_text_width(write_left)?;
+                    if width.is_some_and(|width| {
+                        self.is_short_object_key(property.key(ast), computed, width)
+                    }) {
+                        RhsLayout::NeverBreakAfterOperator
+                    } else {
+                        let prefix_start = boundary
+                            .value
+                            .leading
+                            .first()
+                            .map_or(boundary.value_start, |comment| comment.span.start);
+                        self.rhs_content_layout(content, prefix_start)
+                    }
+                }
             };
             writer.text(":");
             self.format_comment_run(
@@ -1111,6 +1111,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             layout.write(writer, separator, write_value)
         })
+    }
+
+    fn property_value_continuation(
+        &self,
+        data: ExprData,
+        mode: ContentMode,
+    ) -> PropertyContinuation {
+        if mode == ContentMode::Formatted && self.is_require_call(data) {
+            return PropertyContinuation::Independent(RhsLayout::NeverBreakAfterOperator);
+        }
+        let Some(content) = self.assignment_right_fluid_content(data) else {
+            return PropertyContinuation::Independent(RhsLayout::BreakAfterOperator);
+        };
+        match data {
+            ExprData::BooleanLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::TemplateLiteral(_)
+            | ExprData::TaggedTemplateExpression(_)
+            | ExprData::Class(_) => PropertyContinuation::FixedKey,
+            _ => PropertyContinuation::ShortKey(content),
+        }
     }
 
     fn object_property_boundary(

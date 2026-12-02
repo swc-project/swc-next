@@ -325,6 +325,14 @@ enum ChainArgumentLayout {
     Complex,
 }
 
+impl ChainArgumentLayout {
+    fn observes_arguments(&self) -> bool {
+        // Source boundaries may split a short chain and complex chains
+        // already expand. Neither decision depends on the argument Docs.
+        matches!(self, Self::ByWidth | Self::Inspect)
+    }
+}
+
 struct ChainSource<'ast, 'parts> {
     parts: Peekable<Take<&'parts mut IntoIter<ChainPart<'ast>>>>,
     pending: Option<PendingMember<'ast>>,
@@ -1655,7 +1663,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 ChainPart::Call { arguments, .. } => {
                     tail = argument_frame.write(writer, |writer| {
-                        self.format_source_arguments(arguments, tail.take(), writer)
+                        self.format_source_arguments(&arguments, tail.take(), writer)
                     })?;
                 }
                 ChainPart::NonNull(source) => {
@@ -1754,7 +1762,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         end = ChainHeadEnd::Other;
                         self.write_chain_call(
                             call,
-                            arguments,
+                            &arguments,
                             source,
                             &mut facts,
                             CallAlternatives::Omit,
@@ -1823,11 +1831,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     ChainOperation::Call { call, arguments } => {
                         saw_call = true;
-                        if source.parts.peek().is_none() {
+                        if source.parts.peek().is_none()
+                            && source.argument_layout.observes_arguments()
+                            && !arguments.arguments().is_empty()
+                        {
                             terminal_arguments = Some(writer.record_with_value(|writer| {
                                 self.write_chain_call(
                                     call,
-                                    arguments,
+                                    &arguments,
                                     source,
                                     &mut facts,
                                     CallAlternatives::Record,
@@ -1837,7 +1848,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         } else {
                             self.write_chain_call(
                                 call,
-                                arguments,
+                                &arguments,
                                 source,
                                 &mut facts,
                                 CallAlternatives::Omit,
@@ -1958,7 +1969,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn write_chain_call(
         &mut self,
         call: CallExpression,
-        arguments: SourceArguments<'ast>,
+        arguments: &SourceArguments<'ast>,
         source: &mut ChainSource<'ast, '_>,
         facts: &mut GroupFacts,
         alternatives: CallAlternatives,
@@ -1983,12 +1994,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Comments owned by the actual arguments may move inside their opener.
         // Only an outside prefix is a boundary for both merging and expansion.
         facts.has_parent_call_group |= matches!(arguments.group, ArgumentGroup::ParentCall);
-        // Source boundaries can split a short chain, and a complex chain
-        // already expands. Neither choice depends on the arguments' layout.
-        let alternatives = match source.argument_layout {
-            ChainArgumentLayout::Short | ChainArgumentLayout::Complex => None,
-            ChainArgumentLayout::ByWidth | ChainArgumentLayout::Inspect => Some(alternatives),
-        };
+        let alternatives = source
+            .argument_layout
+            .observes_arguments()
+            .then_some(alternatives);
         let last_argument = if alternatives.is_some()
             && !facts.arguments.source_expanded_object()
             && match source.parts.peek() {
@@ -2143,7 +2152,7 @@ mod tests {
             let mut writer = Writer::new(formatter.allocator);
             let recorded = formatter
                 .format_chain_arguments(
-                    arguments,
+                    &arguments,
                     None,
                     Some(CallAlternatives::Record),
                     LastArgumentObservation::SourceObject,

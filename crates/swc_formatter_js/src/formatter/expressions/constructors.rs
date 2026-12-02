@@ -124,10 +124,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer,
         )?;
         if let Some(arguments) = arguments {
-            self.format_source_arguments(arguments, tail, writer)
+            self.format_source_arguments(&arguments, tail, writer)
         } else {
             if let Some(types) = bare_types {
-                self.format_expression_type_arguments(types, tail, writer)?;
+                self.format_expression_type_arguments(&types, tail, writer)?;
             } else if let Some(tail) = &tail
                 && tail
                     .comments
