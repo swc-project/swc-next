@@ -1,0 +1,45 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const high = value << count;
+load<User[]>("users", options<User>());
+
+const low = value << count;
+const users = load<User[]>("users", options<User>());
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const high = value << count;
+load<User[]>("users", options<User>())
+
+const low = value << count
+const users = load<User[]>("users", options<User>())
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
+---------- Output ----------
+const high =
+  value << count;
+load<User[]>(
+  "users",
+  options<User>(),
+)
+
+const low =
+  value << count
+const users = load<
+  User[]
+>(
+  "users",
+  options<User>(),
+)
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const high = value << count;
+load<User[]>("users", options<User>());
+
+const low = value << count;
+const users = load<User[]>("users", options<User>());

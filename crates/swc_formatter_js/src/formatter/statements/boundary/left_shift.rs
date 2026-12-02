@@ -9,6 +9,7 @@ use swc_next_ecma_ast::{
     TsTypeNameData, TsTypeParameterDeclaration, TsTypeParameterInstantiation, UnaryOperator,
     VariableDeclaration, Visit, VisitWith,
 };
+use swc_next_ecma_parser::TokenReader;
 
 use super::super::{ExpressionOrType, StatementItem};
 use super::StatementGap;
@@ -26,6 +27,12 @@ enum TypeParameterLookahead {
     Ends,
     Continues,
     ClosingAngle,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ParameterPosition {
+    Name,
+    Default,
 }
 
 impl ShiftContinuation {
@@ -63,6 +70,8 @@ fn following_type_parameter(
         StmtData::ExpressionStatement(node) => {
             let span = statement.span(ast);
             let expression = node.expression(ast);
+            let lookahead =
+                |mode| expression_lookahead(formatter, expression, mode, ParameterPosition::Name);
             // Diagnostic frames can relocate an interior directive when they
             // release a pair. That operand's exact printed mode is unknown.
             if mode == ContentMode::Formatted
@@ -70,9 +79,9 @@ fn following_type_parameter(
                 && formatter.diagnostic_range_is_sensitive(span)
                 && formatter.source_content_mode(span) == ContentMode::Verbatim
             {
-                return expression_lookahead(formatter, expression, None);
+                return lookahead(None);
             }
-            let printed = expression_lookahead(formatter, expression, Some(mode));
+            let printed = lookahead(Some(mode));
             if printed == ClosingAngle
                 || mode == ContentMode::Verbatim
                 || !formatter.lint_line_intersects(span)
@@ -81,7 +90,7 @@ fn following_type_parameter(
             }
             // A covered statement may fall back to its source if flat printing
             // breaks the line. Either spelling can continue the parameter list.
-            match expression_lookahead(formatter, expression, Some(ContentMode::Verbatim)) {
+            match lookahead(Some(ContentMode::Verbatim)) {
                 Ends => printed,
                 copied => copied,
             }
@@ -135,7 +144,7 @@ fn variable_lookahead(
                     .untyped_initializer_operand(binding, init, item)
                     .map_or((init, None), |(operand, mode)| (operand, Some(mode)))
             };
-            let result = expression_lookahead(formatter, init, mode);
+            let result = expression_lookahead(formatter, init, mode, ParameterPosition::Default);
             if result != Continues {
                 return result;
             }
@@ -151,6 +160,7 @@ fn expression_lookahead(
     formatter: &Formatter<'_, '_>,
     mut expr: Expr,
     mut mode: Option<ContentMode>,
+    mut position: ParameterPosition,
 ) -> TypeParameterLookahead {
     use TypeParameterLookahead::*;
     let ast = formatter.ast;
@@ -179,6 +189,7 @@ fn expression_lookahead(
             ExprData::AssignmentExpression(node)
                 if node.operator(ast) == AssignmentOperator::Assign =>
             {
+                position = ParameterPosition::Default;
                 if nested_mode.is_none()
                     && let Some((operand, printed)) = formatter.assignment_right_operand(node, mode)
                 {
@@ -192,7 +203,7 @@ fn expression_lookahead(
                 match node.operator(ast) {
                     BinaryOperator::GreaterThan
                         if may_have_angle
-                            && operand_has_angle(ast, node.right(ast))
+                            && operand_has_angle(formatter, node.right(ast))
                             && mode.is_none_or(|mode| {
                                 formatter.comparison_requires_fence(node, mode)
                             }) =>
@@ -200,7 +211,7 @@ fn expression_lookahead(
                         return ClosingAngle;
                     }
                     BinaryOperator::LeftShift | BinaryOperator::LessThan => {
-                        if may_have_angle && operand_has_angle(ast, node.right(ast)) {
+                        if may_have_angle && operand_has_angle(formatter, node.right(ast)) {
                             return ClosingAngle;
                         }
                     }
@@ -221,7 +232,7 @@ fn expression_lookahead(
                 {
                     return tail;
                 }
-                if may_have_angle && operand_has_angle(ast, node.argument(ast)) {
+                if may_have_angle && operand_has_angle(formatter, node.argument(ast)) {
                     return ClosingAngle;
                 }
                 // The search covered the whole operand, including nested unary expressions.
@@ -231,11 +242,20 @@ fn expression_lookahead(
             ExprData::UnaryExpression(node) if node.operator(ast) == UnaryOperator::Negate => {
                 node.argument(ast)
             }
-            ExprData::MemberExpression(node) if !node.optional(ast) => node.object(ast),
+            ExprData::ChainExpression(node) => {
+                tail = Ends;
+                node.expression(ast)
+            }
+            ExprData::MemberExpression(node) => {
+                if node.optional(ast) {
+                    tail = Ends;
+                }
+                node.object(ast)
+            }
             ExprData::TsNonNullExpression(node) => node.expression(ast),
             ExprData::TsAsExpression(node) => node.expression(ast),
             ExprData::TsSatisfiesExpression(node) => node.expression(ast),
-            ExprData::CallExpression(node) if may_have_angle && !node.optional(ast) => {
+            ExprData::CallExpression(node) if may_have_angle => {
                 let callee = node.callee(ast);
                 let callee = if mode == Some(ContentMode::Formatted)
                     && matches!(ast.expr_data(callee), ExprData::ParenthesizedExpression(_))
@@ -247,12 +267,8 @@ fn expression_lookahead(
                 match ast.expr_data(callee) {
                     // A bare callee can be read as another type parameter. A
                     // following member or call cannot undo this earlier prefix.
-                    ExprData::IdentifierReference(_) => {
-                        return if call_arguments_have_angle(ast, node) {
-                            ClosingAngle
-                        } else {
-                            Ends
-                        };
+                    ExprData::IdentifierReference(_) if !node.optional(ast) => {
+                        return call_lookahead(formatter, node, mode, position);
                     }
                     ExprData::MemberExpression(_) | ExprData::CallExpression(_) => {
                         tail = Ends;
@@ -265,6 +281,7 @@ fn expression_lookahead(
                 // In this speculative parse, the contextual await token can
                 // precede the same runtime call prefix as a bare statement.
                 tail = Ends;
+                position = ParameterPosition::Name;
                 node.argument(ast)
             }
             ExprData::YieldExpression(node) => match node.argument(ast) {
@@ -310,43 +327,165 @@ fn expression_lookahead(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AngleContext {
     Operand,
-    CallArguments,
+    CallArguments { canonical: bool },
 }
 
-fn operand_has_angle(ast: &Ast<'_>, expr: Expr) -> bool {
-    ClosingAngleSearch::new(ast, AngleContext::Operand).contains(expr)
+fn operand_has_angle(formatter: &Formatter<'_, '_>, expr: Expr) -> bool {
+    ClosingAngleSearch::new(formatter, AngleContext::Operand).contains(expr)
 }
 
-fn call_arguments_have_angle(ast: &Ast<'_>, call: CallExpression) -> bool {
-    let mut search = ClosingAngleSearch::new(ast, AngleContext::CallArguments);
-    for id in call.arguments(ast).iter() {
-        let argument = match ast.argument_data(ast.get_node_in_sub_range(id)) {
-            ArgumentData::Expr(argument) => argument,
-            ArgumentData::SpreadElement(node) => node.argument(ast),
-        };
-        if matches!(ast.expr_data(argument), ExprData::StringLiteral(_)) {
-            // A quoted runtime argument ends this recovery path before any
-            // later arguments can contribute a closing angle.
-            return false;
-        }
-        if search.contains(argument) {
-            return true;
+fn call_lookahead(
+    formatter: &Formatter<'_, '_>,
+    call: CallExpression,
+    mode: Option<ContentMode>,
+    position: ParameterPosition,
+) -> TypeParameterLookahead {
+    use TypeParameterLookahead::*;
+    let ast = formatter.ast;
+    let canonical = mode == Some(ContentMode::Formatted);
+    // A default type reference consumes the callee's own type arguments.
+    // After a parameter name, those same arguments start a fresh signature.
+    if position == ParameterPosition::Name
+        && let Some(arguments) = call.type_arguments(ast)
+    {
+        let lookahead =
+            signature_type_arguments(formatter, arguments, SignatureParameters::Type, canonical);
+        if lookahead != Continues {
+            return lookahead;
         }
     }
-    false
+    let mut search = ClosingAngleSearch::new(formatter, AngleContext::CallArguments { canonical });
+    search.visit_call_arguments(call);
+    if search.contains_pending() {
+        ClosingAngle
+    } else {
+        Ends
+    }
 }
 
-struct ClosingAngleSearch<'ast, 'source> {
-    ast: &'ast Ast<'source>,
+enum SignatureParameters {
+    Type,
+    Value,
+}
+
+/// In a recovered signature, a list of names either closes the type parameter
+/// declaration or leaves its `>` for the enclosing type argument. A qualified
+/// name instead ends the parameters and consumes its own arguments as a type.
+fn signature_type_arguments(
+    formatter: &Formatter<'_, '_>,
+    mut arguments: TsTypeParameterInstantiation,
+    parameters: SignatureParameters,
+    canonical: bool,
+) -> TypeParameterLookahead {
+    use TypeParameterLookahead::*;
+    let ast = formatter.ast;
+    let mut closing = ClosingAngle;
+    let mut after_names = Continues;
+    'lists: loop {
+        let mut params = arguments.params(ast).iter().peekable();
+        while let Some(id) = params.next() {
+            let ty = ast.get_node_in_sub_range(id);
+            let (ty, postfix) = signature_argument_head(formatter, ty, canonical);
+            match ast.ts_type_data(ty) {
+                TsTypeData::TsTypeReference(reference) => {
+                    if matches!(
+                        ast.ts_type_name_data(reference.type_name(ast)),
+                        TsTypeNameData::TsQualifiedName(_)
+                    ) {
+                        return closing;
+                    }
+                    if let Some(nested) = reference.type_arguments(ast) {
+                        // A comma can follow a committed angle. Another closing
+                        // angle or a postfix bracket rules it out.
+                        after_names = closing;
+                        closing = if !postfix && params.peek().is_some() {
+                            ClosingAngle
+                        } else {
+                            Ends
+                        };
+                        arguments = nested;
+                        continue 'lists;
+                    }
+                    if postfix {
+                        return closing;
+                    }
+                }
+                // The constraint after a name can be consumed as a type
+                // parameter constraint. The conditional colon then ends recovery.
+                TsTypeData::TsConditionalType(conditional)
+                    if type_spells_parameter_names(ast, conditional.check_type(ast)) =>
+                {
+                    return Ends;
+                }
+                _ if postfix || !type_spells_parameter_names(ast, ty) => return closing,
+                _ => {}
+            }
+        }
+        return match parameters {
+            SignatureParameters::Type => after_names,
+            SignatureParameters::Value => closing,
+        };
+    }
+}
+
+// A generic reference before a bracket has a different successor from one
+// immediately before the next comma or closing angle.
+fn signature_argument_head(
+    formatter: &Formatter<'_, '_>,
+    mut ty: TsType,
+    canonical: bool,
+) -> (TsType, bool) {
+    let ast = formatter.ast;
+    let mut postfix = false;
+    loop {
+        ty = match ast.ts_type_data(ty) {
+            TsTypeData::TsParenthesizedType(pair) if canonical => {
+                let Some(child) = formatter.unparenthesized_type_argument(pair) else {
+                    break;
+                };
+                child
+            }
+            TsTypeData::TsArrayType(array) => {
+                postfix = true;
+                array.element_type(ast)
+            }
+            TsTypeData::TsIndexedAccessType(index) => {
+                postfix = true;
+                index.object_type(ast)
+            }
+            _ => break,
+        };
+    }
+    (ty, postfix)
+}
+
+fn type_spells_parameter_names(ast: &Ast<'_>, ty: TsType) -> bool {
+    let span = ty.span(ast);
+    let mut reader = TokenReader::new(ast.allocator(), ast.source(), ast.source_type());
+    let mut position = span.start;
+    while position < span.end {
+        let Some(token) = reader.read(position) else {
+            return false;
+        };
+        if !token.tag().is_identifier_candidate() {
+            return false;
+        }
+        position = token.span().end;
+    }
+    true
+}
+
+struct ClosingAngleSearch<'fmt, 'ast, 'source> {
+    formatter: &'fmt Formatter<'ast, 'source>,
     context: AngleContext,
     pending: Vec<ExpressionOrType>,
     found: bool,
 }
 
-impl<'ast, 'source> ClosingAngleSearch<'ast, 'source> {
-    fn new(ast: &'ast Ast<'source>, context: AngleContext) -> Self {
+impl<'fmt, 'ast, 'source> ClosingAngleSearch<'fmt, 'ast, 'source> {
+    fn new(formatter: &'fmt Formatter<'ast, 'source>, context: AngleContext) -> Self {
         Self {
-            ast,
+            formatter,
             context,
             pending: Vec::new(),
             found: false,
@@ -355,8 +494,12 @@ impl<'ast, 'source> ClosingAngleSearch<'ast, 'source> {
 
     /// Find a possible closer in syntax, skipping strings, comments and bodies.
     fn contains(&mut self, expr: Expr) -> bool {
-        let mut node = ExpressionOrType::Expression(expr);
-        loop {
+        expr.visit_children_with(self);
+        self.found || self.contains_pending()
+    }
+
+    fn contains_pending(&mut self) -> bool {
+        while let Some(node) = self.pending.pop() {
             match node {
                 ExpressionOrType::Expression(expr) => expr.visit_children_with(self),
                 ExpressionOrType::Type(ty) => ty.visit_children_with(self),
@@ -364,62 +507,50 @@ impl<'ast, 'source> ClosingAngleSearch<'ast, 'source> {
             if self.found {
                 return true;
             }
-            let Some(next) = self.pending.pop() else {
-                return false;
-            };
-            node = next;
         }
+        false
     }
 
-    fn visit_recovery_type_arguments(&mut self, mut node: TsTypeParameterInstantiation) {
-        let mut has_outer_close = false;
-        loop {
-            let mut types = node.params(self.ast).iter();
-            let Some(last) = types.next_back() else {
-                return;
+    fn visit_call_arguments(&mut self, call: CallExpression) {
+        let ast = self.formatter.ast;
+        for id in call.arguments(ast).iter() {
+            let argument = match ast.argument_data(ast.get_node_in_sub_range(id)) {
+                ArgumentData::Expr(argument) => argument,
+                ArgumentData::SpreadElement(spread) => spread.argument(ast),
             };
-            let last = self.ast.get_node_in_sub_range(last);
-            let nested = match self.ast.ts_type_data(last) {
-                TsTypeData::TsTypeReference(reference) => {
-                    let nested = reference.type_arguments(self.ast);
-                    if nested.is_some()
-                        && matches!(
-                            self.ast.ts_type_name_data(reference.type_name(self.ast)),
-                            TsTypeNameData::TsQualifiedName(_)
-                        )
-                    {
-                        // A qualified name can complete the recovery before
-                        // the consecutive closing angles disambiguate it.
-                        self.found = true;
-                        return;
-                    }
-                    nested
+            match ast.expr_data(argument) {
+                ExprData::IdentifierReference(_) | ExprData::ThisExpression(_) => continue,
+                ExprData::StringLiteral(_)
+                | ExprData::NumericLiteral(_)
+                | ExprData::BigIntLiteral(_)
+                | ExprData::BooleanLiteral(_)
+                | ExprData::NullLiteral(_)
+                | ExprData::RegExpLiteral(_) => break,
+                ExprData::TemplateLiteral(template) if template.expressions(ast).is_empty() => {
+                    break;
                 }
-                _ => None,
-            };
-            if nested.is_none() && !has_outer_close {
-                self.found = true;
-                return;
+                _ => self.visit_expr(argument),
             }
-            // In a chain of closing angles, a following `>` prevents TS from
-            // committing the speculative parse. An unrelated earlier angle
-            // (for example `make<Box<T>, Box<U>>()`) can still close it.
-            for ty in types {
-                self.visit_ts_type(self.ast.get_node_in_sub_range(ty));
+            if ends_call_parameter_prefix(ast, argument) {
+                break;
             }
-            let Some(nested) = nested else {
-                self.visit_ts_type(last);
-                return;
-            };
-            has_outer_close = true;
-            node = nested;
         }
     }
 }
 
-impl<'source> Visit<'source> for ClosingAngleSearch<'_, 'source> {
+// A closing call parenthesis or member dot ends recovery before the next
+// comma. A computed property can also spell an array binding pattern.
+fn ends_call_parameter_prefix(ast: &Ast<'_>, expr: Expr) -> bool {
+    match ast.expr_data(expr) {
+        ExprData::CallExpression(_) | ExprData::ChainExpression(_) => true,
+        ExprData::MemberExpression(node) => !node.computed(ast),
+        _ => false,
+    }
+}
+
+impl<'source> Visit<'source> for ClosingAngleSearch<'_, '_, 'source> {
     fn ast(&self) -> &Ast<'source> {
-        self.ast
+        self.formatter.ast
     }
 
     // Long expression chains are handled iteratively by the binary printer.
@@ -431,15 +562,20 @@ impl<'source> Visit<'source> for ClosingAngleSearch<'_, 'source> {
     }
 
     fn visit_ts_type_parameter_instantiation(&mut self, node: TsTypeParameterInstantiation) {
-        if self.context == AngleContext::CallArguments {
-            self.visit_recovery_type_arguments(node);
+        if let AngleContext::CallArguments { canonical } = self.context {
+            self.found |= signature_type_arguments(
+                self.formatter,
+                node,
+                SignatureParameters::Value,
+                canonical,
+            ) == TypeParameterLookahead::ClosingAngle;
         } else {
             self.found = true;
         }
     }
     fn visit_arrow_function_expression(&mut self, node: ArrowFunctionExpression) {
-        if self.context == AngleContext::CallArguments {
-            if let Some(parameters) = node.type_parameters(self.ast) {
+        if matches!(self.context, AngleContext::CallArguments { .. }) {
+            if let Some(parameters) = node.type_parameters(self.formatter.ast) {
                 self.visit_ts_type_parameter_declaration(parameters);
             }
         } else {
@@ -447,8 +583,24 @@ impl<'source> Visit<'source> for ClosingAngleSearch<'_, 'source> {
         }
     }
     fn visit_call_expression(&mut self, node: CallExpression) {
-        if self.context == AngleContext::Operand || !node.optional(self.ast) {
+        if self.context == AngleContext::Operand {
             node.visit_children_with(self);
+            return;
+        }
+        let ast = self.formatter.ast;
+        let callee = node.callee(ast);
+        if !matches!(ast.expr_data(callee), ExprData::IdentifierReference(_)) {
+            self.visit_expr(callee);
+        }
+        // An optional link blocks what follows it. Its callee may already
+        // have supplied a closer, as in `make<T>()?.()`.
+        if node.optional(ast) || ends_call_parameter_prefix(ast, callee) {
+            return;
+        }
+        if let Some(arguments) = node.type_arguments(ast) {
+            self.visit_ts_type_parameter_instantiation(arguments);
+        } else {
+            self.visit_call_arguments(node);
         }
     }
     fn visit_ts_type_parameter_declaration(&mut self, _: TsTypeParameterDeclaration) {

@@ -4,11 +4,17 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Input ----------
 const high = value << count;
 const result = read("name", make<User>());
+
+const low = value << count;
+await read(1, make<T>());
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const high = value << count
 const result = read("name", make<User>())
+
+const low = value << count
+await read(1, make<T>())
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
@@ -20,8 +26,18 @@ const result = read(
   make<User>(),
 )
 
+const low =
+  value << count
+await read(
+  1,
+  make<T>(),
+)
+
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 const high = value << count;
 const result = read("name", make<User>());
+
+const low = value << count;
+await read(1, make<T>());
