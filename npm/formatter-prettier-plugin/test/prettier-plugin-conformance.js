@@ -115,6 +115,9 @@ function prettierOptions(options) {
     bracketSpacing: true,
     bracketSameLine: false,
     singleAttributePerLine: false,
+    objectWrap: "preserve",
+    experimentalOperatorPosition: "end",
+    experimentalTernaries: false,
     ...options,
   };
   return {
@@ -131,6 +134,9 @@ function prettierOptions(options) {
     bracketSpacing: config.bracketSpacing,
     bracketSameLine: config.bracketSameLine,
     singleAttributePerLine: config.singleAttributePerLine,
+    objectWrap: config.objectWrap,
+    experimentalOperatorPosition: config.experimentalOperatorPosition,
+    experimentalTernaries: config.experimentalTernaries,
   };
 }
 

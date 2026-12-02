@@ -295,10 +295,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    pub(super) fn type_body_expands(&self, opening_end: u32, first_start: u32) -> bool {
-        self.line_breaks(opening_end, first_start) != 0
-    }
-
     pub(super) fn format_type_literal_body(
         &mut self,
         node: TsTypeLiteral,
@@ -446,7 +442,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .filter(|member| member.node == first.node)
             .map_or_else(|| self.content_mode(leading_comments), |member| member.mode);
         let body_always_breaks = matches!(kind, TypeMemberBodyKind::Interface);
-        let expanded = body_always_breaks || self.type_body_expands(content.start, first_start);
+        let expanded = body_always_breaks || self.preserve_object_break(content.start, first_start);
         let mut write = |writer: &mut Writer<'ast>| {
             writer.text("{");
             let closing = writer.indent(|writer| {
@@ -2088,7 +2084,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         node.members(ast).first().is_some_and(|id| {
             let member: TsTypeElement = ast.get_node_in_sub_range(id);
-            self.type_body_expands(node.span(ast).start + 1, member.span(ast).start)
+            self.preserve_object_break(node.span(ast).start + 1, member.span(ast).start)
         })
     }
 }

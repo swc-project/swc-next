@@ -153,7 +153,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         });
         let head = self.prepare_mapped_head(prefix_span, readonly.as_ref(), opening.span);
         let key_head_binding = self.comment_boundary_binding(&after_open, key_span);
-        let expand = self.type_body_expands(content.start, first_token);
+        let expand = self.preserve_object_break(content.start, first_token);
         let mut constraint = self.prepare_type(node.constraint(ast), ContentMode::Formatted);
         let mut remap = node
             .name_type(ast)
@@ -991,7 +991,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TsMappedTypeModifier::Minus => "-",
         };
         self.find_source_token(prefix, token)
-            .is_none_or(|first| self.type_body_expands(start, first))
+            .is_none_or(|first| self.preserve_object_break(start, first))
     }
 }
 

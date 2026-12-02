@@ -23,6 +23,9 @@ pub struct FormatOptions {
     pub bracket_same_line: bool,
     /// Put each JSX attribute on its own line when an element has multiple attributes.
     pub single_attribute_per_line: bool,
+    pub object_wrap: ObjectWrap,
+    pub experimental_operator_position: OperatorPosition,
+    pub experimental_ternaries: bool,
 }
 
 impl FormatOptions {
@@ -55,6 +58,9 @@ impl FormatOptions {
             bracket_spacing: syntax.bracket_spacing,
             bracket_same_line: syntax.bracket_same_line,
             single_attribute_per_line: syntax.single_attribute_per_line,
+            object_wrap: syntax.object_wrap,
+            experimental_operator_position: syntax.experimental_operator_position,
+            experimental_ternaries: syntax.experimental_ternaries,
         }
     }
 }
@@ -85,6 +91,9 @@ pub struct SyntaxOptions {
     pub bracket_same_line: bool,
     /// Put each JSX attribute on its own line when an element has multiple attributes.
     pub single_attribute_per_line: bool,
+    pub object_wrap: ObjectWrap,
+    pub experimental_operator_position: OperatorPosition,
+    pub experimental_ternaries: bool,
 }
 
 impl SyntaxOptions {
@@ -100,6 +109,9 @@ impl SyntaxOptions {
             bracket_spacing: true,
             bracket_same_line: false,
             single_attribute_per_line: false,
+            object_wrap: ObjectWrap::Preserve,
+            experimental_operator_position: OperatorPosition::End,
+            experimental_ternaries: false,
         }
     }
 }
@@ -142,6 +154,18 @@ pub enum ArrowParentheses {
     AsNeeded,
 }
 
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum ObjectWrap {
+    Preserve,
+    Collapse,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum OperatorPosition {
+    End,
+    Start,
+}
+
 impl From<FormatOptions> for PrintOptions {
     fn from(options: FormatOptions) -> Self {
         Self {
@@ -165,6 +189,9 @@ impl From<FormatOptions> for SyntaxOptions {
             bracket_spacing: options.bracket_spacing,
             bracket_same_line: options.bracket_same_line,
             single_attribute_per_line: options.single_attribute_per_line,
+            object_wrap: options.object_wrap,
+            experimental_operator_position: options.experimental_operator_position,
+            experimental_ternaries: options.experimental_ternaries,
         }
     }
 }

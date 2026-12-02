@@ -29,7 +29,8 @@ use swc_next_ecma_ast::{Diagnostic, NodeKind, Span};
 
 pub use options::{
     ArrowParentheses, FormatOptions, IndentStyle, IndentWidth, InvalidIndentWidth, LineEnding,
-    QuoteProperties, QuoteStyle, Semicolons, SyntaxOptions, TrailingCommas,
+    ObjectWrap, OperatorPosition, QuoteProperties, QuoteStyle, Semicolons, SyntaxOptions,
+    TrailingCommas,
 };
 pub use producer::{EcmaDocumentProducer, ast_to_doc, format_to_doc_buffer};
 

@@ -4,13 +4,6 @@ import { options as javascriptOptions } from "prettier/plugins/estree";
 export const options = javascriptOptions;
 
 export function toFormatterConfig(options) {
-  if (
-    options.experimentalTernaries ||
-    options.experimentalOperatorPosition === "start" ||
-    options.objectWrap === "collapse"
-  ) {
-    throw new Error("SWCFMT does not yet support the requested layout option");
-  }
   return {
     lineWidth: options.printWidth,
     indentStyle: options.useTabs ? "tab" : "space",
@@ -25,5 +18,8 @@ export function toFormatterConfig(options) {
     bracketSpacing: options.bracketSpacing,
     bracketSameLine: options.bracketSameLine || options.jsxBracketSameLine,
     singleAttributePerLine: options.singleAttributePerLine,
+    objectWrap: options.objectWrap,
+    experimentalOperatorPosition: options.experimentalOperatorPosition,
+    experimentalTernaries: options.experimentalTernaries,
   };
 }

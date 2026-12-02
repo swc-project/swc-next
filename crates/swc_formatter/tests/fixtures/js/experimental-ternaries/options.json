@@ -1,0 +1,9 @@
+[
+  {
+    "lineWidth": 25,
+    "indentStyle": "space",
+    "semicolons": "as-needed",
+    "experimentalOperatorPosition": "start",
+    "experimentalTernaries": true
+  }
+]

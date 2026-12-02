@@ -124,6 +124,18 @@ pub struct JsFormatterConfig {
     ///
     /// @default false
     pub single_attribute_per_line: Option<bool>,
+    /// Preserve the source newline after an opening object brace, or collapse when it fits.
+    ///
+    /// @default "preserve"
+    pub object_wrap: Option<JsObjectWrap>,
+    /// Position a binary or intersection operator at the start or end of a wrapped line.
+    ///
+    /// @default "end"
+    pub experimental_operator_position: Option<JsOperatorPosition>,
+    /// Use experimental ternary layout for conditional expressions and types.
+    ///
+    /// @default false
+    pub experimental_ternaries: Option<bool>,
 }
 
 impl TryFrom<JsFormatterConfig> for FormatOptions {
@@ -170,6 +182,17 @@ impl TryFrom<JsFormatterConfig> for FormatOptions {
             single_attribute_per_line: options
                 .single_attribute_per_line
                 .unwrap_or(defaults.single_attribute_per_line),
+            object_wrap: options
+                .object_wrap
+                .map(Into::into)
+                .unwrap_or(defaults.object_wrap),
+            experimental_operator_position: options
+                .experimental_operator_position
+                .map(Into::into)
+                .unwrap_or(defaults.experimental_operator_position),
+            experimental_ternaries: options
+                .experimental_ternaries
+                .unwrap_or(defaults.experimental_ternaries),
         };
         Ok(Self::from_parts(layout, syntax))
     }
@@ -264,6 +287,40 @@ impl From<JsArrowParentheses> for formatter::ArrowParentheses {
     }
 }
 
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum JsObjectWrap {
+    Preserve,
+    Collapse,
+}
+
+impl From<JsObjectWrap> for formatter::ObjectWrap {
+    fn from(value: JsObjectWrap) -> Self {
+        match value {
+            JsObjectWrap::Preserve => Self::Preserve,
+            JsObjectWrap::Collapse => Self::Collapse,
+        }
+    }
+}
+
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum JsOperatorPosition {
+    End,
+    Start,
+}
+
+impl From<JsOperatorPosition> for formatter::OperatorPosition {
+    fn from(value: JsOperatorPosition) -> Self {
+        match value {
+            JsOperatorPosition::End => Self::End,
+            JsOperatorPosition::Start => Self::Start,
+        }
+    }
+}
+
 #[cfg(feature = "bridge")]
 pub mod bridge {
     use swc_next_bridge::{BridgeDecodeOptional, BridgeEncode, bridge};
@@ -272,8 +329,8 @@ pub mod bridge {
     use swc_next_formatter_js::{DOCUMENT_FORMAT_VERSION, FormatError, FormatOptions};
 
     use super::{
-        JsArrowParentheses, JsFormatterConfig, JsQuoteProperties, JsQuoteStyle, JsSemicolons,
-        JsTrailingCommas,
+        JsArrowParentheses, JsFormatterConfig, JsObjectWrap, JsOperatorPosition, JsQuoteProperties,
+        JsQuoteStyle, JsSemicolons, JsTrailingCommas,
     };
     use crate::bridge::{decode_layout, field};
 
@@ -352,10 +409,12 @@ pub mod bridge {
             if bytes.is_empty() {
                 return Some(None);
             }
-            if bytes.len() != 22 {
-                return None;
-            }
-            let (mask, layout) = decode_layout(&bytes[..13], 0x1fff)?;
+            let (known_mask, extra): (_, &[u8]) = match bytes.len() {
+                22 => (0x1fff, &[0; 3]),
+                25 => (0xffff, &bytes[22..]),
+                _ => return None,
+            };
+            let (mask, layout) = decode_layout(&bytes[..13], known_mask)?;
             Some(Some(Self {
                 line_width: layout.line_width,
                 indent_style: layout.indent_style,
@@ -408,6 +467,19 @@ pub mod bridge {
                 bracket_spacing: field(mask, 10, bytes[19], &[false, true])?,
                 bracket_same_line: field(mask, 11, bytes[20], &[false, true])?,
                 single_attribute_per_line: field(mask, 12, bytes[21], &[false, true])?,
+                object_wrap: field(
+                    mask,
+                    13,
+                    extra[0],
+                    &[JsObjectWrap::Preserve, JsObjectWrap::Collapse],
+                )?,
+                experimental_operator_position: field(
+                    mask,
+                    14,
+                    extra[1],
+                    &[JsOperatorPosition::End, JsOperatorPosition::Start],
+                )?,
+                experimental_ternaries: field(mask, 15, extra[2], &[false, true])?,
             }))
         }
     }

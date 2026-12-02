@@ -179,7 +179,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         object.properties(ast).first().is_some_and(|id| {
             let property: ObjectPropertyKind = ast.get_node_in_sub_range(id);
-            self.line_breaks(object.span(ast).start + 1, property.span(ast).start) != 0
+            self.preserve_object_break(object.span(ast).start + 1, property.span(ast).start)
         })
     }
 
@@ -1125,6 +1125,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return PropertyContinuation::Independent(RhsLayout::BreakAfterOperator);
         };
         match data {
+            ExprData::ConditionalExpression(conditional) if self.options.experimental_ternaries => {
+                PropertyContinuation::Independent(self.ternary_rhs_layout(conditional))
+            }
             ExprData::BooleanLiteral(_)
             | ExprData::NumericLiteral(_)
             | ExprData::TemplateLiteral(_)

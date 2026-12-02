@@ -972,8 +972,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             layout: if named && singleton && !standalone {
                 ModuleListLayout::Inline
             } else if !named
-                && self.line_breaks(opening.end, first.map_or(closing.start, |span| span.start))
-                    != 0
+                && self.preserve_object_break(
+                    opening.end,
+                    first.map_or(closing.start, |span| span.start),
+                )
             {
                 ModuleListLayout::Expanded
             } else {

@@ -35,6 +35,7 @@ mod source;
 mod statements;
 mod suppression;
 mod templates;
+mod ternary;
 #[cfg(test)]
 mod test_support;
 mod types;

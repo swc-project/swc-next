@@ -212,6 +212,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .ends_with(['\r', '\n'])
     }
 
+    pub(super) fn preserve_object_break(&self, opening_end: u32, first_start: u32) -> bool {
+        self.options.object_wrap == crate::ObjectWrap::Preserve
+            && self.line_breaks(opening_end, first_start) != 0
+    }
+
     /// Layout counts CR/LF independently of semantic source line boundaries.
     pub(super) fn line_breaks(&self, start: u32, end: u32) -> u8 {
         let source = &self.ast.source().as_bytes()[start as usize..end as usize];
