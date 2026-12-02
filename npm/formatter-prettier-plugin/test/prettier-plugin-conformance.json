@@ -15038,6 +15038,26 @@
         "prettierNative": "result =\r\n  fallback ||\r\n  // eslint-disable-next-line no-undef\r\n  valid()\r\n    ? request(\"success\")()\r\n    : request(\"error\")();\r\n"
       }
     ],
+    "js/expressions/conditional/nested-test/cast-head/input.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "always"
+        },
+        "swcPlugin": "const renderer = (\n  /** @type {boolean} */ (isNativeEnvironment()) &&\n  supportsNativeConfiguration() &&\n  isNativeConfigurationEnabled()\n    ? useNativeConfiguration\n    : useWebConfiguration\n)\n  ? primaryRenderer\n  : fallbackRenderer;\n",
+        "prettierNative": "const renderer = /** @type {boolean} */ (\n  (isNativeEnvironment()) &&\n  supportsNativeConfiguration() &&\n  isNativeConfigurationEnabled()\n    ? useNativeConfiguration\n    : useWebConfiguration\n)\n  ? primaryRenderer\n  : fallbackRenderer;\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const renderer = (\n  /** @type {boolean} */ (isNativeEnvironment()) &&\n  supportsNativeConfiguration() &&\n  isNativeConfigurationEnabled()\n    ? useNativeConfiguration\n    : useWebConfiguration\n)\n  ? primaryRenderer\n  : fallbackRenderer\n",
+        "prettierNative": "const renderer = /** @type {boolean} */ (\n  (isNativeEnvironment()) &&\n  supportsNativeConfiguration() &&\n  isNativeConfigurationEnabled()\n    ? useNativeConfiguration\n    : useWebConfiguration\n)\n  ? primaryRenderer\n  : fallbackRenderer\n"
+      }
+    ],
     "js/expressions/conditional/nullish/annotations/annotated-arrow.js": [
       {
         "options": {

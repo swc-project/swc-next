@@ -3060,12 +3060,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 mode: context.content_mode,
             };
         }
-        if Self::conditional_test_pair_is_enclosed(context.position)
-            && matches!(
-                self.ast.expr_data(child),
-                ExprData::ConditionalExpression(_)
-            )
-        {
+        if Self::conditional_test_pair_is_enclosed(child_data, context.position) {
             return SourceParenthesesChoice::Retained {
                 kind: RetainedParentheses::Operand,
                 mode: context.content_mode,
@@ -4033,7 +4028,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .map(ExpressionOutput::closed);
         }
         if let ExprData::ConditionalExpression(conditional) = data
-            && Self::conditional_test_pair_is_enclosed(context.position)
+            && Self::conditional_test_pair_is_enclosed(data, context.position)
         {
             let _scope = self.recursion_scope(conditional)?;
             return writer.group(false, |writer| {
@@ -5214,12 +5209,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && !matches!(opening, LineConstraint::NewLine(_))
             && !matches!(closing, LineConstraint::NewLine(_));
         let operand_indent = match boundary.inner_target {
-            // A conditional used as a test borrows the enclosure's indent,
-            // whether the opening was retained from the source or generated.
             ParenthesisInner::Expression(expression) => match self.ast.expr_data(expression) {
-                ExprData::ConditionalExpression(_)
-                    if Self::conditional_test_pair_is_enclosed(context.position) =>
-                {
+                data if Self::conditional_test_pair_is_enclosed(data, context.position) => {
                     OperandIndent::Parent
                 }
                 ExprData::BinaryExpression(_)
@@ -6132,12 +6123,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             prepared.as_ref(),
             context.position,
         );
-        let operand_indent = if self.is_nullish_conditional_operand(
-            prepared
-                .get_or_insert_with(|| self.expression_content(expression))
-                .data,
-            context.position,
-        ) {
+        let data = prepared
+            .get_or_insert_with(|| self.expression_content(expression))
+            .data;
+        let operand_indent = if Self::conditional_test_pair_is_enclosed(data, context.position)
+            || self.is_nullish_conditional_operand(data, context.position)
+        {
             OperandIndent::Parent
         } else {
             OperandIndent::Expression
