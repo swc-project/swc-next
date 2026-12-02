@@ -534,6 +534,9 @@ impl<'a> Prose<'a> {
         if self.words.len() < 2 {
             return;
         }
+        if wrap == ProseWrap::Preserve && self.finish_preserved_lines() {
+            return;
+        }
         for suffix in &self.reference_suffixes {
             suffix.protect(&self.buffer, &mut self.words);
         }
@@ -559,8 +562,7 @@ impl<'a> Prose<'a> {
                     .words
                     .get(index + 1)
                     .is_none_or(|next| next.before >= Separation::SourceLine);
-            let join = word.before == Separation::SourceLine
-                && (value.starts_with('>') || word.prefix == LinePrefix::Indent && !setext);
+            let join = may_join_source_line(word, value) && !setext;
             if join {
                 word.before = Separation::Space;
                 word.prefix = LinePrefix::None;
@@ -607,16 +609,37 @@ impl<'a> Prose<'a> {
             {
                 self.words[count - 1].join(word);
             } else {
-                if word.before == Separation::HardLine && ends_with_unescaped_backslash(left) {
-                    // A single trailing space keeps the source newline a soft break.
-                    word.before = Separation::SoftLineAfterBackslash;
-                }
+                protect_trailing_backslash(&mut word, left);
                 self.words[count] = word;
                 count += 1;
             }
             previous_word = word;
         }
         self.words.truncate(count);
+    }
+
+    // Preserve already groups ordinary spaces. Only a possible join between
+    // source lines needs the reflow rules. Otherwise resolve the breaks in place.
+    fn finish_preserved_lines(&mut self) -> bool {
+        let mut previous = self.words[0];
+        let lines = &mut self.words[1..];
+        if lines
+            .iter()
+            .any(|&word| may_join_source_line(word, word.text(&self.buffer)))
+        {
+            return false;
+        }
+        for next in lines {
+            if setext_marker(next.text(&self.buffer)) {
+                next.prefix = LinePrefix::Escape;
+            }
+            if next.before == Separation::SourceLine {
+                next.before = Separation::HardLine;
+            }
+            protect_trailing_backslash(next, previous.text(&self.buffer));
+            previous = *next;
+        }
+        true
     }
 }
 
@@ -893,13 +916,16 @@ impl<'a> Formatter<'a, '_, '_> {
     ) {
         let children = self.document.inlines(link.children);
         let image = matches!(node.kind, InlineKind::Image(_));
-        let unresolved = unresolved_reference(self.document, link);
-        // Without a definition, the brackets are visible paragraph text.
-        let bracket_fragment = if unresolved {
+        // Only wrapping needs to distinguish visible brackets from inline markup.
+        let wrap_unresolved =
+            (prose.wrap == ProseWrap::Always).then(|| unresolved_reference(self.document, link));
+        let bracket_fragment = if wrap_unresolved == Some(true) {
             Fragment::Text
         } else {
             Fragment::Inline
         };
+        let unresolved =
+            || wrap_unresolved.unwrap_or_else(|| unresolved_reference(self.document, link));
         let wrap_label = !image
             && prose.wrap == ProseWrap::Always
             && matches!(link.target, LinkTarget::Reference { .. })
@@ -916,7 +942,7 @@ impl<'a> Formatter<'a, '_, '_> {
         {
             // A shortcut or collapsed reference uses its visible label as the lookup key.
             let label = self.inline_source(block, link.label);
-            let fold = wrap_label || !unresolved && self.reference_label_can_fold(children);
+            let fold = wrap_label || !unresolved() && self.reference_label_can_fold(children);
             let preserve_break = !image
                 && self.reference_label_would_form_wiki_link(
                     &label,
@@ -963,17 +989,8 @@ impl<'a> Formatter<'a, '_, '_> {
             prose.append("[", bracket_fragment);
             self.collect_inlines(block, children, soft_break, context, prose);
             prose.append("]", bracket_fragment);
-        } else if image
-            || matches!(
-                children,
-                [Inline {
-                    kind: InlineKind::Text,
-                    ..
-                }]
-            ) && normalized_spaces(self.text(link.label))
-        {
-            let span = Span::new(node.span.start, link.brackets[1].end);
-            prose.append(&self.inline_source(block, span), bracket_fragment);
+        } else if let Some(label) = self.source_link_label(block, node, link, children) {
+            prose.append(&label, bracket_fragment);
         } else {
             // The brackets bound the inline layout. They retain spaces and breaks
             // at both edges, including a hard break immediately before the closer.
@@ -991,7 +1008,7 @@ impl<'a> Formatter<'a, '_, '_> {
             );
             label.atom("[");
             let scope = EmphasisScope::new(self.document, children);
-            let context = if unresolved {
+            let context = if unresolved() {
                 context.inside_unresolved_reference()
             } else {
                 context.inside_resolved_link(&scope)
@@ -1022,6 +1039,37 @@ impl<'a> Formatter<'a, '_, '_> {
                 prose.atom(")");
             }
         }
+    }
+
+    fn source_link_label(
+        &self,
+        block: &Block,
+        node: &Inline,
+        link: &Link,
+        children: &[Inline],
+    ) -> Option<Cow<'a, str>> {
+        let span = Span::new(node.span.start, link.brackets[1].end);
+        if matches!(node.kind, InlineKind::Image(_)) {
+            return Some(self.inline_source(block, span));
+        }
+        if !matches!(
+            children,
+            [Inline {
+                kind: InlineKind::Text,
+                ..
+            }]
+        ) {
+            return None;
+        }
+        // A normalized span also proves that every label it contains is normalized.
+        if span.start <= link.label.start && link.label.end <= span.end {
+            let bracketed = self.text(span);
+            if normalized_spaces(bracketed) {
+                return Some(Cow::Borrowed(bracketed));
+            }
+        }
+        // An edited label may lie elsewhere, or its delimiters may need projection.
+        normalized_spaces(self.text(link.label)).then(|| self.inline_source(block, span))
     }
 
     fn reference_label_would_form_wiki_link(
@@ -1325,6 +1373,18 @@ fn protect_thematic_break(
 fn setext_marker(word: &str) -> bool {
     let first = word.as_bytes().first().copied();
     matches!(first, Some(b'-' | b'=')) && word.bytes().all(|byte| Some(byte) == first)
+}
+
+fn may_join_source_line(word: Word, text: &str) -> bool {
+    word.before == Separation::SourceLine
+        && (word.prefix == LinePrefix::Indent || text.starts_with('>'))
+}
+
+fn protect_trailing_backslash(word: &mut Word, previous: &str) {
+    if word.before == Separation::HardLine && ends_with_unescaped_backslash(previous) {
+        // A single trailing space keeps the source newline a soft break.
+        word.before = Separation::SoftLineAfterBackslash;
+    }
 }
 
 fn ends_with_unescaped_backslash(text: &str) -> bool {

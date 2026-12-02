@@ -35,10 +35,13 @@ impl<'a> InlinePlacement<'a> {
         }
     }
 
-    fn after_marker(self) -> Self {
-        match self {
-            Self::DocumentStart => Self::Body,
-            other => other,
+    fn for_prose(at_document_start: bool, indent: &'a str) -> Self {
+        if at_document_start {
+            Self::DocumentStart
+        } else if indent.is_empty() {
+            Self::Body
+        } else {
+            Self::Hanging(indent)
         }
     }
 }
@@ -196,11 +199,6 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         let first = previous.is_none();
-        let placement = match (container, first, alignment) {
-            (Container::Document, true, _) => InlinePlacement::DocumentStart,
-            (_, _, "") => InlinePlacement::Body,
-            _ => InlinePlacement::Hanging(alignment),
-        };
         match &block.kind {
             BlockKind::Paragraph(inlines) => {
                 let nodes = self.document.inlines(*inlines);
@@ -219,11 +217,20 @@ impl<'a> Formatter<'a, '_, '_> {
                         blank: !html && !tight,
                     }
                 } else {
-                    placement
+                    InlinePlacement::for_prose(
+                        first && matches!(container, Container::Document),
+                        alignment,
+                    )
                 };
                 self.inlines(block, nodes, self.options.prose_wrap, placement, writer);
             }
-            BlockKind::Heading(heading) => self.heading(block, heading, placement, writer),
+            BlockKind::Heading(heading) => self.heading(
+                block,
+                heading,
+                first && matches!(container, Container::Document),
+                alignment,
+                writer,
+            ),
             BlockKind::ThematicBreak => {
                 let follows_paragraph =
                     previous.is_some_and(|block| matches!(block.kind, BlockKind::Paragraph(_)));
@@ -304,11 +311,13 @@ impl<'a> Formatter<'a, '_, '_> {
         &mut self,
         block: &Block,
         heading: &Heading,
-        placement: InlinePlacement<'_>,
+        at_document_start: bool,
+        alignment: &str,
         writer: &mut Writer<'a>,
     ) {
         let children = self.document.inlines(heading.children);
         if heading.opening.is_none() {
+            let placement = InlinePlacement::for_prose(at_document_start, alignment);
             self.inlines(block, children, self.options.prose_wrap, placement, writer);
             if let Some(underline) = heading.closing {
                 writer.hard_line();
@@ -326,7 +335,7 @@ impl<'a> Formatter<'a, '_, '_> {
             block,
             children,
             ProseWrap::Never,
-            placement.after_marker(),
+            InlinePlacement::for_prose(false, alignment),
             writer,
         );
 
@@ -347,31 +356,27 @@ impl<'a> Formatter<'a, '_, '_> {
         next: &Block,
         container: Container,
     ) -> bool {
-        if matches!(
-            (&previous.kind, &next.kind),
-            (BlockKind::Definition(_), BlockKind::Definition(_))
-        ) {
-            return false;
-        }
         let source_blank =
             || has_blank_line(&self.document.source[previous.span.end..next.span.start]);
-        if matches!(previous.kind, BlockKind::Definition(_))
-            && matches!(next.kind, BlockKind::Paragraph(_))
-        {
-            // An attached paragraph chooses its separator from its printed opening.
-            return source_blank();
-        }
-        if matches!(previous.kind, BlockKind::Definition(_))
-            && matches!(&next.kind, BlockKind::Heading(heading) if heading.opening.is_none())
-        {
-            // Adjacent definitions at the start of a Setext paragraph share
-            // its original source range. Keep a single-line definition separate.
-            let previous_definition = siblings
-                .iter()
-                .rev()
-                .nth(1)
-                .is_some_and(|block| matches!(block.kind, BlockKind::Definition(_)));
-            return source_blank() || (previous.lines.len() == 1 && !previous_definition);
+        if matches!(previous.kind, BlockKind::Definition(_)) {
+            match &next.kind {
+                BlockKind::Definition(_) => return false,
+                BlockKind::Paragraph(_) => {
+                    // An attached paragraph chooses its separator from its printed opening.
+                    return source_blank();
+                }
+                BlockKind::Heading(heading) if heading.opening.is_none() => {
+                    // Adjacent definitions at the start of a Setext paragraph share
+                    // its original source range. Keep a single-line definition separate.
+                    let previous_definition = siblings
+                        .iter()
+                        .rev()
+                        .nth(1)
+                        .is_some_and(|block| matches!(block.kind, BlockKind::Definition(_)));
+                    return source_blank() || (previous.lines.len() == 1 && !previous_definition);
+                }
+                _ => {}
+            }
         }
         if matches!(
             previous.kind,

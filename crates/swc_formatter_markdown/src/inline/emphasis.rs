@@ -150,7 +150,7 @@ impl<'a> EmphasisScope<'a> {
             )
             .chars()
             .next();
-        let adjoins_word = left.is_some_and(is_word_char) || right.is_some_and(is_word_char);
+        let adjoins_word = || left.is_some_and(is_word_char) || right.is_some_and(is_word_char);
         let preferred = if strong {
             "**"
         } else if children
@@ -160,7 +160,7 @@ impl<'a> EmphasisScope<'a> {
             original
         } else if context.italic
             || context.strong_adjoins_word
-            || adjoins_word
+            || adjoins_word()
             || original == "*"
                 && node.span.end < self.span.end
                 && self.ends_in_autolink_host(children)
@@ -189,7 +189,7 @@ impl<'a> EmphasisScope<'a> {
                     && children
                         .iter()
                         .any(|n| matches!(n.kind, InlineKind::Emphasis(_)))
-                    && adjoins_word,
+                    && adjoins_word(),
                 ..context
             },
         }
