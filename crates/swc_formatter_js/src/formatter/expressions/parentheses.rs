@@ -2,7 +2,7 @@
 
 use swc_next_ecma_ast::{
     Argument, ArgumentData, Comment, CommentKind, Expr, ExprData, GetSpan, NodeId, NodeKindData,
-    ParenthesizedExpression, Span, UnaryExpression,
+    ParenthesizedExpression, Span, SubRange, UnaryExpression,
 };
 
 use super::members::CoveredLookupContinuation;
@@ -498,6 +498,7 @@ impl SourceParenthesesContent {
 enum RetainedParentheses {
     Cast,
     Annotation,
+    JsDoc,
     Operand,
     FunctionReceiver,
     Coverage,
@@ -2907,7 +2908,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return SourceParenthesesChoice::Verbatim;
             }
             return SourceParenthesesChoice::Retained {
-                kind: RetainedParentheses::Annotation,
+                kind: RetainedParentheses::JsDoc,
                 mode: context.content_mode,
             };
         }
@@ -4781,45 +4782,99 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return None;
         }
-        let annotation = match self.source_parentheses_choice(parenthesized, context) {
+        let kind = match self.source_parentheses_choice(parenthesized, context) {
             SourceParenthesesChoice::Retained {
-                kind: RetainedParentheses::Annotation,
+                kind: RetainedParentheses::JsDoc,
                 mode: ContentMode::Formatted,
-            } => true,
+            } => RetainedParentheses::JsDoc,
             SourceParenthesesChoice::Content {
                 mode: ContentMode::Formatted,
                 ignored_child: None,
-            } => matches!(
+            } if matches!(
                 self.source_content_opening(content, None, context),
                 SourceContentOpening::Annotation
-            ),
-            _ => false,
+            ) =>
+            {
+                RetainedParentheses::Annotation
+            }
+            _ => return None,
         };
-        if !annotation {
-            return None;
-        }
-        Some(self.prepare_annotation_parentheses_body(parenthesized, context))
+        Some(self.prepare_annotation_parentheses_body(parenthesized, context, kind))
     }
 
-    fn retained_parentheses_hug(&self, data: ExprData, boundary: SourceParentheses) -> bool {
+    fn retained_parentheses_hug(
+        &self,
+        data: ExprData,
+        boundary: SourceParentheses,
+        kind: RetainedParentheses,
+    ) -> bool {
         let empty = match data {
             ExprData::ArrayExpression(array) => array.elements(self.ast).is_empty(),
             ExprData::ObjectExpression(object) => object.properties(self.ast).is_empty(),
-            _ => return false,
+            _ => {
+                // A JSDoc pair can use the same layout as generated grammar parentheses.
+                return matches!(kind, RetainedParentheses::JsDoc)
+                    && self.parenthesis_edges_are_uncommented(boundary)
+                    && self.annotation_body_has_own_indent(data);
+            }
         };
         if empty {
             !self.source_has_comment_in_range(boundary.outer)
         } else {
-            !self.source_has_comment_in_range(Span::new(boundary.outer.start, boundary.inner.start))
-                && !self
-                    .source_has_comment_in_range(Span::new(boundary.inner.end, boundary.outer.end))
+            self.parenthesis_edges_are_uncommented(boundary)
         }
+    }
+
+    fn parenthesis_edges_are_uncommented(&self, boundary: SourceParentheses) -> bool {
+        !self.source_has_comment_in_range(Span::new(boundary.outer.start, boundary.inner.start))
+            && !self.source_has_comment_in_range(Span::new(boundary.inner.end, boundary.outer.end))
+    }
+
+    /// Function and class bodies supply their own breaks, including when the
+    /// body belongs to an assignment value, a chain receiver, or a final argument.
+    fn annotation_body_has_own_indent(&self, mut data: ExprData) -> bool {
+        loop {
+            let child = match data {
+                ExprData::Function(_)
+                | ExprData::ArrowFunctionExpression(_)
+                | ExprData::Class(_) => {
+                    return true;
+                }
+                ExprData::AssignmentExpression(node) => node.right(self.ast),
+                ExprData::ChainExpression(node) => node.expression(self.ast),
+                ExprData::MemberExpression(node) => node.object(self.ast),
+                ExprData::CallExpression(node) => {
+                    if self.annotation_final_argument_has_own_indent(node.arguments(self.ast)) {
+                        return true;
+                    }
+                    node.callee(self.ast)
+                }
+                ExprData::NewExpression(node) => {
+                    if self.annotation_final_argument_has_own_indent(node.arguments(self.ast)) {
+                        return true;
+                    }
+                    node.callee(self.ast)
+                }
+                _ => return false,
+            };
+            data = self.expression_data(child);
+        }
+    }
+
+    fn annotation_final_argument_has_own_indent(&self, arguments: SubRange<Argument>) -> bool {
+        arguments.last().is_some_and(|argument| {
+            let argument = self.ast.get_node_in_sub_range(argument);
+            matches!(self.ast.argument_data(argument), ArgumentData::Expr(expression)
+                if matches!(self.expression_data(expression),
+                    ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) | ExprData::Class(_)))
+        })
     }
 
     fn prepare_annotation_parentheses_body(
         &self,
         parenthesized: ParenthesizedExpression,
         context: ExpressionContext<'ast>,
+        kind: RetainedParentheses,
     ) -> PreparedAnnotationParentheses {
         let span = parenthesized.span(self.ast);
         let content = self.expression_content(parenthesized.expression(self.ast));
@@ -4830,7 +4885,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             inner: inner_span,
             inner_target: ParenthesisInner::Expression(inner),
         };
-        let hug = self.retained_parentheses_hug(content.data, boundary);
+        let hug = self.retained_parentheses_hug(content.data, boundary, kind);
         PreparedAnnotationParentheses {
             parenthesized,
             context: HeadDestinationContext::new(context, self.for_initializer_span),
@@ -4897,10 +4952,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         kind: RetainedParentheses,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        if matches!(kind, RetainedParentheses::Annotation)
-            && context.content_mode == ContentMode::Formatted
+        if matches!(
+            kind,
+            RetainedParentheses::Annotation | RetainedParentheses::JsDoc
+        ) && context.content_mode == ContentMode::Formatted
         {
-            let frame = self.prepare_annotation_parentheses_body(parenthesized, context);
+            let frame = self.prepare_annotation_parentheses_body(parenthesized, context, kind);
             return self.format_prepared_annotation_parentheses(&frame, context, writer);
         }
         let span = parenthesized.span(self.ast);
@@ -4930,7 +4987,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 prepared_head: None,
                 boundary,
                 kind,
-                hug: self.retained_parentheses_hug(data, boundary),
+                hug: self.retained_parentheses_hug(data, boundary, kind),
                 leading_mode: None,
             },
             context,
@@ -6728,16 +6785,17 @@ mod tests {
                 panic!("expected a source pair");
             };
             let context = ExpressionContext::at(ExpressionPosition::Nested);
+            let kind = RetainedParentheses::Annotation;
             assert_eq!(
                 formatter
-                    .prepare_annotation_parentheses_body(pair, context)
+                    .prepare_annotation_parentheses_body(pair, context, kind)
                     .hug,
                 hug
             );
             formatter.comments.claim(formatter.ast.comments()).unwrap();
             assert_eq!(
                 formatter
-                    .prepare_annotation_parentheses_body(pair, context)
+                    .prepare_annotation_parentheses_body(pair, context, kind)
                     .hug,
                 hug
             );

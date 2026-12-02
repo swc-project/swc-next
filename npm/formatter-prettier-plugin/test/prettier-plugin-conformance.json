@@ -16624,6 +16624,118 @@
         "prettierNative": "/** @typedef {number} N */ /** ordinary */ first\n"
       }
     ],
+    "js/expressions/jsdoc-enclosures/body-layout/arrow-iife.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "/** @returns {void} */\n(async () => {\n  a()\n  b()\n})()\n",
+        "prettierNative": "/** @returns {void} */\n;(async () => {\n  a()\n  b()\n})()\n"
+      }
+    ],
+    "js/expressions/jsdoc-enclosures/body-layout/class-member.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "/** @param x */\n(class {\n  m() {\n    a()\n  }\n}).x\n",
+        "prettierNative": "/** @param x */\n;(class {\n  m() {\n    a()\n  }\n}).x\n"
+      }
+    ],
+    "js/expressions/jsdoc-enclosures/body-layout/iife.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "/**\n * @param x\n */\n(function () {\n  a()\n  b()\n})()\n",
+        "prettierNative": "/**\n * @param x\n */\n;(function () {\n  a()\n  b()\n})()\n"
+      }
+    ],
+    "js/expressions/jsdoc-enclosures/body-layout/initializer.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "var x = /** @param {number} a */ (function (a) {\n  a();\n  b();\n});\n",
+        "prettierNative": "var x = /** @param {number} a */ function (a) {\n  a();\n  b();\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "var x = /** @param {number} a */ (function (a) {\n  a()\n  b()\n})\n",
+        "prettierNative": "var x = /** @param {number} a */ function (a) {\n  a()\n  b()\n}\n"
+      }
+    ],
+    "js/expressions/jsdoc-enclosures/body-layout/interior-comments.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "/** @param x */\n(\n  /* callee */ function () {\n    a()\n    b()\n  } /* end */\n)()\n",
+        "prettierNative": "/** @param x */\n;(\n  /* callee */ function () {\n    a()\n    b()\n  } /* end */\n)()\n"
+      }
+    ],
+    "js/expressions/jsdoc-enclosures/body-layout/member-call.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "/** @this {X} */\n(function () {\n  a()\n  b()\n}).call(this)\n",
+        "prettierNative": "/** @this {X} */\n;(function () {\n  a()\n  b()\n}).call(this)\n"
+      }
+    ],
+    "js/expressions/jsdoc-enclosures/body-layout/wrapped-call.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "/** @param x */\n((function () {\n  a();\n  b();\n})());\n",
+        "prettierNative": "/** @param x */\n(function () {\n  a();\n  b();\n})();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "/** @param x */\n((function () {\n  a()\n  b()\n})())\n",
+        "prettierNative": "/** @param x */\n;(function () {\n  a()\n  b()\n})()\n"
+      }
+    ],
+    "js/expressions/jsdoc-enclosures/body-layout/wrapped-constructor.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "/** @param x */\n(new Foo(function () {\n  a();\n  b();\n}));\n",
+        "prettierNative": "/** @param x */\nnew Foo(function () {\n  a();\n  b();\n});\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "/** @param x */\n(new Foo(function () {\n  a()\n  b()\n}))\n",
+        "prettierNative": "/** @param x */\nnew Foo(function () {\n  a()\n  b()\n})\n"
+      }
+    ],
     "js/expressions/jsdoc-enclosures/call/input.js": [
       {
         "options": {

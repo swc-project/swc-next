@@ -1,0 +1,27 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+/** @param x */
+(/* callee */ function(){ a(); b() } /* end */)();
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+/** @param x */
+(
+  /* callee */ function () {
+    a();
+    b();
+  } /* end */
+)();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+/** @param x */
+(
+  /* callee */ function () {
+    a()
+    b()
+  } /* end */
+)()

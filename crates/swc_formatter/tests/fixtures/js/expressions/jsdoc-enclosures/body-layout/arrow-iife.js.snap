@@ -1,0 +1,23 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+/** @returns {void} */
+(async () => { a(); b() })();
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+/** @returns {void} */
+(async () => {
+  a();
+  b();
+})();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+/** @returns {void} */
+(async () => {
+  a()
+  b()
+})()
