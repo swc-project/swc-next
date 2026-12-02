@@ -1,6 +1,6 @@
 transform_v2 * babel
 ========================
-Positive Passed: 639/4392 (14.55%)
+Positive Passed: 637/4392 (14.50%)
 Negative Passed: 0/0 (0.00%)
 Panicked: 0/4392 (0.00%)
 Skipped: 3664/4392 (83.42%)
@@ -25,6 +25,8 @@ Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/ty
 Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/typescript/types-union-single-member/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-class-static-block/test/fixtures/class-static-block/class-inferred-name/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/catch-clause/param-type/input.ts - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/class/accessor-allowDeclareFields-false/input.ts - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/class/accessor-allowDeclareFields-true/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/class/parameter-properties-late-super/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/class/parameter-properties-with-super/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/class/parameter-properties/input.ts - transformed output differs from expected output

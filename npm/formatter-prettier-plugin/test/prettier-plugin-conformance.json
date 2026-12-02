@@ -36128,7 +36128,7 @@
           "semicolons": "as-needed"
         },
         "swcPlugin": "class Example {\n  static async *method() {}\n}\n",
-        "prettierNativeError": "'readonly' modifier can only appear on a property declaration or index signature. (1:17)"
+        "prettierNativeError": "'readonly' modifier can only appear on a property declaration or index signature. (1:24)"
       },
       {
         "options": {
@@ -36137,7 +36137,7 @@
           "semicolons": "as-needed"
         },
         "swcPlugin": "class Example {\n  static async *method() {}\n}\n",
-        "prettierNativeError": "'readonly' modifier can only appear on a property declaration or index signature. (1:17)"
+        "prettierNativeError": "'readonly' modifier can only appear on a property declaration or index signature. (1:24)"
       }
     ],
     "ts/ast-member-prefix/source-prefix-directive.ts": [
@@ -36147,8 +36147,8 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "class Example {\n  readonly public /* prettier-ignore */ [name]() {}\n}\n",
-        "prettierNativeError": "'readonly' modifier can only appear on a property declaration or index signature. (1:17)"
+        "swcPlugin": "class Example {\n  public readonly /* prettier-ignore */ [name]() {}\n}\n",
+        "prettierNativeError": "'readonly' modifier can only appear on a property declaration or index signature. (1:24)"
       },
       {
         "options": {
@@ -36156,8 +36156,8 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "class Example {\n  readonly public /* prettier-ignore */ [name]() {}\n}\n",
-        "prettierNativeError": "'readonly' modifier can only appear on a property declaration or index signature. (1:17)"
+        "swcPlugin": "class Example {\n  public readonly /* prettier-ignore */ [name]() {}\n}\n",
+        "prettierNativeError": "'readonly' modifier can only appear on a property declaration or index signature. (1:24)"
       }
     ],
     "ts/ast-parameter-modifiers/accessibility.ts": [
@@ -36297,8 +36297,8 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "abstract class Prefix {\n  accessor override public /* @ts-expect-error */ static abstract field: number; }\n",
-        "prettierNative": "abstract class Prefix {\n  public static abstract override accessor /* @ts-expect-error */ field: number;\n}\n"
+        "swcPlugin": "abstract class Prefix {\n  public /* @ts-expect-error */ abstract override accessor field: number; }\n",
+        "prettierNative": "abstract class Prefix {\n  public abstract override accessor /* @ts-expect-error */ field: number;\n}\n"
       },
       {
         "options": {
@@ -36306,8 +36306,8 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "abstract class Prefix {\n  accessor override public /* @ts-expect-error */ static abstract field: number }\n",
-        "prettierNative": "abstract class Prefix {\n  public static abstract override accessor /* @ts-expect-error */ field: number\n}\n"
+        "swcPlugin": "abstract class Prefix {\n  public /* @ts-expect-error */ abstract override accessor field: number }\n",
+        "prettierNative": "abstract class Prefix {\n  public abstract override accessor /* @ts-expect-error */ field: number\n}\n"
       }
     ],
     "ts/await-chain-frames/directive.ts": [
@@ -38758,7 +38758,7 @@
           "indentStyle": "space"
         },
         "swcPlugin": "class Registry {\n  /* opening */\n  [key: string]: number;\n}\n",
-        "prettierNativeError": "']' expected. (1:40)"
+        "prettierNativeError": "'public' modifier cannot appear on an index signature (1:18)"
       },
       {
         "options": {
@@ -38766,7 +38766,7 @@
           "indentStyle": "space"
         },
         "swcPlugin": "class Registry {\n  /* opening */\n  [\n    key: string\n  ]: number;\n}\n",
-        "prettierNativeError": "']' expected. (1:40)"
+        "prettierNativeError": "'public' modifier cannot appear on an index signature (1:18)"
       },
       {
         "options": {
@@ -38777,7 +38777,7 @@
           "arrowParentheses": "as-needed"
         },
         "swcPlugin": "class Registry {\n  /* opening */\n  [\n    key: string\n  ]: number\n}\n",
-        "prettierNativeError": "']' expected. (1:40)"
+        "prettierNativeError": "'public' modifier cannot appear on an index signature (1:18)"
       },
       {
         "options": {
@@ -38786,7 +38786,7 @@
           "lineEnding": "crlf"
         },
         "swcPlugin": "class Registry {\r\n  /* opening */\r\n  [\r\n    key: string\r\n  ]: number;\r\n}\r\n",
-        "prettierNativeError": "']' expected. (1:40)"
+        "prettierNativeError": "'public' modifier cannot appear on an index signature (1:18)"
       }
     ],
     "ts/class-index-signatures/ast-prefix-interleaved.ts": [
@@ -38795,16 +38795,16 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "class Registry {\n  static /* readonly */ /* [ */ readonly /* opening */ [key: string]: number;\n}\n",
-        "prettierNativeError": "'public' modifier cannot appear on an index signature (1:40)"
+        "swcPlugin": "class Registry {\n  /* static */\n  static /* [ */ readonly /* opening */ [key: string]: number;\n}\n",
+        "prettierNativeError": "'public' modifier cannot appear on an index signature (1:18)"
       },
       {
         "options": {
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "class Registry {\n  static /* readonly */ /* [ */ readonly /* opening */ [\n    key: string\n  ]: number;\n}\n",
-        "prettierNativeError": "'public' modifier cannot appear on an index signature (1:40)"
+        "swcPlugin": "class Registry {\n  /* static */\n  static /* [ */ readonly /* opening */ [\n    key: string\n  ]: number;\n}\n",
+        "prettierNativeError": "'public' modifier cannot appear on an index signature (1:18)"
       },
       {
         "options": {
@@ -38814,8 +38814,8 @@
           "trailingCommas": "none",
           "arrowParentheses": "as-needed"
         },
-        "swcPlugin": "class Registry {\n  static /* readonly */ /* [ */ readonly /* opening */ [\n    key: string\n  ]: number\n}\n",
-        "prettierNativeError": "'public' modifier cannot appear on an index signature (1:40)"
+        "swcPlugin": "class Registry {\n  /* static */\n  static /* [ */ readonly /* opening */ [\n    key: string\n  ]: number\n}\n",
+        "prettierNativeError": "'public' modifier cannot appear on an index signature (1:18)"
       },
       {
         "options": {
@@ -38823,8 +38823,8 @@
           "indentStyle": "space",
           "lineEnding": "crlf"
         },
-        "swcPlugin": "class Registry {\r\n  static /* readonly */ /* [ */ readonly /* opening */ [\r\n    key: string\r\n  ]: number;\r\n}\r\n",
-        "prettierNativeError": "'public' modifier cannot appear on an index signature (1:40)"
+        "swcPlugin": "class Registry {\r\n  /* static */\r\n  static /* [ */ readonly /* opening */ [\r\n    key: string\r\n  ]: number;\r\n}\r\n",
+        "prettierNativeError": "'public' modifier cannot appear on an index signature (1:18)"
       }
     ],
     "ts/class-index-signatures/ast-prefix.ts": [

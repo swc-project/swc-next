@@ -877,73 +877,109 @@ struct TsDeclarationModifiers {
     is_const: bool,
 }
 
+bitflags! {
+    #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+    struct ClassModifierFlags: u16 {
+        const PUBLIC = 1 << 0;
+        const PROTECTED = 1 << 1;
+        const PRIVATE = 1 << 2;
+        const ACCESSIBILITY = Self::PUBLIC.bits() | Self::PROTECTED.bits() | Self::PRIVATE.bits();
+        const STATIC = 1 << 3;
+        const OVERRIDE = 1 << 4;
+        const ABSTRACT = 1 << 5;
+        const DECLARE = 1 << 6;
+        const READONLY = 1 << 7;
+        const ACCESSOR = 1 << 8;
+        const ASYNC = 1 << 9;
+        const GENERATOR = 1 << 10;
+        const COMPUTED = 1 << 11;
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct ClassElementModifiers {
-    is_static: bool,
-    is_async: bool,
-    is_generator: bool,
-    is_accessor: bool,
-    computed: bool,
+    flags: ClassModifierFlags,
     kind: MethodDefinitionKind,
-    declare: bool,
-    r#abstract: bool,
-    r#override: bool,
-    readonly: bool,
     accessibility: Accessibility,
 }
 
 impl Default for ClassElementModifiers {
     fn default() -> Self {
         Self {
-            is_static: false,
-            is_async: false,
-            is_generator: false,
-            is_accessor: false,
-            computed: false,
+            flags: ClassModifierFlags::empty(),
             kind: MethodDefinitionKind::Method,
-            declare: false,
-            r#abstract: false,
-            r#override: false,
-            readonly: false,
             accessibility: Accessibility::None,
         }
     }
 }
 
 impl ClassElementModifiers {
-    fn conflicts(self, tag: TokenTag) -> bool {
-        match tag {
-            TokenTag::Async | TokenTag::Get | TokenTag::Set => {
-                self.is_async || self.kind != MethodDefinitionKind::Method
-            }
-            TokenTag::Static => self.is_static,
-            TokenTag::Accessor => self.is_accessor,
-            TokenTag::Declare => self.declare,
-            TokenTag::Abstract => self.r#abstract,
-            TokenTag::Override => self.r#override,
-            TokenTag::Readonly => self.readonly,
-            TokenTag::Public | TokenTag::Private | TokenTag::Protected => {
-                self.accessibility != Accessibility::None
-            }
-            _ => unreachable!(),
-        }
+    /// Returns `(flag, disallowed_before)` matching TypeScript's `checkGrammarModifiers`.
+    #[inline]
+    fn rule(tag: TokenTag, is_ts: bool) -> Option<(ClassModifierFlags, ClassModifierFlags)> {
+        type F = ClassModifierFlags;
+        Some(match tag {
+            TokenTag::Static => (
+                F::STATIC,
+                F::STATIC | F::READONLY | F::ASYNC | F::ACCESSOR | F::ABSTRACT | F::OVERRIDE,
+            ),
+            TokenTag::Async => (F::ASYNC, F::ASYNC | F::DECLARE | F::ABSTRACT),
+            TokenTag::Accessor => (F::ACCESSOR, F::ACCESSOR | F::READONLY | F::DECLARE),
+            TokenTag::Public if is_ts => (
+                F::PUBLIC,
+                F::ACCESSIBILITY
+                    | F::OVERRIDE
+                    | F::STATIC
+                    | F::ACCESSOR
+                    | F::READONLY
+                    | F::ASYNC
+                    | F::ABSTRACT,
+            ),
+            TokenTag::Protected if is_ts => (
+                F::PROTECTED,
+                F::ACCESSIBILITY
+                    | F::OVERRIDE
+                    | F::STATIC
+                    | F::ACCESSOR
+                    | F::READONLY
+                    | F::ASYNC
+                    | F::ABSTRACT,
+            ),
+            TokenTag::Private if is_ts => (
+                F::PRIVATE,
+                F::ACCESSIBILITY
+                    | F::OVERRIDE
+                    | F::STATIC
+                    | F::ACCESSOR
+                    | F::READONLY
+                    | F::ASYNC
+                    | F::ABSTRACT,
+            ),
+            TokenTag::Override if is_ts => (
+                F::OVERRIDE,
+                F::OVERRIDE | F::DECLARE | F::READONLY | F::ACCESSOR | F::ASYNC,
+            ),
+            TokenTag::Abstract if is_ts => (
+                F::ABSTRACT,
+                F::ABSTRACT | F::STATIC | F::PRIVATE | F::ASYNC | F::OVERRIDE | F::ACCESSOR,
+            ),
+            TokenTag::Declare if is_ts => (
+                F::DECLARE,
+                F::DECLARE | F::ASYNC | F::OVERRIDE | F::ACCESSOR,
+            ),
+            TokenTag::Readonly if is_ts => (F::READONLY, F::READONLY | F::ACCESSOR),
+            _ => return None,
+        })
     }
 
-    fn set(&mut self, tag: TokenTag) {
-        match tag {
-            TokenTag::Static => self.is_static = true,
-            TokenTag::Async => self.is_async = true,
-            TokenTag::Accessor => self.is_accessor = true,
-            TokenTag::Get => self.kind = MethodDefinitionKind::Get,
-            TokenTag::Set => self.kind = MethodDefinitionKind::Set,
-            TokenTag::Declare => self.declare = true,
-            TokenTag::Abstract => self.r#abstract = true,
-            TokenTag::Override => self.r#override = true,
-            TokenTag::Readonly => self.readonly = true,
-            TokenTag::Public => self.accessibility = Accessibility::Public,
-            TokenTag::Private => self.accessibility = Accessibility::Private,
-            TokenTag::Protected => self.accessibility = Accessibility::Protected,
-            _ => unreachable!(),
+    #[inline]
+    fn set(&mut self, flag: ClassModifierFlags) {
+        self.flags.insert(flag);
+        match flag {
+            ClassModifierFlags::PUBLIC => self.accessibility = Accessibility::Public,
+            ClassModifierFlags::PROTECTED => self.accessibility = Accessibility::Protected,
+            ClassModifierFlags::PRIVATE => self.accessibility = Accessibility::Private,
+            _ => {}
         }
     }
 }
@@ -3595,11 +3631,19 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             }
         }
 
-        if key.is_none() && self.eat(TokenTag::Star)? {
-            modifiers.is_generator = true;
+        if key.is_none() {
+            self.try_accessor_prefix(&mut modifiers)?;
         }
 
         if key.is_none()
+            && modifiers.kind == MethodDefinitionKind::Method
+            && self.eat(TokenTag::Star)?
+        {
+            modifiers.flags.insert(ClassModifierFlags::GENERATOR);
+        }
+
+        if key.is_none()
+            && modifiers.kind == MethodDefinitionKind::Method
             && self.lang.is_typescript()
             && self.current_token.tag() == TokenTag::LeftBracket
             && self.is_index_signature_start()?
@@ -3608,7 +3652,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
 
         if key.is_none() {
-            modifiers.computed = self.current_token.tag() == TokenTag::LeftBracket;
+            if self.current_token.tag() == TokenTag::LeftBracket {
+                modifiers.flags.insert(ClassModifierFlags::COMPUTED);
+            }
             key = Some(self.parse_class_element_key()?);
         }
         let key = key.unwrap();
@@ -3629,13 +3675,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             }
         }
 
-        self.validate_private_constructor(key, modifiers.computed);
+        let computed = modifiers.flags.contains(ClassModifierFlags::COMPUTED);
+        self.validate_private_constructor(key, computed);
         let is_method_start = self.current_token.tag() == TokenTag::LeftParen
             || (self.lang.is_typescript() && self.current_token.tag() == TokenTag::LessThan);
         if is_method_start {
-            let computed = modifiers.computed;
             self.detect_constructor_kind(key, &mut modifiers, computed);
-            if modifiers.is_accessor {
+            if modifiers.flags.contains(ClassModifierFlags::ACCESSOR) {
                 return {
                     let span = self.current_token.span();
                     self.report(
@@ -3673,10 +3719,15 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
 
         let (message, help) = match modifiers.kind {
-            _ if modifiers.is_async || modifiers.is_generator => (
-                "Expected '(' for method definition",
-                "Method definitions require a parameter list. Use 'method() {}' syntax.",
-            ),
+            _ if modifiers
+                .flags
+                .intersects(ClassModifierFlags::ASYNC | ClassModifierFlags::GENERATOR) =>
+            {
+                (
+                    "Expected '(' for method definition",
+                    "Method definitions require a parameter list. Use 'method() {}' syntax.",
+                )
+            }
             MethodDefinitionKind::Get | MethodDefinitionKind::Set => (
                 "Expected '(' for getter/setter definition",
                 "Getters and setters require parentheses. Use 'get prop() {}' or 'set prop(value) {}' syntax.",
@@ -3709,7 +3760,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         _decorators: SubRange<Decorator>,
         modifiers: ClassElementModifiers,
     ) -> Option<ClassElement> {
-        let element = self.parse_index_signature(start, modifiers.readonly, modifiers.is_static)?;
+        let element = self.parse_index_signature(
+            start,
+            modifiers.flags.contains(ClassModifierFlags::READONLY),
+            modifiers.flags.contains(ClassModifierFlags::STATIC),
+        )?;
         let TsTypeElementData::TsIndexSignature(signature) = self.ast.ts_type_element_data(element)
         else {
             unreachable!("parse_index_signature always creates a TS index signature")
@@ -3724,6 +3779,35 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(ClassElement::TsIndexSignature(signature))
     }
 
+    fn try_accessor_prefix(&mut self, modifiers: &mut ClassElementModifiers) -> Option<()> {
+        let token = self.current_token;
+        if token.is_escaped() {
+            return Some(());
+        }
+        let kind = match token.tag() {
+            TokenTag::Get => MethodDefinitionKind::Get,
+            TokenTag::Set => MethodDefinitionKind::Set,
+            _ => return Some(()),
+        };
+        let Some(next) = self.peek_ahead() else {
+            return Some(());
+        };
+        let next_tag = next.tag();
+        if !can_start_element_key(next_tag) || next_tag == TokenTag::Star {
+            return Some(());
+        }
+        if modifiers.flags.contains(ClassModifierFlags::ASYNC) {
+            self.report(
+                token.span(),
+                "Duplicate or incompatible class member modifier",
+                ReportOptions::default(),
+            );
+        }
+        modifiers.kind = kind;
+        self.advance_without_escape_check()?;
+        Some(())
+    }
+
     fn consume_modifier(
         &mut self,
         modifiers: &mut ClassElementModifiers,
@@ -3734,26 +3818,21 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
 
         let tag = token.tag();
-        let is_typescript = self.lang.is_typescript();
-        let is_valid_modifier = is_modifier(tag, is_typescript);
-        let invalid_modifier = !is_valid_modifier
-            && is_typescript
+        let rule = ClassElementModifiers::rule(tag, self.lang.is_typescript());
+        let invalid_modifier = rule.is_none()
+            && self.lang.is_typescript()
             && matches!(tag, TokenTag::Const | TokenTag::Export);
-        if !is_valid_modifier && !invalid_modifier {
+        if rule.is_none() && !invalid_modifier {
             return Some(ClassModifierStep::None);
         }
 
         let Some(next) = self.peek_ahead() else {
             return Some(ClassModifierStep::None);
         };
-        let next_tag = next.tag();
-        let accessor_before_star =
-            next_tag == TokenTag::Star && matches!(tag, TokenTag::Get | TokenTag::Set);
-        let can_start_modifier = can_start_element_key(next_tag)
-            && !accessor_before_star
-            && !(requires_same_line(tag) && next.has_line_terminator_before());
-        let conflicting_modifier =
-            can_start_modifier && !invalid_modifier && modifiers.conflicts(tag);
+        let can_start_modifier = can_start_element_key(next.tag())
+            && !(tag != TokenTag::Static && next.has_line_terminator_before());
+        let conflicting_modifier = can_start_modifier
+            && rule.is_some_and(|(_, disallowed)| modifiers.flags.intersects(disallowed));
         let consume_as_modifier =
             can_start_modifier && !(conflicting_modifier && next.has_line_terminator_before());
 
@@ -3765,13 +3844,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             ));
         }
 
-        if invalid_modifier {
-            self.report(
-                token.span(),
-                "Invalid class member modifier",
-                ReportOptions::default(),
-            );
-        } else {
+        if let Some((flag, _)) = rule {
             if conflicting_modifier {
                 self.report(
                     token.span(),
@@ -3779,7 +3852,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     ReportOptions::default(),
                 );
             }
-            modifiers.set(tag);
+            modifiers.set(flag);
+        } else {
+            self.report(
+                token.span(),
+                "Invalid class member modifier",
+                ReportOptions::default(),
+            );
         }
         self.advance_without_escape_check()?;
         Some(ClassModifierStep::Consumed)
@@ -3879,7 +3958,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         modifiers: &mut ClassElementModifiers,
         computed: bool,
     ) {
-        if modifiers.is_static || computed {
+        if modifiers.flags.contains(ClassModifierFlags::STATIC) || computed {
             return;
         }
         let Some(span) = self.prop_name_eq(key, "constructor") else {
@@ -3901,14 +3980,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn validate_method_modifiers(&mut self, key: PropertyKey, modifiers: ClassElementModifiers) {
         let span = key.span(&self.ast);
         if modifiers.kind == MethodDefinitionKind::Constructor {
-            if modifiers.is_async {
+            if modifiers.flags.contains(ClassModifierFlags::ASYNC) {
                 self.report(
                     span,
                     "Constructor cannot be async",
                     ReportOptions::default(),
                 );
             }
-            if modifiers.is_generator {
+            if modifiers.flags.contains(ClassModifierFlags::GENERATOR) {
                 self.report(
                     span,
                     "Constructor cannot be a generator",
@@ -3917,7 +3996,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             }
             return;
         }
-        if !modifiers.is_generator {
+        if !modifiers.flags.contains(ClassModifierFlags::GENERATOR) {
             return;
         }
         match modifiers.kind {
@@ -3958,8 +4037,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 };
             enter_function_grammar_context(
                 &mut parser.context,
-                modifiers.is_generator,
-                modifiers.is_async,
+                modifiers.flags.contains(ClassModifierFlags::GENERATOR),
+                modifiers.flags.contains(ClassModifierFlags::ASYNC),
             );
             let (this_param, params) = parser.parse_formal_parameters(
                 FormalParameterKind::UniqueFormalParameters,
@@ -4008,8 +4087,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 params,
                 return_type,
                 body,
-                modifiers.is_generator,
-                modifiers.is_async,
+                modifiers.flags.contains(ClassModifierFlags::GENERATOR),
+                modifiers.flags.contains(ClassModifierFlags::ASYNC),
             );
             let method = self.ast.method_definition(
                 method_span,
@@ -4017,11 +4096,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 key,
                 function,
                 modifiers.kind,
-                modifiers.computed,
-                modifiers.is_static,
-                modifiers.r#override,
+                modifiers.flags.contains(ClassModifierFlags::COMPUTED),
+                modifiers.flags.contains(ClassModifierFlags::STATIC),
+                modifiers.flags.contains(ClassModifierFlags::OVERRIDE),
                 optional,
-                modifiers.r#abstract,
+                modifiers.flags.contains(ClassModifierFlags::ABSTRACT),
                 modifiers.accessibility,
             );
             Some(ClassElement::MethodDefinition(method))
@@ -4033,8 +4112,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 this_param,
                 params,
                 return_type,
-                modifiers.is_generator,
-                modifiers.is_async,
+                modifiers.flags.contains(ClassModifierFlags::GENERATOR),
+                modifiers.flags.contains(ClassModifierFlags::ASYNC),
                 false,
             );
             let method = self.ast.ts_method_definition(
@@ -4043,11 +4122,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 key,
                 function,
                 modifiers.kind,
-                modifiers.computed,
-                modifiers.is_static,
-                modifiers.r#override,
+                modifiers.flags.contains(ClassModifierFlags::COMPUTED),
+                modifiers.flags.contains(ClassModifierFlags::STATIC),
+                modifiers.flags.contains(ClassModifierFlags::OVERRIDE),
                 optional,
-                modifiers.r#abstract,
+                modifiers.flags.contains(ClassModifierFlags::ABSTRACT),
                 modifiers.accessibility,
             );
             Some(ClassElement::TsMethodDefinition(method))
@@ -4065,7 +4144,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         optional: bool,
         definite: bool,
     ) -> Option<ClassElement> {
-        if !modifiers.computed
+        if !modifiers.flags.contains(ClassModifierFlags::COMPUTED)
             && let Some(span) = self.prop_name_eq(key, "constructor")
         {
             self.report(
@@ -4122,15 +4201,15 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 key,
                 type_annotation,
                 value,
-                modifiers.computed,
-                modifiers.is_static,
-                modifiers.is_accessor,
-                modifiers.declare,
-                modifiers.r#override,
+                modifiers.flags.contains(ClassModifierFlags::COMPUTED),
+                modifiers.flags.contains(ClassModifierFlags::STATIC),
+                modifiers.flags.contains(ClassModifierFlags::ACCESSOR),
+                modifiers.flags.contains(ClassModifierFlags::DECLARE),
+                modifiers.flags.contains(ClassModifierFlags::OVERRIDE),
                 optional,
                 definite,
-                modifiers.readonly,
-                modifiers.r#abstract,
+                modifiers.flags.contains(ClassModifierFlags::READONLY),
+                modifiers.flags.contains(ClassModifierFlags::ABSTRACT),
                 modifiers.accessibility,
             ),
         ))
@@ -14870,23 +14949,6 @@ fn is_parameter_property_modifier_tag(tag: TokenTag) -> bool {
 }
 
 #[inline]
-fn is_modifier(tag: TokenTag, is_ts: bool) -> bool {
-    match tag {
-        TokenTag::Static | TokenTag::Async | TokenTag::Get | TokenTag::Set | TokenTag::Accessor => {
-            true
-        }
-        TokenTag::Declare
-        | TokenTag::Public
-        | TokenTag::Private
-        | TokenTag::Protected
-        | TokenTag::Override
-        | TokenTag::Readonly
-        | TokenTag::Abstract => is_ts,
-        _ => false,
-    }
-}
-
-#[inline]
 fn can_start_element_key(tag: TokenTag) -> bool {
     tag.is_identifier_like()
         || tag.is_numeric_literal()
@@ -14897,11 +14959,6 @@ fn can_start_element_key(tag: TokenTag) -> bool {
                 | TokenTag::LeftBracket
                 | TokenTag::Star
         )
-}
-
-#[inline]
-fn requires_same_line(tag: TokenTag) -> bool {
-    !matches!(tag, TokenTag::Static | TokenTag::Get | TokenTag::Set)
 }
 
 #[inline]
@@ -18530,6 +18587,135 @@ mod tests {
 
         let fields = parse_fields("class A { a\\u0073ync\nfoo }", Lang::Js);
         assert_eq!(fields, [("async".into(), false), ("foo".into(), false)]);
+    }
+
+    #[test]
+    fn class_member_modifiers() {
+        fn parse_class_members(source: &str, options: Options) -> (bool, usize) {
+            let allocator = Allocator::new();
+            let result = Parser::init(&allocator, source, options, NoTokenParserConfig).parse();
+            let ast = read_ast(&result.ast);
+            let members = ast
+                .root_program()
+                .body(ast)
+                .get_node(ast, 0)
+                .and_then(|stmt| stmt.as_declaration(ast))
+                .and_then(|decl| decl.as_class(ast))
+                .map_or(0, |class| class.body(ast).body(ast).len());
+            (!result.diagnostics.is_empty(), members)
+        }
+
+        for lang in [Lang::Js, Lang::Ts] {
+            let options = Options {
+                lang,
+                ..Options::default()
+            };
+            let check = |source| parse_class_members(source, options);
+
+            assert_eq!(check("class C { async static m() {} }"), (true, 1));
+
+            assert_eq!(check("class C { async static #m() {} }"), (true, 1));
+
+            assert_eq!(check("class C { async get m() {} }"), (true, 1));
+
+            assert_eq!(check("class C { accessor static x = 1 }"), (true, 1));
+
+            assert!(has_errors("class C { get static m() {} }", options));
+
+            assert!(has_errors("class C { set static m(v) {} }", options));
+
+            assert!(has_errors("class C { get static [m]() {} }", options));
+
+            assert!(has_errors("class C { get accessor x() {} }", options));
+
+            assert_eq!(check("class C { static async m() {} }"), (false, 1));
+
+            assert_eq!(check("class C { static get m() {} }"), (false, 1));
+
+            assert_eq!(check("class C { async static() {} }"), (false, 1));
+
+            assert_eq!(check("class C { get static() {} }"), (false, 1));
+
+            assert_eq!(check("class C { get accessor() {} }"), (false, 1));
+        }
+
+        let ts = Options {
+            lang: Lang::Ts,
+            ..Options::default()
+        };
+        let check = |source| parse_class_members(source, ts);
+
+        assert_eq!(check("class C { static public x }"), (true, 1));
+
+        assert_eq!(check("class C { readonly static x }"), (true, 1));
+
+        assert_eq!(
+            check("abstract class C { abstract protected x }"),
+            (true, 1)
+        );
+
+        assert_eq!(check("class C { override static x }"), (true, 1));
+
+        assert_eq!(check("class C { async private m() {} }"), (true, 1));
+
+        assert_eq!(check("class C { declare override p: any }"), (true, 1));
+
+        assert_eq!(check("class C { override declare p: any }"), (true, 1));
+
+        assert_eq!(check("class C { declare accessor x: number }"), (true, 1));
+
+        assert_eq!(check("class C { readonly accessor x }"), (true, 1));
+
+        assert_eq!(
+            check("abstract class C { static abstract x: number }"),
+            (true, 1)
+        );
+
+        assert_eq!(
+            check("abstract class C { private abstract x: number }"),
+            (true, 1)
+        );
+
+        assert_eq!(
+            check("abstract class C { abstract async m() {} }"),
+            (true, 1)
+        );
+
+        assert!(has_errors("class C { get readonly x() { return 1 } }", ts));
+
+        assert!(has_errors("class C { set declare x(v) {} }", ts));
+
+        assert!(has_errors("class C { get private x() { return 1 } }", ts));
+
+        assert!(has_errors("class C extends B { get override x() {} }", ts));
+
+        assert_eq!(check("class C { declare public x }"), (false, 1));
+
+        assert_eq!(check("class C { public declare x }"), (false, 1));
+
+        assert_eq!(
+            check("class C { public static readonly x = 1 }"),
+            (false, 1)
+        );
+
+        assert_eq!(
+            check("abstract class C { protected abstract override x: number }"),
+            (false, 1)
+        );
+
+        assert_eq!(check("class C { get readonly() { return 1 } }"), (false, 1));
+
+        assert_eq!(check("class C { get private() { return 1 } }"), (false, 1));
+
+        assert_eq!(
+            check("class C { private get x() { return 1 } }"),
+            (false, 1)
+        );
+
+        assert_eq!(
+            check("abstract class C { abstract get x(): number }"),
+            (false, 1)
+        );
     }
 
     #[test]

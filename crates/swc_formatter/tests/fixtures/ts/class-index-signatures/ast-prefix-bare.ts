@@ -1,1 +1,1 @@
-class Registry { get /* opening */ [key: string]: number; }
+class Registry { public /* opening */ [key: string]: number; }

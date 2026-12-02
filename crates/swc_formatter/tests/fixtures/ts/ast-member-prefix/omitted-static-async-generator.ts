@@ -1,1 +1,1 @@
-class Example { readonly declare static async *method() {} }
+class Example { static readonly async *method() {} }

@@ -1,1 +1,1 @@
-class Registry { public /* retained */ declare abstract override static /* static */ readonly /* opening */ [key: string]: number; }
+class Registry { public /* retained */ declare static /* static */ readonly /* opening */ [key: string]: number; }

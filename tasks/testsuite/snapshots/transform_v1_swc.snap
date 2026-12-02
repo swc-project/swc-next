@@ -31,7 +31,7 @@ Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/regressions/issues
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/regressions/issues-8xxx/8300/1/input/1.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/regressions/issues-9xxx/9198/1/input/index.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/regressions/issues-9xxx/9198/2/input/index.js - transformed output differs from expected output
-Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/export-import-assign/input/input.ts - transform: Import assignment cannot be used when targeting ECMAScript modules. at 12..40
+Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/export-import-assign/input/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/inline-regressions/issue-1052/input/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/inline-regressions/issue-879/input/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/regressions/issues-11xxx/11761/input/a.ts - transformed output differs from expected output
