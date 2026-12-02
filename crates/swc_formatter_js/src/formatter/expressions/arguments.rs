@@ -140,6 +140,7 @@ struct SourceFirstArgument {
 /// The ordinary and selected layouts share the same source boundaries for each slot.
 struct ArgumentListLayout<'a> {
     content: Span,
+    first_mode: ContentMode,
     frame: CallArgumentFrame,
     trailing_comma: bool,
     protect_runtime_items: bool,
@@ -1531,6 +1532,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let layout = ArgumentListLayout {
             content,
+            first_mode,
             frame,
             trailing_comma: !hugged && self.options.trailing_commas == TrailingCommas::All,
             protect_runtime_items,
@@ -1562,17 +1564,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .peekable();
                 let mut previous = None;
                 while let Some(argument) = arguments.next() {
-                    let mut item = self.prepare_argument_slot(
+                    let (item, terminal_line) = self.prepare_argument_slot(
                         argument,
                         arguments.peek().copied(),
                         previous,
                         &layout,
                         writer,
                     )?;
-                    if previous.is_none() && first_mode == ContentMode::Verbatim {
-                        item.set_leading_mode(first_mode);
-                    }
-                    let output = self.format_runtime_item(&item, |formatter| {
+                    let output = self.with_covered_item_end(item.item_end(), terminal_line, |formatter| {
                         if let Some(callback) = frame.test_callback()
                             && callback.argument == argument && item.mode == ContentMode::Formatted
                         {
@@ -1771,7 +1770,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         previous: Option<ItemBoundary>,
         layout: &ArgumentListLayout<'_>,
         writer: &mut Writer<'ast>,
-    ) -> Result<PreparedItem, FormatError> {
+    ) -> Result<(PreparedItem, Option<Span>), FormatError> {
         let span = argument.span(self.ast);
         let following = following.map(|argument| argument.span(self.ast));
         let frame = layout.frame;
@@ -1834,14 +1833,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if let Some(previous) = previous {
             item.set_leading_mode(previous.following_mode);
+        } else if layout.first_mode == ContentMode::Verbatim {
+            item.set_leading_mode(layout.first_mode);
         }
-        if layout.protect_runtime_items {
-            self.protect_runtime_item(&mut item);
-        }
+        let terminal_line = if layout.protect_runtime_items {
+            self.protect_runtime_item(&mut item)
+        } else {
+            None
+        };
         if lines.following {
             item.retain_coverage_gap();
         }
-        Ok(item)
+        Ok((item, terminal_line))
     }
 
     /// Inline comments belong to the argument's final line; an own-line packet ends it.

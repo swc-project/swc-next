@@ -836,7 +836,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             operator.start
         };
-        let before = self.prepare_comment_boundary(before, source_end, next_start);
+        let before = CommentBoundary::new(before, source_end, |end| {
+            self.token_gap_constraint(end, next_start)
+        });
         let empty_line = self.next_line_is_empty(before.end(), next_start);
         MemberBoundary {
             before,
@@ -876,8 +878,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         leading.partition_point(|comment| comment.span.end <= brackets.start);
                     let (before_bracket, after_bracket) = leading.split_at(split);
                     leading = after_bracket;
-                    let boundary =
-                        self.prepare_comment_boundary(before_bracket, optional.end, brackets.start);
+                    let boundary = CommentBoundary::new(before_bracket, optional.end, |end| {
+                        self.token_gap_constraint(end, brackets.start)
+                    });
                     let separator = if boundary.is_empty() {
                         FlatSeparator::Empty
                     } else {
@@ -921,11 +924,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let next = after
                         .first()
                         .map_or(member.property_span.start, |comment| comment.span.start);
-                    self.line_constraint(operator.end, next).write(
-                        writer,
-                        FlatSeparator::Empty,
-                        |_| {},
-                    );
+                    if operator.end < next {
+                        self.token_gap_constraint(operator.end, next).write(
+                            writer,
+                            FlatSeparator::Empty,
+                            |_| {},
+                        );
+                    }
                     // The dot and key share one tight run; source-only breaks must
                     // not change a block comment's layout on the next pass.
                     self.format_comment_run(

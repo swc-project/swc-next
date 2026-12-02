@@ -663,13 +663,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut previous = None;
         let layout = ArgumentListLayout {
             content,
+            first_mode: head.first_mode,
             frame: CallArgumentFrame::Ordinary,
             covered_ranges: &[],
             trailing_comma: self.options.trailing_commas == TrailingCommas::All,
             protect_runtime_items,
         };
         while let Some(argument) = arguments.next() {
-            let (prefix, mut item) = writer.record_with_value(|writer| {
+            let (prefix, (item, terminal_line)) = writer.record_with_value(|writer| {
                 self.prepare_argument_slot(
                     argument,
                     arguments.peek().copied(),
@@ -678,9 +679,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer,
                 )
             })?;
-            if previous.is_none() && head.first_mode == ContentMode::Verbatim {
-                item.set_leading_mode(head.first_mode);
-            }
             let selection = selected
                 .take_if(|_| argument == selected_argument && item.mode == ContentMode::Formatted);
             let (value, output) = if let Some(selection) = selection
@@ -772,8 +770,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }
                     })
                 };
-                let record_value =
-                    |formatter: &mut Self| formatter.format_runtime_item(&item, record);
+                let record_value = |formatter: &mut Self| {
+                    formatter.with_covered_item_end(item.item_end(), terminal_line, record)
+                };
                 if let Some(facts) = facts
                     && facts.breaks != ArgumentBreaks::Independent
                 {
@@ -785,16 +784,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     record_value(self)?
                 }
             } else {
-                let (value, output) = self.format_runtime_item(&item, |formatter| {
-                    formatter.record_argument_with_chain_facts(
-                        argument,
-                        item.mode,
-                        head.binary_indent,
-                        head.jsx_call,
-                        argument_facts.as_deref_mut(),
-                        writer,
-                    )
-                })?;
+                let (value, output) =
+                    self.with_covered_item_end(item.item_end(), terminal_line, |formatter| {
+                        formatter.record_argument_with_chain_facts(
+                            argument,
+                            item.mode,
+                            head.binary_indent,
+                            head.jsx_call,
+                            argument_facts.as_deref_mut(),
+                            writer,
+                        )
+                    })?;
                 (RecordedValue::Ordinary(value), output)
             };
             let (suffix, boundary) = writer.record_with_value(|writer| {

@@ -7,4 +7,5 @@ f();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-/* eslint-disable-line no-unused-labels */ label: f();
+/* eslint-disable-line no-unused-labels */ label:
+f();

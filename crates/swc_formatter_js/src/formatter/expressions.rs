@@ -2224,9 +2224,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         terminal_line: Option<Span>,
         write: impl FnOnce(&mut Self) -> Result<T, FormatError>,
     ) -> Result<T, FormatError> {
-        let Some(line) = terminal_line else {
-            return write(self);
-        };
+        match terminal_line {
+            Some(line) => self.format_covered_item_end(end, line, write),
+            None => write(self),
+        }
+    }
+
+    #[cold]
+    fn format_covered_item_end<T>(
+        &mut self,
+        end: u32,
+        line: Span,
+        write: impl FnOnce(&mut Self) -> Result<T, FormatError>,
+    ) -> Result<T, FormatError> {
         let prefix = self
             .source(Span::new(line.start, end))
             .trim_end_matches(|c| c == ')' || super::source::is_source_horizontal_whitespace(c));

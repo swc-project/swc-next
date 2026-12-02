@@ -373,6 +373,34 @@ impl LintLineCoverage {
             .is_some_and(|marker| marker.span.end <= span.end)
     }
 
+    fn gap_owns_next_line(&self, gap: Span) -> bool {
+        let Some(line) = self
+            .covered_line_at(gap.end)
+            .filter(|line| line.from_next_line)
+        else {
+            return false;
+        };
+        if let Some(marker) = line.marker {
+            return gap.start <= marker.start && marker.end <= gap.end;
+        }
+        // A multiply covered line has no sole marker. Since a next-line directive
+        // covers this line, the last such marker before it came from the previous line.
+        let end = self
+            .line_markers
+            .partition_point(|&index| self.directives[index as usize].span.end <= line.span.start);
+        self.line_markers[..end]
+            .iter()
+            .rev()
+            .map(|&index| &self.directives[index as usize])
+            .take_while(|marker| gap.start <= marker.span.start)
+            .any(|marker| {
+                matches!(
+                    marker.kind,
+                    CommentDirective::LintLine(LintLineDirective::NextLine)
+                )
+            })
+    }
+
     fn is_next_line_directive(&self, span: Span) -> bool {
         self.first_marker_at_or_after(span.start)
             .is_some_and(|marker| {
@@ -493,6 +521,44 @@ impl Formatter<'_, '_> {
             .then(|| self.source_line_constraint(start, end))
     }
 
+    /// A gap cannot split covered tokens or pull an uncovered token onto their line.
+    #[inline]
+    pub(super) fn token_gap_constraint(&self, start: u32, end: u32) -> LineConstraint {
+        if self.lint_lines.lines.is_empty() && self.diagnostic_lines.is_empty() {
+            return LineConstraint::Unconstrained;
+        }
+        if self.lint_gap_is_covered(start.saturating_sub(1), end) {
+            self.source_line_constraint(start, end)
+        } else {
+            self.line_constraint(start, end)
+        }
+    }
+
+    /// A next-line directive can cover either edge of a comment gap.
+    pub(super) fn lint_next_line_gap_constraint(
+        &self,
+        comment_end: u32,
+        next_start: u32,
+    ) -> Option<LineConstraint> {
+        let lines = &self.lint_lines;
+        if comment_end > next_start
+            || lines
+                .effective
+                .as_ref()
+                .is_none_or(|directives| !directives.has_next_line)
+        {
+            return None;
+        }
+        [comment_end.saturating_sub(1), next_start]
+            .into_iter()
+            .any(|edge| {
+                lines
+                    .covered_line_at(edge)
+                    .is_some_and(|line| line.from_next_line)
+            })
+            .then(|| self.source_line_constraint(comment_end, next_start))
+    }
+
     /// A directive targeting the header keyword owns that header's physical line.
     #[inline]
     pub(super) fn lint_header_line_end(&self, keyword_end: u32) -> Option<NonZeroU32> {
@@ -538,32 +604,13 @@ impl Formatter<'_, '_> {
 
     /// The following token is on the line targeted by a marker inside this gap.
     pub(super) fn lint_gap_owns_next_line(&self, gap: Span) -> bool {
-        let lines = &self.lint_lines;
-        let Some(line) = lines
-            .covered_line_at(gap.end)
-            .filter(|line| line.from_next_line)
-        else {
-            return false;
-        };
-        if let Some(marker) = line.marker {
-            return gap.start <= marker.start && marker.end <= gap.end;
-        }
-        // A multiply covered line has no sole marker. Since a next-line directive
-        // covers this line, the last such marker before it came from the previous line.
-        let end = lines
-            .line_markers
-            .partition_point(|&index| lines.directives[index as usize].span.end <= line.span.start);
-        lines.line_markers[..end]
-            .iter()
-            .rev()
-            .map(|&index| &lines.directives[index as usize])
-            .take_while(|marker| gap.start <= marker.span.start)
-            .any(|marker| {
-                matches!(
-                    marker.kind,
-                    CommentDirective::LintLine(LintLineDirective::NextLine)
-                )
-            })
+        gap.start < gap.end
+            && self
+                .lint_lines
+                .effective
+                .as_ref()
+                .is_some_and(|directives| directives.has_next_line)
+            && self.lint_lines.gap_owns_next_line(gap)
     }
 
     /// A list owns its markers and can also start on the explicit target of a

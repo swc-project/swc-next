@@ -24,7 +24,9 @@ use swc_next_ecma_ast::{
 };
 
 use super::Formatter;
-use super::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
+use super::comments::{
+    CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, SourceCommentText,
+};
 use super::coverage::{gap_is_covered, ranges_in};
 use super::decorators::StatementDecorators;
 use super::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
@@ -1610,23 +1612,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<bool, FormatError> {
         let prefix = self.covered_gap_before_last_line(gap);
-        let mut start = gap.start;
-        for &comment in self.source_comments_in_range(gap) {
-            if matches!(
-                self.comment_directive(comment),
-                Some(crate::formatter::lint_lines::CommentDirective::Coverage(_))
-            ) && let Some(previous) =
-                self.covered_gap_before_last_line(Span::new(start, comment.span.start))
-            {
-                self.format_remaining_verbatim(previous, writer)?;
-                writer.hard_line();
-                start = comment.span.start;
-            }
-        }
-        self.format_remaining_verbatim(
-            Span::new(start, prefix.map_or(gap.end, |span| span.end)),
-            writer,
-        )?;
+        self.format_indented_source_gap(prefix.unwrap_or(gap), SourceCommentText::Literal, writer)?;
         Ok(prefix.is_some())
     }
 

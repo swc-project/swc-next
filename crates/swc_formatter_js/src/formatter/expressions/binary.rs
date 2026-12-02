@@ -1700,8 +1700,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let left_end = tail
             .as_ref()
             .map_or(entry.left_content_end, |tail| tail.source_end);
-        let right_start = if entry.suppression.is_some() {
-            entry.binary.right.span(self.ast).start
+        let position = ExpressionPosition::BinaryOperand {
+            operator: entry.binary.operator,
+            side,
+        };
+        let right_start = if entry.suppression.is_some()
+            || self.has_lint_line_directives()
+                && right
+                    .as_parenthesized_expression(self.ast)
+                    .is_some_and(|pair| {
+                        self.binary_operand_keeps_covered_opener(
+                            pair,
+                            ExpressionContext::at(position),
+                        )
+                    }) {
+            // Interior comments belong to the retained pair.
+            right.span(self.ast).start
         } else {
             let content = &owner.prepare(self).content;
             let source_opening = content.parentheses.is_some_and(|removed| {
@@ -1709,10 +1723,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     || !removed.head.has_comments
                         && self.expression_needs_parentheses(
                             content.data,
-                            ExpressionPosition::BinaryOperand {
-                                operator: entry.binary.operator,
-                                side,
-                            },
+                            position,
                             ContentMode::Formatted,
                         ) == Some(true)
             });

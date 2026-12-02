@@ -1,5 +1,6 @@
 //! Case heads, statement sequences, and source packets between real case owners.
 
+use super::super::ConditionLayout;
 use super::{CompoundBlock, CompoundGap, Formatter, GapLayout};
 use crate::formatter::comments::{CommentRunLayout, NodeHead, PreparedCommentAdjacency};
 use crate::formatter::expressions::ControlCondition;
@@ -87,6 +88,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 has_terminator: false,
             });
         }
+        let header = Span::new(span.start, body.start);
+        let covered_header = coverage.intersects(header) || self.has_comment_directive_in(header);
+        let lint_frame = !covered_header
+            && self.lint_line_intersects(header)
+            && self
+                .lint_line_at(header.start)
+                .is_none_or(|line| line.end < header.end);
         let keyword_end = span.start + 6;
         let mut condition = self.prepare_condition(discriminant, keyword_end, opening)?;
         condition.position = ExpressionPosition::ControlCondition(ControlCondition::Discriminant);
@@ -96,7 +104,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if self.source_line_breaks(disc_span.start, value.start) == 0
                 && self.source_line_breaks(value.end, disc_span.end) == 0
             {
-                condition.inline = true;
+                condition.layout = ConditionLayout::Inline;
             } else {
                 condition.position =
                     ExpressionPosition::ControlCondition(ControlCondition::ProtectedOperand);
@@ -105,7 +113,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let leading = self.compound_gap(Span::new(keyword_end, disc_span.start));
         let condition_tail = self.compound_gap(Span::new(disc_span.end, opening));
         let mut first_mode = ContentMode::Formatted;
-        condition.mode = self.content_mode(leading.comments);
+        // A marker outside the header may cover just one end of the
+        // discriminant. Keep the affected tokens on that physical line.
+        if lint_frame {
+            condition.layout = ConditionLayout::SourceLines;
+        }
+        condition.mode = if lint_frame && self.lint_line_intersects(disc_span) {
+            ContentMode::Verbatim
+        } else {
+            self.content_mode(leading.comments)
+        };
         if condition_tail.has_suppression() {
             for position in self.suppression_positions(
                 condition_tail.comments,
@@ -147,8 +164,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .last()
             .copied()
             .filter(|_| first_gap_relocatable);
-        let header = Span::new(span.start, body.start);
-        let covered_header = coverage.intersects(header) || self.has_comment_directive_in(header);
         let covered_opening = coverage.intersects(first_gap.span);
         let lint_opening = self.lint_opening_constraint(first_gap.span.start, first_gap.span.end);
         writer.group(false, |writer| {
@@ -197,7 +212,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )?;
             } else {
                 self.format_condition(condition, writer)?;
-                self.format_compound_gap(after, FlatSeparator::Space, Writer::space, writer)?;
+                if lint_frame {
+                    self.format_lint_header_gap(after.span, writer)?;
+                } else {
+                    self.format_compound_gap(after, FlatSeparator::Space, Writer::space, writer)?;
+                }
             }
             writer.text("{");
             Ok::<_, FormatError>(())
@@ -810,7 +829,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let statements = node.node.consequent(ast);
         let first = node.first;
-        let guarded_head = if self.options.semicolons == crate::Semicolons::AsNeeded
+        let guarded_head = if node.covered_opening.is_none()
+            && self.options.semicolons == crate::Semicolons::AsNeeded
             && node.body_head.has_suppression()
             && let (Some(first), Some(CaseIncoming::Statement(incoming))) = (first, node.incoming)
             && first.span(ast) == incoming.span

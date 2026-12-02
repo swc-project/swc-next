@@ -1,0 +1,27 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+apply(one, two,); // eslint-disable-line
+
+apply(one, two,); // eslint-disable-line comma-dangle
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+apply(one, two); // eslint-disable-line
+
+apply(one, two); // eslint-disable-line comma-dangle
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"trailingCommas":"es5"}
+---------- Output ----------
+apply(one, two); // eslint-disable-line
+
+apply(one, two); // eslint-disable-line comma-dangle
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed","trailingCommas":"none"}
+---------- Output ----------
+apply(one, two) // eslint-disable-line
+
+apply(one, two) // eslint-disable-line comma-dangle

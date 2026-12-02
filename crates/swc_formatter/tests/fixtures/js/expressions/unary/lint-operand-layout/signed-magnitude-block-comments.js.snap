@@ -1,0 +1,39 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const min = -(
+    /* eslint-disable-next-line no-loss-of-precision */ /* 2^53 + 1 */
+    9007199254740993
+);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+const min = -(
+  /* eslint-disable-next-line no-loss-of-precision */ /* 2^53 + 1 */
+  9007199254740993
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+const min = -(
+  /* eslint-disable-next-line no-loss-of-precision */ /* 2^53 + 1 */
+  9007199254740993
+)
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const min = -(
+  /* eslint-disable-next-line no-loss-of-precision */ /* 2^53 + 1 */
+  9007199254740993
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const min = -(
+  /* eslint-disable-next-line no-loss-of-precision */ /* 2^53 + 1 */
+  9007199254740993
+)

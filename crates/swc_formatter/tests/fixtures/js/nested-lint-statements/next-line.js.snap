@@ -11,8 +11,7 @@ async function visit() {
   for await (holder[
     key
   ] of // eslint-disable-next-line no-undef
-  values)
-    consume(value);
+  values) consume(value);
 }
 
 ---------- Options ----------
@@ -22,8 +21,7 @@ async function visit() {
   for await (holder[
     key
   ] of // eslint-disable-next-line no-undef
-  values)
-    consume(value)
+  values) consume(value)
 }
 
 ---------- Options ----------
@@ -31,8 +29,7 @@ async function visit() {
 ---------- Output ----------
 async function visit() {
   for await (holder[key] of // eslint-disable-next-line no-undef
-  values)
-    consume(value);
+  values) consume(value);
 }
 
 ---------- Options ----------
@@ -40,6 +37,5 @@ async function visit() {
 ---------- Output ----------
 async function visit() {
   for await (holder[key] of // eslint-disable-next-line no-undef
-  values)
-    consume(value)
+  values) consume(value)
 }
