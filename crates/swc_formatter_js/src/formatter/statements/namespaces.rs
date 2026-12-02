@@ -110,9 +110,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .attributes(ast)
             .map(|attributes| {
                 let gap = Span::new(name_span.end, attributes.span(ast).start);
-                let comments = self.comments.in_range(gap);
                 let keyword = self
-                    .find_token(gap, comments, "with")
+                    .find_source_token(gap, "with")
                     .ok_or_else(|| self.unsupported("module attributes boundary", node))?;
                 let before = Span::new(gap.start, keyword);
                 let after = Span::new(keyword + 4, gap.end);
@@ -262,5 +261,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             has_terminator: false,
         }
         .into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::with_statement_claims;
+    use swc_next_ecma_ast::{DeclData, StmtData};
+
+    #[test]
+    fn namespace_attribute_boundary() {
+        let source = "declare module 'pkg' /* with */ with /* prettier-ignore */ { type: 'json' };";
+        with_statement_claims(source, |formatter, statement| {
+            let ast = formatter.ast;
+            let StmtData::Declaration(declaration) = ast.stmt_data(statement) else {
+                panic!("expected a declaration");
+            };
+            let DeclData::TsModuleDeclaration(node) = ast.decl_data(declaration) else {
+                panic!("expected a module declaration");
+            };
+            let head = formatter
+                .prepare_namespace_head(node, None, ContentMode::Formatted)
+                .unwrap();
+            let TypeGap::Source(after) = head.attributes.unwrap().after else {
+                panic!("expected the source-owned gap after the attribute keyword");
+            };
+            assert_eq!(after.start, source.rfind("with").unwrap() as u32 + 4);
+        });
     }
 }

@@ -194,7 +194,7 @@ struct ModuleAttributes<'ast> {
     keyword: Span,
     list: ModuleList<'ast>,
     mode: ContentMode,
-    source_comments: Option<Span>,
+    source_head: Option<(u32, &'ast [Comment])>,
 }
 
 /// The list claims this source-leading prefix together with its own trailing suffix.
@@ -914,8 +914,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.ast.get_node_in_sub_range(id).span(self.ast).end
         });
         let gap = Span::new(start, end);
-        let comments = self.comments.in_range(gap);
-        self.find_token(gap, comments, "}")
+        self.find_source_token(gap, "}")
             .map_or(literal.span(self.ast).end, |position| position + 1)
     }
 
@@ -942,8 +941,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     pub(super) fn module_operator(&self, span: Span, token: &str) -> Result<Span, FormatError> {
-        let comments = self.comments.in_range(span);
-        let Some(start) = self.find_token(span, comments, token) else {
+        let Some(start) = self.find_source_token(span, token) else {
             return Err(FormatError::unsupported(
                 "module token boundary",
                 None,
@@ -1015,7 +1013,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         ))
         .then(|| self.module_operator(Span::new(preceding_end, source_span.start), "from"))
         .transpose()?;
-        let after = self.comments.in_range(Span::new(
+        let after = self.source_comments_in_range(Span::new(
             from.map_or(preceding_end, |token| token.end),
             source_span.start,
         ));
@@ -1187,7 +1185,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source_span.end,
             first.map_or(end, |node| node.span(ast).start),
         );
-        let comments = self.comments.in_range(header);
+        let comments = self.source_comments_in_range(header);
         let attribute_keyword = self
             .find_token(header, comments, "with")
             .map(|start| Span::new(start, start + 4))
@@ -1257,7 +1255,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     list.span.end - 1
                 };
                 let header = Span::new(source_span.end, head_end);
-                let comments = self.comments.in_range(header);
+                let comments = self.source_comments_in_range(header);
                 let mut following_mode = ContentMode::Formatted;
                 if first.is_none() {
                     if self.content_mode(comments) == ContentMode::Verbatim {
@@ -1272,7 +1270,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }
                     }
                 }
-                let source_comments = (!self.diagnostic_range_is_sensitive(header)
+                let source_head = (!self.diagnostic_range_is_sensitive(header)
                     && comments.iter().all(|comment| {
                         comment.span.end <= keyword.start
                             || comment.kind == CommentKind::Block
@@ -1282,12 +1280,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         || comments
                             .iter()
                             .all(|&comment| self.comment_semantics(comment).is_ordinary())))
-                .then_some(header);
+                .then_some((header.end, comments));
                 ModuleAttributes {
                     keyword,
                     list,
                     mode: following_mode,
-                    source_comments,
+                    source_head,
                 }
             });
         Ok(ModuleSource {
@@ -1480,17 +1478,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 keyword,
                 list,
                 mode,
-                source_comments,
+                source_head,
             } = attributes_source;
-            if let Some(header) = source_comments {
-                let comments = self.comments.between(header)?;
-                self.comments.claim(comments)?;
+            if let Some((head_end, comments)) = source_head {
+                let comments = self.comments.claim_pending(comments)?;
                 writer.space();
-                self.format_comment_run(
-                    comments,
-                    CommentRunLayout::FlatLeading(header.end),
-                    writer,
-                )?;
+                self.format_comment_run(comments, CommentRunLayout::FlatLeading(head_end), writer)?;
                 writer.text(self.source(keyword));
                 writer.space();
             } else {
@@ -1499,7 +1492,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_module_gap(keyword.end, list.span.start, true, writer)?;
             }
             end = list.span.end;
-            if attributes.is_empty() && source_comments.is_some() {
+            if attributes.is_empty() && source_head.is_some() {
                 writer.text("{}");
             } else {
                 self.format_module_list(
@@ -2449,5 +2442,86 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             has_terminator: false,
         }
         .into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::{assert_output_after_claims, with_statement_claims};
+    use swc_next_ecma_ast::StmtData;
+
+    fn with_import_claims(source: &str, check: impl Fn(&Formatter<'_, '_>, ImportDeclaration)) {
+        with_statement_claims(source, |formatter, statement| {
+            let StmtData::ImportDeclaration(node) = formatter.ast.stmt_data(statement) else {
+                panic!("expected an import declaration");
+            };
+            check(formatter, node);
+        });
+    }
+
+    #[test]
+    fn module_token_boundaries() {
+        let source = "import name /* from */ from 'pkg';";
+        with_import_claims(source, |formatter, node| {
+            let ast = formatter.ast;
+            let specifier = ast.get_node_in_sub_range(node.specifiers(ast).first().unwrap());
+            let gap = Span::new(specifier.span(ast).end, node.source(ast).span(ast).start);
+            let token = formatter.module_operator(gap, "from").unwrap();
+            assert_eq!(token.start, source.rfind("from").unwrap() as u32);
+        });
+    }
+
+    #[test]
+    fn module_source_ends() {
+        let source = "import 'pkg' with { type: 'json' /* } */ };";
+        with_import_claims(source, |formatter, node| {
+            let ast = formatter.ast;
+            let end = formatter.module_source_content_end(
+                node.source(ast),
+                node.attributes(ast),
+                node.span(ast).end,
+            );
+            assert_eq!(end, source.rfind('}').unwrap() as u32 + 1);
+        });
+    }
+
+    #[test]
+    fn module_attribute_keywords() {
+        let source = "import 'pkg' /* with */ with { type: 'json' };";
+        with_import_claims(source, |formatter, node| {
+            let ast = formatter.ast;
+            let prepared = formatter
+                .prepare_module_source(
+                    node.source(ast),
+                    node.attributes(ast),
+                    node.span(ast).end,
+                    ModuleSourcePrefix::SideEffect(6),
+                )
+                .unwrap();
+            let keyword = prepared.attributes.unwrap().keyword;
+            assert_eq!(keyword.start, source.rfind("with").unwrap() as u32);
+        });
+    }
+
+    #[test]
+    fn module_source_comment_owners() {
+        assert_output_after_claims("import /* prettier-ignore */ 'pkg';", "'pkg'");
+        assert_output_after_claims("export { name } from /* prettier-ignore */ 'pkg';", "'pkg'");
+    }
+
+    #[test]
+    fn module_attribute_comment_owners() {
+        let source = "import 'pkg' with /* prettier-ignore */ { type: 'json' };";
+        assert_output_after_claims(source, "import 'pkg'");
+
+        let source = "import 'pkg' with /* disabled */ { type: 'json' };";
+        assert_output_after_claims(source, "import \"pkg\"");
+
+        let source = "import 'pkg' with\n// prettier-ignore\n{ type:  'json' };";
+        assert_output_after_claims(source, "type:  'json'");
+
+        let source = "import 'pkg' with\n// disabled\n{ type:  'json' };";
+        assert_output_after_claims(source, "type: \"json\"");
     }
 }
