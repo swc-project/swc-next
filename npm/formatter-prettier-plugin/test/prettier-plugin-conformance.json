@@ -2617,6 +2617,16 @@
         "prettierNative": "class C {\n  a = 0; /* eslint-disable-next-line no-magic-numbers */\n  [aaaaaaaaaaaaaaaaaaaa +\n  bbbbbbbbbbbbbbbbbbbb] =\n    42;\n}\n"
       }
     ],
+    "js/classes/lint-coverage/doc-comments/literal-block.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class Handler {\n  state = 0;\n  // prettier-ignore\n  /* Stub handler.\n      Retain this indentation. */\n  run(     ) {}\n}\n",
+        "prettierNative": "class Handler {\n  state = 0\n  // prettier-ignore\n  /* Stub handler.\n      Retain this indentation. */\n  run(     ) {}\n}\n"
+      }
+    ],
     "js/classes/lint-coverage/head.js": [
       {
         "options": {
@@ -13568,6 +13578,26 @@
         },
         "swcPlugin": "// @ts-expect-error\ncallee\n(unknown);\n",
         "prettierNative": "// @ts-expect-error\ncallee(unknown);\n"
+      }
+    ],
+    "js/expressions/call/diagnostic-separators/inline-doc-comment.js": [
+      {
+        "options": {
+          "lineWidth": 10,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "call(\n  first\n    , /**\n     * Argument description.\n     */\n  // eslint-disable-next-line no-undef\n  second,\n)\n",
+        "prettierNative": "call(\n  first /**\n   * Argument description.\n   */,\n  // eslint-disable-next-line no-undef\n  second,\n)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 10,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "call(\n  first\n    , /**\n     * Argument description.\n     */\n  // eslint-disable-next-line no-undef\n  second,\n);\n",
+        "prettierNative": "call(\n  first /**\n   * Argument description.\n   */,\n  // eslint-disable-next-line no-undef\n  second,\n);\n"
       }
     ],
     "js/expressions/call/final-array/block-cast.mjs": [
