@@ -24,3 +24,21 @@ function f(
   value:
     A | B | C = defaults,
 ) {}
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+function f(
+	// @ts-expect-error unresolved props
+	value:
+		A | B | C = defaults,
+) {}
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+function f(
+	// @ts-expect-error unresolved props
+	value:
+		A | B | C = defaults,
+) {}

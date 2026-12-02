@@ -48940,6 +48940,34 @@
         "prettierNative": "export function getJSDocRoot(\n  node: Node = () => {\n    /* keep comment */ return source\n  },\n): JSDoc | undefined {\n  // eslint-disable-line no-restricted-syntax\n  return node\n}\n"
       }
     ],
+    "ts/mapped-owners/annotation-comment.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "type Map = {\n  [K in Keys]: // note\n  Value;\n};\n",
+        "prettierNative": "type Map = {\n  [\n    K in Keys // note\n  ]: Value;\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 36,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "type Map = {\n  [K in Keys]: // note\n  Value;\n};\n",
+        "prettierNative": "type Map = {\n  [\n    K in Keys // note\n  ]: Value;\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 18,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "bracketSpacing": false
+        },
+        "swcPlugin": "type Map = {\n  [K in Keys]: // note\n  Value\n}\n",
+        "prettierNative": "type Map = {\n  [\n    K in Keys // note\n  ]: Value\n}\n"
+      }
+    ],
     "ts/mapped-owners/diagnostic-header.ts": [
       {
         "options": {
@@ -59249,6 +59277,24 @@
         },
         "swcPlugin": "class Component {\n  // @ts-expect-error unresolved props\n  field:\n    A | B | C = value\n}\n",
         "prettierNative": "class Component {\n  // @ts-expect-error unresolved props\n  field: A | B | C = value\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "tab",
+          "semicolons": "always"
+        },
+        "swcPlugin": "class Component {\n\t// @ts-expect-error unresolved props\n\tfield:\n\t\tA | B | C = value;\n}\n",
+        "prettierNative": "class Component {\n\t// @ts-expect-error unresolved props\n\tfield: A | B | C = value;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "tab",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class Component {\n\t// @ts-expect-error unresolved props\n\tfield:\n\t\tA | B | C = value\n}\n",
+        "prettierNative": "class Component {\n\t// @ts-expect-error unresolved props\n\tfield: A | B | C = value\n}\n"
       }
     ],
     "ts/type-union/directive-openings/continuation-pair.ts": [
@@ -59269,6 +59315,24 @@
         },
         "swcPlugin": "// @ts-expect-error\nconst field:\n  (\n    | First\n    | Second\n    // Use the fallback type here.\n  ) = value\n",
         "prettierNative": "// @ts-expect-error\nconst field:\n  | First\n  | Second =\n  // Use the fallback type here.\n  value\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "tab",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\nconst field:\n\t(\n\t\t| First\n\t\t| Second\n\t\t// Use the fallback type here.\n\t) = value;\n",
+        "prettierNative": "// @ts-expect-error\nconst field:\n\t| First\n\t| Second =\n\t// Use the fallback type here.\n\tvalue;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "tab",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\nconst field:\n\t(\n\t\t| First\n\t\t| Second\n\t\t// Use the fallback type here.\n\t) = value\n",
+        "prettierNative": "// @ts-expect-error\nconst field:\n\t| First\n\t| Second =\n\t// Use the fallback type here.\n\tvalue\n"
       }
     ],
     "ts/type-union/directive-openings/function-parameter.ts": [
@@ -59289,6 +59353,62 @@
         },
         "swcPlugin": "function f(\n  // @ts-expect-error unresolved props\n  value:\n    A | B | C = defaults,\n) {}\n",
         "prettierNative": "function f(\n  // @ts-expect-error unresolved props\n  value: A | B | C = defaults,\n) {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "tab",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function f(\n\t// @ts-expect-error unresolved props\n\tvalue:\n\t\tA | B | C = defaults,\n) {}\n",
+        "prettierNative": "function f(\n\t// @ts-expect-error unresolved props\n\tvalue: A | B | C = defaults,\n) {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "tab",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function f(\n\t// @ts-expect-error unresolved props\n\tvalue:\n\t\tA | B | C = defaults,\n) {}\n",
+        "prettierNative": "function f(\n\t// @ts-expect-error unresolved props\n\tvalue: A | B | C = defaults,\n) {}\n"
+      }
+    ],
+    "ts/type-union/directive-openings/function-return-head.ts": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "type Value = string;\n\n// @ts-expect-error LegacyKey is unavailable in this build.\nfunction read(key: LegacyKey):\n  /* cached */ Value | undefined {\n  return undefined;\n}\n\n// @ts-expect-error LegacyKey is unavailable in this build.\nfunction readLong(key: LegacyKey):\n  | /* cached result */ Value\n  | undefined {\n  return undefined;\n}\n",
+        "prettierNative": "type Value = string;\n\n// @ts-expect-error LegacyKey is unavailable in this build.\nfunction read(\n  key: LegacyKey,\n): /* cached */ Value | undefined {\n  return undefined;\n}\n\n// @ts-expect-error LegacyKey is unavailable in this build.\nfunction readLong(\n  key: LegacyKey,\n):\n  | /* cached result */ Value\n  | undefined {\n  return undefined;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "type Value = string\n\n// @ts-expect-error LegacyKey is unavailable in this build.\nfunction read(key: LegacyKey):\n  /* cached */ Value | undefined {\n  return undefined\n}\n\n// @ts-expect-error LegacyKey is unavailable in this build.\nfunction readLong(key: LegacyKey):\n  | /* cached result */ Value\n  | undefined {\n  return undefined\n}\n",
+        "prettierNative": "type Value = string\n\n// @ts-expect-error LegacyKey is unavailable in this build.\nfunction read(\n  key: LegacyKey,\n): /* cached */ Value | undefined {\n  return undefined\n}\n\n// @ts-expect-error LegacyKey is unavailable in this build.\nfunction readLong(\n  key: LegacyKey,\n):\n  | /* cached result */ Value\n  | undefined {\n  return undefined\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "tab",
+          "semicolons": "always"
+        },
+        "swcPlugin": "type Value = string;\n\n// @ts-expect-error LegacyKey is unavailable in this build.\nfunction read(key: LegacyKey):\n\t/* cached */ Value | undefined {\n\treturn undefined;\n}\n\n// @ts-expect-error LegacyKey is unavailable in this build.\nfunction readLong(key: LegacyKey):\n\t| /* cached result */ Value\n\t| undefined {\n\treturn undefined;\n}\n",
+        "prettierNative": "type Value = string;\n\n// @ts-expect-error LegacyKey is unavailable in this build.\nfunction read(\n\tkey: LegacyKey,\n): /* cached */ Value | undefined {\n\treturn undefined;\n}\n\n// @ts-expect-error LegacyKey is unavailable in this build.\nfunction readLong(\n\tkey: LegacyKey,\n):\n\t| /* cached result */ Value\n\t| undefined {\n\treturn undefined;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "tab",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "type Value = string\n\n// @ts-expect-error LegacyKey is unavailable in this build.\nfunction read(key: LegacyKey):\n\t/* cached */ Value | undefined {\n\treturn undefined\n}\n\n// @ts-expect-error LegacyKey is unavailable in this build.\nfunction readLong(key: LegacyKey):\n\t| /* cached result */ Value\n\t| undefined {\n\treturn undefined\n}\n",
+        "prettierNative": "type Value = string\n\n// @ts-expect-error LegacyKey is unavailable in this build.\nfunction read(\n\tkey: LegacyKey,\n): /* cached */ Value | undefined {\n\treturn undefined\n}\n\n// @ts-expect-error LegacyKey is unavailable in this build.\nfunction readLong(\n\tkey: LegacyKey,\n):\n\t| /* cached result */ Value\n\t| undefined {\n\treturn undefined\n}\n"
       }
     ],
     "ts/type-union/directive-openings/function-return-pair.ts": [
@@ -59309,6 +59429,24 @@
         },
         "swcPlugin": "function f(\n  a: A,\n  // @ts-expect-error\n):\n  (\n    | First\n    | Second\n    // fallback\n  ) {\n  return a\n}\n",
         "prettierNative": "function f(\n  a: A,\n  // @ts-expect-error\n):\n  | First\n  | Second {\n  // fallback\n  return a\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "tab",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function f(\n\ta: A,\n\t// @ts-expect-error\n):\n\t(\n\t\t| First\n\t\t| Second\n\t\t// fallback\n\t) {\n\treturn a;\n}\n",
+        "prettierNative": "function f(\n\ta: A,\n\t// @ts-expect-error\n):\n\t| First\n\t| Second {\n\t// fallback\n\treturn a;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "tab",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function f(\n\ta: A,\n\t// @ts-expect-error\n):\n\t(\n\t\t| First\n\t\t| Second\n\t\t// fallback\n\t) {\n\treturn a\n}\n",
+        "prettierNative": "function f(\n\ta: A,\n\t// @ts-expect-error\n):\n\t| First\n\t| Second {\n\t// fallback\n\treturn a\n}\n"
       }
     ],
     "ts/type-union/directive-openings/parameter-property.ts": [
@@ -59329,6 +59467,24 @@
         },
         "swcPlugin": "class Component {\n  constructor(\n    // @ts-expect-error unresolved props\n    public value:\n      A | B | C = defaults,\n  ) {}\n}\n",
         "prettierNative": "class Component {\n  constructor(\n    // @ts-expect-error unresolved props\n    public value: A | B | C = defaults,\n  ) {}\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "tab",
+          "semicolons": "always"
+        },
+        "swcPlugin": "class Component {\n\tconstructor(\n\t\t// @ts-expect-error unresolved props\n\t\tpublic value:\n\t\t\tA | B | C = defaults,\n\t) {}\n}\n",
+        "prettierNative": "class Component {\n\tconstructor(\n\t\t// @ts-expect-error unresolved props\n\t\tpublic value: A | B | C = defaults,\n\t) {}\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "tab",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class Component {\n\tconstructor(\n\t\t// @ts-expect-error unresolved props\n\t\tpublic value:\n\t\t\tA | B | C = defaults,\n\t) {}\n}\n",
+        "prettierNative": "class Component {\n\tconstructor(\n\t\t// @ts-expect-error unresolved props\n\t\tpublic value: A | B | C = defaults,\n\t) {}\n}\n"
       }
     ],
     "ts/type-union/directive-openings/parenthesized-binding.ts": [
@@ -59348,6 +59504,24 @@
           "semicolons": "as-needed"
         },
         "swcPlugin": "// @ts-expect-error\nlet w5:\n  A | B = v\n",
+        "prettierNative": "// @ts-expect-error\nlet w5: A | B = v\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "tab",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\nlet w5:\n\tA | B = v;\n",
+        "prettierNative": "// @ts-expect-error\nlet w5: A | B = v;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "tab",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\nlet w5:\n\tA | B = v\n",
         "prettierNative": "// @ts-expect-error\nlet w5: A | B = v\n"
       }
     ],
@@ -59369,6 +59543,24 @@
         },
         "swcPlugin": "// @ts-expect-error\nconst value = missing satisfies\n\n  | FirstLongTypeName<WithGeneric>\n  | SecondLongTypeName<WithGeneric>\n  | Third\n",
         "prettierNative": "// @ts-expect-error\nconst value = missing satisfies\n  | FirstLongTypeName<WithGeneric>\n  | SecondLongTypeName<WithGeneric>\n  | Third\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "tab",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\nconst value = missing satisfies\n\n\t| FirstLongTypeName<WithGeneric>\n\t| SecondLongTypeName<WithGeneric>\n\t| Third;\n",
+        "prettierNative": "// @ts-expect-error\nconst value = missing satisfies\n\t| FirstLongTypeName<WithGeneric>\n\t| SecondLongTypeName<WithGeneric>\n\t| Third;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "tab",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\nconst value = missing satisfies\n\n\t| FirstLongTypeName<WithGeneric>\n\t| SecondLongTypeName<WithGeneric>\n\t| Third\n",
+        "prettierNative": "// @ts-expect-error\nconst value = missing satisfies\n\t| FirstLongTypeName<WithGeneric>\n\t| SecondLongTypeName<WithGeneric>\n\t| Third\n"
       }
     ],
     "ts/type-wrapped-call-arguments/narrow/wrapped-arrow-tail.ts": [

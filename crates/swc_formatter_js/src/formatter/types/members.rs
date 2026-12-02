@@ -384,16 +384,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .peekable();
         let Some(first) = members.next() else {
             let source_comments = self.source_comments_in_range(content);
+            if source_comments.is_empty() {
+                writer.text("{}");
+                return Ok(());
+            }
             if self.content_mode(source_comments) == ContentMode::Verbatim {
                 return self.format_verbatim_with_comments(span, source_comments, writer);
             }
             let boundary =
                 self.prepare_comment_boundary(source_comments, content.start, content.end);
-            let boundary = boundary.pending(&self.comments);
-            let Some(first_comment) = boundary.first_comment_start() else {
-                writer.text("{}");
-                return Ok(());
-            };
             let can_relocate = self
                 .comment_binding(source_comments, content, None)
                 .allows_relocation(None);
@@ -408,17 +407,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .any(|comment| comment.kind == CommentKind::Line);
             let mut write = |writer: &mut Writer<'ast>| {
                 writer.text("{");
-                writer.indent(|writer| {
-                    self.line_constraint(boundary.source_end(), first_comment)
-                        .write(writer, FlatSeparator::Empty, |writer| {
-                            if expanded {
-                                writer.hard_line();
-                            } else {
-                                writer.soft_line();
-                            }
-                        });
-                    self.format_comment_boundary_with_layout(&boundary, comment_layout, writer)
-                })?;
+                let pending = boundary.pending(&self.comments);
+                if let Some(first_comment) = pending.first_comment_start() {
+                    writer.indent(|writer| {
+                        self.line_constraint(pending.source_end(), first_comment)
+                            .write(writer, FlatSeparator::Empty, |writer| {
+                                if expanded {
+                                    writer.hard_line();
+                                } else {
+                                    writer.soft_line();
+                                }
+                            });
+                        self.format_comment_boundary_with_layout(&pending, comment_layout, writer)
+                    })?;
+                }
                 boundary
                     .line_constraint()
                     .write(writer, FlatSeparator::Empty, |writer| {

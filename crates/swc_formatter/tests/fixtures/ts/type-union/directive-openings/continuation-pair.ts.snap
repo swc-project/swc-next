@@ -29,3 +29,25 @@ const field:
     | Second
     // Use the fallback type here.
   ) = value
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+// @ts-expect-error
+const field:
+	(
+		| First
+		| Second
+		// Use the fallback type here.
+	) = value;
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+// @ts-expect-error
+const field:
+	(
+		| First
+		| Second
+		// Use the fallback type here.
+	) = value

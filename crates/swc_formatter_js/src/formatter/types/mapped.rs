@@ -320,7 +320,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let layout = self.continuation_type_layout(span, value_layout);
                     let tail = if layout == TypeLayout::ContinuationRoot {
                         if let Some(after) = &annotation_after {
-                            self.format_type_comment_gap(after, FlatSeparator::Space, writer)?;
+                            self.format_type_comment_gap(
+                                &after.pending(&self.comments),
+                                FlatSeparator::Space,
+                                writer,
+                            )?;
                         }
                         self.format_type_body_before_continuation(
                             span,
@@ -744,13 +748,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 suffix_end
             };
             let leading = self.prepare_comment_boundary(
-                self.comments
-                    .in_range(Span::new(leading_start, colon.start)),
+                self.source_comments_in_range(Span::new(leading_start, colon.start)),
                 leading_start,
                 colon.start,
             );
             let after = self.prepare_comment_boundary(
-                self.comments.in_range(Span::new(colon.end, end)),
+                self.source_comments_in_range(Span::new(colon.end, end)),
                 colon.end,
                 end,
             );
@@ -1036,6 +1039,18 @@ mod tests {
             "value as { /* prettier-ignore */ [ K in Keys ]:  Value };",
             "[ K in Keys ]:  Value",
         );
+    }
+
+    #[test]
+    fn mapped_annotation_layout() {
+        assert_output_after_claims("type Map = { [K in Keys]: // note\n Value };", "\n  Value");
+
+        assert_output_after_claims(
+            "type Map = { [K in Keys] /* @__PURE__ */ // note\n: Value };",
+            "\n  : Value",
+        );
+
+        assert_output_after_claims("type Map = { [K in Keys]: // note\n A | B };", "]:\n");
     }
 
     #[test]

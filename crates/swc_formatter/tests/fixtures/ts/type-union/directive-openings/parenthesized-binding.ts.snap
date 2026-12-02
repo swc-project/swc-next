@@ -18,3 +18,17 @@ let w5:
 // @ts-expect-error
 let w5:
   A | B = v
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+// @ts-expect-error
+let w5:
+	A | B = v;
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+// @ts-expect-error
+let w5:
+	A | B = v

@@ -542,7 +542,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             node,
                             leading_head,
                             context,
-                            &after,
+                            after.comments(),
                             layout,
                             writer,
                         );

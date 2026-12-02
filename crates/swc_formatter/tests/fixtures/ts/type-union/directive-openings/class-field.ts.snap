@@ -24,3 +24,21 @@ class Component {
   field:
     A | B | C = value
 }
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+class Component {
+	// @ts-expect-error unresolved props
+	field:
+		A | B | C = value;
+}
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+class Component {
+	// @ts-expect-error unresolved props
+	field:
+		A | B | C = value
+}

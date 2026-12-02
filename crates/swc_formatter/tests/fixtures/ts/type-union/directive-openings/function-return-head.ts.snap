@@ -1,0 +1,84 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+type Value = string;
+
+// @ts-expect-error LegacyKey is unavailable in this build.
+function read(key: LegacyKey):
+  (/* cached */ Value | undefined) { return undefined; }
+
+// @ts-expect-error LegacyKey is unavailable in this build.
+function readLong(key: LegacyKey):
+  (/* cached result */ Value | undefined) { return undefined; }
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+type Value = string;
+
+// @ts-expect-error LegacyKey is unavailable in this build.
+function read(key: LegacyKey):
+  /* cached */ Value | undefined {
+  return undefined;
+}
+
+// @ts-expect-error LegacyKey is unavailable in this build.
+function readLong(key: LegacyKey):
+  | /* cached result */ Value
+  | undefined {
+  return undefined;
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+type Value = string
+
+// @ts-expect-error LegacyKey is unavailable in this build.
+function read(key: LegacyKey):
+  /* cached */ Value | undefined {
+  return undefined
+}
+
+// @ts-expect-error LegacyKey is unavailable in this build.
+function readLong(key: LegacyKey):
+  | /* cached result */ Value
+  | undefined {
+  return undefined
+}
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+type Value = string;
+
+// @ts-expect-error LegacyKey is unavailable in this build.
+function read(key: LegacyKey):
+	/* cached */ Value | undefined {
+	return undefined;
+}
+
+// @ts-expect-error LegacyKey is unavailable in this build.
+function readLong(key: LegacyKey):
+	| /* cached result */ Value
+	| undefined {
+	return undefined;
+}
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+type Value = string
+
+// @ts-expect-error LegacyKey is unavailable in this build.
+function read(key: LegacyKey):
+	/* cached */ Value | undefined {
+	return undefined
+}
+
+// @ts-expect-error LegacyKey is unavailable in this build.
+function readLong(key: LegacyKey):
+	| /* cached result */ Value
+	| undefined {
+	return undefined
+}

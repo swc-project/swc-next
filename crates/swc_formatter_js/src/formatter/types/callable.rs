@@ -9,9 +9,11 @@ use swc_next_ecma_ast::{
 use super::generics::TypeParameterContext;
 use super::{
     Formatter, PreparedType, PreparedTypeParentheses, TypeBoundaryLayout, TypeContext,
-    TypeContinuation, TypeGap, TypeLayout, TypeOutput,
+    TypeContinuation, TypeGap, TypeLayout, TypeOutput, UnionOpening,
 };
-use crate::formatter::comments::{CommentBinding, CommentGap, CommentRunLayout, ExpressionTail};
+use crate::formatter::comments::{
+    CommentBinding, CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail,
+};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::parameters::{CallableParameter, list::CallableParameters};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
@@ -93,7 +95,10 @@ pub(in crate::formatter) struct SignatureReturn<'ast> {
 
 enum FunctionReturnContent<'ast> {
     Annotation(AnnotationContent),
-    Parenthesized(PreparedTypeParentheses<'ast>),
+    Parenthesized {
+        node: PreparedType,
+        parentheses: PreparedTypeParentheses<'ast>,
+    },
 }
 
 pub(in crate::formatter) struct FunctionReturn<'ast> {
@@ -484,7 +489,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 TypeContext::Root,
             );
             if parentheses.retained {
-                return FunctionReturnContent::Parenthesized(parentheses);
+                return FunctionReturnContent::Parenthesized { node, parentheses };
             }
             node = parentheses.child;
         }
@@ -782,6 +787,49 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_callable_parameters(parameters, writer)
     }
 
+    fn return_union_opening(
+        &self,
+        node: PreparedType,
+        after: &CommentBoundary<'ast>,
+        context: TypeContext,
+    ) -> Option<UnionOpening<'ast>> {
+        // Once a pair is removed, its leading comment can become the first
+        // token after the delimiter. The required line still opens the union.
+        let gap = after.first_comment_start().map_or_else(
+            || after.gap(),
+            |first| CommentGap::Source(self.line_constraint(after.source_end(), first)),
+        );
+        let CommentGap::Source(line @ LineConstraint::NewLine(_)) = gap else {
+            return None;
+        };
+        let leading = self.union_opening_span(node, context, |pair| {
+            pair.leading_comments.is_empty()
+                || pair.movable && !context.preserves_union_head(pair.child.node, self.ast)
+        })?;
+        if self
+            .source_comments_in_range(leading)
+            .iter()
+            .any(|&comment| !self.comment_roles(comment).is_empty())
+        {
+            return None;
+        }
+        let comments = after.comments();
+        let span = node.node.span(self.ast);
+        if let Some(first) = comments.first()
+            && !matches!(
+                self.comment_binding(
+                    comments,
+                    Span::new(first.span.start, span.start),
+                    Some(span),
+                ),
+                CommentBinding::Unbound
+            )
+        {
+            return None;
+        }
+        Some(UnionOpening { line, comments })
+    }
+
     fn format_function_return_with_context(
         &mut self,
         result: FunctionReturn<'ast>,
@@ -812,13 +860,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer.text("=>");
                     }
                 }
-                if let FunctionReturnContent::Annotation(AnnotationContent::Type(node)) =
-                    &result.content
-                    && let Some(opening) =
-                        self.union_opening_line(*node, after.gap(), after.comments())
+                let opening_node = match &result.content {
+                    FunctionReturnContent::Annotation(AnnotationContent::Type(node)) => Some(*node),
+                    FunctionReturnContent::Parenthesized { node, parentheses }
+                        if parentheses.movable =>
+                    {
+                        Some(*node)
+                    }
+                    _ => None,
+                };
+                if let Some(node) = opening_node
+                    && let Some(opening) = self.return_union_opening(node, &after, context)
                 {
                     return self.format_union_on_opening_line(
-                        *node,
+                        node,
                         context,
                         continuation,
                         opening,
@@ -904,11 +959,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer,
                     );
                 }
-                if let FunctionReturnContent::Parenthesized(parentheses) = result.content {
+                if let FunctionReturnContent::Parenthesized { parentheses, .. } = result.content {
                     if matches!(continuation, Some(TypeContinuation::Body))
                         && after.is_empty()
-                        && matches!(after.gap(), CommentGap::Source(LineConstraint::NewLine(_)))
-                        && self.union_has_clear_opening(parentheses.child)
+                        && self
+                            .return_union_opening(parentheses.child, &after, context)
+                            .is_some()
                     {
                         // A continued return union starts at the same indent
                         // whether its pair is generated or already in the source.
@@ -941,7 +997,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             FunctionReturnContent::Annotation(AnnotationContent::Type(node)) => {
                 self.format_prepared_type_body(node, context, layout, writer)
             }
-            FunctionReturnContent::Parenthesized(parentheses) => {
+            FunctionReturnContent::Parenthesized { parentheses, .. } => {
                 self.format_prepared_type_parentheses_body(parentheses, context, layout, writer)
             }
         }
