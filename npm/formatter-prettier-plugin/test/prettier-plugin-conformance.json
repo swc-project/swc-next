@@ -55773,6 +55773,66 @@
         "prettierNative": "callee/* outer */ <Type> // inner\n`value`;\n"
       }
     ],
+    "ts/type-arguments/diagnostic-object/covered-opening.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\ntype T = TaggedEnum<\n  {\n    a: 1;\n  }\n>;\n",
+        "prettierNative": "// @ts-expect-error\ntype T = TaggedEnum<{\n  a: 1;\n}>;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\ntype T = TaggedEnum<\n  {\n    a: 1\n  }\n>\n",
+        "prettierNative": "// @ts-expect-error\ntype T = TaggedEnum<{\n  a: 1\n}>\n"
+      }
+    ],
+    "ts/type-arguments/diagnostic-object/covered-packet.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\ntype T = TaggedEnum</* note */ {\n    a: 1;\n  }\n>;\n",
+        "prettierNative": "// @ts-expect-error\ntype T = TaggedEnum</* note */ {\n  a: 1;\n}>;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\ntype T = TaggedEnum</* note */ {\n    a: 1\n  }\n>\n",
+        "prettierNative": "// @ts-expect-error\ntype T = TaggedEnum</* note */ {\n  a: 1\n}>\n"
+      }
+    ],
+    "ts/type-arguments/diagnostic-object/multiple-arguments.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\ntype T = Foo<string, {\n    a: 1;\n  }\n>;\n",
+        "prettierNative": "// @ts-expect-error\ntype T = Foo<\n  string,\n  {\n    a: 1;\n  }\n>;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\ntype T = Foo<string, {\n    a: 1\n  }\n>\n",
+        "prettierNative": "// @ts-expect-error\ntype T = Foo<\n  string,\n  {\n    a: 1\n  }\n>\n"
+      }
+    ],
     "ts/type-arguments/ignored-tails/heritage.ts": [
       {
         "options": {
