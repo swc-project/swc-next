@@ -16,9 +16,9 @@ abc
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":57}
 ---------- Output ----------
-abc
-  .b()
-  .c({ veryLongPropertyName: someVeryLongValue })(x);
+abc.b().c({ veryLongPropertyName: someVeryLongValue })(
+  x,
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":58}

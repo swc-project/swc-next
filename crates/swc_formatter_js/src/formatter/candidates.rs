@@ -3,11 +3,25 @@
 use super::Formatter;
 use crate::{FormatError, document::Writer};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum SourceObjectObservation {
     Inactive,
     Watching,
+    /// A width-driven break can turn this object into a source-expanded one.
+    Compact,
     Expanded,
+    /// This syntax expands even when every contained object is compact.
+    Independent,
+}
+
+impl SourceObjectObservation {
+    pub(super) fn expanded(self) -> bool {
+        matches!(self, Self::Expanded)
+    }
+
+    pub(super) fn source_sensitive(self) -> bool {
+        matches!(self, Self::Compact | Self::Expanded)
+    }
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
@@ -46,32 +60,46 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         format: impl FnOnce(&mut Self) -> Result<T, FormatError>,
     ) -> Result<(T, bool), FormatError> {
+        self.observe_source_objects(format)
+            .map(|(value, objects)| (value, objects.expanded()))
+    }
+
+    pub(super) fn observe_source_objects<T>(
+        &mut self,
+        format: impl FnOnce(&mut Self) -> Result<T, FormatError>,
+    ) -> Result<(T, SourceObjectObservation), FormatError> {
         let outer = std::mem::replace(
             &mut self.source_object_observation,
             SourceObjectObservation::Watching,
         );
         let result = format(self);
-        let expanded = matches!(
-            self.source_object_observation,
-            SourceObjectObservation::Expanded
-        );
-        self.source_object_observation = outer;
-        if expanded {
-            self.note_source_object_expansion();
-        }
-        result.map(|output| (output, expanded))
+        let inner = std::mem::replace(&mut self.source_object_observation, outer);
+        self.note_object_layout(inner);
+        result.map(|output| (output, inner))
     }
 
     pub(super) fn observes_source_object_expansion(&self) -> bool {
         !matches!(
             self.source_object_observation,
-            SourceObjectObservation::Inactive
+            SourceObjectObservation::Inactive | SourceObjectObservation::Independent
         )
     }
 
     pub(super) fn note_source_object_expansion(&mut self) {
+        self.note_object_layout(SourceObjectObservation::Expanded);
+    }
+
+    pub(super) fn note_compact_object(&mut self) {
+        self.note_object_layout(SourceObjectObservation::Compact);
+    }
+
+    pub(super) fn note_independent_expansion(&mut self) {
+        self.note_object_layout(SourceObjectObservation::Independent);
+    }
+
+    fn note_object_layout(&mut self, layout: SourceObjectObservation) {
         if self.observes_source_object_expansion() {
-            self.source_object_observation = SourceObjectObservation::Expanded;
+            self.source_object_observation = self.source_object_observation.max(layout);
         }
     }
 }

@@ -1,0 +1,40 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const select = (state) => ({
+  users: R.compose(R.filter(R.propEq("status", "active")), R.values)(state.users),
+});
+---------- Options ----------
+{"indentStyle":"space","lineWidth":81}
+---------- Output ----------
+const select = (state) => ({
+  users: R.compose(
+    R.filter(R.propEq("status", "active")),
+    R.values,
+  )(state.users),
+});
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":82}
+---------- Output ----------
+const select = (state) => ({
+  users: R.compose(R.filter(R.propEq("status", "active")), R.values)(state.users),
+});
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":81,"semicolons":"as-needed"}
+---------- Output ----------
+const select = (state) => ({
+  users: R.compose(
+    R.filter(R.propEq("status", "active")),
+    R.values,
+  )(state.users),
+})
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":82,"semicolons":"as-needed"}
+---------- Output ----------
+const select = (state) => ({
+  users: R.compose(R.filter(R.propEq("status", "active")), R.values)(state.users),
+})

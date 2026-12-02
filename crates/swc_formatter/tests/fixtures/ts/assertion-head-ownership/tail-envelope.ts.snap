@@ -6,9 +6,7 @@ left << <T>((/* head */ receiver).method() /* tail */)();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-left <<
-  (<T>/* head */ receiver
-    .method() /* tail */());
+left << (<T>/* head */ receiver.method() /* tail */());
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -16,8 +14,7 @@ left <<
 left <<
   (<
     T
-  >/* head */ receiver
-    .method() /* tail */());
+  >/* head */ receiver.method() /* tail */());
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
@@ -25,8 +22,7 @@ left <<
 left <<
   (<
     T
-  >/* head */ receiver
-    .method() /* tail */())
+  >/* head */ receiver.method() /* tail */())
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
@@ -34,5 +30,4 @@ left <<
 left <<
 	(<
 		T
-	>/* head */ receiver
-		.method() /* tail */());
+	>/* head */ receiver.method() /* tail */());

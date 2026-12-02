@@ -1,0 +1,32 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+items.map((item) => item).apply([{ settingsEnabled: getExtraConfiguration(value, option) }]);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":48}
+---------- Output ----------
+items
+  .map((item) => item)
+  .apply([
+    {
+      settingsEnabled: getExtraConfiguration(
+        value,
+        option,
+      ),
+    },
+  ]);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":48,"semicolons":"as-needed"}
+---------- Output ----------
+items
+  .map((item) => item)
+  .apply([
+    {
+      settingsEnabled: getExtraConfiguration(
+        value,
+        option,
+      ),
+    },
+  ])

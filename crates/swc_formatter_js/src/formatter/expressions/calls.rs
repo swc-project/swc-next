@@ -413,12 +413,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             callee_context.member_layout = MemberLayout::Tight;
             callee_context.member_chain_layout = super::MemberChainLayout::Local;
         }
+        // The containing curried call can own the complete member call's group.
+        let group = arguments.group;
         if member_callee
             && callee_context.member_layout != MemberLayout::Tight
             && let Some((member, callee_context)) =
                 self.direct_member_callee(arguments.callee, callee_context)?
         {
-            return writer.group(false, |writer| {
+            return group.write(false, writer, |writer| {
                 let (tail, frame) = self.format_member_callee(member, callee_context, writer)?;
                 let write = |writer: &mut Writer<'ast>| {
                     self.format_source_arguments(arguments, tail, writer)
@@ -426,19 +428,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 frame.write(writer, write)
             });
         }
-        let group = arguments.curried_callee.map(|_| arguments.group);
+        let group_call = member_callee || arguments.curried_callee.is_some();
         let write = |writer: &mut Writer<'ast>| {
             let tail = self.format_expression(arguments.callee, callee_context, writer)?;
             self.format_source_arguments(arguments, tail, writer)
         };
-        if member_callee {
-            // The complete call measures its receiver and arguments together.
-            writer.group(false, write)
+        if group_call {
+            group.write(false, writer, write)
         } else {
-            match group {
-                Some(group) => group.write(false, writer, write),
-                None => write(writer),
-            }
+            write(writer)
         }
     }
 

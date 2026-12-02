@@ -1,0 +1,4 @@
+[
+  { "lineWidth": 48, "indentStyle": "space" },
+  { "lineWidth": 48, "indentStyle": "space", "semicolons": "as-needed" }
+]

@@ -1614,16 +1614,6 @@
         "prettierNative": "f(first /* @ts-ignore */);\nbad;\n"
       }
     ],
-    "js/call-chain-head/multiline.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "expect(pet)\n  .to.have.property(\"address\")\n  .that.deep.equals({\n    city: \"Berlin\",\n    country: \"Germany\",\n  });\n",
-        "prettierNative": "expect(pet).to.have.property(\"address\").that.deep.equals({\n  city: \"Berlin\",\n  country: \"Germany\",\n});\n"
-      }
-    ],
     "js/call-frame-layout/parameter-line-comment.js": [
       {
         "options": {
@@ -14045,16 +14035,6 @@
         "prettierNative": "(function (firstValue, secondValue, thirdValue) {\n  // body boundary\n  return firstValue + secondValue + thirdValue;\n})(1, 2, 3);\n"
       }
     ],
-    "js/expressions/call/fluent-terminal-optional-call.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const value = x.value.options(y.fooBar(fooBar, y))?.someLongIdentifierName?.([\n  items,\n  /re/g,\n  \"str\",\n  x,\n  1,\n]);\n",
-        "prettierNative": "const value = x.value\n  .options(y.fooBar(fooBar, y))\n  ?.someLongIdentifierName?.([items, /re/g, \"str\", x, 1]);\n"
-      }
-    ],
     "js/expressions/call/function-composition/diagnostic-boundary.mjs": [
       {
         "options": {
@@ -14305,16 +14285,6 @@
         },
         "swcPlugin": "(/*#__PURE__*/ factory()\n)(\n  /* prettier-ignore */ first(  )\n);\n",
         "prettierNative": "/*#__PURE__*/ factory()(\n  /* prettier-ignore */ first(  )\n);\n"
-      }
-    ],
-    "js/expressions/call/source-expanded-chain/curried-object/input.js": [
-      {
-        "options": {
-          "lineWidth": 57,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "abc\n  .b()\n  .c({ veryLongPropertyName: someVeryLongValue })(x);\n",
-        "prettierNative": "abc.b().c({ veryLongPropertyName: someVeryLongValue })(\n  x,\n);\n"
       }
     ],
     "js/expressions/call/terminal-close/ignored-last/input.js": [
@@ -38451,28 +38421,11 @@
     "ts/assertion-head-ownership/tail-envelope.ts": [
       {
         "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "left <<\n  (<T>/* head */ receiver\n    .method() /* tail */());\n",
-        "prettierNative": "left << (<T>/* head */ receiver.method() /* tail */());\n"
-      },
-      {
-        "options": {
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "left <<\n  (<\n    T\n  >/* head */ receiver\n    .method() /* tail */());\n",
+        "swcPlugin": "left <<\n  (<\n    T\n  >/* head */ receiver.method() /* tail */());\n",
         "prettierNative": "left <<\n  (<T>(\n    /* head */ receiver.method() /* tail */()\n  ));\n"
-      },
-      {
-        "options": {
-          "lineWidth": 1,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "left <<\n  (<\n    T\n  >/* head */ receiver\n    .method() /* tail */())\n",
-        "prettierNative": "left <<\n  (<\n    T\n  >/* head */ receiver.method() /* tail */())\n"
       },
       {
         "options": {
@@ -38480,7 +38433,7 @@
           "indentStyle": "tab",
           "lineEnding": "crlf"
         },
-        "swcPlugin": "left <<\r\n\t(<\r\n\t\tT\r\n\t>/* head */ receiver\r\n\t\t.method() /* tail */());\r\n",
+        "swcPlugin": "left <<\r\n\t(<\r\n\t\tT\r\n\t>/* head */ receiver.method() /* tail */());\r\n",
         "prettierNative": "left <<\r\n\t(<T>(\r\n\t\t/* head */ receiver.method() /* tail */()\r\n\t));\r\n"
       }
     ],
@@ -40201,16 +40154,6 @@
         },
         "swcPlugin": "result =\r\n\tnew Box<number>\r\n\t// prettier-ignore\r\n\t(invoke( 1 ));\r\n",
         "prettierNative": "result =\r\n\tnew Box<number>(\r\n\t\t// prettier-ignore\r\n\t\tinvoke( 1 ),\r\n\t);\r\n"
-      }
-    ],
-    "ts/call-type-arguments/fluent-terminal-call.ts": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const result = x.value.options(y.fooBar(fooBar, y)).someLongIdentifierName<B>([\n  items,\n  /r e/g,\n  \"str\",\n  x,\n  1,\n]);\n\nconst record = x.value\n  .options(y)\n  .someLongIdentifierNameThatIsQuiteLongIndeed<B>({\n    items,\n    re: /re/g,\n    str: \"str\",\n    x,\n    one: 1,\n  });\n",
-        "prettierNative": "const result = x.value\n  .options(y.fooBar(fooBar, y))\n  .someLongIdentifierName<B>([items, /r e/g, \"str\", x, 1]);\n\nconst record = x.value\n  .options(y)\n  .someLongIdentifierNameThatIsQuiteLongIndeed<B>({\n    items,\n    re: /re/g,\n    str: \"str\",\n    x,\n    one: 1,\n  });\n"
       }
     ],
     "ts/call-type-arguments/optional-angle-owner.ts": [

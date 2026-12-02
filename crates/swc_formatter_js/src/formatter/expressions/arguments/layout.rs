@@ -651,6 +651,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let selected_argument = selected.argument();
         let mut selected = Some(selected);
         let mut outcome = SelectionOutcome::Ordinary;
+        let mut source_sensitive_array = false;
         let (opening, ()) = writer.record_with_value(|writer| {
             if let Some(opening) = head.source_opening {
                 opening
@@ -785,9 +786,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if let Some(facts) = facts
                     && facts.breaks != ArgumentBreaks::Independent
                 {
-                    let ((value, output), expanded) =
-                        self.observe_source_object_expansion(record_value)?;
-                    facts.observe_value(expanded, value.normal());
+                    let ((value, output), objects) = self.observe_source_objects(record_value)?;
+                    if matches!(value, RecordedValue::FinalArray(_)) {
+                        source_sensitive_array = objects.source_sensitive();
+                    }
+                    facts.observe_value(objects.expanded(), value.normal());
                     (value, output)
                 } else {
                     record_value(self)?
@@ -917,7 +920,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if alternatives == CallAlternatives::Record {
                 let expanded = expanded.unwrap_or(grouped);
                 alternative = match outcome {
-                    SelectionOutcome::FinalArray { .. } => {
+                    // Width-only arrays can break with the chain. Keep the local
+                    // collection layout available on both passes when an object
+                    // inside the array can acquire a source-preserved newline.
+                    SelectionOutcome::FinalArray { has_forced }
+                        if !has_forced || source_sensitive_array =>
+                    {
                         Some(ChainArgumentExpansion::Array(expanded))
                     }
                     SelectionOutcome::FinalObject { .. } => grouped

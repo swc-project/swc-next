@@ -1,0 +1,36 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+rows
+  .filter(Boolean)
+  .map((row) => <Item style={{
+    color: row.color,
+  }} selected={row.selected}>{row.name}</Item>);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+rows.filter(Boolean).map((row) => (
+  <Item
+    style={{
+      color: row.color,
+    }}
+    selected={row.selected}
+  >
+    {row.name}
+  </Item>
+));
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+rows.filter(Boolean).map((row) => (
+  <Item
+    style={{
+      color: row.color,
+    }}
+    selected={row.selected}
+  >
+    {row.name}
+  </Item>
+))

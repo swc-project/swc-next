@@ -8,13 +8,9 @@ const record = x.value.options(y).someLongIdentifierNameThatIsQuiteLongIndeed<B>
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const result = x.value.options(y.fooBar(fooBar, y)).someLongIdentifierName<B>([
-  items,
-  /r e/g,
-  "str",
-  x,
-  1,
-]);
+const result = x.value
+  .options(y.fooBar(fooBar, y))
+  .someLongIdentifierName<B>([items, /r e/g, "str", x, 1]);
 
 const record = x.value
   .options(y)

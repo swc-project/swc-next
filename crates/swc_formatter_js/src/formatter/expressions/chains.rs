@@ -406,7 +406,7 @@ struct CollectionExpansion<'ast> {
 
 struct ChainGroup<'ast> {
     doc: Fragment<'ast>,
-    source_flat: Option<FlatFragment<'ast>>,
+    source_measure: Option<SourceMeasure<'ast>>,
     /// Complete group with its trailing collection expanded in the existing call frame.
     argument_expansion: Option<CollectionExpansion<'ast>>,
     before: Option<RecordedBoundary<'ast>>,
@@ -417,7 +417,7 @@ impl<'ast> ChainGroup<'ast> {
     fn new(doc: Fragment<'ast>, before: Option<RecordedBoundary<'ast>>, facts: GroupFacts) -> Self {
         Self {
             doc,
-            source_flat: None,
+            source_measure: None,
             argument_expansion: None,
             before,
             facts,
@@ -430,11 +430,14 @@ impl<'ast> ChainGroup<'ast> {
 
     fn retain_source_layout(
         &mut self,
-        flat: FlatFragment<'ast>,
+        measure: SourceMeasure<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let (flat, ()) = writer.record_with_value(|writer| {
-            writer.write_flat_fragment(flat);
+            match measure {
+                SourceMeasure::Flat(flat) => writer.write_flat_fragment(flat),
+                SourceMeasure::Primary => writer.write_inline_fragment(self.doc),
+            }
             Ok::<_, FormatError>(())
         })?;
         let group = writer.next_group_id();
@@ -454,12 +457,20 @@ struct ChainGroups<'ast> {
     tail: Vec<ChainGroup<'ast>>,
 }
 
+#[derive(Clone, Copy)]
+enum SourceMeasure<'ast> {
+    Flat(FlatFragment<'ast>),
+    // Calls and callbacks can own nested alternatives. Only their primary layout
+    // contributes to the width measurement. Rendering retains their local alternatives.
+    Primary,
+}
+
 enum ChainLayout<'ast> {
     Compact,
     Expanded,
     SourceExpanded,
     Shared(NeutralFragment<'ast>),
-    Alternatives(Option<FlatFragment<'ast>>),
+    Alternatives { expand_collection: bool },
 }
 
 impl<'ast> ChainGroups<'ast> {
@@ -502,11 +513,11 @@ impl<'ast> ChainGroups<'ast> {
             ChainLayout::Shared(head) => {
                 writer.group(false, |writer| write_shared(self, head, merge_head, writer));
             }
-            ChainLayout::Alternatives(source_flat) => {
-                if let Some(flat) = source_flat
-                    && let Some(last) = self.tail.last_mut()
+            ChainLayout::Alternatives { expand_collection } => {
+                if let Some(last) = self.tail.last_mut()
+                    && let Some(measure) = last.source_measure
                 {
-                    last.retain_source_layout(flat, writer)?;
+                    last.retain_source_layout(measure, writer)?;
                 }
                 if self
                     .tail
@@ -525,7 +536,8 @@ impl<'ast> ChainGroups<'ast> {
                     write_compact(self, None, writer);
                     Ok::<_, FormatError>(())
                 })?;
-                if let Some(last) = self.tail.last()
+                if expand_collection
+                    && let Some(last) = self.tail.last()
                     && let Some(arguments) = last.argument_expansion
                 {
                     let (collection, ()) = writer.record_with_value(|writer| {
@@ -557,7 +569,9 @@ impl<'ast> ChainGroups<'ast> {
             return ChainLayout::Expanded;
         }
         let Some((last, earlier)) = self.tail.split_last() else {
-            return ChainLayout::Alternatives(None);
+            return ChainLayout::Alternatives {
+                expand_collection: false,
+            };
         };
         let mut source_expanded = self.head.source_expanded();
         if self.head.facts.preferred_breaks && !source_expanded {
@@ -584,17 +598,6 @@ impl<'ast> ChainGroups<'ast> {
         if source_expanded {
             return ChainLayout::SourceExpanded;
         }
-        let source_flat =
-            if last.source_expanded() && last.argument_expansion.is_none() && last_breaks {
-                // Only a certified flat call can defer its source preference.
-                // Nested alternatives and protected lines keep the existing frame.
-                let Some(flat) = last.source_flat.or_else(|| last.doc.try_flat()) else {
-                    return ChainLayout::SourceExpanded;
-                };
-                Some(flat)
-            } else {
-                None
-            };
         if has_function
             && (last_breaks || last.argument_expansion.is_some_and(|args| args.required))
         {
@@ -608,9 +611,11 @@ impl<'ast> ChainGroups<'ast> {
         {
             return ChainLayout::Shared(head);
         }
-        // Collection expansion must be available before a child gains source lines;
-        // otherwise the second pass would introduce a new chain candidate.
-        ChainLayout::Alternatives(source_flat)
+        // After an earlier callback, a terminal collection that breaks must also
+        // break the chain. Try the compact form before expanding both together.
+        ChainLayout::Alternatives {
+            expand_collection: !has_function,
+        }
     }
 }
 
@@ -637,7 +642,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let (mut current, required_calls, mut calls, mut member) = match data {
             ExprData::CallExpression(call) => {
                 let callee = call.callee(self.ast);
-                if self.call_keeps_local_layout(callee) {
+                if self.call_keeps_local_layout(callee, false) {
                     return FluentChainEligibility::Unqualified;
                 }
                 (callee, 2, 1, false)
@@ -651,7 +656,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             current = match step {
                 ExprData::CallExpression(call) => {
                     let callee = call.callee(self.ast);
-                    if (calls == 0 || !member) && self.call_keeps_local_layout(callee) {
+                    if (calls == 0 || !member) && self.call_keeps_local_layout(callee, calls > 0) {
                         return FluentChainEligibility::Unqualified;
                     }
                     if bare_members
@@ -853,12 +858,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    /// A non-null callee keeps the receiver and arguments in the call's layout.
-    fn call_keeps_local_layout(&self, callee: Expr) -> bool {
-        matches!(
-            self.expression_data(callee),
-            ExprData::TsNonNullExpression(_)
-        )
+    /// A curried call shares the chain only when a later call owns that chain.
+    /// A call through a non-null callee always owns its arguments.
+    fn call_keeps_local_layout(&self, callee: Expr, has_outer_call: bool) -> bool {
+        match self.expression_data(callee) {
+            ExprData::CallExpression(_) => !has_outer_call,
+            ExprData::TsNonNullExpression(_) => true,
+            _ => false,
+        }
     }
 
     fn call_continues_chain(&self, expression: Expr, context: ExpressionContext<'ast>) -> bool {
@@ -1043,7 +1050,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 },
                 ExprData::CallExpression(call) => {
-                    if self.call_keeps_local_layout(call.callee(self.ast)) {
+                    if self.call_keeps_local_layout(call.callee(self.ast), calls > 0) {
                         // The complete call counts as the head and owns its arguments.
                         calls += 1;
                         break;
@@ -1804,10 +1811,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             } else {
                                 None
                             };
-                            before = Some(RecordedBoundary {
-                                trailing,
-                                separator: member.separator,
-                            });
+                            before = Some((
+                                RecordedBoundary {
+                                    trailing,
+                                    separator: member.separator,
+                                },
+                                member.member.source.operator_span().start,
+                            ));
                         }
                         self.write_chain_member(member, !has_parts, &mut facts, writer)?;
                     }
@@ -1896,9 +1906,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             (prefix, None, None)
         };
         facts.preferred_breaks = doc.preferred_breaks();
+        let (before, first_member) = before.unzip();
         let mut group = ChainGroup::new(doc, before, facts);
-        group.source_flat = source_flat;
         group.argument_expansion = argument_expansion;
+        // A width-driven chain break can also expand an object. When the terminal
+        // member starts a continuation, measure its original compact candidate to
+        // keep that break stable. A joined member can fit up to the object's first line.
+        if source.pending.is_none()
+            && group.facts.preferred_breaks
+            && group.argument_expansion.is_none()
+            && group.source_expanded()
+            && first_member.is_some_and(|start| self.layout_position_starts_line(start))
+        {
+            group.source_measure = Some(
+                source_flat
+                    .or_else(|| doc.try_flat())
+                    .map_or(SourceMeasure::Primary, SourceMeasure::Flat),
+            );
+        }
         Ok(group)
     }
 
