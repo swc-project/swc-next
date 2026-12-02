@@ -4879,6 +4879,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )
     }
 
+    pub(in crate::formatter) fn format_covered_source_parentheses(
+        &mut self,
+        pair: ParenthesizedExpression,
+        context: ExpressionContext<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
+        let _scope = self.recursion_scope(pair)?;
+        self.format_retained_parentheses(pair, context, RetainedParentheses::Coverage, writer)
+            .map(ExpressionOutput::closed)
+    }
+
     fn format_retained_parentheses(
         &mut self,
         parenthesized: ParenthesizedExpression,

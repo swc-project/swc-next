@@ -31959,6 +31959,90 @@
         "prettierNative": "function f() {\n  return (\n    // result member\n    foo.bar = value\n  )\n}\n"
       }
     ],
+    "js/return-throw-comment-envelope/covered-tail/inactive.js": [
+      {
+        "options": {
+          "lineWidth": 30,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function readSettings() {\n  return (\n    cachedSettingsFromPreviousServerResponse ||\n    readSettingsFromCurrentServerResponse()\n  ); /* c8 ignore note */\n}\n",
+        "prettierNative": "function readSettings() {\n  return (\n    cachedSettingsFromPreviousServerResponse ||\n    readSettingsFromCurrentServerResponse() /* c8 ignore note */\n  );\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 30,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function readSettings() {\n  return (\n    cachedSettingsFromPreviousServerResponse ||\n    readSettingsFromCurrentServerResponse()\n  ) /* c8 ignore note */\n}\n",
+        "prettierNative": "function readSettings() {\n  return (\n    cachedSettingsFromPreviousServerResponse ||\n    readSettingsFromCurrentServerResponse() /* c8 ignore note */\n  )\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 120,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function readSettings() {\n  return cachedSettingsFromPreviousServerResponse || readSettingsFromCurrentServerResponse(); /* c8 ignore note */\n}\n",
+        "prettierNative": "function readSettings() {\n  return cachedSettingsFromPreviousServerResponse || readSettingsFromCurrentServerResponse() /* c8 ignore note */;\n}\n"
+      }
+    ],
+    "js/return-throw-comment-envelope/covered-tail/return.js": [
+      {
+        "options": {
+          "lineWidth": 120,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function readSettings() {\n  return (\n    cachedSettingsFromPreviousServerResponse ||\n    readSettingsFromCurrentServerResponse() /* c8 ignore next */\n  );\n}\n",
+        "prettierNative": "function readSettings() {\n  return cachedSettingsFromPreviousServerResponse || readSettingsFromCurrentServerResponse() /* c8 ignore next */;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 120,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function readSettings() {\n  return (\n    cachedSettingsFromPreviousServerResponse ||\n    readSettingsFromCurrentServerResponse() /* c8 ignore next */\n  )\n}\n",
+        "prettierNative": "function readSettings() {\n  return cachedSettingsFromPreviousServerResponse || readSettingsFromCurrentServerResponse() /* c8 ignore next */\n}\n"
+      }
+    ],
+    "js/return-throw-comment-envelope/covered-tail/throw.js": [
+      {
+        "options": {
+          "lineWidth": 120,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function throwDownloadError() {\n  throw (\n    cachedErrorFromPreviousDownloadAttempt ||\n    makeErrorForCurrentDownloadAttempt() /* c8 ignore next */\n  );\n}\n",
+        "prettierNative": "function throwDownloadError() {\n  throw cachedErrorFromPreviousDownloadAttempt || makeErrorForCurrentDownloadAttempt() /* c8 ignore next */;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 120,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function throwDownloadError() {\n  throw (\n    cachedErrorFromPreviousDownloadAttempt ||\n    makeErrorForCurrentDownloadAttempt() /* c8 ignore next */\n  )\n}\n",
+        "prettierNative": "function throwDownloadError() {\n  throw cachedErrorFromPreviousDownloadAttempt || makeErrorForCurrentDownloadAttempt() /* c8 ignore next */\n}\n"
+      }
+    ],
+    "js/return-throw-comment-envelope/covered-tail/yield.js": [
+      {
+        "options": {
+          "lineWidth": 120,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function* results() {\n  yield (\n    cachedResult ||\n    getLatestResult() /* c8 ignore next */\n  );\n}\n",
+        "prettierNative": "function* results() {\n  yield cachedResult || getLatestResult() /* c8 ignore next */;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 120,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function* results() {\n  yield (\n    cachedResult ||\n    getLatestResult() /* c8 ignore next */\n  )\n}\n",
+        "prettierNative": "function* results() {\n  yield cachedResult || getLatestResult() /* c8 ignore next */\n}\n"
+      }
+    ],
     "js/return-throw-comment-envelope/diagnostic-binary-head.js": [
       {
         "options": {

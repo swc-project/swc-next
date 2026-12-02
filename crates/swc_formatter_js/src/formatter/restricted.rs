@@ -1,7 +1,8 @@
 //! Restricted operand boundaries prepared before their keyword is emitted.
 
 use swc_next_ecma_ast::{
-    AssignmentTargetData, Comment, CommentKind, Expr, ExprData, GetSpan, Span,
+    AssignmentTargetData, Comment, CommentKind, Expr, ExprData, GetSpan, ParenthesizedExpression,
+    Span,
 };
 
 use super::Formatter;
@@ -15,6 +16,7 @@ use super::expressions::{
     SourceTailOwner, TailOwner,
 };
 use super::line_layout::{FlatSeparator, LineConstraint};
+use super::lint_lines::CommentDirective;
 use super::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
@@ -22,6 +24,7 @@ use crate::{FormatError, document::Writer};
 enum ArgumentEnvelope {
     Inline,
     Source,
+    Covered(ParenthesizedExpression),
     Breakable { enclose_tail: bool },
     Required,
 }
@@ -45,6 +48,7 @@ impl RestrictedGrammar {
         let indent = match envelope {
             ArgumentEnvelope::Inline => OperandIndent::Expression,
             ArgumentEnvelope::Source
+            | ArgumentEnvelope::Covered(_)
             | ArgumentEnvelope::Breakable { .. }
             | ArgumentEnvelope::Required => OperandIndent::Parent,
         };
@@ -205,20 +209,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             content.expression.span(self.ast).start >= end.get()
                         }) =>
                     {
-                        // Line-bearing tails stay inside the replacement pair. Inline
-                        // block tails keep their statement owner on both passes.
-                        let enclose_tail = content.expression != argument && {
-                            let tail_start = content.expression.span(self.ast).end;
-                            self.comments
-                                .in_range(Span::new(tail_start, span.end))
-                                .iter()
-                                .any(|comment| {
-                                    comment.kind == CommentKind::Line
-                                        || self.source_line_breaks(tail_start, comment.span.end)
-                                            != 0
-                                })
-                        };
-                        ArgumentEnvelope::Breakable { enclose_tail }
+                        self.restricted_binary_envelope(argument, span, content.expression)
                     }
                     ExprData::ParenthesizedExpression(_) => ArgumentEnvelope::Source,
                     _ => ArgumentEnvelope::Inline,
@@ -245,6 +236,49 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             write_keyword(writer);
             self.format_restricted_expression(prepared, writer)
         }
+    }
+
+    fn restricted_binary_envelope(
+        &self,
+        argument: Expr,
+        span: Span,
+        operand: Expr,
+    ) -> ArgumentEnvelope {
+        if argument == operand {
+            return ArgumentEnvelope::Breakable {
+                enclose_tail: false,
+            };
+        }
+        let tail_start = operand.span(self.ast).end;
+        let tail = self.source_comments_in_range(Span::new(tail_start, span.end));
+        if !self.coverage_lines.is_empty()
+            && tail
+                .iter()
+                .find(|&&comment| {
+                    matches!(
+                        self.comment_directive(comment),
+                        Some(CommentDirective::Coverage(_))
+                    )
+                })
+                .is_some_and(|comment| {
+                    self.coverage_lines.covers_single_line(
+                        self.ast.source(),
+                        Span::new(tail_start, comment.span.start + 1),
+                    )
+                })
+            && let Some(pair) = argument.as_parenthesized_expression(self.ast)
+        {
+            // The marker covers the operand's final source line. A real pair
+            // keeps that line with its operand even when the expression fits.
+            return ArgumentEnvelope::Covered(pair);
+        }
+        // A line-bearing tail stays in the replacement pair. Ordinary inline
+        // block tails keep their statement owner even when that pair breaks.
+        let enclose_tail = tail
+            .last()
+            .is_some_and(|last| self.source_line_breaks(tail_start, last.span.end) != 0)
+            || tail.iter().any(|comment| comment.kind == CommentKind::Line);
+        ArgumentEnvelope::Breakable { enclose_tail }
     }
 
     /// A chain plan belongs only to this branch, including plans whose head
@@ -327,6 +361,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let context = prepared
                     .grammar
                     .argument_context(prepared.envelope, prepared.mode);
+                if let ArgumentEnvelope::Covered(pair) = prepared.envelope {
+                    formatter.format_comment_run(
+                        prepared.head.comments,
+                        CommentRunLayout::FlatLeading(content_start),
+                        writer,
+                    )?;
+                    return formatter.format_covered_source_parentheses(pair, context, writer);
+                }
                 formatter.format_expression_with_leading_comments_and_raw_end(
                     prepared.argument,
                     NodeHead {
@@ -366,7 +408,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } = prepared;
         let content_start = head.start;
         let (first, closing) = match envelope {
-            ArgumentEnvelope::Inline | ArgumentEnvelope::Source => (
+            ArgumentEnvelope::Inline | ArgumentEnvelope::Source | ArgumentEnvelope::Covered(_) => (
                 head.comments
                     .first()
                     .map_or(content_start, |comment| comment.span.start),
@@ -383,7 +425,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Writer::space,
         );
         match envelope {
-            ArgumentEnvelope::Inline | ArgumentEnvelope::Source => {
+            ArgumentEnvelope::Inline | ArgumentEnvelope::Source | ArgumentEnvelope::Covered(_) => {
                 write_argument(self, content_start, writer)
             }
             ArgumentEnvelope::Breakable { .. } | ArgumentEnvelope::Required => {
