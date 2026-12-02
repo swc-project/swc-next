@@ -1,0 +1,37 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const high = value << count;
+read(make<T>()?.());
+
+const low = value << count;
+read(fn?.<T>());
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const high = value << count;
+read(make<T>()?.())
+
+const low = value << count
+read(fn?.<T>())
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
+---------- Output ----------
+const high =
+  value << count;
+read(make<T>()?.())
+
+const low =
+  value << count
+read(fn?.<T>())
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const high = value << count;
+read(make<T>()?.());
+
+const low = value << count;
+read(fn?.<T>());

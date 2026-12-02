@@ -4195,6 +4195,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(())
     }
 
+    pub(super) fn unparenthesized_type_argument(
+        &self,
+        node: TsParenthesizedType,
+    ) -> Option<TsType> {
+        let pair = self.prepare_type_parentheses(node, None, None, TypeContext::Root);
+        (!pair.retained || pair.movable).then_some(pair.child.node)
+    }
+
     fn prepare_type_parentheses(
         &self,
         node: TsParenthesizedType,

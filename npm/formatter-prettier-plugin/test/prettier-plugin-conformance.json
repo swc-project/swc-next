@@ -53583,6 +53583,26 @@
         "prettierNative": "async function mask() {\n  const low = value << count;\n  const high = bits << (typeof (await read<T>));\n}\n"
       }
     ],
+    "ts/statements/shift-asi/direct-generic-call.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high = value << count;\nload<User[]>(\"users\", options<User>())\n\nconst low = value << count\nconst users = load<User[]>(\"users\", options<User>())\n",
+        "prettierNative": "const high = value << count\nload<User[]>(\"users\", options<User>())\n\nconst low = value << count\nconst users = load<User[]>(\"users\", options<User>())\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high =\n  value << count;\nload<User[]>(\n  \"users\",\n  options<User>(),\n)\n\nconst low =\n  value << count\nconst users = load<\n  User[]\n>(\n  \"users\",\n  options<User>(),\n)\n",
+        "prettierNative": "const high =\n  value << count\nload<User[]>(\n  \"users\",\n  options<User>(),\n)\n\nconst low =\n  value << count\nconst users = load<\n  User[]\n>(\n  \"users\",\n  options<User>(),\n)\n"
+      }
+    ],
     "ts/statements/shift-asi/ignored-parenthesized-type-call.ts": [
       {
         "options": {
@@ -53683,15 +53703,15 @@
         "prettierNative": "const low =\n  value << count\ncached =\n  /* prettier-ignore */ typeof (read<T>)\n"
       }
     ],
-    "ts/statements/shift-asi/qualified-generic-call.ts": [
+    "ts/statements/shift-asi/optional-call.ts": [
       {
         "options": {
           "lineWidth": 80,
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const high = value << count;\nread(make<Api.Box<string>>())\n",
-        "prettierNative": "const high = value << count\nread(make<Api.Box<string>>())\n"
+        "swcPlugin": "const high = value << count;\nread(make<T>()?.())\n\nconst low = value << count\nread(fn?.<T>())\n",
+        "prettierNative": "const high = value << count\nread(make<T>()?.())\n\nconst low = value << count\nread(fn?.<T>())\n"
       },
       {
         "options": {
@@ -53699,8 +53719,28 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const high =\n  value << count;\nread(\n  make<\n    Api.Box<string>\n  >(),\n)\n",
-        "prettierNative": "const high =\n  value << count\nread(\n  make<\n    Api.Box<string>\n  >(),\n)\n"
+        "swcPlugin": "const high =\n  value << count;\nread(make<T>()?.())\n\nconst low =\n  value << count\nread(fn?.<T>())\n",
+        "prettierNative": "const high =\n  value << count\nread(make<T>()?.())\n\nconst low =\n  value << count\nread(fn?.<T>())\n"
+      }
+    ],
+    "ts/statements/shift-asi/qualified-generic-call.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high = value << count;\nread(make<Api.Box<string>>())\n\nconst low = value << count\nread(make<Readonly<Api.Box<User>>>())\n",
+        "prettierNative": "const high = value << count\nread(make<Api.Box<string>>())\n\nconst low = value << count\nread(make<Readonly<Api.Box<User>>>())\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high =\n  value << count;\nread(\n  make<\n    Api.Box<string>\n  >(),\n)\n\nconst low =\n  value << count\nread(\n  make<\n    Readonly<\n      Api.Box<User>\n    >\n  >(),\n)\n",
+        "prettierNative": "const high =\n  value << count\nread(\n  make<\n    Api.Box<string>\n  >(),\n)\n\nconst low =\n  value << count\nread(\n  make<\n    Readonly<\n      Api.Box<User>\n    >\n  >(),\n)\n"
       }
     ],
     "ts/statements/static-header/decorated-first/input.ts": [
