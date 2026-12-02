@@ -7,9 +7,11 @@ function* f(){ yield a && b || c; }
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
 function* f() {
-  yield (a &&
-    b) ||
-    c;
+  yield (
+    (a &&
+      b) ||
+    c
+  );
 }
 
 ---------- Options ----------

@@ -15332,7 +15332,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "(function /* prettier-ignore */* (\n  first=1+2,\n  second = 3 + 4,\n) {\n  yield first +\n    second;\n});\n",
+        "swcPlugin": "(function /* prettier-ignore */* (\n  first=1+2,\n  second = 3 + 4,\n) {\n  yield (\n    first + second\n  );\n});\n",
         "prettierNative": "(function* (\n  /* prettier-ignore */ first=1+2,\n  second = 3 + 4,\n) {\n  yield (\n    first + second\n  );\n});\n"
       },
       {
@@ -15342,7 +15342,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": ";(function /* prettier-ignore */* (\n  first=1+2,\n  second = 3 +\n    4\n) {\n  yield first +\n    second\n})\n",
+        "swcPlugin": ";(function /* prettier-ignore */* (\n  first=1+2,\n  second = 3 +\n    4\n) {\n  yield (\n    first +\n    second\n  )\n})\n",
         "prettierNative": ";(function* (\n  /* prettier-ignore */ first=1+2,\n  second = 3 +\n    4\n) {\n  yield (\n    first +\n    second\n  )\n})\n"
       },
       {
@@ -16491,25 +16491,6 @@
         },
         "swcPlugin": "!(\n  /*#__PURE__*/ []\n    .method()\n)\n",
         "prettierNative": "!/*#__PURE__*/ [].method()\n"
-      }
-    ],
-    "js/expressions/optimizer-target-binding/sequence-head.js": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "!(first,\n/* @__PURE__ */ second +\n  third);\n",
-        "prettierNative": "!(\n  first,\n  /* @__PURE__ */ second +\n    third\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "!(first,\n/* @__PURE__ */ second +\n  third)\n",
-        "prettierNative": "!(\n  first,\n  /* @__PURE__ */ second +\n    third\n)\n"
       }
     ],
     "js/expressions/optional-call-opening/before-optional.js": [
@@ -20346,7 +20327,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "!(\n  (/** @type {number} */ (\n    first\n  ),\n  second)\n);\n",
+        "swcPlugin": "!(\n  (\n    /** @type {number} */ (\n      first\n    ),\n    second\n  )\n);\n",
         "prettierNative": "!(\n  /** @type {number} */ (\n    (first),\n    second\n  )\n);\n"
       },
       {
@@ -20354,7 +20335,7 @@
           "lineWidth": 8,
           "indentStyle": "space"
         },
-        "swcPlugin": "!(\n  (/** @type {number} */ (\n    first\n  ),\n  second)\n);\n",
+        "swcPlugin": "!(\n  (\n    /** @type {number} */ (\n      first\n    ),\n    second\n  )\n);\n",
         "prettierNative": "!(\n  /** @type {number} */ (\n    (\n      first\n    ),\n    second\n  )\n);\n"
       },
       {
@@ -20363,7 +20344,7 @@
           "indentStyle": "space",
           "indentWidth": 4
         },
-        "swcPlugin": "!(\n    (/** @type {number} */ (\n        first\n    ),\n    second)\n);\n",
+        "swcPlugin": "!(\n    (\n        /** @type {number} */ (\n            first\n        ),\n        second\n    )\n);\n",
         "prettierNative": "!(\n    /** @type {number} */ (\n        (first),\n        second\n    )\n);\n"
       },
       {
@@ -20372,7 +20353,7 @@
           "indentStyle": "tab",
           "indentWidth": 4
         },
-        "swcPlugin": "!(\n\t(/** @type {number} */ (\n\t\tfirst\n\t),\n\tsecond)\n);\n",
+        "swcPlugin": "!(\n\t(\n\t\t/** @type {number} */ (\n\t\t\tfirst\n\t\t),\n\t\tsecond\n\t)\n);\n",
         "prettierNative": "!(\n\t/** @type {number} */ (\n\t\t(first),\n\t\tsecond\n\t)\n);\n"
       },
       {
@@ -20381,7 +20362,7 @@
           "indentStyle": "space",
           "indentWidth": 1
         },
-        "swcPlugin": "!(\n (/** @type {number} */ (\n  first\n ),\n second)\n);\n",
+        "swcPlugin": "!(\n (\n  /** @type {number} */ (\n   first\n  ),\n  second\n )\n);\n",
         "prettierNative": "!(\n /** @type {number} */ (\n  (first),\n  second\n )\n);\n"
       },
       {
@@ -20392,51 +20373,6 @@
         },
         "swcPlugin": "!((/** @type {number} */ (first), second));\r\n",
         "prettierNative": "!(/** @type {number} */ ((first), second));\r\n"
-      }
-    ],
-    "js/expressions/sequence/unary-operand.js": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "!((first, second),\nthird);\n",
-        "prettierNative": "!(\n  (first, second),\n  third\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 8,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "!((first,\nsecond),\nthird);\n",
-        "prettierNative": "!(\n  (first,\n  second),\n  third\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space",
-          "indentWidth": 4
-        },
-        "swcPlugin": "!((first, second),\nthird);\n",
-        "prettierNative": "!(\n    (first, second),\n    third\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "tab",
-          "indentWidth": 4
-        },
-        "swcPlugin": "!((first, second),\nthird);\n",
-        "prettierNative": "!(\n\t(first, second),\n\tthird\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space",
-          "indentWidth": 1
-        },
-        "swcPlugin": "!((first, second),\nthird);\n",
-        "prettierNative": "!(\n (first, second),\n third\n);\n"
       }
     ],
     "js/expressions/sequence/unbound-cast-comments.js": [
@@ -23686,26 +23622,6 @@
         },
         "swcPlugin": "const value = (\n  <Panel\n    {/* prefix */ /* head */ /* inner */ ...props /* tail */ /* after */}\n  />\n)\n",
         "prettierNative": "const value = (\n  <Panel\n    {\n      /* prefix */ /* head */ /* inner */ ...props /* tail */ /* after */\n    }\n  />\n)\n"
-      }
-    ],
-    "js/jsx/expression-frames/operand-boundaries/unary-sequence.jsx": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "const value =\n  !(\n    /* head */ (first,\n    second) /* tail */\n  );\n",
-        "prettierNative": "const value = !(\n  /* head */ (\n    first,\n    second\n  ) /* tail */\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const value =\n  !(\n    /* head */ (first,\n    second) /* tail */\n  )\n",
-        "prettierNative": "const value = !(\n  /* head */ (\n    first,\n    second\n  ) /* tail */\n)\n"
       }
     ],
     "js/jsx/expression-frames/operand-boundaries/unary.jsx": [
@@ -31775,26 +31691,6 @@
         "prettierNative": "function F(value) {\n  return () => [new /* meta */./* property */ target === F, arguments[0]];\n}\n"
       }
     ],
-    "js/statements/suspension-boundaries/yield-binary/arithmetic.js": [
-      {
-        "options": {
-          "lineWidth": 10,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "function* f() {\n  yield a +\n    b;\n}\n",
-        "prettierNative": "function* f() {\n  yield (\n    a + b\n  );\n}\n"
-      }
-    ],
-    "js/statements/suspension-boundaries/yield-binary/logical.js": [
-      {
-        "options": {
-          "lineWidth": 10,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "function* f() {\n  yield (a &&\n    b) ||\n    c;\n}\n",
-        "prettierNative": "function* f() {\n  yield (\n    (a &&\n      b) ||\n    c\n  );\n}\n"
-      }
-    ],
     "js/statements/suspension-boundaries/yield-chain-receiver-comment/input.js": [
       {
         "options": {
@@ -31858,6 +31754,33 @@
         "prettierNative": "function* f() {\n  yield /* prettier-ignore */ (first(  ), second(  ));\n}\n"
       }
     ],
+    "js/statements/suspension-boundaries/yield-ignore-sequence/line-tail.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function* gen() {\n  yield (\n    first,\n    second // two\n  );\n}\n",
+        "prettierNative": "function* gen() {\n  yield (\n    first,\n    second\n  ); // two\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function* gen() {\n  yield (\n    first,\n    second // two\n  )\n}\n",
+        "prettierNative": "function* gen() {\n  yield (\n    first,\n    second\n  ) // two\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function* gen() {\n  yield (\n    first,\n    second // two\n  );\n}\n",
+        "prettierNative": "function* gen() {\n  yield (first, second); // two\n}\n"
+      }
+    ],
     "js/statements/suspension-boundaries/yield-opening-diagnostic/input.js": [
       {
         "options": {
@@ -31902,33 +31825,6 @@
         },
         "swcPlugin": "function* f() {\n  // @ts-expect-error\n  yield missingLongName +\n    otherLongName;\n}\n",
         "prettierNative": "function* f() {\n  // @ts-expect-error\n  yield missingLongName + otherLongName;\n}\n"
-      }
-    ],
-    "js/statements/suspension-boundaries/yield-star-after-line/input.js": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "function* f() {\n  return yield* /* line\n   */ items;\n}\n",
-        "prettierNative": "function* f() {\n  return yield* (\n    /* line\n     */ items\n  );\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "function* f() {\n  return yield* /* line\n   */ items\n}\n",
-        "prettierNative": "function* f() {\n  return yield* (\n    /* line\n     */ items\n  )\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "function* f() {\n  return yield* /* line\n   */ items;\n}\n",
-        "prettierNative": "function* f() {\n  return yield* (\n    /* line\n     */ items\n  );\n}\n"
       }
     ],
     "js/statements/switch-ignore-guard/array.js": [

@@ -2484,9 +2484,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         tail: Option<ExpressionTail<'ast>>,
         array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+    ) -> Result<(Option<ExpressionTail<'ast>>, bool), FormatError> {
         let Some(owner) = owner else {
-            return Ok(tail);
+            return Ok((tail, false));
         };
         let tail = self.capture_expression_tail(owner.span, tail)?;
         let line_comment = tail.as_ref().is_some_and(|tail| {
@@ -2495,10 +2495,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .is_some_and(|comment| comment.kind == CommentKind::Line)
         });
         self.format_expression_tail_with_array_comments(tail, array_comments, writer)?;
-        if line_comment {
-            writer.hard_line();
-        }
-        Ok(None)
+        Ok((None, line_comment))
     }
 
     /// A retained cast exposes its released child's ignore packet inside the cast pair.
@@ -3292,12 +3289,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 array_comments.as_deref_mut(),
                 writer,
             )?;
-            let tail = formatter.format_parentheses_tail(
+            let (tail, close_on_next_line) = formatter.format_parentheses_tail(
                 context.source_parentheses_tail,
                 tail,
                 array_comments.as_deref_mut(),
                 writer,
             )?;
+            if close_on_next_line {
+                writer.hard_line();
+            }
             let tail = if let Some(owner) = source_tail
                 && tail.is_some()
             {
@@ -4058,22 +4058,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             )?,
         };
-        let tail = if parenthesize {
-            self.format_parentheses_tail(
+        if parenthesize {
+            let (tail, close_on_next_line) = self.format_parentheses_tail(
                 context.source_parentheses_tail,
                 output.pending,
                 array_comments,
                 writer,
-            )?
-        } else {
-            output.pending
-        };
-        if parenthesize {
+            )?;
+            if close_on_next_line {
+                writer.hard_line();
+            }
             writer.text(")");
             Ok(ExpressionOutput::closed(tail))
         } else {
             Ok(ExpressionOutput {
-                pending: tail,
+                pending: output.pending,
                 right_edge: output.right_edge,
                 operator_tail: output.operator_tail,
             })
@@ -6048,7 +6047,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         writer.group(false, |writer| {
             writer.text("(");
-            let tail = writer.indent(|writer| {
+            let (tail, close_on_next_line) = writer.indent(|writer| {
                 opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
                 self.format_comment_run_with_array_comments(
                     head.comments,
@@ -6080,20 +6079,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     array_comments.as_deref_mut(),
                     writer,
                 )?;
-                let tail = self.format_parentheses_tail(
+                let (tail, close_on_next_line) = self.format_parentheses_tail(
                     context.source_parentheses_tail,
                     tail,
                     array_comments.as_deref_mut(),
                     writer,
                 )?;
                 if context.tail_owner == TailOwner::ParentOperation {
-                    Ok(tail)
+                    Ok((tail, close_on_next_line))
                 } else {
                     self.format_expression_tail_with_array_comments(tail, array_comments, writer)?;
-                    Ok(None)
+                    Ok((None, close_on_next_line))
                 }
             })?;
-            closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+            if close_on_next_line {
+                writer.hard_line();
+            } else {
+                closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+            }
             writer.text(")");
             Ok(ExpressionOutput::closed(tail))
         })

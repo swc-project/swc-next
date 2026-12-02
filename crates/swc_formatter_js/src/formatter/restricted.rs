@@ -178,8 +178,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // A line-bearing operator tail needs the replacement restricted frame.
         // Inline block tails retain the statement owner on both formatting passes.
         let tail_start = content.expression.span(self.ast).end;
-        let enclosed_tail = matches!(grammar, RestrictedGrammar::ReturnOrThrow)
-            && content.expression != argument
+        let enclosed_tail = content.expression != argument
             && matches!(
                 content.data,
                 ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_)
@@ -229,12 +228,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if leading_requires_envelope || lexical_head.requires_envelope {
                 ArgumentEnvelope::Required
             } else {
-                match (grammar, content.data) {
-                    (
-                        RestrictedGrammar::ReturnOrThrow,
-                        ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_),
-                    ) => ArgumentEnvelope::Breakable,
-                    (_, ExprData::ParenthesizedExpression(_)) => ArgumentEnvelope::Source,
+                match content.data {
+                    ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_) => {
+                        ArgumentEnvelope::Breakable
+                    }
+                    ExprData::ParenthesizedExpression(_) => ArgumentEnvelope::Source,
                     _ => ArgumentEnvelope::Inline,
                 }
             }
@@ -623,7 +621,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     /// A removable pair's opening whitespace does not constrain the exposed head.
-    fn restricted_head_requires_envelope(&self, comments: &[Comment], end: u32) -> bool {
+    pub(super) fn restricted_head_requires_envelope(&self, comments: &[Comment], end: u32) -> bool {
         comments.iter().enumerate().any(|(index, comment)| {
             let next = comments.get(index + 1).map_or(end, |next| next.span.start);
             comment.kind == CommentKind::Line

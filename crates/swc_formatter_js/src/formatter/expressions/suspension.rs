@@ -133,7 +133,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("yield");
             return Ok(ExpressionOutput::closed(None));
         };
-        if expression.delegate(self.ast) {
+        let (end, keyword) = if expression.delegate(self.ast) {
             let gap = Span::new(keyword_end, argument.span(self.ast).start);
             let comments = self.comments.in_range(gap);
             let Some(star) = self.find_token(gap, comments, "*") else {
@@ -141,16 +141,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             writer.text("yield");
             self.format_source_token_gap(keyword_end, star, false, writer)?;
-            writer.text("*");
-            self.format_unrestricted_keyword_argument(
-                star + 1,
-                argument,
-                ExpressionPosition::YieldArgument,
-                writer,
-            )
+            let content = self.expression_content(argument);
+            let start = content.expression.span(self.ast).start;
+            let leading = self.source_comments_in_range(Span::new(star + 1, start));
+            if !matches!(
+                content.data,
+                ExprData::BinaryExpression(_)
+                    | ExprData::LogicalExpression(_)
+                    | ExprData::SequenceExpression(_)
+            ) && !self.restricted_head_requires_envelope(leading, start)
+            {
+                // The star permits a line terminator before an ordinary operand.
+                writer.text("*");
+                return self.format_unrestricted_keyword_argument(
+                    star + 1,
+                    argument,
+                    ExpressionPosition::YieldArgument,
+                    writer,
+                );
+            }
+            (star + 1, "*")
         } else {
-            self.format_yield_argument(keyword_end, argument, |writer| writer.text("yield"), writer)
-        }
+            (keyword_end, "yield")
+        };
+        self.format_yield_argument(end, argument, |writer| writer.text(keyword), writer)
     }
 
     fn format_unrestricted_keyword_argument(

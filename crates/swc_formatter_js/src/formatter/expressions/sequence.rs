@@ -108,7 +108,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn sequence_grammar_pair_is_enclosed(position: ExpressionPosition) -> bool {
         matches!(
             position,
-            ExpressionPosition::ArrowBody | ExpressionPosition::RestrictedArgument
+            ExpressionPosition::ArrowBody
+                | ExpressionPosition::RestrictedArgument
+                | ExpressionPosition::YieldArgument
+                | ExpressionPosition::UnaryArgument(_)
+                | ExpressionPosition::ParenthesizedUnaryArgument(_)
         )
     }
     pub(in crate::formatter) fn sequence_member_pair_is_enclosed(
@@ -416,9 +420,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             context = context.with_operator_tail_destination(OperatorTailDestination::Local);
             context = self.with_head_scope(context, &sequence_content(sequence));
         }
-        let arrow_body = parenthesize && Self::sequence_grammar_pair_is_enclosed(context.position);
+        let enclosed = parenthesize && Self::sequence_grammar_pair_is_enclosed(context.position);
         let (opening, closing) =
-            if arrow_body && context.protected_head_start == Some(sequence.span(ast).start) {
+            if enclosed && context.protected_head_start == Some(sequence.span(ast).start) {
                 let span = sequence.span(ast);
                 (
                     self.line_constraint(span.start, span.start),
@@ -429,7 +433,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
         let tail = writer.group(false, |writer| {
             let write_items = |writer: &mut Writer<'ast>| {
-                if arrow_body {
+                if enclosed {
                     opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
                 }
                 let boundary = expressions
@@ -519,24 +523,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     write_rest(writer)
                 }
             };
-            let tail = if arrow_body {
+            let tail = if enclosed {
                 writer.indent(write_items)?
             } else {
                 write_items(writer)?
             };
             let tail = if parenthesize {
-                ExpressionOutput::closed(self.format_parentheses_tail(
+                let (pending, close_on_next_line) = self.format_parentheses_tail(
                     context.source_parentheses_tail,
                     tail.pending,
                     None,
                     writer,
-                )?)
+                )?;
+                if close_on_next_line {
+                    writer.hard_line();
+                } else if enclosed {
+                    closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                }
+                ExpressionOutput::closed(pending)
             } else {
                 tail
             };
-            if arrow_body {
-                closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
-            }
             Ok(tail)
         })?;
         if parenthesize {
