@@ -1,0 +1,82 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const factories = [(requestAuthenticationContext, applicationConfiguration, otherConnectionOptions) => (item) => item];
+
+consume([[async (requestAuthenticationContext, applicationConfiguration, otherConnectionOptions) => (item) => item]]);
+
+const shortFactories = [(options) => (item) => item];
+
+const handlers = [(requestAuthenticationContext, applicationConfiguration, otherConnectionOptions) => requestAuthenticationContext];
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const factories = [
+  (
+      requestAuthenticationContext,
+      applicationConfiguration,
+      otherConnectionOptions,
+    ) =>
+    (item) =>
+      item,
+];
+
+consume([
+  [
+    async (
+        requestAuthenticationContext,
+        applicationConfiguration,
+        otherConnectionOptions,
+      ) =>
+      (item) =>
+        item,
+  ],
+]);
+
+const shortFactories = [(options) => (item) => item];
+
+const handlers = [
+  (
+    requestAuthenticationContext,
+    applicationConfiguration,
+    otherConnectionOptions,
+  ) => requestAuthenticationContext,
+];
+
+---------- Options ----------
+{"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":40,"semicolons":"as-needed","trailingCommas":"none"}
+---------- Output ----------
+const factories = [
+  (
+      requestAuthenticationContext,
+      applicationConfiguration,
+      otherConnectionOptions
+    ) =>
+    item =>
+      item
+]
+
+consume([
+  [
+    async (
+        requestAuthenticationContext,
+        applicationConfiguration,
+        otherConnectionOptions
+      ) =>
+      item =>
+        item
+  ]
+])
+
+const shortFactories = [
+  options => item => item
+]
+
+const handlers = [
+  (
+    requestAuthenticationContext,
+    applicationConfiguration,
+    otherConnectionOptions
+  ) => requestAuthenticationContext
+]

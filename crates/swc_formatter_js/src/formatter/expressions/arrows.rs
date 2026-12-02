@@ -45,6 +45,11 @@ pub(super) enum ArrowLayout {
     JsxExpression,
 }
 
+pub(super) enum ArrowFrame {
+    Expression,
+    FixedCall(ParameterFrame),
+}
+
 /// A leading comment run owns the gap to the arrow's first signature.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ArrowHeadGap {
@@ -190,13 +195,6 @@ impl SourceArrow<'_> {
             Self::Formatted(head) => head.opening,
             Self::Verbatim(head) => head.opening,
         }
-    }
-
-    pub(super) fn with_parameter_frame(mut self, frame: ParameterFrame) -> Self {
-        if let Self::Formatted(head) = &mut self {
-            head.parameters.set_frame(frame);
-        }
-        self
     }
 }
 
@@ -856,15 +854,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
-    pub(super) fn format_arrow_with_raw_end(
+    pub(super) fn format_arrow(
         &mut self,
         arrow: ArrowFunctionExpression,
         context: ExpressionContext<'ast>,
+        frame: ArrowFrame,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let mut source = match self.source_arrow(arrow)? {
             SourceArrow::Verbatim(source) => {
-                self.format_verbatim_arrow(source, context, writer)?;
+                let layout = match frame {
+                    ArrowFrame::Expression => ExpressionLayout::Normal,
+                    ArrowFrame::FixedCall(_) => {
+                        self.expression_layout(Expr::ArrowFunctionExpression(arrow))
+                    }
+                };
+                layout.write(writer, |writer| {
+                    self.format_verbatim_arrow(source, context, writer)
+                })?;
                 return Ok(ExpressionOutput::copied(
                     None,
                     Some(CopiedRawExpression {
@@ -872,17 +879,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }),
                 ));
             }
-            SourceArrow::Formatted(head) => self.source_formatted_arrow(head, None)?,
+            SourceArrow::Formatted(mut head) => {
+                if let ArrowFrame::FixedCall(parameters) = frame {
+                    head.parameters.set_frame(parameters);
+                }
+                self.source_formatted_arrow(head, None)?
+            }
         };
         if let Some(child) = source.next.take() {
             let chain = self.record_arrow_chain(source, child, context, writer)?;
             chain.write(context.arrow_layout, writer);
             return Ok(chain.output);
         }
-        writer.group(false, |writer| {
+        let write = |writer: &mut Writer<'ast>| {
             let body = self.format_arrow_head(source, context, writer)?;
             self.format_arrow_body(body, writer)
-        })
+        };
+        match frame {
+            ArrowFrame::Expression => writer.group(false, write),
+            // The fixed call owns the single-arrow frame. A chain always
+            // owns its signature group and decides how to indent its body.
+            ArrowFrame::FixedCall(_) => write(writer),
+        }
     }
 
     fn format_verbatim_arrow(

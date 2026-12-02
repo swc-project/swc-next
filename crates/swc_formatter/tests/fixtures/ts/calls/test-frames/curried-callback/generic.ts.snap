@@ -1,0 +1,45 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+test("passes through", <T>(first: T) => (second: T) => {
+  expect(first).toEqual(second);
+});
+
+test("checks one signature", <T>(first: T) => {
+  expect(first).toBeDefined();
+});
+
+it("returns a function", (finish: () => void) => (): void => { finish(); });
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+test("passes through", <T>(first: T) =>
+  (second: T) => {
+    expect(first).toEqual(second);
+  });
+
+test("checks one signature", <T>(first: T) => {
+  expect(first).toBeDefined();
+});
+
+it("returns a function", (finish: () => void) => (): void => {
+  finish();
+});
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+test("passes through", <T>(first: T) =>
+  (second: T) => {
+    expect(first).toEqual(second)
+  })
+
+test("checks one signature", <T>(first: T) => {
+  expect(first).toBeDefined()
+})
+
+it("returns a function", (finish: () => void) =>
+  (): void => {
+    finish()
+  })

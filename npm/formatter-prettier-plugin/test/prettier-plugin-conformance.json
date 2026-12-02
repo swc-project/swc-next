@@ -60769,6 +60769,25 @@
         "prettierNative": "type T =\n  /* head */ | First\n  // member tail\n  | Second;\n"
       }
     ],
+    "tsx/calls/test-frames/curried-callback/generic.tsx": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "test(\"passes through\", <T,>(item: T) =>\n  (key: keyof T) => <Widget value={item[key]} />);\n",
+        "prettierNative": "test(\"passes through\", <T>(item: T) =>\n  (key: keyof T) => <Widget value={item[key]} />);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "test(\"passes through\", <T,>(item: T) =>\n  (key: keyof T) => (\n    <Widget value={item[key]} />\n  ))\n",
+        "prettierNative": "test(\"passes through\", <T>(item: T) =>\n  (key: keyof T) => (\n    <Widget value={item[key]} />\n  ))\n"
+      }
+    ],
     "tsx/ignored-asi-gap/generic-arrow.tsx": [
       {
         "options": {

@@ -1,0 +1,18 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+test("passes through", <T,>(item: T) => (key: keyof T) => <Widget value={item[key]} />);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+test("passes through", <T,>(item: T) =>
+  (key: keyof T) => <Widget value={item[key]} />);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+test("passes through", <T,>(item: T) =>
+  (key: keyof T) => (
+    <Widget value={item[key]} />
+  ))

@@ -7,7 +7,7 @@ use swc_next_ecma_ast::{
 
 use super::{CallArgumentFrame, CallFrameRole, SourceArguments};
 use crate::formatter::expressions::arrows::{
-    ArrowBodyGroup, ArrowBodyLayout, ArrowLayout, PreparedArrowBody, RecordedArrow,
+    ArrowBodyGroup, ArrowBodyLayout, ArrowFrame, ArrowLayout, PreparedArrowBody, RecordedArrow,
 };
 use crate::formatter::expressions::parentheses::ExpressionContent;
 use crate::formatter::expressions::{
@@ -39,7 +39,6 @@ struct Callback {
 enum CallbackRole {
     First,
     Last,
-    Test(ParameterFrame),
 }
 
 #[derive(Clone, Copy)]
@@ -65,7 +64,6 @@ impl SelectedCallback {
         match self.role {
             CallbackRole::First => !formatter.first_callback_has_boundary_comments(item),
             CallbackRole::Last => !formatter.argument_has_boundary_comments(item),
-            CallbackRole::Test(_) => true,
         }
     }
 }
@@ -107,6 +105,18 @@ impl<'a> GroupedSignature<'a> {
             Self::Flat(signature) => writer.write_flat_fragment(signature),
         }
     }
+}
+
+fn arrow_callback_context<'ast>(
+    arrow: ArrowFunctionExpression,
+    jsx_call: Option<CallExpression>,
+) -> ExpressionContext<'ast> {
+    ExpressionContext::at(ExpressionPosition::Nested)
+        .with_arrow_layout(ArrowLayout::Argument)
+        .with_jsx_callback(JsxCallbackContext::argument(
+            jsx_call,
+            ExprData::ArrowFunctionExpression(arrow),
+        ))
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
@@ -262,27 +272,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         jsx_call: Option<CallExpression>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        let mut selected = SelectedCallback {
-            argument: callback.argument,
-            callback: callback.callback,
-            role: CallbackRole::Test(callback.parameter_frame),
-            prepared_body: None,
-        };
-        let (value, output) =
-            self.record_callback(&mut selected, false, false, jsx_call, None, writer)?;
-        match value {
-            CallbackRecording::Formatted(RecordedCallback {
-                signature: Some(signature),
-                body: CallbackBody::Retained(body),
-                ..
-            }) => {
-                signature.write(writer);
-                writer.write_fragment(body);
+        let frame = callback.parameter_frame;
+        match callback.callback.kind {
+            CallbackKind::Arrow(arrow) => {
+                let context = arrow_callback_context(arrow, jsx_call);
+                self.format_arrow(arrow, context, ArrowFrame::FixedCall(frame), writer)
             }
-            CallbackRecording::Formatted(callback) => writer.write_fragment(callback.normal),
-            CallbackRecording::Verbatim(normal) => writer.write_fragment(normal),
+            CallbackKind::Function(function) => {
+                let source = self
+                    .source_function_signature(function, FunctionSignatureOwner::Function)?
+                    .with_parameter_frame(frame);
+                if source.enclosing_mode() == ContentMode::Verbatim {
+                    let layout = self.expression_layout(callback.callback.expression);
+                    layout.write(writer, |writer| {
+                        self.format_verbatim(function.span(self.ast), writer)
+                    })?;
+                } else {
+                    let body =
+                        self.format_function_head_with_shape(function, source, None, writer)?;
+                    self.format_function_body_boundary(body, writer)?;
+                }
+                Ok(ExpressionOutput::closed(None))
+            }
         }
-        Ok(output)
     }
 
     fn callback(&self, argument: Argument) -> Option<Callback> {
@@ -404,20 +416,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(CallbackRecording<'ast>, ExpressionOutput<'ast>), FormatError> {
         let callback = selected.callback;
-        let frame = match selected.role {
-            CallbackRole::Test(frame) => frame,
-            CallbackRole::First | CallbackRole::Last => ParameterFrame::Ordinary,
-        };
         let layout = self.expression_layout(callback.expression);
         let (signature, body, normal, output, independent) = match callback.kind {
             CallbackKind::Arrow(arrow) => {
-                let source = self.source_arrow(arrow)?.with_parameter_frame(frame);
-                let context = ExpressionContext::at(ExpressionPosition::Nested)
-                    .with_arrow_layout(ArrowLayout::Argument)
-                    .with_jsx_callback(JsxCallbackContext::argument(
-                        jsx_call,
-                        ExprData::ArrowFunctionExpression(arrow),
-                    ));
+                let source = self.source_arrow(arrow)?;
+                let context = arrow_callback_context(arrow, jsx_call);
                 let recorded = match self.record_arrow(
                     source,
                     selected.prepared_body.take(),
@@ -460,9 +463,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )
             }
             CallbackKind::Function(function) => {
-                let source = self
-                    .source_function_signature(function, FunctionSignatureOwner::Function)?
-                    .with_parameter_frame(frame);
+                let source =
+                    self.source_function_signature(function, FunctionSignatureOwner::Function)?;
                 if source.enclosing_mode() == ContentMode::Verbatim {
                     let (value, ()) = writer.record_with_value(|writer| {
                         layout.write(writer, |writer| {
@@ -527,7 +529,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             };
         let signature = match (selected.role, callback.kind, layout) {
-            (CallbackRole::Test(_), _, _) => Some(GroupedSignature::Independent(signature)),
             (CallbackRole::First, CallbackKind::Function(_), ExpressionLayout::Normal) => {
                 Some(GroupedSignature::Independent(signature))
             }
