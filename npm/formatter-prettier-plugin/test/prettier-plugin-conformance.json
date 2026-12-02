@@ -29114,6 +29114,35 @@
         "prettierNative": "register(defaults, (request) =>\n  // eslint-disable-next-line comma-dangle\n  request\n    .getApplicationContext()\n    .getCurrentConfiguration()\n    .getEffectiveAccountSettings(),\n)\n\ntest(\"reads settings\", () =>\n  -(\n    // eslint-disable-next-line comma-dangle\n    readSettings()\n  ))\n"
       }
     ],
+    "js/nested-lint-statements/trailing-comma/nested.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "foo(\n  a,\n  bar(\n    ready,\n    missing)); // eslint-disable-line no-undef\n",
+        "prettierNative": "foo(a, bar(ready, missing)); // eslint-disable-line no-undef\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "trailingCommas": "es5"
+        },
+        "swcPlugin": "foo(\n  a,\n  bar(\n    ready,\n    missing)); // eslint-disable-line no-undef\n",
+        "prettierNative": "foo(a, bar(ready, missing)); // eslint-disable-line no-undef\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "foo(\n  a,\n  bar(\n    ready,\n    missing)) // eslint-disable-line no-undef\n",
+        "prettierNative": "foo(a, bar(ready, missing)) // eslint-disable-line no-undef\n"
+      }
+    ],
     "js/nested-lint-statements/trailing-comma/parameter.js": [
       {
         "options": {
