@@ -86,16 +86,12 @@ fn main() {
         RunnerName::Parser => run_conformance::<ParserRunner>(args.case, &args.filter),
         RunnerName::Codegen => run_conformance::<CodegenRunner>(args.case, &args.filter),
         RunnerName::Transform | RunnerName::TransformV1 => match args.case {
-            CaseSet::Babel => run_filtered::<TransformerV1Runner, BabelTransformCase>(&args.filter),
             CaseSet::TypeScript => TypeScriptTransformCase::read_all(
                 args.typescript_mode.map(TypeScriptTransformMode::from),
             )
             .and_then(|cases| run_filtered_cases::<TransformerV1Runner, _>(&args.filter, cases)),
             CaseSet::Swc => run_filtered::<TransformerV1Runner, SwcTransformCase>(&args.filter),
-            _ => Err(
-                "`transform` runner requires `--case babel`, `--case typescript` or `--case swc`"
-                    .into(),
-            ),
+            _ => Err("`transform` runner requires `--case typescript` or `--case swc`".into()),
         },
         RunnerName::TransformV2 => match args.case {
             CaseSet::Babel => run_filtered::<TransformerV2Runner, BabelTransformCase>(&args.filter),

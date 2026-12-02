@@ -34,7 +34,6 @@ pub fn main() -> ExitCode {
         update_snapshots::<Test262Case>(),
         update_snapshots::<TypeScriptParserCase>(),
         update_snapshots::<BabelParserCase>(),
-        update_snapshot::<TransformerV1Runner, BabelTransformCase>(&babel_transform_cases),
         update_snapshot::<TransformerV2Runner, BabelTransformCase>(&babel_transform_cases),
         update_snapshot::<TransformerV1Runner, SwcTransformCase>(&swc_transform_cases),
         update_snapshot::<TransformerV2Runner, SwcTransformCase>(&swc_transform_cases),
