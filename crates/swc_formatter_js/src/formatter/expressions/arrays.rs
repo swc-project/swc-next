@@ -388,7 +388,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     // envelope has exactly one normalized Numeric child. Both the
                     // operator-to-child gap and its trailing envelope attach to
                     // that child; comments outside this unary span do not.
-                    let no_comments = self.comments.in_range(unary.span(self.ast)).is_empty();
+                    let no_comments = !self.source_has_comment_in_range(unary.span(self.ast));
                     signed_source = source_unary.is_some() && source_operand && no_comments;
                     signed_reference =
                         reference_unary.is_some() && reference_operand && no_comments;
@@ -469,7 +469,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 {
                     let argument = self.expression_data(unary.argument(self.ast));
                     matches!(argument, ExprData::NumericLiteral(_))
-                        && self.comments.in_range(unary.span(self.ast)).is_empty()
+                        && !self.source_has_comment_in_range(unary.span(self.ast))
                 }
                 _ => false,
             };
@@ -547,5 +547,40 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .terminal_close
             .filter(|_| dangling.is_empty())
             .unwrap_or_else(|| self.terminal_close_constraint(source.closing, end)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::with_first_statement_in;
+    use swc_next_ecma_ast::{Lang, StmtData};
+
+    #[test]
+    fn numeric_array_qualification() {
+        let check = |source, numeric| {
+            with_first_statement_in(source, Lang::Js, |formatter, statement| {
+                let ast = formatter.ast;
+                let StmtData::ExpressionStatement(statement) = ast.stmt_data(statement) else {
+                    panic!("expected an expression statement");
+                };
+                let ExprData::ArrayExpression(array) = ast.expr_data(statement.expression(ast))
+                else {
+                    panic!("expected an array expression");
+                };
+                let assert_qualification = |formatter: &Formatter<'_, '_>| {
+                    let facts = formatter.numeric_array_facts(array);
+                    assert_eq!(facts.fill_first.is_some(), numeric);
+                    assert_eq!(facts.reference.is_some(), numeric);
+                    assert_eq!(formatter.numeric_array_first(array).is_some(), numeric);
+                };
+                assert_qualification(formatter);
+                formatter.comments.claim(ast.comments()).unwrap();
+                assert_qualification(formatter);
+            });
+        };
+        check("[- /* operand */ 1, 2];", false);
+
+        check("[/* before the sign */ -1, 2];", true);
     }
 }

@@ -1,0 +1,32 @@
+[
+  {
+    "indentStyle": "space",
+    "lineWidth": 80,
+    "semicolons": "always"
+  },
+  {
+    "indentStyle": "space",
+    "lineWidth": 80,
+    "semicolons": "as-needed"
+  },
+  {
+    "indentStyle": "space",
+    "lineWidth": 100,
+    "semicolons": "always"
+  },
+  {
+    "indentStyle": "space",
+    "lineWidth": 100,
+    "semicolons": "as-needed"
+  },
+  {
+    "indentStyle": "space",
+    "lineWidth": 120,
+    "semicolons": "always"
+  },
+  {
+    "indentStyle": "space",
+    "lineWidth": 120,
+    "semicolons": "as-needed"
+  }
+]

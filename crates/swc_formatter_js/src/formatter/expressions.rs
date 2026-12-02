@@ -722,10 +722,12 @@ impl CopiedRawOwner {
     }
 }
 
-/// Whether a copied expression or type reaches the end and can require a statement separator.
+/// The boundary actually emitted by the expression, before a parent adds punctuation.
 pub(super) enum ExpressionRightEdge {
     Closed,
     SourceFenceCandidate(CopiedRawOwner),
+    /// The real terminal token ends here on the caller's requested source line.
+    CoveredClosing(u32),
 }
 
 /// Comment ownership and the independently reported expression right edge.
@@ -2176,10 +2178,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return self.format_conditional_with_raw_end(conditional, context, writer);
             }
             ExprData::UnaryExpression(unary) => {
-                let prepared = entry.plan().and_then(|plan| match plan {
-                    PreparedExpressionPlan::Unary(unary) => Some(*unary),
+                let prepared = match entry.plan() {
+                    Some(PreparedExpressionPlan::LintUnary(plan)) if plan.owner == unary => {
+                        return self.format_lint_unary_operand(plan, writer);
+                    }
+                    Some(PreparedExpressionPlan::Unary(unary)) => Some(*unary),
                     _ => None,
-                });
+                };
                 return self.format_unary_output(unary, context, prepared, writer);
             }
             ExprData::UpdateExpression(update) => {

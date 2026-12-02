@@ -1,0 +1,50 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const v = [
+  -(function () { foo(); bar(); } /* eslint-disable-next-line */
+  )];
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+const v = [
+  -(
+    function () {
+      foo();
+      bar();
+    } /* eslint-disable-next-line */
+  )];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+const v = [
+  -(
+    function () {
+      foo()
+      bar()
+    } /* eslint-disable-next-line */
+  )]
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const v = [
+  -(
+    function () {
+      foo();
+      bar();
+    } /* eslint-disable-next-line */
+  )];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const v = [
+  -(
+    function () {
+      foo()
+      bar()
+    } /* eslint-disable-next-line */
+  )]

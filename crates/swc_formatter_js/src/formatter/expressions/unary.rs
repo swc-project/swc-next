@@ -1,7 +1,8 @@
 //! Prefix and postfix operators with explicitly owned operand boundaries.
 
 use swc_next_ecma_ast::{
-    Comment, CommentKind, ExprData, GetSpan, Span, UnaryExpression, UnaryOperator, UpdateExpression,
+    Comment, CommentKind, Expr, ExprData, GetSpan, Span, UnaryExpression, UnaryOperator,
+    UpdateExpression,
 };
 
 use super::binary::BinaryLike;
@@ -10,12 +11,12 @@ use super::parentheses::{
 };
 use super::targets::SourceTarget;
 use super::{
-    EmittedHeadBinding, ExpressionContext, ExpressionOutput, ExpressionPosition, Formatter,
-    OperandIndent, ParenthesesOwner, ResolvedExpressionHead,
+    EmittedHeadBinding, ExpressionContext, ExpressionOutput, ExpressionPosition,
+    ExpressionRightEdge, Formatter, OperandIndent, ParenthesesOwner, ResolvedExpressionHead,
 };
 use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
 use crate::formatter::diagnostics::FlatSeparator;
-use crate::formatter::suppression::ContentMode;
+use crate::formatter::suppression::{CommentDirective, ContentMode, LintLineDirective};
 use crate::{FormatError, document::Writer};
 
 struct UnaryOperandTail<'ast> {
@@ -35,6 +36,7 @@ struct UnaryOperandSource<'ast> {
     leading: &'ast [Comment],
     trailing: &'ast [Comment],
     comment_edges: Span,
+    preserve_signed_operand_lines: bool,
 }
 
 impl UnaryOperandSource<'_> {
@@ -57,6 +59,12 @@ pub(super) struct PreparedUnaryOperand<'ast> {
     head: Option<PreparedUnaryOperandHead<'ast>>,
     tail: Option<UnaryOperandTail<'ast>>,
     annotation: Option<PreparedAnnotationParentheses>,
+}
+
+pub(super) struct PreparedLintUnaryOperand<'ast> {
+    pub(super) owner: UnaryExpression,
+    source: UnaryOperandSource<'ast>,
+    line: Span,
 }
 
 impl PreparedUnaryOperand<'_> {
@@ -105,6 +113,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(None);
         }
         let source = self.prepare_unary_operand_source(unary);
+        if source.preserve_signed_operand_lines {
+            return Ok(None);
+        }
         let head = self.prepare_unary_operand_head(&source)?;
         let prepared = self.prepare_unary_operand_frame(unary, context, source, head);
         Ok(Some(self.allocator.alloc(prepared)))
@@ -173,17 +184,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let content = self.expression_content(source_argument);
         let span = unary.span(self.ast);
         let argument_span = content.expression.span(self.ast);
-        let leading = self.source_comments_in_range(Span::new(
-            span.start + operator.as_str().len() as u32,
-            argument_span.start,
-        ));
+        let operator_end = span.start + operator.as_str().len() as u32;
+        let leading = self.source_comments_in_range(Span::new(operator_end, argument_span.start));
+        let trailing = self.source_comments_in_range(Span::new(argument_span.end, span.end));
+        let preserve_signed_operand_lines =
+            matches!(operator, UnaryOperator::Positive | UnaryOperator::Negate)
+                && self.has_line_directive_in(span)
+                && self.signed_operand_has_lint_boundary(
+                    &content,
+                    operator_end,
+                    source_argument.span(self.ast),
+                );
         let mode = self.content_mode(leading);
         let context = self.with_head_scope(
             ExpressionContext::at(ExpressionPosition::UnaryArgument(operator))
                 .with_content_mode(mode),
             &content,
         );
-        let trailing = self.source_comments_in_range(Span::new(argument_span.end, span.end));
         let leading_end = match content.parentheses.map(|removed| removed.source) {
             Some(boundary)
                 if mode == ContentMode::Verbatim
@@ -223,7 +240,94 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             leading,
             trailing,
             comment_edges,
+            preserve_signed_operand_lines,
         }
+    }
+
+    /// A list can request the operand's real terminal line. Only a marker
+    /// owned by this unary expression can choose its source enclosure.
+    pub(super) fn prepare_lint_unary_operand(
+        &self,
+        expression: Expr,
+        line: Span,
+    ) -> Option<PreparedLintUnaryOperand<'ast>> {
+        let ExprData::UnaryExpression(owner) = self.expression_data(expression) else {
+            return None;
+        };
+        let span = owner.span(self.ast);
+        if self.diagnostic_range_is_sensitive(span) || span.end <= line.start || span.end > line.end
+        {
+            return None;
+        }
+        let owns_line = self.source_comments_in_range(span).iter().any(|&comment| {
+            match self.comment_directive(comment) {
+                Some(CommentDirective::LintLine(LintLineDirective::NextLine)) => {
+                    comment.span.end < line.start
+                        && self.source_line_breaks(comment.span.end, line.start) == 1
+                }
+                Some(CommentDirective::LintLine(LintLineDirective::SameLine)) => {
+                    line.start <= comment.span.start
+                        && comment.span.end <= line.end
+                        && self.has_line_directive_in(comment.span)
+                }
+                _ => false,
+            }
+        });
+        if !owns_line {
+            return None;
+        }
+        let source = self.prepare_unary_operand_source(owner);
+        (!source.preserve_signed_operand_lines).then_some(PreparedLintUnaryOperand {
+            owner,
+            source,
+            line,
+        })
+    }
+
+    /// Resolve the magnitude before checking the source frame. A non-null
+    /// assertion can hide both comment packets inside its own operand pair.
+    fn signed_operand_has_lint_boundary(
+        &self,
+        content: &ExpressionContent,
+        operator_end: u32,
+        operand: Span,
+    ) -> bool {
+        let value = match content.data {
+            ExprData::NumericLiteral(_) => content.expression,
+            ExprData::TsAsExpression(value) => value.expression(self.ast),
+            ExprData::TsSatisfiesExpression(value) => value.expression(self.ast),
+            ExprData::TsNonNullExpression(value) => value.expression(self.ast),
+            _ => return false,
+        };
+        let magnitude = self.expression_content(value);
+        if !matches!(magnitude.data, ExprData::NumericLiteral(_)) {
+            return false;
+        }
+        let body = magnitude.expression.span(self.ast);
+        let leading = self.source_comments_in_range(Span::new(operator_end, body.start));
+        let trailing = self.source_comments_in_range(Span::new(body.end, operand.end));
+        leading.iter().any(|&comment| {
+            let start = comment.span.end;
+            let target = if start <= operand.start {
+                operand.start
+            } else {
+                body.start
+            };
+            match self.comment_directive(comment) {
+                Some(CommentDirective::LintLine(LintLineDirective::NextLine)) => {
+                    self.source_line_breaks(start, target) == 1
+                }
+                Some(CommentDirective::LintLine(LintLineDirective::SameLine)) => {
+                    self.has_line_directive_in(comment.span)
+                        && self.source_line_breaks(start, target) == 0
+                }
+                _ => false,
+            }
+        }) || trailing.iter().any(|comment| {
+            comment.span.end < operand.end
+                && self.is_next_line_directive(comment.span)
+                && self.source_line_breaks(comment.span.end, operand.end - 1) == 1
+        })
     }
 
     fn prepare_unary_operand_frame(
@@ -338,21 +442,48 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let operator = unary.operator(self.ast);
-        writer.text(operator.as_str());
         let word_operator = matches!(
             operator,
             UnaryOperator::Typeof | UnaryOperator::Void | UnaryOperator::Delete
         );
-        if word_operator {
-            writer.space();
-        }
+        let write_operator = |writer: &mut Writer<'ast>| {
+            writer.text(operator.as_str());
+            if word_operator {
+                writer.space();
+            }
+        };
         if let Some(prepared) =
             prepared_cache.filter(|prepared| prepared.matches_owner(unary, context))
         {
+            write_operator(writer);
             return self.format_prepared_unary_operand(prepared, writer);
         }
         let mut source = self.prepare_unary_operand_source(unary);
         let span = unary.span(self.ast);
+        if source.preserve_signed_operand_lines {
+            let operator_end = span.start + operator.as_str().len() as u32;
+            if !self.diagnostic_range_is_sensitive(span)
+                && let ExprData::ParenthesizedExpression(pair) =
+                    self.ast.expr_data(unary.argument(self.ast))
+                && !self
+                    .source_has_comment_in_range(Span::new(operator_end, pair.span(self.ast).start))
+                && self.source_line_breaks(operator_end, pair.span(self.ast).start) == 0
+                && let ExprData::NumericLiteral(magnitude) =
+                    self.ast.expr_data(pair.expression(self.ast))
+                && let Some(head) = source.leading.first()
+                && self.line_breaks(pair.span(self.ast).start + 1, head.span.start) != 0
+                && let Some(line) = self.lint_line_at(magnitude.span(self.ast).start)
+            {
+                // The pair supplies indentation while the covered literal keeps its spelling.
+                write_operator(writer);
+                self.format_lint_operand_parentheses(pair, source.context, line, writer)?;
+                return Ok(ExpressionOutput::closed(None));
+            }
+            // The directive can also target the operand's original delimiters.
+            self.format_remaining_verbatim(span, writer)?;
+            return Ok(ExpressionOutput::closed(None));
+        }
+        write_operator(writer);
         let diagnostic_sensitive = self.diagnostic_range_is_sensitive(span);
         if diagnostic_sensitive
             && let Some(enclosure) =
@@ -447,6 +578,85 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let prepared = self.prepare_unary_operand_frame(unary, context, source, Some(head));
         self.format_prepared_unary_operand(&prepared, writer)
+    }
+
+    pub(super) fn format_lint_unary_operand(
+        &mut self,
+        plan: &PreparedLintUnaryOperand<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
+        let operator = plan.owner.operator(self.ast);
+        let operator_end = plan.owner.span(self.ast).start + operator.as_str().len() as u32;
+        let argument = plan.owner.argument(self.ast);
+        let line = plan.line;
+        let span = argument.span(self.ast);
+        let exterior = Span::new(operator_end, span.start);
+        let leading = self.source_comments_in_range(exterior);
+        let mode = self.content_mode(leading);
+        let comments = self.comments.between(exterior)?;
+        writer.text(operator.as_str());
+        self.format_operand_tail_on_source_lines(
+            Some(ExpressionTail {
+                source_end: operator_end,
+                comments,
+            }),
+            None,
+            writer,
+        )?;
+        if let Some(last) = leading.last() {
+            self.comment_gap_after(*last, span.start, writer);
+        } else {
+            let separator = if matches!(
+                operator,
+                UnaryOperator::Typeof | UnaryOperator::Void | UnaryOperator::Delete
+            ) {
+                FlatSeparator::Space
+            } else {
+                FlatSeparator::Empty
+            };
+            self.source_line_constraint(operator_end, span.start)
+                .write(writer, separator, |_| {});
+        }
+        let context = plan.source.context.with_content_mode(mode);
+        let mut output = match self.ast.expr_data(argument) {
+            ExprData::ParenthesizedExpression(pair) => {
+                self.format_lint_operand_parentheses(pair, context, line, writer)?;
+                ExpressionOutput::closed(None)
+            }
+            ExprData::TsNonNullExpression(assertion)
+                if let ExprData::ParenthesizedExpression(pair) =
+                    self.ast.expr_data(assertion.expression(self.ast)) =>
+            {
+                if mode == ContentMode::Verbatim {
+                    self.format_remaining_verbatim(span, writer)?;
+                } else {
+                    let source = self.source_non_null(assertion)?;
+                    let operand = source.operand_context(context);
+                    self.format_lint_operand_parentheses(pair, operand, line, writer)?;
+                    self.format_source_non_null(source, None, writer)?;
+                }
+                ExpressionOutput::closed(None)
+            }
+            _ => {
+                let mut format = |writer: &mut Writer<'ast>| {
+                    self.format_expression_prepared_output(
+                        plan.source.content.expression,
+                        Some(plan.source.content()),
+                        context,
+                        writer,
+                    )
+                };
+                if line.start <= span.start && span.end <= line.end {
+                    writer.flat(format)?
+                } else {
+                    format(writer)?
+                }
+            }
+        };
+        if matches!(output.right_edge, ExpressionRightEdge::Closed) {
+            output.right_edge = ExpressionRightEdge::CoveredClosing(span.end);
+        }
+        Ok(output)
     }
 
     fn format_prepared_unary_operand(

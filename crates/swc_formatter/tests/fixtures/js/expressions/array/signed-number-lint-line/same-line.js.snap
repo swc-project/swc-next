@@ -1,0 +1,19 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const values = [- /* eslint-disable-line no-loss-of-precision, no-extra-parens */ (9007199254740993)];
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed","trailingCommas":"none"}
+---------- Output ----------
+const values = [- /* eslint-disable-line no-loss-of-precision, no-extra-parens */ (9007199254740993)]
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"always","trailingCommas":"all"}
+---------- Output ----------
+const values = [- /* eslint-disable-line no-loss-of-precision, no-extra-parens */ (9007199254740993)];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"always","trailingCommas":"all"}
+---------- Output ----------
+const values = [- /* eslint-disable-line no-loss-of-precision, no-extra-parens */ (9007199254740993)];

@@ -5,6 +5,7 @@ use swc_next_ecma_ast::{
     ParenthesizedExpression, Span, UnaryExpression,
 };
 
+use super::members::CoveredLookupContinuation;
 use super::{
     CopiedRawExpression, ExpressionContext, ExpressionOutput, ExpressionPosition, ExpressionStart,
     Formatter, OperandIndent, ParenthesesOwner, SourceTailOwner, TailBoundary, TailOwner,
@@ -114,6 +115,7 @@ pub(super) enum PreparedExpressionPlan<'plan, 'ast> {
         following_unary: Option<&'plan super::unary::PreparedUnaryOperand<'ast>>,
     },
     Unary(&'plan super::unary::PreparedUnaryOperand<'ast>),
+    LintUnary(&'plan super::unary::PreparedLintUnaryOperand<'ast>),
     Annotation(&'plan PreparedAnnotationParentheses),
 }
 
@@ -472,6 +474,16 @@ enum RetainedParentheses {
     Annotation,
     Operand,
     FunctionReceiver,
+    Lint(LintOperandBody),
+}
+
+#[derive(Clone, Copy)]
+enum LintOperandBody {
+    Formatted,
+    CoveredBinary,
+    CoveredLookup(CoveredLookupContinuation),
+    Flat,
+    Verbatim,
 }
 
 struct RetainedSourceParentheses<'ast> {
@@ -4931,7 +4943,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let span = parenthesized.span(self.ast);
         let child = parenthesized.expression(self.ast);
-        let (inner, data) = if context.content_mode == ContentMode::Verbatim {
+        let child_span = child.span(self.ast);
+        let lint_body = match kind {
+            RetainedParentheses::Lint(body) => body,
+            _ => LintOperandBody::Formatted,
+        };
+        let copied_body = matches!(
+            lint_body,
+            LintOperandBody::Verbatim | LintOperandBody::CoveredLookup(_)
+        );
+        let (inner, data) = if context.is_verbatim() || copied_body {
             (child, self.ast.expr_data(child))
         } else {
             let content = self.expression_content(child);
@@ -4954,14 +4975,89 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             array_comments,
             writer,
             |formatter, context, array_comments, writer| {
-                formatter.format_expression_with_array_comments(
-                    inner,
-                    context,
-                    array_comments,
-                    writer,
-                )
+                if copied_body {
+                    if let LintOperandBody::CoveredLookup(lookup) = lint_body
+                        && !context.is_verbatim()
+                    {
+                        formatter.format_covered_lookup_continuation(lookup, writer)?;
+                    } else {
+                        formatter.format_remaining_verbatim(child_span, writer)?;
+                    }
+                    return Ok(None);
+                }
+                let format = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+                    formatter.format_expression_with_array_comments(
+                        inner,
+                        context,
+                        array_comments,
+                        writer,
+                    )
+                };
+                if !matches!(lint_body, LintOperandBody::Flat) {
+                    return format(formatter, writer);
+                }
+                let comments = formatter.comments.clone();
+                let generation = formatter.source_object_layout.generation;
+                let (candidate, tail) =
+                    writer.record_with_value(|writer| format(formatter, writer))?;
+                if let Some(flat) = candidate.try_flat() {
+                    writer.write_flat_fragment(flat);
+                    return Ok(tail);
+                }
+                // Forced breaks inside a chain can outlive flat mode.
+                formatter.comments = comments;
+                formatter.source_object_layout.generation = generation;
+                formatter.format_remaining_verbatim(child_span, writer)?;
+                Ok(None)
             },
         )
+    }
+
+    fn lint_operand_body(&self, child: Expr, line: Span) -> LintOperandBody {
+        let span = child.span(self.ast);
+        if line.end <= span.start || span.end <= line.start {
+            return LintOperandBody::Formatted;
+        }
+        if self.binary_owns_covered_terminal_operand(child, line) {
+            return LintOperandBody::CoveredBinary;
+        }
+        if let Some(lookup) = self.covered_lookup_continuation(child, line) {
+            return LintOperandBody::CoveredLookup(lookup);
+        }
+        // Nested pairs and literal spelling can be the diagnostic target. A
+        // flat candidate is safe only when the entire child occupies the line.
+        if span.start < line.start
+            || line.end < span.end
+            || matches!(
+                self.ast.expr_data(child),
+                ExprData::NumericLiteral(_) | ExprData::ParenthesizedExpression(_)
+            )
+        {
+            LintOperandBody::Verbatim
+        } else {
+            LintOperandBody::Flat
+        }
+    }
+
+    pub(super) fn format_lint_operand_parentheses(
+        &mut self,
+        parenthesized: ParenthesizedExpression,
+        context: ExpressionContext<'ast>,
+        line: Span,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        if context.content_mode == ContentMode::Verbatim {
+            return self.format_remaining_verbatim(parenthesized.span(self.ast), writer);
+        }
+        let body = self.lint_operand_body(parenthesized.expression(self.ast), line);
+        self.format_retained_parentheses(
+            parenthesized,
+            context,
+            RetainedParentheses::Lint(body),
+            None,
+            writer,
+        )?;
+        Ok(())
     }
 
     pub(super) fn format_retained_target_parentheses(
@@ -5119,11 +5215,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }
                     )
             });
+        // Coverage of the suffix belongs to the closing group. Give the
+        // uncovered opening and the body their own fit decision.
+        let group_lint_opening = mode == ContentMode::Formatted
+            && matches!(
+                kind,
+                RetainedParentheses::Lint(
+                    LintOperandBody::Formatted | LintOperandBody::CoveredBinary
+                )
+            )
+            && !self.lint_gap_is_covered(span.start, first);
         let opening = if let Some(opening) = self.lint_opening_constraint(span.start + 1, first) {
             opening
-        } else if !matches!(kind, RetainedParentheses::FunctionReceiver)
-            && (leading_mode.is_some()
-                || matches!(binding, CommentBinding::SourceBound) && !break_before_optimizer_head)
+        } else if matches!(kind, RetainedParentheses::Lint(_)) && !group_lint_opening
+            || !matches!(kind, RetainedParentheses::FunctionReceiver)
+                && (leading_mode.is_some()
+                    || matches!(binding, CommentBinding::SourceBound)
+                        && !break_before_optimizer_head)
         {
             self.source_line_constraint(span.start + 1, first)
         } else {
@@ -5132,9 +5240,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let last = trailing
             .last()
             .map_or(inner_span.end, |comment| comment.span.end);
-        let closing = if context
-            .ignored_parentheses_closing
-            .is_some_and(|owner| owner.start <= last && span.end <= owner.end)
+        let closing = if matches!(kind, RetainedParentheses::Lint(_))
+            || context
+                .ignored_parentheses_closing
+                .is_some_and(|owner| owner.start <= last && span.end <= owner.end)
         {
             // The retained delimiter separates an ignored operand from exterior
             // packets. Its physical line must not change their attachment.
@@ -5150,7 +5259,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 || trailing.first().is_some_and(|comment| {
                     self.line_breaks(inner_span.end, comment.span.start) != 0
                 }));
-        let leading_layout = if matches!(kind, RetainedParentheses::Annotation) {
+        let annotation = matches!(
+            kind,
+            RetainedParentheses::Annotation | RetainedParentheses::Lint(_)
+        );
+        let leading_layout = if annotation {
             head_destination.layout(head_end)
         } else {
             CommentRunLayout::GroupedLeading(head_end)
@@ -5174,7 +5287,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 | ExprData::LogicalExpression(_)
                 | ExprData::ParenthesizedExpression(_)
                     if (context.operand_indent == OperandIndent::Parent
-                        || matches!(kind, RetainedParentheses::Annotation))
+                        || matches!(
+                            kind,
+                            RetainedParentheses::Annotation
+                                | RetainedParentheses::Lint(LintOperandBody::CoveredBinary)
+                        ))
                         && !matches!(kind, RetainedParentheses::Cast) =>
                 {
                     OperandIndent::Parent
@@ -5184,13 +5301,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             _ => OperandIndent::Expression,
         };
         let write_contents = |writer: &mut Writer<'ast>, operand_indent| {
-            self.comments.claim(pending_head)?;
-            self.format_comment_run_with_array_comments(
-                leading,
-                leading_layout,
-                array_comments.as_deref_mut(),
-                writer,
-            )?;
             let position = match boundary.inner_target {
                 ParenthesisInner::Expression(expression) => {
                     self.angle_operand_parentheses_position(expression, None, context.position)
@@ -5229,13 +5339,35 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if let Some(head) = sequence_head {
                 inner_context.head_comments = super::HeadComments::ClaimedSequence(head.owner());
             }
+            let write_body = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+                formatter.comments.claim(pending_head)?;
+                formatter.format_comment_run_with_array_comments(
+                    leading,
+                    leading_layout,
+                    array_comments.as_deref_mut(),
+                    writer,
+                )?;
+                content(
+                    formatter,
+                    inner_context,
+                    array_comments.as_deref_mut(),
+                    writer,
+                )
+            };
+            let tail = if group_lint_opening {
+                writer.group(false, |writer| {
+                    opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    write_body(self, writer)
+                })?
+            } else {
+                write_body(self, writer)?
+            };
             if matches!(context.position, ExpressionPosition::ConditionalAlternate)
                 || (matches!(boundary.inner_target,
                         ParenthesisInner::Expression(expression)
                         if matches!(self.ast.expr_data(expression), ExprData::ConditionalExpression(_)))
                     && Self::conditional_tail_needs_enclosure(context))
             {
-                let tail = content(self, inner_context, array_comments.as_deref_mut(), writer)?;
                 let tail =
                     self.capture_expression_tail(Span::new(inner_span.end, span.end), tail)?;
                 return self.format_expression_tail_with_layout(
@@ -5245,7 +5377,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer,
                 );
             }
-            let tail = content(self, inner_context, array_comments.as_deref_mut(), writer)?;
             if matches!(
                 context.position,
                 ExpressionPosition::TypeBinaryOperand | ExpressionPosition::Superclass
@@ -5278,7 +5409,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 write_contents(writer, OperandIndent::Expression)?;
             } else {
                 writer.indent(|writer| {
-                    opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    if !group_lint_opening {
+                        opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    }
                     write_contents(writer, operand_indent)
                 })?;
                 if trailing

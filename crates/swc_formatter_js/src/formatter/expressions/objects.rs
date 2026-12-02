@@ -469,8 +469,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         let next_start = properties
                             .peek()
                             .map_or(content.end, |next| next.span(ast).start);
-                        let boundary = self
-                            .object_boundary(Span::new(property_span.end, next_start), terminal);
+                        let gap = Span::new(property_span.end, next_start);
+                        let boundary = self.object_boundary(gap, terminal);
                         let suppression = self.delimited_suppression(
                             property_span,
                             next_start,
@@ -491,14 +491,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         } else {
                             ContentMode::Formatted
                         };
-                        let protected_gap = !terminal
+                        let preserves_gap = !terminal
                             && (suppression
                                 .as_ref()
                                 .is_some_and(|source| source.preceding.is_some())
-                                || self.diagnostic_range_is_sensitive(Span::new(
-                                    property_span.end,
-                                    next_start,
-                                )));
+                                || self.diagnostic_range_is_sensitive(gap));
+                        let protected_gap = preserves_gap.then(|| {
+                            let mut source =
+                                self.prepare_delimited_source_gap(gap, DelimitedFollowing::Node);
+                            // The comma itself may be the last token on a covered line.
+                            let comma_edge = source.end.saturating_sub(1).max(gap.start);
+                            if source.following == LineConstraint::Unconstrained
+                                && let Some(constraint) =
+                                    self.lint_gap_constraint(comma_edge, next_start)
+                            {
+                                source.following = constraint;
+                            }
+                            source
+                        });
                         self.comments.claim(leading)?;
                         self.format_comment_run(leading, CommentRunLayout::Source, writer)?;
                         if let Some(last) = leading.last() {
@@ -513,11 +523,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     .format_object_property(
                                         property,
                                         quoting,
-                                        protected_gap,
+                                        preserves_gap,
                                         writer,
                                     )?,
                                 ObjectPropertyKindData::SpreadElement(spread) => {
-                                    let frame = if protected_gap {
+                                    let frame = if preserves_gap {
                                         self.source_comment_frame(spread.argument(ast))
                                     } else {
                                         None
@@ -526,7 +536,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 }
                             }
                         };
-                        let (end, next_leading) = if protected_gap {
+                        let (end, next_leading) = if let Some(source) = protected_gap {
                             let tail_end = tail
                                 .as_ref()
                                 .and_then(|tail| tail.comments.last())
@@ -536,11 +546,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 self.source_line_constraint(tail_end, property_span.end)
                                     .write(writer, FlatSeparator::Empty, |_| {});
                             }
-                            let source = self.format_delimited_source_gap(
-                                Span::new(property_span.end, next_start),
-                                DelimitedFollowing::Node,
-                                writer,
-                            )?;
+                            self.format_prepared_delimited_source_gap(source, writer)?;
                             source
                                 .following
                                 .write(writer, FlatSeparator::Space, Writer::line);

@@ -2173,7 +2173,7 @@ mod tests {
                 .format_expression_output(expression, context, &mut writer)
                 .unwrap();
             match output.right_edge {
-                ExpressionRightEdge::Closed => None,
+                ExpressionRightEdge::Closed | ExpressionRightEdge::CoveredClosing(_) => None,
                 ExpressionRightEdge::SourceFenceCandidate(raw) => {
                     Some(formatter.source(raw.span(formatter.ast)).to_owned())
                 }
