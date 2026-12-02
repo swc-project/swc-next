@@ -1,8 +1,8 @@
 //! Physical lines owned by coverage directives inside a switch.
 
 use super::Formatter;
+use crate::formatter::lint_lines::CommentDirective;
 use crate::formatter::statements::{statement_coverage_in, statement_gap_is_covered};
-use crate::formatter::suppression::CommentDirective;
 use swc_next_ecma_ast::Span;
 
 #[derive(Default)]

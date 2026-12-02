@@ -213,7 +213,7 @@ mod tests {
     use swc_next_ecma_ast::{ExprData, StmtData};
 
     use super::{ContentMode, Formatter};
-    use crate::formatter::with_first_statement;
+    use crate::formatter::test_support::with_first_statement;
 
     #[test]
     fn binary_operand_comments() {

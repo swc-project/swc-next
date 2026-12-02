@@ -763,7 +763,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     gap_end: None,
                 }),
                 context,
-                None,
                 writer,
             );
         }
@@ -793,7 +792,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         TargetNode::Simple(node) => {
                             self.format_simple_target(node, context, writer)?
                         }
-                        TargetNode::Pattern { pattern, group } => self.format_binding_with_group(
+                        TargetNode::Pattern { pattern, group } => self.format_binding_pattern(
                             pattern,
                             group.unwrap_or(BindingGroup::Auto),
                             context.content_mode,
@@ -848,11 +847,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             head,
                             self.expression_head_binding(leading, node.expression),
                             context,
-                            None,
                             writer,
                         )?,
                         TargetNode::Pattern { .. } => {
-                            self.format_node_head(head, context.expression_start, None, writer)?
+                            self.format_node_head(head, context.expression_start, writer)?
                         }
                     };
                     layers = remaining;
@@ -896,7 +894,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use crate::formatter::assert_output_after_claims;
+    use crate::formatter::test_support::assert_output_after_claims;
 
     #[test]
     fn target_delimiters() {

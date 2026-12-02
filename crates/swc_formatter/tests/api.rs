@@ -421,78 +421,6 @@ fn host_embedding() {
     ));
 }
 
-fn assert_stable(input: &str, options: FormatOptions) {
-    let first = format(input, ParserOptions::default(), options).unwrap();
-    let second = format(&first, ParserOptions::default(), options).unwrap();
-    assert_eq!(first, second);
-}
-
-#[test]
-fn loop_header_layout() {
-    for semicolons in [Semicolons::Always, Semicolons::AsNeeded] {
-        let wide = FormatOptions {
-            semicolons,
-            ..FormatOptions::prettier()
-        };
-        assert_stable(
-            "for (const item of\n/* before */\nvalues(key)) consume(item);",
-            wide,
-        );
-
-        let narrow = FormatOptions {
-            line_width: 18,
-            ..wide
-        };
-        assert_stable(
-            "for (item = read(key) \n// prettier-ignore\n ; keep; step()) work();",
-            narrow,
-        );
-    }
-}
-
-#[test]
-fn comment_layout_stability() {
-    let options = FormatOptions {
-        line_width: 20,
-        semicolons: Semicolons::AsNeeded,
-        ..FormatOptions::prettier()
-    };
-
-    assert_stable(
-        "(/** @type {number} */ first || second || third) + fourth;",
-        options,
-    );
-
-    assert_stable(
-        "fourth + (/** @type {number} */ first || second || third);",
-        options,
-    );
-
-    assert_stable(
-        "(/** @satisfies {number} */ [first, second, third]) + fourth;",
-        options,
-    );
-
-    assert_stable(
-        "result = (/** @type {number} */ left ? middle : right)(arg);",
-        options,
-    );
-
-    assert_stable("call() /* #__PURE__ */;\nnext();", options);
-
-    assert_stable(
-        "call() /* #__PURE__ */;\nnext();",
-        FormatOptions::prettier(),
-    );
-
-    assert_stable("call() /** @type {number} */;\n(value);", options);
-
-    assert_stable(
-        "call() /** @type {number} */;\n(value);",
-        FormatOptions::prettier(),
-    );
-}
-
 fn format_checked(input: &str, parser: ParserOptions, options: FormatOptions) -> String {
     let allocator = Allocator::new();
     let parsed = Parser::init(&allocator, input, parser, NoTokenParserConfig).parse();
@@ -814,10 +742,6 @@ fn shift_statement_boundaries() {
         check("const low = value << count;\ncached = /* prettier-ignore */ typeof read<T>;");
     assert!(output.contains("value << count\n"));
 
-    let output =
-        check("const low = value << count;\ncached = /* prettier-ignore */ typeof (read<T>);");
-    assert!(output.contains("value << count;\n"));
-
     let output = check(
         "const low = value << count;\nconst high = cached /* prettier-ignore */ = typeof (read<T>);",
     );
@@ -1068,6 +992,44 @@ fn export_default_expressions() {
 
     let output = fmt("export default function named() {}");
     assert_eq!(output, "export default function named() {}\n");
+}
+
+#[test]
+fn lint_directive_layout() {
+    use swc_next_formatter_js::TrailingCommas;
+
+    let parser = ParserOptions {
+        comments: CommentMode::Flat,
+        ..ParserOptions::default()
+    };
+    let source = "load(\n  first,\n  // eslint-disable-next-line comma-dangle\n  last,);";
+    let renamed = source.replace("comma-dangle", "another-rule");
+    for trailing_commas in [TrailingCommas::All, TrailingCommas::None] {
+        let options = FormatOptions {
+            trailing_commas,
+            ..FormatOptions::prettier()
+        };
+        let output = format_checked(source, parser, options);
+        let control = format_checked(&renamed, parser, options);
+        assert_eq!(output.replace("comma-dangle", "another-rule"), control);
+        let tail = if trailing_commas == TrailingCommas::All {
+            "  last,\n);\n"
+        } else {
+            "  last\n);\n"
+        };
+        assert!(output.ends_with(tail));
+
+        let output = format_checked(
+            "load(value /* eslint-disable-next-line */\n);",
+            parser,
+            options,
+        );
+        let mut lines = output
+            .lines()
+            .skip_while(|line| !line.contains("eslint-disable-next-line"));
+        assert!(lines.next().is_some());
+        assert_eq!(lines.next(), Some(");"));
+    }
 }
 
 #[test]

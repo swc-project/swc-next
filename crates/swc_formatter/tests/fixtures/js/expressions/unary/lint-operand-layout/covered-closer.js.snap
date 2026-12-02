@@ -14,7 +14,8 @@ const v = [
       foo();
       bar();
     } /* eslint-disable-next-line */
-  )];
+  ),
+];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
@@ -25,7 +26,8 @@ const v = [
       foo()
       bar()
     } /* eslint-disable-next-line */
-  )]
+  ),
+]
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
@@ -36,7 +38,8 @@ const v = [
       foo();
       bar();
     } /* eslint-disable-next-line */
-  )];
+  ),
+];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -47,4 +50,5 @@ const v = [
       foo()
       bar()
     } /* eslint-disable-next-line */
-  )]
+  ),
+]

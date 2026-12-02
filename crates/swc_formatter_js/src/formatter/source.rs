@@ -52,6 +52,11 @@ pub(super) fn is_source_whitespace(character: char) -> bool {
     character.is_whitespace() || character == '\u{feff}'
 }
 
+/// TypeScript and prettier-ignore accept a BOM here, but exclude NEXT LINE.
+pub(super) fn is_directive_whitespace(character: char) -> bool {
+    is_source_whitespace(character) && character != '\u{85}'
+}
+
 pub(super) fn is_source_horizontal_whitespace(character: char) -> bool {
     matches!(
         character,
@@ -254,36 +259,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::Span;
-    use crate::formatter::with_first_statement;
-
-    #[test]
-    fn source_comment_ranges() {
-        let source = "/*a*/ run(/*b*/ x /*c*/);";
-        with_first_statement(source, |formatter, _| {
-            let comments = formatter.ast.comments();
-            for claimed in 0..=comments.len() {
-                for start in 0..=source.len() as u32 {
-                    for end in start..=source.len() as u32 {
-                        let span = Span::new(start, end);
-                        let within =
-                            |c: &&super::Comment| start <= c.span.start && c.span.end <= end;
-                        let expected = comments.iter().filter(within);
-                        assert!(formatter.source_comments_in_range(span).iter().eq(expected));
-                        assert!(
-                            formatter
-                                .comments
-                                .in_range(span)
-                                .iter()
-                                .eq(comments[claimed..].iter().filter(within))
-                        );
-                    }
-                }
-                if claimed < comments.len() {
-                    formatter.comments.take(1);
-                }
-            }
-        });
-    }
+    use crate::formatter::test_support::with_first_statement;
 
     #[test]
     fn punctuation_outside_comments() {

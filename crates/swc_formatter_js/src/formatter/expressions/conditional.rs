@@ -13,10 +13,10 @@ use super::{
     IterationSourceKind, OperandIndent, ParenthesesOwner, TailOwner,
 };
 use crate::formatter::comments::{
-    CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
+    CommentBinding, CommentGap, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
     PreparedCommentAdjacency,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{FormatError, IndentStyle, document::Writer};
@@ -289,7 +289,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.hard_line();
             } else if closing_line {
                 self.expression_closing_constraint(conditional.span(self.ast).end)
-                    .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    .write_breakable(writer, FlatSeparator::Empty);
             }
             writer.text(")");
             Ok(None)
@@ -357,14 +357,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 context,
             )
         {
-            let comments = self.ast.comments();
-            let first =
-                comments.partition_point(|comment| comment.span.start < prepared.test.source_start);
+            let (_, comments) = self.split_source_comments_by_start(prepared.test.source_start);
             if let Some(head) = self.released_conditional_test_head(
                 prepared.test.original,
                 &test.content,
                 test.context,
-                &comments[first..],
+                comments,
                 chain == ConditionalChain::Standard
                     && !matches!(context.position, ExpressionPosition::PropertyValue),
             )? {
@@ -380,7 +378,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     },
                     CommentBinding::Unbound,
                     test.context,
-                    None,
                     writer,
                 )?;
             }
@@ -489,7 +486,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return false;
         };
         comment.kind == CommentKind::Block
-            && self.comment_semantics(*comment).is_ordinary()
+            && self.comment_roles(*comment).is_empty()
             && !self.comment_is_jsdoc_binding(*comment)
             && !self.has_comment_directive_in(Span::new(head.source.start, head.content_start))
             && self.line_breaks(comment.span.start, comment.span.end) == 0
@@ -802,16 +799,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } = source_operator;
         let (before, after) = comments.split_at(before_count);
         let previous_binding = self.comment_run_binding(before.iter().copied(), |comment| {
-            let semantics = self.comment_semantics(comment);
-            if semantics.is_ordinary() || semantics.suppression {
-                CommentBinding::Unbound
-            } else if semantics.type_cast
-                && !semantics.diagnostic
-                && !semantics.file_directive
-                && !semantics.optimizer
+            let roles = self.comment_roles(comment);
+            // The next token is the operator, so a lone cast annotation has no operand.
+            if CommentRoles::TYPE_CAST.contains(roles) || roles.contains(CommentRoles::SUPPRESSION)
             {
-                // The following source token is the actual ? or : operator,
-                // so this annotation has no source cast-pair target.
                 CommentBinding::Unbound
             } else {
                 CommentBinding::SourceBound
@@ -822,7 +813,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // Preserve its independent placement rule around punctuation.
             (
                 self.comment_run_binding(after.iter().copied(), |comment| {
-                    if self.comment_semantics(comment).suppression {
+                    if self.has_suppression_in(comment.span) {
                         CommentBinding::Unbound
                     } else {
                         self.expression_head_binding(std::slice::from_ref(&comment), next.original)
@@ -896,7 +887,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && !binding.allows_relocation(None)
             && self.line_breaks(previous.source_end, operator_start) == 0
             && trailing.iter().any(|&comment| {
-                comment.span.start > operator_start && self.comment_semantics(comment).suppression
+                comment.span.start > operator_start && self.has_suppression_in(comment.span)
             })
         {
             // A source-bound packet stays after the operator. Keep its trailing
@@ -1003,11 +994,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if suppression
             .previous
             .iter()
-            .any(|&comment| !self.comment_semantics(comment).is_ordinary())
+            .any(|&comment| !self.comment_roles(comment).is_empty())
             || self.diagnostic_range_is_sensitive(Span::new(source_end, source_range.start))
             || inner
                 .iter()
-                .any(|&comment| !self.comment_semantics(comment).is_ordinary())
+                .any(|&comment| !self.comment_roles(comment).is_empty())
         {
             return suppression.previous.last().map_or(inner_count, |last| {
                 comments.partition_point(|comment| comment.span.end <= last.span.end)
@@ -1026,7 +1017,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // placement frontier; its source suppression target is unchanged.
         let protected = comments[inner_count..]
             .iter()
-            .position(|&comment| !self.comment_semantics(comment).is_ordinary())
+            .position(|&comment| !self.comment_roles(comment).is_empty())
             .map_or(comments.len(), |offset| inner_count + offset);
         trailing.len().min(protected)
     }
@@ -1151,7 +1142,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && outer.first().is_some_and(|first| {
                     boundary.source_enclosed
                         && (first.kind == swc_next_ecma_ast::CommentKind::Line
-                            || self.comment_semantics(*first).diagnostic)
+                            || self.comment_is_diagnostic_directive(*first))
                         || self.line_breaks(boundary.source_range.start, first.span.start) != 0
                 });
             if defer_outer {
@@ -1205,7 +1196,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let defer_outer = outer.first().is_some_and(|first| {
                 boundary.source_enclosed
                     && (first.kind == swc_next_ecma_ast::CommentKind::Line
-                        || self.comment_semantics(*first).diagnostic)
+                        || self.comment_is_diagnostic_directive(*first))
                     || self.line_breaks(boundary.source_range.start, first.span.start) != 0
             });
             if defer_outer {
@@ -1350,7 +1341,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } => {
                 self.format_comment_run(inner, CommentRunLayout::SourceAfter(*source_end), writer)?;
                 let layout = if let Some(gap) = gap {
-                    gap.write(writer, FlatSeparator::Empty, |_| {});
+                    gap.constraint().write(writer, FlatSeparator::Empty, |_| {});
                     CommentRunLayout::Source
                 } else {
                     CommentRunLayout::SourceAfter(*boundary_start)
@@ -1438,14 +1429,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let tail = self.source_comments_in_range(tail_span);
         let mut has_cast = false;
         let tail_is_unbound = tail.iter().all(|&comment| {
-            let semantics = self.comment_semantics(comment);
-            has_cast |= semantics.type_cast;
+            let roles = self.comment_roles(comment);
+            has_cast |= roles.contains(CommentRoles::TYPE_CAST);
             // The real closer ends the packet. A cast tag here has no target.
             comment.kind == CommentKind::Block
-                && !semantics.suppression
-                && !semantics.diagnostic
-                && !semantics.file_directive
-                && !semantics.optimizer
+                && CommentRoles::TYPE_CAST.contains(roles)
                 && !self.comment_needs_jsdoc_enclosure(comment)
         });
         if !has_cast
@@ -1532,8 +1520,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         }
         // An exterior own-line comment retains the break before the released packet.
-        let (before, _) =
-            self.partition_source_comments(|comment| comment.span.end <= source.start);
+        let (before, _) = self.split_source_comments_by_end(source.start);
         if before.last().is_some_and(|comment| {
             self.layout_position_starts_line(comment.span.start)
                 && self.line_breaks(comment.span.end, source.start) != 0
@@ -1547,8 +1534,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let head = self.conditional_branch_head(comments, source.end, false);
         (matches!(head.layout, CommentRunLayout::InlineLeading(_))
             && comments.iter().all(|&comment| {
-                self.comment_semantics(comment).is_ordinary()
-                    && !self.comment_is_jsdoc_binding(comment)
+                self.comment_roles(comment).is_empty() && !self.comment_is_jsdoc_binding(comment)
             }))
         .then_some(head.layout)
     }
@@ -1575,7 +1561,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } = branch;
         boundary
             .before_operator
-            .write(writer, FlatSeparator::Space, Writer::line);
+            .write_breakable(writer, FlatSeparator::Space);
         writer.text(boundary.operator);
         writer.space();
         let mut content = boundary.content;
@@ -1670,9 +1656,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .map(|_| self.recursion_scope(original))
                     .transpose()?
                     .flatten();
-                self.format_node_head(head, ExpressionStart::None, None, writer)?;
+                self.format_node_head(head, ExpressionStart::None, writer)?;
                 self.comments.claim(pair.exterior_head.comments)?;
-                self.format_node_head(pair.exterior_head, ExpressionStart::None, None, writer)?;
+                self.format_node_head(pair.exterior_head, ExpressionStart::None, writer)?;
                 let mut output =
                     self.format_parenthesized_operand(writer, |formatter, writer| {
                         let _scope = formatter.recursion_scope(content.expression)?;
@@ -1682,7 +1668,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             None,
                             pair.head,
                             context.inside_parentheses(),
-                            None,
                             writer,
                         )?;
                         formatter.capture_expression_tail(pair.tail, pending)
@@ -1728,10 +1713,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some((opening, closing)) = pair_lines {
             writer.if_break("(");
             let result = writer.indent(|writer| {
-                opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                opening.write_breakable(writer, FlatSeparator::Empty);
                 write(writer)
             })?;
-            closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+            closing.write_breakable(writer, FlatSeparator::Empty);
             writer.if_break(")");
             return Ok(result);
         }
@@ -1751,7 +1736,7 @@ mod tests {
 
     use super::*;
     use crate::formatter::expressions::assert_statement_head;
-    use crate::formatter::{assert_output_after_claims_in, with_first_expression};
+    use crate::formatter::test_support::{assert_output_after_claims_in, with_first_expression};
 
     fn with_conditional(
         source: &str,
@@ -1767,30 +1752,19 @@ mod tests {
 
     #[test]
     fn conditional_statement_heads() {
-        assert_statement_head(
-            "(value) /* prettier-ignore */ ? yes : no;",
-            ";(value) /* prettier-ignore */ ? yes : no\n",
-        );
+        assert_statement_head("(value) /* prettier-ignore */ ? yes : no;", true, "(");
 
-        assert_statement_head(
-            "(value) ? /* prettier-ignore */ yes : no;",
-            "value ? /* prettier-ignore */ yes : no\n",
-        );
+        assert_statement_head("(value) ? /* prettier-ignore */ yes : no;", false, "value");
 
         assert_statement_head(
             "(value /* @__PURE__ */) /* prettier-ignore */ ? yes : no;",
-            "value /* @__PURE__ */ /* prettier-ignore */ ? yes : no\n",
+            false,
+            "value",
         );
 
-        assert_statement_head(
-            "(value /* prettier-ignore */) ? yes : no;",
-            ";(value /* prettier-ignore */) ? yes : no\n",
-        );
+        assert_statement_head("(value /* prettier-ignore */) ? yes : no;", true, "(");
 
-        assert_statement_head(
-            "(ready ? yes : no) ? x : y;",
-            ";(ready ? yes : no) ? x : y\n",
-        );
+        assert_statement_head("(ready ? yes : no) ? x : y;", true, "(");
     }
 
     fn ignored_operands<'ast>(

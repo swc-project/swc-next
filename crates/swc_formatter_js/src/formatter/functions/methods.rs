@@ -10,10 +10,8 @@ use super::{
 };
 use crate::formatter::classes::member_prefix::{ClassMemberPrefix, ClassMemberPrefixOwner};
 use crate::formatter::comments::{CommentBinding, CommentBoundary};
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
-use crate::formatter::expressions::objects::{
-    ComputedKeySource, PropertyKeyContext, PropertyKeyQuoting,
-};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
+use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::{
     Formatter,
     suppression::{ContentMode, DelimitedFollowing, SuppressionPosition},
@@ -251,7 +249,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut parameter_gap =
             if self.has_lint_line_directives() && !has_generics && signature.has_parameters() {
                 let gap = Span::new(prefix.end(ast), header_start);
-                self.parameter_prefix_owns_opening(gap).then_some(gap)
+                self.lint_gap_owns_next_line(gap).then_some(gap)
             } else {
                 None
             };
@@ -426,7 +424,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let key_context = class.map_or(PropertyKeyContext::ObjectMethod, |owner| {
             owner.key_context(ast)
         });
-        let quoting = self.property_key_quoting_context(key, computed, key_context, quoting);
+        let quoting = self.property_key_quoting(key, computed, key_context, quoting);
         let class = match class {
             Some(owner) => self.source_class_member_prefix_at(owner, start)?,
             None => None,
@@ -625,7 +623,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let boundary = prefix.boundary.pending(&self.comments);
                 self.format_comment_boundary(&boundary, writer)?;
                 if prefix.binding.allows_relocation(None) {
-                    boundary.gap().write(writer, FlatSeparator::Empty, |_| {});
+                    boundary
+                        .line_constraint()
+                        .write(writer, FlatSeparator::Empty, |_| {});
                 } else {
                     prefix.following.write(writer, FlatSeparator::Empty, |_| {});
                 }
@@ -682,19 +682,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             &member,
             head_end,
             key_start,
-            computed.is_some() && matches!(key_context, PropertyKeyContext::ClassMethod(_)),
+            computed.is_some() && matches!(key_context, PropertyKeyContext::ClassMethod { .. }),
             keyword.is_some() && star.is_none()
                 || !formatted_prefix && head_end == member.end() && member.has_modifiers(),
             writer,
         )?;
-        self.format_property_key_context_with_leading(
-            key,
-            computed.map(|span| ComputedKeySource { span, leading }),
-            key_mode,
-            key_context,
-            quoting,
-            writer,
-        )?;
+        if let Some(span) = computed {
+            self.format_computed_property_key(key, span, leading, key_mode, key_context, writer)?;
+        } else {
+            self.format_static_property_key(key, key_mode, key_context, quoting, writer)?;
+        }
         if let Some(question) = question {
             let key_end = computed.map_or(key_span.end, |span| span.end);
             self.format_source_token_gap(key_end, question.start, false, writer)?;
@@ -707,7 +704,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::{assert_output_after_claims, with_statement_claims};
+    use crate::formatter::test_support::{assert_output_after_claims, with_statement_claims};
     use swc_next_ecma_ast::{ClassElementData, DeclData, StmtData};
 
     fn check_optional_prefix(source: &str, key_protected: bool, signature_protected: bool) {

@@ -11,9 +11,9 @@ use super::{
     StatementSourceTerminator,
 };
 use crate::formatter::comments::{CommentRunLayout, ExpressionTail, NodeHead};
-use crate::formatter::diagnostics::FlatSeparator;
 use crate::formatter::expressions::ExpressionContext;
 use crate::formatter::expressions::imports::ImportArguments;
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, Semicolons, document::Writer};
 
@@ -172,7 +172,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     gap_end: None,
                 },
                 context,
-                None,
                 writer,
             )?
         } else {
@@ -190,7 +189,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     gap_end: comments.last().map(|_| span.start),
                 },
                 context,
-                None,
                 writer,
             )?
         };

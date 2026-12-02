@@ -4,19 +4,17 @@ mod coverage;
 
 use super::{CompoundBlock, CompoundGap, Formatter, GapLayout};
 use crate::formatter::comments::{CommentRunLayout, NodeHead, PreparedCommentAdjacency};
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::ControlCondition;
 use crate::formatter::expressions::{
     ExpressionContext, ExpressionPosition, StringStatement, TailOwner,
 };
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
+use crate::formatter::lint_lines::{CommentDirective, LintLineDirective};
 use crate::formatter::statements::{
     CaseIncoming, EmptyBlock, IncomingStatement, StatementBodyLeading, StatementBoundary,
     StatementItem, StatementSequenceKind,
 };
-use crate::formatter::suppression::{CommentDirective, LintLineDirective};
-use crate::formatter::suppression::{
-    ContentMode, DelimitedFollowing, SuppressionPosition, is_suppression_comment,
-};
+use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{FormatError, document::Writer};
 use coverage::SwitchCoverage;
 use swc_next_ecma_ast::{
@@ -188,7 +186,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     ExpressionContext::at(condition.position)
                         .with_content_mode(condition.mode)
                         .with_tail_owner(TailOwner::ParentOperation),
-                    None,
                     writer,
                 )?;
                 self.format_expression_tail(tail, writer)?;
@@ -577,7 +574,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             .is_some_and(|comment| comment.span.end <= empty.span(ast).start)
                     });
                     let header_line = run.iter().any(|&comment| {
-                        comment.kind == CommentKind::Line && is_suppression_comment(ast, comment)
+                        comment.kind == CommentKind::Line && self.has_suppression_in(comment.span)
                     });
                     if matches!(position, SuppressionPosition::EndOfLine) && !header_line
                         || first.is_none()
@@ -598,7 +595,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     match position {
                         SuppressionPosition::EndOfLine => {
                             for &comment in run {
-                                if !is_suppression_comment(ast, comment) {
+                                if !self.has_suppression_in(comment.span) {
                                     continue;
                                 }
                                 if comment.kind == CommentKind::Line
@@ -765,7 +762,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ExpressionContext::at(ExpressionPosition::Nested)
                     .with_content_mode(node.test_mode)
                     .with_tail_owner(TailOwner::ParentOperation),
-                None,
                 writer,
             )?;
             if node.body_head.has_suppression() {
@@ -1022,7 +1018,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::{assert_output_after_claims, with_statement_claims};
+    use crate::formatter::test_support::{assert_output_after_claims, with_statement_claims};
 
     #[test]
     fn switch_clause_delimiters() {

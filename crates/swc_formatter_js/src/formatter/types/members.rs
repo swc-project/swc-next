@@ -9,20 +9,21 @@ use swc_next_ecma_ast::{
 };
 
 use super::callable::{
-    AnnotationContent, CallableParameters, SignatureGenerics, SignatureIncoming,
-    SignatureResultLayout, SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget,
+    AnnotationContent, CallableType, SignatureGenerics, SignatureIncoming, SignatureResultLayout,
+    SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget,
 };
 use super::{Formatter, PreparedType, TypeContext, TypeGap, TypeLayout, TypeOutput};
 use crate::formatter::comments::{
     CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, PreparedCommentAdjacency,
     SourceCommentText,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
-use crate::formatter::expressions::arguments::{ArgumentLayout, FollowingItem, Separator};
-use crate::formatter::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
+use crate::formatter::lists::{FollowingItem, ListLayout, Separator, TrailingCommaPolicy};
 use crate::formatter::member_separator::{
     MemberBody, MemberSeparator, ts_member_modifier, ts_member_modifier_needs_separator,
 };
+use crate::formatter::parameters::list::CallableParameters;
+use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::suppression::{
     ContentMode, DelimitedFollowing, DelimitedSuppression, SuppressionPosition,
 };
@@ -352,7 +353,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             opening,
         } = incoming;
         let content = Span::new(span.start + 1, span.end - 1);
-        let quoting = self.property_key_quoting(|| {
+        let quoting = self.property_group_quoting(|| {
             members.iter().any(|id| {
                 let member = ast.get_node_in_sub_range(id);
                 let (key, computed, context) = match ast.ts_type_element_data(member) {
@@ -419,7 +420,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.format_comment_boundary_with_layout(&boundary, comment_layout, writer)
                 })?;
                 boundary
-                    .gap()
+                    .line_constraint()
                     .write(writer, FlatSeparator::Empty, |writer| {
                         if expanded {
                             writer.hard_line();
@@ -569,7 +570,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             )?,
                             TypeGap::Formatted(boundary) => {
                                 self.format_comment_boundary_after(&boundary.pending(&self.comments), adjacency, writer)?;
-                                boundary.gap().write(writer, FlatSeparator::Empty, |_| {});
+                                boundary.line_constraint().write(writer, FlatSeparator::Empty, |_| {});
                             }
                         }
                     }
@@ -611,20 +612,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.source_comments_in_range(span),
                     writer,
                 )?,
-                MemberClosing::Formatted(gap) => gap.write(
+                MemberClosing::Formatted(gap) => gap.constraint().write(
                     writer,
-                    if self.options.bracket_spacing {
-                        FlatSeparator::Space
-                    } else {
-                        FlatSeparator::Empty
-                    },
+                    FlatSeparator::space_if(self.options.bracket_spacing),
                     |writer| {
                         if matches!(kind, TypeMemberBodyKind::Interface) {
                             writer.hard_line();
-                        } else if self.options.bracket_spacing {
-                            writer.line();
                         } else {
-                            writer.soft_line();
+                            FlatSeparator::space_if(self.options.bracket_spacing)
+                                .write_breakable(writer);
                         }
                     },
                 ),
@@ -651,19 +647,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let leading_start = comments
             .first()
             .map_or(next_start, |comment| comment.span.start);
-        let flat = if spaced {
-            FlatSeparator::Space
-        } else {
-            FlatSeparator::Empty
-        };
+        let flat = FlatSeparator::space_if(spaced);
         self.line_constraint(start, leading_start)
             .write(writer, flat, |writer| {
                 if matches!(kind, TypeMemberBodyKind::Interface) {
                     writer.hard_line();
-                } else if spaced {
-                    writer.line();
                 } else {
-                    writer.soft_line();
+                    flat.write_breakable(writer);
                 }
             });
         if let Some(last) = comments.last() {
@@ -687,7 +677,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && separator.is_some_and(|separator| {
                 comments.iter().any(|&comment| {
                     comment.span.end <= separator.start
-                        && self.comment_semantics(comment).diagnostic
+                        && self.comment_is_diagnostic_directive(comment)
                         && self.line_constraint(comment.span.end, gap.end)
                             == LineConstraint::SameLine
                 })
@@ -750,11 +740,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let spaced = self.options.bracket_spacing || matches!(role, MemberGapRole::Between(_));
-        let flat = if spaced {
-            FlatSeparator::Space
-        } else {
-            FlatSeparator::Empty
-        };
+        let flat = FlatSeparator::space_if(spaced);
         match gap {
             MemberGap::Source(gap) => {
                 let span = gap.following;
@@ -793,13 +779,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         },
                     );
                 } else {
-                    trailing.gap().write(writer, flat, |writer| {
+                    trailing.line_constraint().write(writer, flat, |writer| {
                         if matches!(kind, TypeMemberBodyKind::Interface) {
                             writer.hard_line();
-                        } else if spaced {
-                            writer.line();
                         } else {
-                            writer.soft_line();
+                            flat.write_breakable(writer);
                         }
                     });
                 }
@@ -1402,7 +1386,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     generic_mode = ContentMode::Verbatim;
                 } else {
                     match self.signature_incoming(&parameters, parts.result, &mut incoming)? {
-                        SignatureIncoming::Parameter(first) => parameters.source_head = Some(first),
+                        SignatureIncoming::Parameter(first) => parameters.suppress_head(first),
                         SignatureIncoming::Return(annotation) => source_return = Some(annotation),
                         SignatureIncoming::Empty => {
                             if let Some(key) = &mut key {
@@ -1466,7 +1450,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 &mut incoming,
                             )? {
                                 SignatureIncoming::Parameter(first) => {
-                                    parameters.source_head = Some(first)
+                                    parameters.suppress_head(first)
                                 }
                                 SignatureIncoming::Return(annotation) => {
                                     source_return = Some(annotation)
@@ -1712,10 +1696,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             ),
             Some(TypeMemberLeading::Formatted { comments, gap }) => {
-                let comments = self.comments.pending_suffix(comments);
-                self.comments.claim(comments)?;
+                let comments = self.comments.claim_pending(comments)?;
                 self.format_comment_run(comments, CommentRunLayout::Source, writer)?;
-                gap.write(writer, FlatSeparator::Space, Writer::line);
+                gap.constraint()
+                    .write_breakable(writer, FlatSeparator::Space);
                 Ok(())
             }
         }
@@ -1732,7 +1716,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text(keyword);
             self.format_type_gap(gap, FlatSeparator::Space, writer)?;
         }
-        self.format_property_key_context(key.node, key.computed, key.mode, context, quoting, writer)
+        self.format_property_key(key.node, key.computed, key.mode, context, quoting, writer)
     }
 
     fn format_type_member(
@@ -1924,8 +1908,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     )?;
                     writer.text(":");
                     if let Some(packet) = property.riding {
-                        self.comments
-                            .claim(self.comments.pending_suffix(packet.comments))?;
+                        self.comments.claim_pending(packet.comments)?;
                     }
                     if let Some(opening) =
                         self.union_opening_line(node, after.gap(), after.comments())
@@ -1940,25 +1923,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             )
                             .map(|output| output.pending);
                     }
-                    let previous = self.callable_type_continuation;
-                    if continuation_width != 0
-                        && matches!(
-                            node.data,
-                            TsTypeData::TsFunctionType(_) | TsTypeData::TsConstructorType(_)
-                        )
-                    {
-                        self.callable_type_continuation =
-                            Some((node.node.span(self.ast), continuation_width));
+                    let after = after.pending(&self.comments);
+                    if let Some(callable) = CallableType::from_data(node.data) {
+                        self.format_type_comment_gap(&after, FlatSeparator::Space, writer)?;
+                        return self
+                            .format_callable_type(callable, continuation_width, writer)
+                            .map(|output| output.pending);
                     }
-                    let output = self.format_prepared_type_after_comments(
+                    self.format_prepared_type_after_comments(
                         node,
                         TypeContext::Root,
-                        &after.pending(&self.comments),
+                        &after,
                         TypeLayout::Root,
                         writer,
-                    );
-                    self.callable_type_continuation = previous;
-                    output
+                    )
                 }
             }
         } else {
@@ -2007,7 +1985,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 while let Some(node) = members.next() {
                     let span = node.span(ast);
                     if following_mode.is_some() {
-                        ArgumentLayout::Lines.separator(
+                        ListLayout::Lines.separator(
                             separator,
                             self.source_separator_constraint(end, span.start, transition.as_ref()),
                             writer,
@@ -2024,7 +2002,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         } else {
                             self.opening_line_constraint(content)
                         };
-                        opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                        opening.write_breakable(writer, FlatSeparator::Empty);
                     }
                     let following = members.peek().map_or(
                         FollowingItem::ResolvedTerminal(DelimitedSuppression {
@@ -2037,7 +2015,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         span,
                         following,
                         Span::new(end, index.closing),
-                        false,
+                        TrailingCommaPolicy::Forbidden,
                         transition,
                         writer,
                     )?;
@@ -2093,7 +2071,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             })?;
             if let Some(closing) = closing {
-                closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                closing
+                    .constraint()
+                    .write_breakable(writer, FlatSeparator::Empty);
             }
             writer.text("]");
             Ok(())
@@ -2112,349 +2092,4 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::formatter::assert_output_after_claims;
-    use crate::formatter::types::tests::with_asserted_type;
-
-    fn check_member(
-        source: &str,
-        mode: ContentMode,
-        check: impl Fn(&Formatter<'_, '_>, &MemberContent<'_>),
-    ) {
-        with_asserted_type(source, |formatter, node| {
-            let ast = formatter.ast;
-            let TsTypeData::TsTypeLiteral(literal) = ast.ts_type_data(node) else {
-                panic!("expected type literal")
-            };
-            let node = ast.get_node_in_sub_range(literal.members(ast).first().unwrap());
-            let member = MemberHandle {
-                node,
-                data: ast.ts_type_element_data(node),
-            };
-            let body_end = literal.span(ast).end - 1;
-            let comments = ast.comments();
-            for claimed in 0..=comments.len() {
-                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
-                let prepared = f.prepare_type_member(member, None, body_end, mode).unwrap();
-                f.comments.claim(&comments[..claimed]).unwrap();
-                let after = f.prepare_type_member(member, None, body_end, mode).unwrap();
-                check(&f, &after.content);
-                let mut writer = Writer::new(f.allocator);
-                let tail = f
-                    .format_type_member(prepared, PropertyKeyQuoting::AsNeeded, 0, &mut writer)
-                    .unwrap();
-                f.format_expression_tail(tail, &mut writer).unwrap();
-                assert!(f.comments.first().is_none());
-                let printed = writer.finish().print(f.options.into());
-                for (index, comment) in comments.iter().enumerate() {
-                    assert_eq!(
-                        printed.matches(f.source(comment.span)).count(),
-                        usize::from(index >= claimed)
-                    );
-                }
-            }
-        });
-    }
-
-    fn check_property(source: &str, source_key: bool, value: Option<&str>) {
-        check_member(source, ContentMode::Formatted, |f, content| {
-            let MemberContent::Property(property) = content else {
-                panic!("expected property")
-            };
-            assert_eq!(property.key.mode == ContentMode::Verbatim, source_key);
-            let owner = property
-                .annotation
-                .as_ref()
-                .and_then(|(node, _)| node.source_owner);
-            assert_eq!(owner.map(|node| f.source(node.span(f.ast))), value);
-        });
-    }
-
-    #[test]
-    fn property_signatures() {
-        check_property(
-            "value as { name?: /* prettier-ignore */ N . T };",
-            false,
-            Some("N . T"),
-        );
-
-        check_property(
-            "value as { name /* prettier-ignore */ ?: N . T };",
-            true,
-            None,
-        );
-
-        check_property(
-            "value as { [name /* prettier-ignore */]?: N . T };",
-            true,
-            None,
-        );
-
-        check_property("value as { [name /* prettier-ignore */]? };", true, None);
-
-        check_property(
-            "value as { name /* fake ?: */ ? /* before */ : /* after */ N.T };",
-            false,
-            None,
-        );
-
-        check_member(
-            "value as { name /* inside */ ?: N . T };",
-            ContentMode::Verbatim,
-            |_, content| assert!(matches!(content, MemberContent::Source(_))),
-        );
-    }
-
-    fn check_signature(source: &str, target: Option<&str>) {
-        check_member(source, ContentMode::Formatted, |f, content| {
-            let ast = f.ast;
-            let mut selected = Vec::new();
-            match content {
-                MemberContent::Source(span) => selected.push(f.source(*span)),
-                MemberContent::Signature(signature) => {
-                    if let Some(key) = &signature.key
-                        && key.mode == ContentMode::Verbatim
-                    {
-                        selected.push(f.source(key.computed.unwrap_or_else(|| key.node.span(ast))));
-                    }
-                    if let Some((generic, ContentMode::Verbatim, _)) = &signature.generics {
-                        selected.push(f.source(generic.span(ast)));
-                    }
-                    if let Some(parameter) = signature.parameters.source_head {
-                        selected.push(f.source(parameter.span(ast)));
-                    }
-                    if let Some(result) = &signature.result {
-                        match result.content {
-                            AnnotationContent::Wrapper(node) => {
-                                selected.push(f.source(node.span(ast)))
-                            }
-                            AnnotationContent::Type(node) => {
-                                if let Some(owner) = node.source_owner {
-                                    selected.push(f.source(owner.span(ast)));
-                                }
-                            }
-                        }
-                    }
-                }
-                _ => panic!("expected a signature"),
-            }
-            assert_eq!(selected, target.as_slice());
-        });
-    }
-
-    #[test]
-    fn member_signatures() {
-        check_signature(
-            "value as { run? /* prettier-ignore */ (v /* nested */: T): R };",
-            Some("v /* nested */: T"),
-        );
-
-        check_signature(
-            "value as { [run] /* prettier-ignore */\n?(v: T): R };",
-            Some("[run]"),
-        );
-
-        check_signature(
-            "value as { new /* prettier-ignore */ <X>(v: T): R };",
-            Some("<X>"),
-        );
-
-        check_signature(
-            "value as { <X>\n/* prettier-ignore */\n(): R };",
-            Some(": R"),
-        );
-
-        check_signature(
-            "value as { new /* prettier-ignore */ () };",
-            Some("new /* prettier-ignore */ ()"),
-        );
-
-        check_signature(
-            "value as { run /* fake ? */ ? /* note */ (v: T): R };",
-            None,
-        );
-    }
-
-    #[test]
-    fn index_signature_opening() {
-        check_member(
-            "value as { readonly /* [ */ [key: string]: number };",
-            ContentMode::Formatted,
-            |formatter, member| {
-                let MemberContent::Index(index) = member else {
-                    panic!("expected an index signature");
-                };
-                assert_eq!(
-                    formatter.source(Span::new(index.opening, index.opening + 4)),
-                    "[key"
-                );
-            },
-        );
-    }
-
-    #[test]
-    fn empty_member_body() {
-        assert_output_after_claims("type Shape = { /* prettier-ignore */     };", "     }");
-    }
-
-    fn check_ending(source: &str, expected: &str) {
-        with_asserted_type(source, |formatter, node| {
-            let ast = formatter.ast;
-            let TsTypeData::TsTypeLiteral(literal) = ast.ts_type_data(node) else {
-                panic!("expected type literal")
-            };
-            let node = ast.get_node_in_sub_range(literal.members(ast).first().unwrap());
-            let member = MemberHandle {
-                node,
-                data: ast.ts_type_element_data(node),
-            };
-            let comments = ast.comments();
-            for claimed in 0..=comments.len() {
-                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
-                f.comments.claim(&comments[..claimed]).unwrap();
-                let prepared = f
-                    .prepare_type_member(
-                        member,
-                        None,
-                        literal.span(ast).end - 1,
-                        ContentMode::Formatted,
-                    )
-                    .unwrap();
-                let owner = match prepared.content {
-                    MemberContent::Source(span) => span,
-                    MemberContent::Property(property) => property
-                        .annotation
-                        .unwrap()
-                        .0
-                        .source_owner
-                        .unwrap()
-                        .span(ast),
-                    MemberContent::Signature(signature) => {
-                        match signature.result.unwrap().content {
-                            AnnotationContent::Type(node) => node.source_owner.unwrap().span(ast),
-                            AnnotationContent::Wrapper(node) => node.span(ast),
-                        }
-                    }
-                    MemberContent::Index(index) => match index.result.content {
-                        AnnotationContent::Type(node) => node.source_owner.unwrap().span(ast),
-                        AnnotationContent::Wrapper(node) => node.span(ast),
-                    },
-                };
-                assert_eq!(f.source(owner), expected);
-                let mut writer = Writer::new(f.allocator);
-                f.format_type_literal_body(
-                    literal,
-                    TypeLayout::Root,
-                    BodyOpening::Plain,
-                    &mut writer,
-                )
-                .unwrap();
-                assert!(f.comments.first().is_none());
-                let printed = writer.finish().print(f.options.into());
-                for (index, comment) in comments.iter().enumerate() {
-                    assert_eq!(
-                        printed.matches(f.source(comment.span)).count(),
-                        usize::from(index >= claimed)
-                    );
-                }
-            }
-        });
-    }
-
-    #[test]
-    fn member_endings() {
-        check_ending("value as { name?: N . T /* prettier-ignore */; };", "N . T");
-
-        check_ending(
-            "value as { name? /* prettier-ignore */; };",
-            "name? /* prettier-ignore */;",
-        );
-
-        check_ending(
-            "value as { read(): N . T /* prettier-ignore */; };",
-            "N . T",
-        );
-
-        check_ending(
-            "value as { [k: string]: N . T /* prettier-ignore */; };",
-            "N . T",
-        );
-
-        let source = "declare class S { [key: string]: N . T\n/* prettier-ignore */\n; }";
-        crate::formatter::with_first_statement(source, |formatter, _| {
-            let ast = formatter.ast;
-            for claimed in 0..=ast.comments().len() {
-                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
-                f.comments.claim(&ast.comments()[..claimed]).unwrap();
-                let mut writer = Writer::new(f.allocator);
-                f.format_program(&mut writer).unwrap();
-                let printed = writer.finish().print(formatter.options.into());
-                assert!(printed.contains("N . T"));
-                assert_eq!(
-                    printed.matches("/* prettier-ignore */").count(),
-                    ast.comments().len() - claimed
-                );
-            }
-        });
-    }
-
-    fn check(source: &str, copy_parameter: bool, copy_return: bool) {
-        with_asserted_type(source, |formatter, node| {
-            let ast = formatter.ast;
-            let TsTypeData::TsTypeLiteral(literal) = ast.ts_type_data(node) else {
-                panic!("expected type literal")
-            };
-            let member = ast.get_node_in_sub_range(literal.members(ast).first().unwrap());
-            let TsTypeElementData::TsIndexSignature(index) = ast.ts_type_element_data(member)
-            else {
-                panic!("expected index signature")
-            };
-            let comments = ast.comments();
-            for claimed in 0..=comments.len() {
-                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
-                let prepared = f.prepare_index_signature(index).unwrap();
-                f.comments.claim(&comments[..claimed]).unwrap();
-                let after = f.prepare_index_signature(index).unwrap();
-                assert_eq!(after.closing, prepared.closing);
-                assert_eq!(after.source_tail.is_some(), copy_parameter);
-                assert_eq!(
-                    matches!(after.result.content, AnnotationContent::Wrapper(_)),
-                    copy_return
-                );
-                let mut writer = Writer::new(f.allocator);
-                let tail = f.format_index_signature(prepared, &mut writer).unwrap();
-                f.format_expression_tail(tail, &mut writer).unwrap();
-                assert!(f.comments.first().is_none());
-                let printed = writer.finish().print(f.options.into());
-                for (i, c) in comments.iter().enumerate() {
-                    assert_eq!(
-                        printed.matches(f.source(c.span)).count(),
-                        usize::from(i >= claimed)
-                    );
-                }
-            }
-        });
-    }
-
-    #[test]
-    fn index_signature_closing() {
-        check(
-            "value as { [key /* nested */: string /* prettier-ignore */]: User };",
-            true,
-            false,
-        );
-
-        check(
-            "value as { [key: string\n/* prettier-ignore */\n]: N /* nested */ . User };",
-            false,
-            true,
-        );
-
-        check(
-            "value as { [key: string /* fake ] */ /* tail */]: User };",
-            false,
-            false,
-        );
-    }
-}
+mod tests;

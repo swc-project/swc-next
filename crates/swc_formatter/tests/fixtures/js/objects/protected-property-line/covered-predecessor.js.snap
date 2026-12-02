@@ -1,5 +1,6 @@
 ---
 source: crates/swc_formatter/tests/fixtures/mod.rs
+assertion_line: 60
 ---
 ---------- Input ----------
 const obj = {a: missingBefore /* prettier-ignore */ /* eslint-disable-line no-undef */ ,

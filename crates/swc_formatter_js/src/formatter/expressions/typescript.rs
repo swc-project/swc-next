@@ -18,10 +18,10 @@ use super::{
 };
 use crate::formatter::Formatter;
 use crate::formatter::comments::{
-    CommentBinding, CommentBoundary, CommentRunLayout, ExpressionTail, NodeHead,
+    CommentBinding, CommentBoundary, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::es5_identifier::is_es5_identifier_name;
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::{SourceKeywordSpacing, is_source_whitespace};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::types::generics::TypeAnglePacket;
@@ -29,7 +29,7 @@ use crate::formatter::types::{
     BinaryTypeHead, PreparedDelimitedType, PreparedDelimitedTypeHead, PreparedPrecedingTypePacket,
     PreparedType, RecordedTypeHead, ResolvedTypeSuppressionRun, SourceTypeOperator,
     SuppressedTypeHead, SuppressedTypeHeadRole, TypeArgumentOwner, TypeAttachmentHead, TypeContext,
-    TypeLayout, TypeOperatorSlot, TypeSuppressionContext, TypeSuppressionTarget,
+    TypeLayout, TypeOperatorSlot, TypeOutput, TypeSuppressionContext, TypeSuppressionTarget,
 };
 use crate::{
     FormatError,
@@ -317,7 +317,7 @@ enum BinaryTypeLayout<'ast> {
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
     /// Postfix chain wrappers retain their source owners while sharing the operand's shape.
-    pub(super) fn chain_element_data(&self, mut data: ExprData) -> ExprData {
+    pub(in crate::formatter) fn chain_element_data(&self, mut data: ExprData) -> ExprData {
         loop {
             let expression = match data {
                 ExprData::ChainExpression(chain) => chain.expression(self.ast),
@@ -604,10 +604,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             if let Some((opening, closing)) = lines {
                 let tail = writer.indent(|writer| {
-                    opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    opening.write_breakable(writer, FlatSeparator::Empty);
                     write(writer)
                 })?;
-                closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                closing.write_breakable(writer, FlatSeparator::Empty);
                 Ok(tail)
             } else {
                 write(writer)
@@ -642,13 +642,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         self.format_expression_tail(tail, writer)?;
-        self.format_binary_type_right_output(
-            source.boundary,
-            source.annotation,
-            source.type_context,
-            source.tail_owner == TailOwner::ParentOperation,
-            writer,
-        )
+        let output = self.format_binary_type_rhs(source, writer)?;
+        Ok(ExpressionOutput {
+            pending: output.pending,
+            right_edge: output.right_edge,
+            operator_tail: None,
+        })
     }
 
     fn type_operator_comments(
@@ -980,13 +979,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             })
             .count();
         for (index, &comment) in comments.iter().enumerate() {
-            let semantics = self.comment_semantics(comment);
+            let roles = self.comment_roles(comment);
             // A bound annotation needs its explicit source placement even
             // when the const assertion is the end of the statement.
-            if semantics.suppression
-                || semantics.diagnostic
-                || semantics.file_directive
-                || index >= split && semantics.has_target_annotation()
+            if roles.intersects(
+                CommentRoles::SUPPRESSION | CommentRoles::DIAGNOSTIC | CommentRoles::FILE_DIRECTIVE,
+            ) || index >= split && roles.intersects(CommentRoles::TARGET_ANNOTATION)
             {
                 return None;
             }
@@ -1023,15 +1021,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.ast.get_utf8(name.name(self.ast)) == "const"
     }
 
-    fn format_binary_type_right_output(
+    fn format_binary_type_rhs(
         &mut self,
-        boundary: BinaryTypeBoundary<'ast>,
-        node: PreparedType,
-        context: TypeContext,
-        continuation: bool,
+        source: PreparedBinaryTypeExpression<'ast>,
         writer: &mut Writer<'ast>,
-    ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        match boundary.layout {
+    ) -> Result<TypeOutput<'ast>, FormatError> {
+        let PreparedBinaryTypeExpression {
+            boundary,
+            annotation: node,
+            type_context: context,
+            tail_owner,
+        } = source;
+        let (after, head) = match boundary.layout {
             BinaryTypeLayout::Preceding {
                 packet,
                 after,
@@ -1041,17 +1042,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.space();
                 writer.text(boundary.operator.token());
                 writer.space();
-                let after = after.pending(&self.comments);
-                if continuation {
-                    self.format_binary_type_rhs_before_continuation(
-                        node, context, &after, head, writer,
-                    )
-                } else {
-                    self.format_binary_type_rhs_head_output(node, context, &after, head, writer)
-                }
+                (after, head)
             }
             BinaryTypeLayout::Source { source, spacing } => {
-                self.format_source_type_operator_rhs_output(source, spacing, node, context, writer)
+                spacing.write(writer, |writer| {
+                    self.format_source_gap(source.prefix, writer)
+                })?;
+                return self.format_source_type_rhs(source.after, node, context, writer);
             }
             BinaryTypeLayout::SourceRhs {
                 prefix,
@@ -1062,14 +1059,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 spacing.write_before(writer);
                 self.format_source_gap(prefix, writer)?;
                 writer.space();
-                let after = after.pending(&self.comments);
-                if continuation {
-                    self.format_binary_type_rhs_before_continuation(
-                        node, context, &after, head, writer,
-                    )
-                } else {
-                    self.format_binary_type_rhs_head_output(node, context, &after, head, writer)
-                }
+                (after, head)
             }
             BinaryTypeLayout::Suppressed { before, head } => {
                 let before = before.pending(&self.comments);
@@ -1077,13 +1067,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 before.gap().write_separator(writer);
                 writer.text(boundary.operator.token());
                 writer.space();
-                self.format_suppressed_type_content_output(
+                return self.format_suppressed_type_content(
                     node,
                     &head,
                     context,
                     TypeLayout::OpeningProvided,
                     writer,
-                )
+                );
             }
             BinaryTypeLayout::ConstMarker {
                 before,
@@ -1101,15 +1091,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 before.gap().write_separator(writer);
                 writer.text(boundary.operator.token());
                 writer.text(" ");
-                let after = after.pending(&self.comments);
-                if continuation {
-                    self.format_binary_type_rhs_before_continuation(
-                        node, context, &after, head, writer,
-                    )
-                } else {
-                    self.format_binary_type_rhs_head_output(node, context, &after, head, writer)
-                }
+                (after, head)
             }
+        };
+        let after = after.pending(&self.comments);
+        if tail_owner == TailOwner::ParentOperation {
+            self.format_binary_type_rhs_before_continuation(node, context, &after, head, writer)
+        } else {
+            self.format_binary_type_rhs_head(node, context, &after, head, writer)
         }
     }
 
@@ -1144,7 +1133,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             let boundary = source.prefix.pending(&self.comments);
             self.format_comment_boundary(&boundary, writer)?;
-            boundary.gap().write(writer, FlatSeparator::Empty, |_| {});
+            boundary
+                .line_constraint()
+                .write(writer, FlatSeparator::Empty, |_| {});
         }
         writer.text("!");
         Ok(())
@@ -1713,7 +1704,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     if let Some(first) = boundary.comments().first() {
                         self.line_constraint(boundary.source_end(), first.span.start)
-                            .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                            .write_breakable(writer, FlatSeparator::Empty);
                         self.format_comment_boundary_with_layout(
                             &boundary,
                             CommentRunLayout::FlatLeading(body.source_start()),
@@ -1721,8 +1712,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         )?;
                     } else {
                         boundary
-                            .gap()
-                            .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                            .line_constraint()
+                            .write_breakable(writer, FlatSeparator::Empty);
                     }
                     self.format_prepared_delimited_type(
                         body,
@@ -1739,6 +1730,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         TypeLayout::CallerIndented,
                         writer,
                     )?
+                    .pending
                 }
             };
             self.format_expression_tail(tail, writer)?;
@@ -1759,7 +1751,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         })?;
         if let Some(closing) = closing {
-            closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+            closing
+                .constraint()
+                .write_breakable(writer, FlatSeparator::Empty);
         }
         writer.text(">");
         Ok(())
@@ -1786,7 +1780,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         let start = self.format_node_head(
                             head.head,
                             operand.context.expression_start,
-                            None,
                             writer,
                         )?;
                         chain.set_expression_start(start);
@@ -1811,9 +1804,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }) =>
                     {
                         self.format_comment_boundary_after_separator(&boundary, writer)?;
-                        boundary
-                            .gap()
-                            .write(writer, FlatSeparator::Space, Writer::space);
+                        boundary.line_constraint().write(
+                            writer,
+                            FlatSeparator::Space,
+                            Writer::space,
+                        );
                     }
                     before => {
                         self.format_type_expression_gap(before, FlatSeparator::Empty, writer)?;
@@ -1858,7 +1853,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ),
             TypeExpressionGap::Formatted(boundary) => {
                 self.format_comment_boundary(&boundary, writer)?;
-                boundary.gap().write(writer, separator, |_| {});
+                boundary.line_constraint().write(writer, separator, |_| {});
                 Ok(())
             }
         }
@@ -1931,386 +1926,4 @@ pub(super) fn type_expression_needs_parentheses(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{BinaryTypeExpression, ContentMode, ExprData, Formatter, GetSpan};
-    use crate::document::Writer;
-    use crate::formatter::expressions::{
-        ExpressionContext, ExpressionPosition, ExpressionRightEdge, assert_statement_head,
-    };
-    use crate::formatter::with_first_expression;
-
-    #[test]
-    fn type_operator_statement_heads() {
-        assert_statement_head(
-            "(value) /* prettier-ignore */ as User;",
-            ";(value) /* prettier-ignore */ as User\n",
-        );
-
-        assert_statement_head(
-            "(value // note\n) satisfies User;",
-            ";(\n  value // note\n) satisfies User\n",
-        );
-
-        assert_statement_head("(value) as User;", "value as User\n");
-
-        assert_statement_head(
-            "(value) satisfies /* prettier-ignore */ (User | Guest);",
-            "value satisfies /* prettier-ignore */ User | Guest\n",
-        );
-
-        assert_statement_head(
-            "(42.00) as /* prettier-ignore */ const;",
-            ";(42.00) as /* prettier-ignore */ const\n",
-        );
-    }
-
-    fn check_type_operator(source: &str, copy_left: bool, copy_right: Option<&str>) {
-        with_first_expression(source, |formatter, expression| {
-            let ast = formatter.ast;
-            let operator = match ast.expr_data(expression) {
-                ExprData::TsAsExpression(node) => BinaryTypeExpression::As(node),
-                ExprData::TsSatisfiesExpression(node) => BinaryTypeExpression::Satisfies(node),
-                _ => panic!("expected a type operator"),
-            };
-            let (left, right) = operator.operands(ast);
-            let context = ExpressionContext::at(ExpressionPosition::Nested);
-            let comments = ast.comments();
-            for claimed in 0..=comments.len() {
-                let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
-                let prepared = f
-                    .prepare_binary_type_expression(left, right, operator, &context)
-                    .unwrap();
-                f.comments.claim(&comments[..claimed]).unwrap();
-                let after = f
-                    .prepare_binary_type_expression(left, right, operator, &context)
-                    .unwrap();
-                assert_eq!(after.operand_mode() == ContentMode::Verbatim, copy_left);
-                assert_eq!(
-                    after.annotation.source_owner.map(|n| f.source(n.span(ast))),
-                    copy_right
-                );
-                assert_eq!(
-                    after.annotation.source_head,
-                    prepared.annotation.source_head
-                );
-
-                let mut writer = Writer::new(f.allocator);
-                let left_context = context.type_binary_operand(prepared.operand_mode());
-                let tail = f
-                    .format_expression(left, left_context, &mut writer)
-                    .unwrap();
-                let result = f
-                    .format_binary_type_expression_suffix(prepared, tail, &mut writer)
-                    .unwrap();
-                f.format_expression_tail(result.pending, &mut writer)
-                    .unwrap();
-                assert!(f.comments.first().is_none());
-                let printed = writer.finish().print(f.options.into());
-                for comment in comments {
-                    let text = f.source(comment.span);
-                    let remaining = comments[claimed..]
-                        .iter()
-                        .filter(|c| f.source(c.span) == text)
-                        .count();
-                    assert_eq!(printed.matches(text).count(), remaining);
-                }
-            }
-        });
-    }
-
-    #[test]
-    fn type_operator_comments() {
-        check_type_operator(
-            "(load(/* nested */ key)) /* as */ /* prettier-ignore */ as User;",
-            true,
-            None,
-        );
-
-        check_type_operator(
-            "value satisfies /* prettier-ignore */ (User | /* nested */ Guest);",
-            false,
-            Some("User | /* nested */ Guest"),
-        );
-
-        check_type_operator("value /* prettier-ignore */ as N . Key;", true, None);
-
-        check_type_operator(
-            "value satisfies /* prettier-ignore */ N . Key;",
-            false,
-            Some("N . Key"),
-        );
-
-        check_type_operator("(42.00) as /* prettier-ignore */ const;", true, None);
-
-        check_type_operator("(42.00) /* left */ as /* right */ const;", false, None);
-
-        check_type_operator("(value) /* note */ satisfies /* note */ User;", false, None);
-    }
-
-    #[test]
-    fn expression_type_argument_comments() {
-        use super::{AccessKind, ExpressionTypeArgumentPrefix};
-
-        fn check(source: &str, copy_callee: bool, copy_arguments: bool) {
-            with_first_expression(source, |formatter, expression| {
-                let ast = formatter.ast;
-                let data = match ast.expr_data(expression) {
-                    ExprData::ChainExpression(chain) => ast.expr_data(chain.expression(ast)),
-                    data => data,
-                };
-                let (callee, types, access) = match data {
-                    ExprData::CallExpression(call) => (
-                        call.callee(ast),
-                        call.type_arguments(ast).unwrap(),
-                        if call.optional(ast) {
-                            AccessKind::Optional
-                        } else {
-                            AccessKind::Ordinary
-                        },
-                    ),
-                    ExprData::TsInstantiationExpression(node) => (
-                        node.expression(ast),
-                        node.type_arguments(ast),
-                        AccessKind::Ordinary,
-                    ),
-                    _ => panic!("expected generic expression"),
-                };
-                let comments = ast.comments();
-                for claimed in 0..=comments.len() {
-                    let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
-                    let before = f
-                        .prepare_expression_type_arguments(callee, types, access)
-                        .unwrap();
-                    f.comments.claim(&comments[..claimed]).unwrap();
-                    let after = f
-                        .prepare_expression_type_arguments(callee, types, access)
-                        .unwrap();
-                    assert_eq!(after.callee_mode == ContentMode::Verbatim, copy_callee);
-                    assert_eq!(after.mode == ContentMode::Verbatim, copy_arguments);
-                    assert_eq!(after.has_comments(), before.has_comments());
-                    if let ExpressionTypeArgumentPrefix::Formatted {
-                        optional: Some(optional),
-                        ..
-                    } = &after.prefix
-                    {
-                        assert_eq!(optional.token.start as usize, source.rfind("?.").unwrap());
-                    }
-
-                    let mut writer = Writer::new(f.allocator);
-                    f.format_expression_type_arguments(before, None, &mut writer)
-                        .unwrap();
-                    assert!(f.comments.first().is_none());
-                    let printed = writer.finish().print(f.options.into());
-                    for (index, comment) in comments.iter().enumerate() {
-                        assert_eq!(
-                            printed.matches(f.source(comment.span)).count(),
-                            usize::from(index >= claimed)
-                        );
-                    }
-                }
-            });
-        }
-
-        check("fn /* prettier-ignore */ <T /* nested */>;", false, true);
-
-        check("fn /* prettier-ignore */\n?.<T>();", true, false);
-
-        check("fn?. /* prettier-ignore */ <T>();", false, true);
-
-        check("fn /* ?. */ ?. /* after */ <T>();", false, false);
-    }
-
-    #[test]
-    fn non_null_statement_heads() {
-        assert_statement_head("(value // note\n)!;", ";(\n  value // note\n)!\n");
-
-        assert_statement_head("((value // note\n))!;", ";(\n  value // note\n)!\n");
-
-        assert_statement_head("(value /* note */)!;", "value /* note */!\n");
-
-        assert_statement_head(
-            "(value) /* prettier-ignore */ !;",
-            ";(value) /* prettier-ignore */ !\n",
-        );
-    }
-
-    #[test]
-    fn non_null_suffix_comments() {
-        fn remaining_suffix(source: &str) -> String {
-            with_first_expression(source, |formatter, expression| {
-                let super::ExprData::TsNonNullExpression(node) =
-                    formatter.ast.expr_data(expression)
-                else {
-                    panic!("expected a non-null assertion");
-                };
-                let first = &formatter.ast.comments()[..1];
-                formatter.comments.claim(first).unwrap();
-                let suffix = formatter.source_non_null(node).unwrap();
-                let mut writer = Writer::new(formatter.allocator);
-                formatter
-                    .format_source_non_null(suffix, None, &mut writer)
-                    .unwrap();
-                writer.finish().print(formatter.options.into())
-            })
-        }
-
-        assert_eq!(
-            remaining_suffix("value /* ! */ /* note */ !;"),
-            " /* note */!"
-        );
-
-        assert_eq!(
-            remaining_suffix("value /* prettier-ignore */  /* ! */ !;"),
-            "   /* ! */ !",
-        );
-    }
-
-    fn copied_tail(source: &str) -> Option<String> {
-        with_first_expression(source, |formatter, expression| {
-            let mut writer = Writer::new(formatter.allocator);
-            let context = ExpressionContext::at(ExpressionPosition::Nested);
-            let output = formatter
-                .format_expression_output(expression, context, &mut writer)
-                .unwrap();
-            match output.right_edge {
-                ExpressionRightEdge::Closed | ExpressionRightEdge::CoveredClosing(_) => None,
-                ExpressionRightEdge::SourceFenceCandidate(raw) => {
-                    Some(formatter.source(raw.span(formatter.ast)).to_owned())
-                }
-            }
-        })
-    }
-
-    #[test]
-    fn shift_type_assertion_boundaries() {
-        use super::{BinaryOperator, BinaryOperatorKind, OperandSide};
-
-        fn check(source: &str, formatted_barrier: bool, raw_barrier: bool, copy_operand: bool) {
-            with_first_expression(source, |formatter, expression| {
-                let ast = formatter.ast;
-                let ExprData::BinaryExpression(shift) = ast.expr_data(expression) else {
-                    panic!("expected a binary shift")
-                };
-                let data = formatter.expression_data(shift.right(ast));
-                let ExprData::TsTypeAssertion(assertion) = data else {
-                    panic!("expected an angle assertion")
-                };
-                let context = ExpressionContext::at(ExpressionPosition::BinaryOperand {
-                    operator: BinaryOperatorKind::Binary(BinaryOperator::LeftShift),
-                    side: OperandSide::Right,
-                });
-                let comments = ast.comments();
-                for claimed in 0..=comments.len() {
-                    let mut f = Formatter::new(ast, formatter.options, formatter.allocator);
-                    f.comments.claim(&comments[..claimed]).unwrap();
-                    let prepared = f.prepare_type_assertion(assertion, context).unwrap();
-                    assert_eq!(prepared.grammar_barrier, formatted_barrier);
-                    assert_eq!(
-                        f.source_shift_operand_needs_grammar_barrier(data, context)
-                            .unwrap(),
-                        raw_barrier
-                    );
-                    assert_eq!(prepared.operand.context.is_verbatim(), copy_operand);
-                    let mut writer = Writer::new(f.allocator);
-                    let output = f
-                        .format_prepared_type_assertion(
-                            prepared.head,
-                            prepared.operand,
-                            &mut writer,
-                        )
-                        .unwrap();
-                    f.format_expression_tail(output.pending, &mut writer)
-                        .unwrap();
-                    assert!(f.comments.first().is_none());
-                    let printed = writer.finish().print(f.options.into());
-                    for (index, comment) in comments.iter().enumerate() {
-                        assert_eq!(
-                            printed
-                                .matches(f.source(comment.span).lines().next().unwrap())
-                                .count(),
-                            usize::from(index >= claimed)
-                        );
-                    }
-                }
-            });
-        }
-
-        check(
-            "value << ((<T /* fake >\n */>operand));",
-            false,
-            false,
-            false,
-        );
-
-        check("value << ((<T> // operand\nvalue));", true, true, false);
-
-        check("value << ((<T>`template`));", true, true, false);
-
-        check(
-            "value << ((<T> /* inline */ operand));",
-            false,
-            false,
-            false,
-        );
-
-        check(
-            "value << ((<T> /* prettier-ignore */ fn . field));",
-            false,
-            false,
-            true,
-        );
-
-        check(
-            "value << ((<T /* prettier-ignore */ >operand));",
-            false,
-            false,
-            false,
-        );
-
-        check("value << ((<T>\noperand));", false, true, false);
-    }
-
-    #[test]
-    fn assertion_type_heads() {
-        crate::formatter::assert_output_after_claims(
-            "< /* prettier-ignore */ N . Type>value;",
-            "N . Type",
-        );
-        crate::formatter::assert_output_after_claims("< /* note */ N . Type>value;", "N.Type");
-    }
-
-    #[test]
-    fn expression_right_edges() {
-        assert_eq!(copied_tail("<T>client.get(/* options */).send();"), None);
-
-        assert_eq!(
-            copied_tail("value as /* prettier-ignore */ T?;").as_deref(),
-            Some("T?")
-        );
-
-        assert_eq!(
-            copied_tail("(value as /* prettier-ignore */ T?).method();"),
-            None
-        );
-
-        assert_eq!(
-            copied_tail("value as Left | /* prettier-ignore */ Right;").as_deref(),
-            Some("Right")
-        );
-
-        assert_eq!(
-            copied_tail("value as Left & /* prettier-ignore */ Right;").as_deref(),
-            Some("Right")
-        );
-
-        assert_eq!(
-            copied_tail("value as T extends U ? A : /* prettier-ignore */ B;").as_deref(),
-            Some("B")
-        );
-
-        assert_eq!(
-            copied_tail("value as () => /* prettier-ignore */ Result;").as_deref(),
-            Some("Result")
-        );
-    }
-}
+mod tests;

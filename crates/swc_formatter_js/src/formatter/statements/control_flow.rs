@@ -20,11 +20,11 @@ use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
     StatementCommentBoundary,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::{
     ControlCondition, ExpressionContext, ExpressionPosition, ExpressionStart, StringStatement,
     TailOwner,
 };
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::ContentMode;
 use crate::{
@@ -599,7 +599,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     ExpressionContext::at(position)
                         .with_content_mode(mode)
                         .with_tail_owner(TailOwner::ParentOperation),
-                    None,
                     writer,
                 )?
             };
@@ -615,14 +614,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some(contents) = covered_contents.filter(|_| suffix.is_none()) {
             // A line directive covers the complete test. Its optional breaks
             // cannot change which tokens share the source line.
-            let checkpoint = self.comments.clone();
-            let generation = self.source_object_layout.generation;
-            let (operand, _) = writer.record_with_value(|writer| write_operand(self, writer))?;
-            if let Some(flat) = operand.try_flat() {
-                writer.write_flat_fragment(flat);
-            } else {
-                self.comments = checkpoint;
-                self.source_object_layout.generation = generation;
+            let (_, written) = self.try_flat_candidate(writer, write_operand, |_| true)?;
+            if !written {
                 self.format_remaining_verbatim(contents, writer)?;
             }
             writer.text(")");
@@ -634,7 +627,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer.group(suffix.is_some(), |writer| {
             let mut write_contents = |writer: &mut Writer<'ast>| {
                 if !inline {
-                    opening_constraint.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    opening_constraint.write_breakable(writer, FlatSeparator::Empty);
                 }
                 write_operand(self, writer)
             };
@@ -1043,7 +1036,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 },
             };
             let mut printed = if mode == ControlledBodyContent::SourceNode {
-                self.format_node_head(head, layout.start, None, writer)?;
+                self.format_node_head(head, layout.start, writer)?;
                 self.format_verbatim_statement(
                     span,
                     VerbatimContent::SourceNode,
@@ -1274,13 +1267,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             keyword.following
         };
-        following.write(writer, FlatSeparator::Space, |writer| {
-            if keyword.line {
-                writer.hard_line();
-            } else {
-                writer.space();
-            }
-        });
+        following
+            .constraint()
+            .write(writer, FlatSeparator::Space, |writer| {
+                if keyword.line {
+                    writer.hard_line();
+                } else {
+                    writer.space();
+                }
+            });
         writer.text(text);
         Ok(())
     }
@@ -1289,7 +1284,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::{assert_output_after_claims, with_statement_claims};
+    use crate::formatter::test_support::{assert_output_after_claims, with_statement_claims};
 
     #[test]
     fn source_loop_statements() {

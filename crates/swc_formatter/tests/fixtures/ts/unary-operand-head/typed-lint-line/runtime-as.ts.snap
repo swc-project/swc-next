@@ -10,11 +10,13 @@ const values = [
 ---------- Output ----------
 const values = [
   - /* eslint-disable-next-line array-bracket-newline */
-  (read(input) as number)]
+  (read(input) as number)
+]
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always","trailingCommas":"all"}
 ---------- Output ----------
 const values = [
   - /* eslint-disable-next-line array-bracket-newline */
-  (read(input) as number)];
+  (read(input) as number),
+];

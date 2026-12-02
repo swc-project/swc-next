@@ -13,18 +13,16 @@ use super::{
     TypeBoundaryTarget, TypeContext, TypeLayout, TypeOutput,
 };
 use crate::formatter::comments::{
-    CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRunLayout, ExpressionTail,
-    PreparedBoundaryComments,
+    CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRoles, CommentRunLayout,
+    ExpressionTail, PreparedBoundaryComments,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
-use crate::formatter::expressions::arguments::{
-    ArgumentLayout, DelimitedClose, FollowingItem, ItemBoundary, PreparedItem, Separator,
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
+use crate::formatter::lists::{
+    DelimitedClose, DelimitedSequence, FollowingItem, ItemBoundary, ListLayout, PreparedItem,
     TrailingCommaPolicy,
 };
 use crate::formatter::source::{is_source_horizontal_whitespace, is_source_whitespace};
-use crate::formatter::suppression::{
-    ContentMode, DelimitedFollowing, SuppressionPosition, is_suppression_comment,
-};
+use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{
     FormatError, TrailingCommas,
     document::{ConditionTarget, GroupId, GroupRequest, GroupScope, IndentScope, Writer},
@@ -292,7 +290,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim {
             for (run, position) in self.suppressed_comment_runs(comments, gap.end) {
                 for &comment in run {
-                    if !is_suppression_comment(self.ast, comment) {
+                    if !self.has_suppression_in(comment.span) {
                         continue;
                     }
                     if matches!(
@@ -350,8 +348,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return prefix;
         }
-        let semantics = self.comment_semantics(*comment);
-        if semantics.diagnostic
+        if self.comment_is_diagnostic_directive(*comment)
             || !self
                 .source_comments_in_range(Span::new(node.span(self.ast).start, following_start))
                 .is_empty()
@@ -456,14 +453,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if owner == TypeArgumentOwner::Ordinary
             && let Some(arguments) = arguments
             && self.has_nested_type_arguments(arguments)
-            && {
-                let span = node.span(ast);
-                let comments = ast.comments();
-                let next = comments.partition_point(|comment| comment.span.end <= span.start);
-                comments
-                    .get(next)
-                    .is_none_or(|comment| comment.span.start >= span.end)
-            }
+            && self.source_comments_overlapping(node.span(ast)).is_empty()
             && !self.diagnostic_range_is_sensitive(node.span(ast))
         {
             self.format_type_reference_tree(node, arguments, writer)?;
@@ -559,7 +549,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .unwrap_or_else(|| {
                         DelimitedClose::Source.constraint(self, end, frame.content.end)
                     })
-                    .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    .write_breakable(writer, FlatSeparator::Empty);
                 writer.text(">");
                 writer.end_group(frame.group);
                 continue;
@@ -567,7 +557,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let argument = ast.get_node_in_sub_range(frame.remaining.remove_first());
             let member_span = argument.span(ast);
             let (end, transition) = if let Some(boundary) = frame.boundary.take() {
-                ArgumentLayout::Lines.separator(
+                ListLayout::Lines.separator(
                     boundary.separator,
                     self.source_separator_constraint(
                         boundary.end,
@@ -588,12 +578,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 member_span,
                 following,
                 Span::new(end, frame.content.end),
-                false,
+                TrailingCommaPolicy::Forbidden,
                 transition,
                 writer,
             )?;
             item.set_canonical_separator_spacing();
-            item.set_trailing_comma(TrailingCommaPolicy::Forbidden);
             item.set_leading_mode(ContentMode::Formatted);
             let mut node = self.prepare_type(argument, ContentMode::Formatted);
             if item.mode == ContentMode::Verbatim {
@@ -792,8 +781,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         packet: TypeAnglePacket<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let comments = self.comments.pending_suffix(packet.comments);
-        self.comments.claim(comments)?;
+        let comments = self.comments.claim_pending(packet.comments)?;
         self.format_comment_run(
             comments,
             CommentRunLayout::GroupedLeading(packet.next_start),
@@ -825,37 +813,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn format_generic_list(
         &mut self,
         node: TypeList,
-        members: impl Iterator<Item = GenericMember>,
+        members: impl DoubleEndedIterator<Item = GenericMember> + Clone,
         tail: TrailingCommaPolicy,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let ast = self.ast;
         let span = node.span(ast);
         let content = Span::new(span.start + 1, span.end - 1);
-        let closing = if self.diagnostic_range_is_sensitive(content) {
-            DelimitedClose::SourceComma(self.terminal_close_boundary(content, || match node {
-                TypeList::Arguments(node, _) => {
-                    let mut reversed = node.params(ast).iter().rev();
-                    let last: TsType = ast.get_node_in_sub_range(reversed.next()?);
-                    let head = reversed.next().map_or(content.start, |id| {
-                        let member: TsType = ast.get_node_in_sub_range(id);
-                        member.span(ast).end
-                    });
-                    Some((last.span(ast), head))
-                }
-                TypeList::Parameters(node) => {
-                    let mut reversed = node.params(ast).iter().rev();
-                    let last: TsTypeParameter = ast.get_node_in_sub_range(reversed.next()?);
-                    let head = reversed.next().map_or(content.start, |id| {
-                        let member: TsTypeParameter = ast.get_node_in_sub_range(id);
-                        member.span(ast).end
-                    });
-                    Some((last.span(ast), head))
-                }
-            }))
-        } else {
-            DelimitedClose::Source
-        };
+        let mut sequence = DelimitedSequence::new(self, content, || {
+            let mut members = members.clone().rev();
+            let last = members.next()?.span(ast);
+            let head = members
+                .next()
+                .map_or(content.start, |member| member.span(ast).end);
+            Some((last, head))
+        });
         let type_query = matches!(node, TypeList::Arguments(_, TypeArgumentOwner::TypeQuery));
         let separate_angles =
             type_query || matches!(node, TypeList::Arguments(_, TypeArgumentOwner::Heritage));
@@ -1034,7 +1006,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                         first_span,
                                         FollowingItem::End,
                                         content,
-                                        false,
+                                        TrailingCommaPolicy::Forbidden,
                                         None,
                                         writer,
                                     )?;
@@ -1148,18 +1120,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         },
                     );
                 }
-                let mut end = content.start;
-                let mut source_end = content.start;
-                let mut transition = None;
-                let mut separator = Separator::Line;
-                let mut following_mode = None;
-                let mut terminal_close = None;
                 while let Some(member) = members.next() {
                     let member_span = member.span(ast);
-                    let leading = self
-                        .comments
-                        .in_range(Span::new(source_end, member_span.start));
-                    let mode = following_mode.unwrap_or_else(|| self.content_mode(leading));
+                    let leading = sequence.leading(self, member_span.start);
                     let mut prepared = match member {
                         GenericMember::Type(node) => PreparedGenericMember::Type(
                             first_type
@@ -1170,69 +1133,58 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             PreparedGenericMember::Parameter(node, context)
                         }
                     };
-                    if mode == ContentMode::Verbatim
+                    if leading.mode == ContentMode::Verbatim
                         && let PreparedGenericMember::Type(node) = &mut prepared
                         && node.source_owner.is_none()
                     {
                         self.select_delimited_type_head(
                             node,
-                            leading,
+                            leading.comments,
                             member_span.start,
-                            following_mode.is_none(),
+                            leading.at_opening,
                         );
                     }
-                    if following_mode.is_some() {
-                        let next_start = self
-                            .comments
-                            .between(Span::new(end, member_span.start))?
-                            .first()
-                            .map_or(member_span.start, |comment| comment.span.start);
-                        ArgumentLayout::Lines.separator(
-                            separator,
-                            self.source_separator_constraint(end, next_start, transition.as_ref()),
-                            writer,
-                        );
+                    if let Some(separator) = sequence.separator() {
+                        separator.write(self, member_span.start, None, writer)?;
                     }
-                    let following = members.peek().map_or(FollowingItem::End, |member| {
-                        FollowingItem::Node(member.span(ast))
-                    });
+                    let next = members.peek().map(|member| member.span(ast));
                     // The first marker's physical run selects Whole/FirstMember.
                     // Keep that delimiter gap before claiming the comments, so a
                     // broken list cannot change its actual type owner next pass.
-                    let item_start = if following_mode.is_none()
+                    let leading_written = if leading.at_opening
                         && let Some(packet) = first_angle_packet.take()
                     {
                         self.format_type_angle_packet(packet, writer)?;
-                        member_span.start
-                    } else if following_mode.is_none()
+                        true
+                    } else if leading.at_opening
                         && let Some(gap) = leading_source
                     {
                         self.format_verbatim(gap, writer)?;
-                        member_span.start
+                        true
                     } else {
-                        end
+                        false
                     };
                     let mut item = match first_packet.take() {
-                        Some((item, head)) => {
+                        Some((mut item, head)) => {
                             writer.write_fragment(head);
+                            item.set_trailing_comma(tail);
                             item
                         }
-                        None => self.prepare_delimited_item(
+                        None => sequence.prepare_item(
+                            self,
                             member_span,
-                            following,
-                            Span::new(item_start, content.end),
-                            false,
-                            transition,
+                            next,
+                            tail,
+                            leading_written,
                             writer,
                         )?,
                     };
                     item.set_canonical_separator_spacing();
-                    item.set_trailing_comma(tail);
                     let selected_child = matches!(&prepared, PreparedGenericMember::Type(node) if node.source_owner.is_some_and(|owner| owner != node.node));
                     item.set_leading_mode(if selected_child {
                         ContentMode::Formatted
                     } else {
-                        mode
+                        leading.mode
                     });
                     let pending = match prepared {
                         PreparedGenericMember::Type(mut node) => {
@@ -1262,46 +1214,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             self.format_type_parameter(node, context, item.mode, writer)?
                         }
                     };
-                    let boundary =
-                        self.finish_delimited_item_with_closing(item, pending, closing, writer)?;
-                    end = boundary.end;
-                    source_end = member_span.end;
-                    separator = boundary.separator;
-                    transition = boundary.transition;
-                    following_mode = Some(boundary.following_mode);
-                    terminal_close = boundary.terminal_close;
+                    sequence.finish_item(self, item, pending, writer)?;
                 }
-                let dangling = self.comments.between(Span::new(end, content.end))?;
-                let dangling = self.comments.take(dangling.len());
-                if dangling
-                    .iter()
-                    .any(|comment| comment.kind == CommentKind::Line)
-                {
-                    writer.break_parent();
-                }
-                if following_mode.is_some()
-                    && let Some(first) = dangling.first()
-                {
-                    self.comment_gap(end, first.span.start, writer);
-                }
-                self.format_comment_run(dangling, CommentRunLayout::Lines, writer)?;
-                Ok::<_, FormatError>((
-                    dangling.last().map_or(end, |comment| comment.span.end),
-                    terminal_close,
-                ))
+                sequence.finish(self, None, writer)
             };
-            let (end, terminal_close) = if hug {
+            let closing = if hug {
                 format_members(writer)?
             } else {
                 writer.indent(format_members)?
             };
-            terminal_close
-                .unwrap_or_else(|| closing.constraint(self, end, content.end))
-                .write(writer, FlatSeparator::Empty, |writer| {
-                    if !hug {
-                        writer.soft_line();
-                    }
-                });
+            closing.write(writer, FlatSeparator::Empty, |writer| {
+                if !hug {
+                    writer.soft_line();
+                }
+            });
             writer.text(">");
             Ok(())
         };
@@ -1606,8 +1532,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 layout: super::TypeOperatorLayout::Source(source),
                 ..
             } => {
-                if let Some(after) = self.prepare_type_rhs_boundary(source, bound.node) {
-                    self.format_source_gap(source.prefix, writer)?;
+                let after = self.prepare_type_rhs_boundary(source, bound.node);
+                self.format_source_gap(source.prefix, writer)?;
+                if let Some(after) = after {
                     let comments =
                         self.prepare_bound_comments(&after, bound.node.node.span(self.ast));
                     return self.format_parameter_bound_after_operator(
@@ -1620,7 +1547,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     );
                 }
                 let output =
-                    self.format_source_type_operator_rhs_body(source, bound.node, context, writer)?;
+                    self.format_source_type_rhs(source.after, bound.node, context, writer)?;
                 if let BoundContinuation::SyntaxWithTail(tail) = continuation {
                     self.format_expression_tail(output.pending, writer)?;
                     self.format_type_boundary_tail(tail, writer)?;
@@ -1642,7 +1569,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let opening =
                     self.format_parameter_bound_separator(None, CommentGap::Source(gap), writer)?;
                 let output = writer.indent_if_break(opening.group, |writer| {
-                    self.format_suppressed_type_content_body(
+                    self.format_suppressed_type_content(
                         bound.node,
                         &head,
                         context,
@@ -1701,11 +1628,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         last.kind == CommentKind::Block
                             && self.layout_line_starts_line(last.span.start)
                             && after.comments().iter().all(|&comment| {
-                                let semantics = self.comment_semantics(comment);
-                                !semantics.suppression
-                                    && !semantics.diagnostic
-                                    && !semantics.file_directive
-                                    && !semantics.optimizer
+                                let roles = self.comment_roles(comment);
+                                CommentRoles::TYPE_CAST.contains(roles)
                                     && !self.comment_needs_jsdoc_enclosure(comment)
                             })
                             && self.line_constraint(last.span.end, node.node.span(self.ast).start)
@@ -1905,7 +1829,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.indent(|writer| self.format_comment_boundary(after, writer))?;
         }
         let group = writer.named_group(false, |writer| {
-            writer.indent(|writer| gap.write(writer, FlatSeparator::Space, Writer::line));
+            writer.indent(|writer| {
+                gap.constraint()
+                    .write_breakable(writer, FlatSeparator::Space)
+            });
         });
         // A preceding boundary tail cannot remain queued across this RHS head.
         writer.line_suffix_boundary();
@@ -2022,7 +1949,7 @@ fn call_type_is_noncompact(data: TsTypeData) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_statement;
+    use crate::formatter::test_support::with_first_statement;
 
     fn check(source: &str, (kind, left, right): (TypeListKind, bool, bool)) {
         with_first_statement(source, |formatter, _| {

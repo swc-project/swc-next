@@ -5,12 +5,13 @@ use swc_next_ecma_ast::{GetSpan, Span, TsFunction, TsTypeAnnotation, TsTypeParam
 use super::SignaturePreceding;
 use crate::formatter::Formatter;
 use crate::formatter::comments::ExpressionTail;
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::line_layout::FlatSeparator;
+use crate::formatter::parameters::list::CallableParameters;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::types::TypeGap;
 use crate::formatter::types::callable::{
-    CallableParameters, SignatureGenerics, SignatureIncoming, SignatureReturn,
-    SignatureReturnDelimiter, SignatureReturnEolTarget,
+    SignatureGenerics, SignatureIncoming, SignatureReturn, SignatureReturnDelimiter,
+    SignatureReturnEolTarget,
 };
 use crate::formatter::types::generics::{TypeListKind, TypeListPrefix, TypeParameterContext};
 use crate::{FormatError, document::Writer};
@@ -103,7 +104,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut generic_mode = leading_mode;
         if generic.is_none() && leading_mode == ContentMode::Verbatim {
             match self.signature_incoming(&parameters, annotation, &mut incoming)? {
-                SignatureIncoming::Parameter(first) => parameters.source_head = Some(first),
+                SignatureIncoming::Parameter(first) => parameters.suppress_head(first),
                 SignatureIncoming::Return(annotation) => source_return = Some(annotation),
                 SignatureIncoming::Empty => preceding_mode = ContentMode::Verbatim,
             }
@@ -147,7 +148,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         } else {
                             match owner {
                                 SignatureIncoming::Parameter(first) => {
-                                    parameters.source_head = Some(first)
+                                    parameters.suppress_head(first)
                                 }
                                 SignatureIncoming::Return(annotation) => {
                                     source_return = Some(annotation)
@@ -188,7 +189,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         } else {
                             match owner {
                                 SignatureIncoming::Parameter(first) => {
-                                    parameters.source_head = Some(first)
+                                    parameters.suppress_head(first)
                                 }
                                 SignatureIncoming::Return(annotation) => {
                                     source_return = Some(annotation)
@@ -291,7 +292,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use crate::formatter::assert_output_after_claims;
+    use crate::formatter::test_support::assert_output_after_claims;
 
     #[test]
     fn bodyless_signature_comments() {

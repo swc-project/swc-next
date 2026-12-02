@@ -6,7 +6,6 @@ use swc_next_ecma_ast::{
     FormalParameters, FunctionBody, GetSpan, Span, TsTypeAnnotation, TsTypeParameterDeclaration,
 };
 
-use super::arguments::TrailingCommaPolicy;
 use super::parentheses::{ExpressionContent, ResolvedExpressionHead, SourceParentheses};
 use super::{
     CopiedRawExpression, ExpressionContext, ExpressionLayout, ExpressionOpening, ExpressionOutput,
@@ -15,16 +14,19 @@ use super::{
 use crate::formatter::comments::{
     CommentBinding, CommentRunLayout, ExpressionTail, HeadGapPlacement, NodeHead,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::functions::{
     FunctionBodyAttachment, SignatureBoundaryRole, SignatureLintCoverage,
 };
-use crate::formatter::parameters::{ArrowParameterParentheses, ParameterFrame, SourceParameters};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
+use crate::formatter::lists::TrailingCommaPolicy;
+use crate::formatter::parameters::{
+    ArrowParameterParentheses, ParameterFrame, SignatureParameterLayout, SourceParameters,
+};
 use crate::formatter::statements::{FunctionBodyLayout, IncomingStatement, StatementBodyLeading};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::types::TypeGap;
 use crate::formatter::types::callable::{
-    SignatureParameterLayout, SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget,
+    SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget,
 };
 use crate::formatter::types::generics::TypeParameterContext;
 use crate::{
@@ -70,7 +72,7 @@ pub(super) struct FormattedRecordedArrow<'a> {
     pub(super) body: RecordedGroup<'a>,
     pub(super) body_layout: ArrowBodyLayout,
     pub(super) normal: Fragment<'a>,
-    pub(super) tail: Option<ExpressionTail<'a>>,
+    pub(super) output: ExpressionOutput<'a>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -558,7 +560,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .filter(|_| {
                 leading
                     .iter()
-                    .all(|&comment| self.comment_semantics(comment).is_ordinary())
+                    .all(|&comment| self.comment_roles(comment).is_empty())
             });
         let own_line_block_head = matches!(block_head, Some(ArrowBlockHead::OwnLine { .. }));
         let (leading, body_leading) = if let PreparedArrowBody::FunctionBody(function_body) = body
@@ -799,7 +801,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // interior source rows and the arrow pair's final gap keep their owners.
         let joined_blocks = joined
             && leading.iter().all(|&comment| {
-                comment.kind == CommentKind::Block && self.comment_semantics(comment).is_ordinary()
+                comment.kind == CommentKind::Block && self.comment_roles(comment).is_empty()
             });
         let prefix_len = if joined_blocks {
             let mut envelope = *expression;
@@ -996,7 +998,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let (signature, source_body) = writer
                 .record_with_value(|writer| self.format_arrow_head(source, context, writer))?;
             let body_layout = source_body.layout();
-            let (body, tail) = writer.record_group_with_value(|writer| {
+            let (body, output) = writer.record_group_with_value(|writer| {
                 self.format_arrow_body_content(source_body, body_group, writer)
             })?;
             let (normal, ()) = writer.record_with_value(|writer| {
@@ -1016,7 +1018,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 body,
                 body_layout,
                 normal,
-                tail: tail.pending,
+                output,
             }));
         };
         let chain = self.record_arrow_chain(source, first_child, context, writer)?;
@@ -1040,7 +1042,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             body: chain.body,
             body_layout: chain.body_layout,
             normal,
-            tail: chain.output.pending,
+            output: chain.output,
         }))
     }
 
@@ -1201,7 +1203,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && comments.iter().all(|&comment| {
                 comment.kind == CommentKind::Block
                     && !self.layout_position_starts_line(comment.span.start)
-                    && self.comment_semantics(comment).is_ordinary()
+                    && self.comment_roles(comment).is_empty()
             });
         ArrowLinkTail {
             span,
@@ -1221,8 +1223,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         writer.text("=>");
         if child.lint_line_start.is_some() {
-            let pending = self.comments.pending_suffix(child.leading);
-            self.comments.claim(pending)?;
+            let pending = self.comments.claim_pending(child.leading)?;
             self.format_comment_run(
                 pending,
                 CommentRunLayout::SourceAfter(source.operator + 2),
@@ -1254,8 +1255,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             },
         );
-        let pending = self.comments.pending_suffix(child.leading);
-        self.comments.claim(pending)?;
+        let pending = self.comments.claim_pending(child.leading)?;
         self.format_comment_run(
             pending,
             CommentRunLayout::GroupedLeading(child.start),
@@ -1293,8 +1293,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             self.format_arrow_signature_contents(source, writer)?
         };
-        let pending = self.comments.pending_suffix(before);
-        self.comments.claim(pending)?;
+        let pending = self.comments.claim_pending(before)?;
         self.format_comment_run(
             pending,
             CommentRunLayout::SourceAfter(signature_end),
@@ -1656,7 +1655,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.if_flat("(");
                 let tail = writer.indent(|writer| {
                     if let Some(constraint) = leading_constraint {
-                        constraint.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                        constraint.write_breakable(writer, FlatSeparator::Empty);
                     }
                     write_body(writer)
                 })?;
@@ -1773,9 +1772,10 @@ impl<'a> RecordedArrowChain<'a> {
 mod tests {
     use super::{Expr, ExpressionContext, ExpressionPosition};
     use crate::ArrowParentheses;
-    use crate::formatter::assert_output_after_claims;
     use crate::formatter::expressions::StringStatement;
-    use crate::formatter::with_first_expression;
+    use crate::formatter::test_support::{
+        assert_output_after_claims, with_first_expression, with_first_statement_in,
+    };
 
     fn check_body_mode(source: &str, mode: super::ContentMode) {
         with_first_expression(source, |f, expr| {
@@ -1936,7 +1936,7 @@ mod tests {
 
     fn check_jsx_comments(source: &str, enclosed: bool) {
         use swc_next_ecma_ast::{ExprData, Lang, StmtData};
-        crate::formatter::with_first_statement_in(source, Lang::Tsx, |formatter, stmt| {
+        with_first_statement_in(source, Lang::Tsx, |formatter, stmt| {
             let ast = formatter.ast;
             let StmtData::ExpressionStatement(stmt) = ast.stmt_data(stmt) else {
                 panic!("expected an expression");

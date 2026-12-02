@@ -4,13 +4,13 @@ use swc_next_ecma_ast::{
     Comment, Expr, ExprData, GetSpan, ImportExpression, ImportPhase, ObjectExpression, Span,
 };
 
-use super::arguments::{ArgumentLayout, FollowingItem, ItemBoundary};
 use super::arrows::ArrowLayout;
 use super::objects::RecordedObject;
 use super::parentheses::ExpressionContent;
 use super::{ExpressionContext, ExpressionPosition, Formatter};
 use crate::formatter::comments::{CommentBoundary, CommentRunLayout, ExpressionTail, NodeHead};
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::line_layout::FlatSeparator;
+use crate::formatter::lists::{FollowingItem, ItemBoundary, ListLayout};
 use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError,
@@ -207,11 +207,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("(");
             let write_items = |writer: &mut Writer<'ast>| {
                 if !hugged {
-                    self.opening_line_constraint(content).write(
-                        writer,
-                        FlatSeparator::Empty,
-                        Writer::soft_line,
-                    );
+                    self.opening_line_constraint(content)
+                        .write_breakable(writer, FlatSeparator::Empty);
                 }
                 let mut expressions = [Some(source), options].into_iter().flatten().peekable();
                 let mut previous: Option<ItemBoundary> = None;
@@ -224,7 +221,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             .between(Span::new(end, item_span.start))?
                             .first()
                             .map_or(item_span.start, |comment| comment.span.start);
-                        ArgumentLayout::Lines.separator(
+                        ListLayout::Lines.separator(
                             boundary.separator,
                             self.source_separator_constraint(
                                 end,
@@ -317,11 +314,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let (prefix, item) = writer.record_with_value(|writer| {
-            self.opening_line_constraint(content).write(
-                writer,
-                FlatSeparator::Empty,
-                Writer::soft_line,
-            );
+            self.opening_line_constraint(content)
+                .write_breakable(writer, FlatSeparator::Empty);
             let item = self.prepare_call_argument_item(
                 source.span,
                 FollowingItem::Node(options.span),
@@ -337,7 +331,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .between(Span::new(boundary.end, options.span.start))?
                 .first()
                 .map_or(options.span.start, |comment| comment.span.start);
-            ArgumentLayout::Lines.separator(
+            ListLayout::Lines.separator(
                 boundary.separator,
                 self.source_separator_constraint(boundary.end, next, boundary.transition.as_ref()),
                 writer,
@@ -416,14 +410,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) {
         if let Some(trailing) = trailing {
             trailing
-                .gap()
-                .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                .line_constraint()
+                .write_breakable(writer, FlatSeparator::Empty);
         } else {
-            self.line_constraint(end, closing).write(
-                writer,
-                FlatSeparator::Empty,
-                Writer::soft_line,
-            );
+            self.line_constraint(end, closing)
+                .write_breakable(writer, FlatSeparator::Empty);
         }
     }
 }
@@ -431,7 +422,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_expression;
+    use crate::formatter::test_support::with_first_expression;
 
     fn check(source: &str, argument: &str) {
         with_first_expression(source, |formatter, expression| {

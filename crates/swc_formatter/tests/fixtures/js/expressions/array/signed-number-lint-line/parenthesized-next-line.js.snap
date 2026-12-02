@@ -9,18 +9,21 @@ const values = [- /* eslint-disable-next-line no-loss-of-precision, no-extra-par
 ---------- Output ----------
 const values = [
   - /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */
-  (9007199254740993)]
+  (9007199254740993)
+]
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always","trailingCommas":"all"}
 ---------- Output ----------
 const values = [
   - /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */
-  (9007199254740993)];
+  (9007199254740993),
+];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"always","trailingCommas":"all"}
 ---------- Output ----------
 const values = [
   - /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */
-  (9007199254740993)];
+  (9007199254740993),
+];

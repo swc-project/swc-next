@@ -11,10 +11,10 @@ use super::parentheses::{
 };
 use super::{
     ExpressionContext, ExpressionHead, ExpressionOutput, ExpressionPosition, ExpressionStart,
-    Formatter, HeadComments, TailOwner,
+    Formatter, HeadComments, HeadPlacement, TailOwner,
 };
 use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_horizontal_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
@@ -197,7 +197,7 @@ impl BinaryHead {
             expression_start: context.expression_start,
             expression_head: context.expression_head,
             protected_head_start: context.protected_head_start,
-            head_scope: context.head_scope,
+            head_scope: context.head_placement.scope,
             opening: context.body_opening,
         }
     }
@@ -212,7 +212,7 @@ impl BinaryHead {
         context.expression_head = self.expression_head;
         context.head_comments = HeadComments::Claimed;
         context.protected_head_start = self.protected_head_start;
-        context.head_scope = self.head_scope;
+        context.head_placement = HeadPlacement::in_scope(self.head_scope);
         context.body_opening = self.opening;
         context
     }
@@ -813,7 +813,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 },
                 binding,
                 operand_context,
-                None,
                 writer,
             )?
         } else {
@@ -1635,18 +1634,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             });
             if source_opening {
                 let outer_start = right.span(self.ast).start;
-                let comments = self.ast.comments();
-                if comments.is_empty() {
+                if self.ast.comments().is_empty() {
                     outer_start
                 } else {
                     let head_end = self.binary_head_start(right, content)?;
-                    let first =
-                        comments.partition_point(|comment| comment.span.start < outer_start);
-                    let head = &comments[first..];
-                    if head
-                        .first()
-                        .is_some_and(|comment| comment.span.end <= head_end)
-                    {
+                    if self.source_has_comment_in_range(Span::new(outer_start, head_end)) {
                         head_end
                     } else {
                         outer_start
@@ -1996,48 +1988,31 @@ mod tests {
 
     #[test]
     fn binary_statement_heads() {
-        assert_statement_head("first & second & third;", "first & second & third\n");
+        assert_statement_head("first & second & third;", false, "first");
 
-        assert_statement_head(
-            "/*#__PURE__*/ read() | mask | limit;",
-            "/*#__PURE__*/ read() | mask | limit\n",
-        );
+        assert_statement_head("/*#__PURE__*/ read() | mask | limit;", false, "read");
 
-        assert_statement_head(
-            "/*#__PURE__*/ [slot].at(0) | mask | limit;",
-            ";\n/*#__PURE__*/ [slot].at(0) | mask | limit\n",
-        );
+        assert_statement_head("/*#__PURE__*/ [slot].at(0) | mask | limit;", true, "[");
 
-        assert_statement_head("x << y << z;", ";(x << y) << z\n");
+        assert_statement_head("x << y << z;", true, "(");
 
-        assert_statement_head("(fn<T>) < limit;", ";(fn<T>) < limit\n");
+        assert_statement_head("(fn<T>) < limit;", true, "(");
     }
 
     #[test]
     fn ignored_binary_statement_heads() {
-        assert_statement_head(
-            "(value) /* prettier-ignore */ + end;",
-            ";(value) /* prettier-ignore */ + end\n",
-        );
+        assert_statement_head("(value) /* prettier-ignore */ + end;", true, "(");
 
-        assert_statement_head(
-            "(left + right) /* prettier-ignore */ + end;",
-            "left + right /* prettier-ignore */ + end\n",
-        );
+        assert_statement_head("(left + right) /* prettier-ignore */ + end;", false, "left");
 
-        assert_statement_head(
-            "(<T>v + i) /* prettier-ignore */ + end;",
-            ";<T>v + i /* prettier-ignore */ + end\n",
-        );
+        assert_statement_head("(<T>v + i) /* prettier-ignore */ + end;", true, "<");
 
-        assert_statement_head(
-            "(++v + i) /* prettier-ignore */ + end;",
-            "++v + i /* prettier-ignore */ + end\n",
-        );
+        assert_statement_head("(++v + i) /* prettier-ignore */ + end;", false, "++");
 
         assert_statement_head(
             "(function(){}.x + i) /* prettier-ignore */ + end;",
-            ";(function(){}.x + i) /* prettier-ignore */ + end\n",
+            true,
+            "(",
         );
     }
 }

@@ -1,11 +1,11 @@
 //! Ignore targets resolved at their owning syntax boundaries.
 
-use swc_next_ecma_ast::{Ast, Comment, CommentKind, Span};
+use swc_next_ecma_ast::{Comment, CommentKind, Span};
 
 use super::{
     Formatter,
     comments::SourceCommentText,
-    diagnostics::LineConstraint,
+    line_layout::LineConstraint,
     source::{is_source_horizontal_whitespace, is_source_whitespace},
 };
 use crate::{FormatError, document::Writer};
@@ -69,105 +69,6 @@ pub(super) enum SuppressionPosition {
     OwnLine,
     EndOfLine,
     Inline,
-}
-
-pub(super) fn is_suppression_comment(ast: &Ast<'_>, comment: Comment) -> bool {
-    let value = ast.get_utf8(comment.value(ast.source().as_bytes()));
-    is_suppression_value(value)
-}
-
-fn is_suppression_value(value: &str) -> bool {
-    is_suppression_marker(value.trim_start_matches(is_ignore_whitespace))
-}
-
-fn is_ignore_whitespace(character: char) -> bool {
-    is_source_whitespace(character) && character != '\u{85}'
-}
-
-fn is_suppression_marker(marker: &str) -> bool {
-    marker
-        .strip_prefix("prettier-ignore")
-        .is_some_and(|suffix| suffix.chars().all(is_ignore_whitespace))
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum LintLineDirective {
-    SameLine,
-    NextLine,
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum CommentDirective {
-    LintLine(LintLineDirective),
-    LintRange,
-    Coverage,
-}
-
-pub(super) fn classify_lint_comment(
-    value: &str,
-    kind: CommentKind,
-) -> (bool, Option<CommentDirective>) {
-    if kind == CommentKind::Block && is_coverage_directive(value) {
-        return (false, Some(CommentDirective::Coverage));
-    }
-    let marker = value.trim_start_matches(is_source_whitespace);
-    match marker.as_bytes().first() {
-        // Preserve the ignore recognizer's narrower whitespace rule.
-        Some(b'p') => (
-            is_suppression_marker(marker)
-                && !value[..value.len() - marker.len()].contains('\u{85}'),
-            None,
-        ),
-        Some(b'e') => (false, eslint_directive(marker)),
-        _ => (false, None),
-    }
-}
-
-fn eslint_directive(marker: &str) -> Option<CommentDirective> {
-    let value = marker.strip_prefix("eslint-")?;
-    let (rest, directive) = if let Some(rest) = value.strip_prefix("disable") {
-        if let Some(rest) = rest.strip_prefix("-next-line") {
-            (
-                rest,
-                CommentDirective::LintLine(LintLineDirective::NextLine),
-            )
-        } else if let Some(rest) = rest.strip_prefix("-line") {
-            (
-                rest,
-                CommentDirective::LintLine(LintLineDirective::SameLine),
-            )
-        } else {
-            (rest, CommentDirective::LintRange)
-        }
-    } else {
-        (value.strip_prefix("enable")?, CommentDirective::LintRange)
-    };
-    rest.chars()
-        .next()
-        .is_none_or(is_source_whitespace)
-        .then_some(directive)
-}
-
-fn is_coverage_directive(value: &str) -> bool {
-    let (prefix, supports_next) = match value.as_bytes() {
-        [b' ', b'c', ..] => (" c8 ignore ", true),
-        [b' ', b'v', ..] => (" v8 ignore ", true),
-        // The coverage consumer's range pattern `[c|v]8` also accepts `|8`.
-        [b' ', b'|', ..] => (" |8 ignore ", false),
-        [b' ', b'n', ..] => {
-            return value.strip_prefix(" node:coverage ").is_some_and(|mode| {
-                mode.starts_with("ignore next")
-                    || mode.starts_with("disable")
-                    || mode.starts_with("enable")
-            });
-        }
-        _ => return false,
-    };
-    value.strip_prefix(prefix).is_some_and(|mode| {
-        supports_next && mode.starts_with("next")
-            || mode.starts_with("start")
-            || mode.starts_with("stop")
-    })
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
@@ -264,7 +165,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self.has_suppression
             && comments
                 .iter()
-                .any(|&comment| is_suppression_comment(self.ast, comment))
+                .any(|&comment| self.has_suppression_in(comment.span))
         {
             ContentMode::Verbatim
         } else {
@@ -516,7 +417,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 position = TrailingSuppression::Terminal;
             }
-            if is_suppression_comment(self.ast, *comment) {
+            if self.has_suppression_in(comment.span) {
                 return Some(position);
             }
             previous = comment.span.end;
@@ -559,12 +460,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.write_verbatim_source(span, writer);
         Ok(())
     }
+
+    fn write_verbatim_source(&self, span: Span, writer: &mut Writer<'ast>) {
+        if self.ast.is_jsx() {
+            self.write_verbatim_jsx_source(span, writer);
+        } else {
+            writer.literal_text(self.source(span));
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{ContentMode, DelimitedFollowing, Formatter, Span};
-    use crate::formatter::with_first_statement;
+    use crate::formatter::test_support::with_first_statement;
 
     #[test]
     fn delimited_ignore_targets() {

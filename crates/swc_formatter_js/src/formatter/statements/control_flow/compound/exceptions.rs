@@ -3,7 +3,7 @@
 use super::{CompoundBlock, CompoundGap, Formatter, GapLayout};
 use crate::formatter::bindings::{BindingGroup, PreparedAnnotatedBinding};
 use crate::formatter::comments::CommentRunLayout;
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::statements::{EmptyBlock, StatementBoundary};
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{FormatError, document::Writer};
@@ -588,7 +588,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             writer,
                         )?;
                     }
-                    let tail = self.format_catch_binding(binding.pattern, binding.mode, writer)?;
+                    let tail = self.format_binding_pattern(
+                        binding.pattern,
+                        BindingGroup::Auto,
+                        binding.mode,
+                        writer,
+                    )?;
                     if binding.tail.has_suppression() {
                         self.format_expression_tail(tail, writer)?;
                         Ok((span.end, false))
@@ -651,7 +656,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::{assert_output_after_claims, with_statement_claims};
+    use crate::formatter::test_support::{assert_output_after_claims, with_statement_claims};
 
     fn assert_binding_owner(source: &str, annotated: bool) {
         with_statement_claims(source, |f, stmt| {

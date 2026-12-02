@@ -4,10 +4,8 @@ use swc_next_ecma_ast::{CommentKind, Span};
 
 use super::Formatter;
 use super::comments::{CommentRunLayout, SourceSeparatorTransition};
-use super::diagnostics::{FlatSeparator, LineConstraint};
-use super::expressions::arguments::{
-    ArgumentLayout, ElisionLayout, FollowingItem, ItemBoundary, Separator,
-};
+use super::line_layout::{FlatSeparator, LineConstraint};
+use super::lists::{ElisionLayout, FollowingItem, ItemBoundary, ListLayout, Separator};
 use super::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
@@ -52,7 +50,7 @@ impl FollowingItem {
 
 #[derive(Clone, Copy)]
 pub(super) enum ArrayListLayout {
-    Expression(ArgumentLayout),
+    Expression(ListLayout),
     Binding,
 }
 
@@ -69,7 +67,7 @@ pub(super) struct ArrayItem<T> {
     pub(super) span: Span,
     pub(super) remaining: Span,
     pub(super) following: FollowingItem,
-    pub(super) layout: ArgumentLayout,
+    pub(super) layout: ListLayout,
     pub(super) mode: ContentMode,
     pub(super) transition: Option<SourceSeparatorTransition>,
 }
@@ -96,7 +94,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<ArrayEnd, FormatError> {
         let layout = match list {
             ArrayListLayout::Expression(layout) => layout,
-            ArrayListLayout::Binding => ArgumentLayout::Lines,
+            ArrayListLayout::Binding => ListLayout::Lines,
         };
         let mut previous = ItemBoundary {
             end: content.start,
@@ -173,7 +171,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         gap: Span,
         elisions: ElisionLayout,
         previous: Option<Separator>,
-        layout: ArgumentLayout,
+        layout: ListLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<(u32, Separator), FormatError> {
         if let ElisionLayout::Source(count) = elisions {
@@ -218,7 +216,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         let ordinary = !constrained
                             && leading
                                 .iter()
-                                .all(|&comment| self.comment_semantics(comment).is_ordinary());
+                                .all(|&comment| self.comment_roles(comment).is_empty());
                         if has_slot {
                             let start = relocated
                                 .map(|(_, separator)| separator)
@@ -260,6 +258,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     last.span, last.kind, comma, false,
                                 )
                                 .gap
+                                .constraint()
                                 .write(
                                     writer,
                                     FlatSeparator::Empty,

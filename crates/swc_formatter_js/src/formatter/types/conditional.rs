@@ -11,7 +11,7 @@ use super::{
     SuppressedTypeHeadRole, TypeLayout, TypeOperatorSlot, TypeOutput,
 };
 use crate::formatter::comments::{CommentBinding, CommentBoundary};
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::SourceKeywordSpacing;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{FormatError, IndentStyle, document::Writer};
@@ -384,7 +384,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if comments.is_empty()
             || comments.iter().any(|&comment| {
                 comment.kind != CommentKind::Block
-                    || !self.comment_semantics(comment).is_ordinary()
+                    || !self.comment_roles(comment).is_empty()
                     || self.comment_is_jsdoc_binding(comment)
             })
             || self.source_line_breaks(before.source_end(), after.source_end()) != 0
@@ -609,8 +609,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let before = before.pending(&self.comments);
                 self.format_comment_boundary(&before, writer)?;
                 before
-                    .gap()
-                    .write(writer, FlatSeparator::Space, Writer::line);
+                    .line_constraint()
+                    .write_breakable(writer, FlatSeparator::Space);
                 writer.text(boundary.separator.token());
                 writer.space();
                 after.comments()
@@ -708,7 +708,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     span,
                     writer,
                     |formatter, writer| {
-                        formatter.format_binary_type_rhs_head_body(
+                        formatter.format_binary_type_rhs_head(
                             node,
                             TypeContext::ConditionalExtends,
                             &after,
@@ -729,20 +729,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ConditionalTypeLayout::Formatted { before, after } => {
                 let before = before.pending(&self.comments);
                 self.format_comment_boundary(&before, writer)?;
-                before.gap().write(writer, FlatSeparator::Space, |writer| {
-                    match boundary.separator {
-                        // A conditional check and `extends` must remain on the same line.
-                        ConditionalTypeSeparator::Extends => writer.space(),
-                        ConditionalTypeSeparator::Question | ConditionalTypeSeparator::Colon => {
-                            writer.line();
+                before
+                    .line_constraint()
+                    .write(writer, FlatSeparator::Space, |writer| {
+                        match boundary.separator {
+                            // A conditional check and `extends` must remain on the same line.
+                            ConditionalTypeSeparator::Extends => writer.space(),
+                            ConditionalTypeSeparator::Question
+                            | ConditionalTypeSeparator::Colon => {
+                                writer.line();
+                            }
                         }
-                    }
-                });
+                    });
                 writer.text(boundary.separator.token());
                 let after = after.pending(&self.comments);
                 self.format_comment_boundary(&after, writer)?;
                 after
-                    .gap()
+                    .line_constraint()
                     .write(writer, FlatSeparator::Space, Writer::space);
                 TypeLayout::Root
             }
@@ -763,7 +766,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::types::tests::with_asserted_type;
+    use crate::formatter::test_support::with_asserted_type;
 
     fn check(source: &str, owners: &[&str]) {
         with_asserted_type(source, |formatter, node| {

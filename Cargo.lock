@@ -4082,6 +4082,7 @@ dependencies = [
 name = "swc_next_formatter_js"
 version = "0.9.1"
 dependencies = [
+ "bitflags",
  "memchr",
  "swc_next_allocator",
  "swc_next_ecma_ast",

@@ -23,15 +23,15 @@ use swc_next_ecma_ast::{
 
 use super::Formatter;
 use super::comments::{
-    CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, StatementCommentBoundary,
-    StatementTerminatorPlacement,
+    CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
+    StatementCommentBoundary, StatementTerminatorPlacement,
 };
 use super::decorators::StatementDecorators;
-use super::diagnostics::{FlatSeparator, LineConstraint};
 use super::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
 use super::expressions::{
     ExpressionContext, ExpressionPosition, ExpressionStart, StringStatement, TailBoundary,
 };
+use super::line_layout::{FlatSeparator, LineConstraint};
 use super::literals::StringContext;
 use super::source::is_source_whitespace;
 use super::suppression::ContentMode;
@@ -1051,7 +1051,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         gap_end: Some(first.span.start),
                     },
                     ExpressionStart::None,
-                    None,
                     writer,
                 )?;
             }
@@ -1071,7 +1070,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             let mut printed = match statement {
                 StatementItem::Directive(_) if source_line.owns() => {
-                    self.format_node_head(head, expression_start, None, writer)?;
+                    self.format_node_head(head, expression_start, writer)?;
                     self.format_verbatim(statement_span, writer)?;
                     StatementBoundary::SourceEnd {
                         end: statement_span.end,
@@ -1080,7 +1079,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .into()
                 }
                 StatementItem::Directive(directive) => {
-                    self.format_node_head(head, expression_start, None, writer)?;
+                    self.format_node_head(head, expression_start, writer)?;
                     let expression = directive.expression(ast);
                     if mode == ContentMode::Verbatim {
                         self.format_verbatim(expression.span(ast), writer)?;
@@ -1118,7 +1117,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         None
                     };
                     if let Some((block, incoming, has_leading, coverage)) = braced_body {
-                        self.format_node_head(head, expression_start, None, writer)?;
+                        self.format_node_head(head, expression_start, writer)?;
                         // The case has already claimed this packet; the actual
                         // braced body consumes it at its typed statement target.
                         self.format_braced_body(
@@ -1476,7 +1475,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else if !binding.allows_relocation(None) {
             self.format_comment_run(comments, CommentRunLayout::SourceAfter(source_end), writer)?;
         } else {
-            self.format_trailing_comment_run(comments, None, None, writer)?;
+            self.format_inline_trailing_comments(comments, writer)?;
         }
         Ok((end, following_gap))
     }
@@ -1713,7 +1712,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         for &comment in self.source_comments_in_range(gap) {
             if matches!(
                 self.comment_directive(comment),
-                Some(crate::formatter::suppression::CommentDirective::Coverage)
+                Some(crate::formatter::lint_lines::CommentDirective::Coverage)
             ) && let Some(previous) =
                 self.covered_gap_before_last_line(Span::new(start, comment.span.start))
             {
@@ -1842,8 +1841,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
 
         let binding = self.comment_run_binding(comments.iter().copied(), |comment| {
-            let semantics = self.comment_semantics(comment);
-            if semantics.suppression || semantics.has_target_annotation() {
+            let roles = self.comment_roles(comment);
+            if roles.intersects(CommentRoles::SUPPRESSION | CommentRoles::TARGET_ANNOTATION) {
                 CommentBinding::SourceBound
             } else {
                 CommentBinding::Unbound
@@ -1927,7 +1926,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         ) {
             head
         } else {
-            layout.start = self.format_node_head(head, layout.start, None, writer)?;
+            layout.start = self.format_node_head(head, layout.start, writer)?;
             NodeHead {
                 comments: &[],
                 content_start: span.start,
@@ -1941,32 +1940,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             layout: head.layout,
             gap_end: head.gap_end,
         };
-        let checkpoint = self.comments.clone();
-        let generation = self.source_object_layout.generation;
-        let formatted = writer.record_with_value(|writer| {
-            self.format_prepared_statement(
-                statement,
-                span,
-                decorators,
-                layout,
-                StatementMode::Formatted,
-                head,
-                punctuation,
-                writer,
-            )
-        });
-        if let Ok((fragment, printed)) = formatted
-            && printed.pending.is_none()
-            && printed.operator_tail.is_none()
-            && let Some(flat) = fragment.try_flat()
-        {
-            writer.write_flat_fragment(flat);
+        let formatted = self.try_flat_candidate(
+            writer,
+            |formatter, writer| {
+                formatter.format_prepared_statement(
+                    statement,
+                    span,
+                    decorators,
+                    layout,
+                    StatementMode::Formatted,
+                    head,
+                    punctuation,
+                    writer,
+                )
+            },
+            |printed| printed.pending.is_none() && printed.operator_tail.is_none(),
+        );
+        if let Ok((printed, true)) = formatted {
             return Ok(printed);
         }
-        // Discarded documents may have claimed internal or trailing comments.
-        // Restore the immutable source frontier before emitting the raw owner.
-        self.comments = checkpoint;
-        self.source_object_layout.generation = generation;
         self.format_prepared_statement(
             statement,
             span,
@@ -2018,7 +2010,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .with_tail_boundary(punctuation.tail_boundary())
                     .with_operator_tail_destination(layout.operator_tail_destination)
                     .with_content_mode(mode),
-                None,
                 writer,
             )?;
             if matches!(content, StatementMode::SourceLine) {
@@ -2057,7 +2048,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             );
         }
-        self.format_node_head(head, layout.start, None, writer)?;
+        self.format_node_head(head, layout.start, writer)?;
         if matches!(content, StatementMode::SourceLine) {
             self.format_verbatim(span, writer)?;
             let boundary = StatementBoundary::SourceEnd {

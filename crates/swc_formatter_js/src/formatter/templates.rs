@@ -6,7 +6,7 @@ use swc_next_ecma_ast::{
 
 use super::Formatter;
 use super::comments::{CommentGap, CommentRunLayout, HeadGapPlacement};
-use super::diagnostics::{FlatSeparator, LineConstraint};
+use super::line_layout::{FlatSeparator, LineConstraint};
 use super::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
@@ -239,10 +239,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TemplateSlotLayout::Child => format(writer).map(|_| ()),
             TemplateSlotLayout::Boundaries(_) => {
                 let closing = writer.indent(|writer| {
-                    opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    opening.write_breakable(writer, FlatSeparator::Empty);
                     format(writer)
                 })?;
-                closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                closing
+                    .constraint()
+                    .write_breakable(writer, FlatSeparator::Empty);
                 Ok(())
             }
         })
@@ -374,7 +376,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_statement;
+    use crate::formatter::test_support::with_first_statement;
 
     fn check_slot_comments(source: &str, operand: &str) {
         with_first_statement(source, |formatter, _| {

@@ -14,7 +14,7 @@ use super::{
 use crate::formatter::comments::{
     CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::{is_source_horizontal_whitespace, split_line};
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{
@@ -274,11 +274,12 @@ impl MemberLookupLayout {
     ) -> Result<Option<GroupId>, FormatError> {
         let write = |writer: &mut Writer<'ast>| {
             if let Some(gap) = gap {
-                gap.write(writer, FlatSeparator::Empty, |writer| {
-                    if matches!(self, Self::Grouped) {
-                        writer.soft_line();
-                    }
-                });
+                gap.constraint()
+                    .write(writer, FlatSeparator::Empty, |writer| {
+                        if matches!(self, Self::Grouped) {
+                            writer.soft_line();
+                        }
+                    });
             }
             access(writer)
         };
@@ -311,11 +312,12 @@ impl MemberLookupLayout {
             return self.write_contents(writer, access);
         }
         self.write_contents(writer, |writer| {
-            gap.write(writer, FlatSeparator::Empty, |writer| {
-                if matches!(self, Self::Grouped) {
-                    writer.soft_line();
-                }
-            });
+            gap.constraint()
+                .write(writer, FlatSeparator::Empty, |writer| {
+                    if matches!(self, Self::Grouped) {
+                        writer.soft_line();
+                    }
+                });
             access(writer)
         })
     }
@@ -434,7 +436,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_member_trailing(&boundary, writer)?;
                 boundary
                     .gap()
-                    .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    .constraint()
+                    .write_breakable(writer, FlatSeparator::Empty);
                 self.format_member_access(&member, boundary, writer)
             })?;
         } else {
@@ -479,7 +482,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_member_trailing(&boundary, writer)?;
                 boundary
                     .gap()
-                    .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    .constraint()
+                    .write_breakable(writer, FlatSeparator::Empty);
             }
             self.format_member_access(&member, boundary, writer)
         })?;
@@ -871,11 +875,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         FlatSeparator::Space
                     };
                     self.format_comment_boundary(&boundary.pending(&self.comments), writer)?;
-                    boundary.gap().write(writer, separator, |writer| {
-                        if !boundary.is_empty() {
-                            writer.space();
-                        }
-                    });
+                    boundary
+                        .gap()
+                        .constraint()
+                        .write(writer, separator, |writer| {
+                            if !boundary.is_empty() {
+                                writer.space();
+                            }
+                        });
                 }
                 self.format_member_key(
                     *expression,
@@ -901,8 +908,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.format_delimited_source_gap(*gap, DelimitedFollowing::Node, writer)?;
                     source.following.write(writer, FlatSeparator::Empty, |_| {});
                 } else {
-                    let after = self.comments.pending_suffix(boundary.after);
-                    self.comments.claim(after)?;
+                    let after = self.comments.claim_pending(boundary.after)?;
                     let next = after
                         .first()
                         .map_or(member.property_span.start, |comment| comment.span.start);
@@ -1083,8 +1089,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else {
                     OperandIndent::Expression
                 };
-                let leading = self.comments.pending_suffix(leading);
-                self.comments.claim(leading)?;
+                let leading = self.comments.claim_pending(leading)?;
                 let tail = self.format_prepared_expression_with_resolved_head(
                     expression,
                     content,
@@ -1107,8 +1112,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .as_ref()
                     .map_or(expression_span.end, |tail| tail.source_end);
                 let trailing = self.source_comments_in_range(Span::new(end, span.end - 1));
-                let pending = self.comments.pending_suffix(trailing);
-                self.comments.claim(pending)?;
+                let pending = self.comments.claim_pending(trailing)?;
                 self.format_comment_run(pending, CommentRunLayout::SourceAfter(end), writer)?;
                 Ok::<_, FormatError>((
                     trailing.last().map_or(end, |comment| comment.span.end),
@@ -1139,7 +1143,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_expression;
+    use crate::formatter::test_support::with_first_expression;
 
     fn check_member(source: &str, owners: &[&str]) {
         with_first_expression(source, |formatter, expression| {
@@ -1221,26 +1225,18 @@ mod tests {
     fn member_statement_heads() {
         use super::super::assert_statement_head;
 
-        assert_statement_head(
-            "(client) /* prettier-ignore */ .field;",
-            ";(client) /* prettier-ignore */.field\n",
-        );
+        assert_statement_head("(client) /* prettier-ignore */ .field;", true, "(");
 
-        assert_statement_head(
-            "(client) /* prettier-ignore */ [key];",
-            ";(client) /* prettier-ignore */[key]\n",
-        );
+        assert_statement_head("(client) /* prettier-ignore */ [key];", true, "(");
 
-        assert_statement_head(
-            "(client) /* prettier-ignore */ ?.field();",
-            ";(client) /* prettier-ignore */?.field()\n",
-        );
+        assert_statement_head("(client) /* prettier-ignore */ ?.field();", true, "(");
 
-        assert_statement_head("(client).field;", "client.field\n");
+        assert_statement_head("(client).field;", false, "client");
 
         assert_statement_head(
             "(client /* @__PURE__ */) /* prettier-ignore */ .field;",
-            "client /* @__PURE__ */ /* prettier-ignore */.field\n",
+            false,
+            "client",
         );
     }
 

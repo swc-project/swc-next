@@ -2,7 +2,6 @@
 
 use std::ops::ControlFlow;
 
-use super::arguments::PreparedItem;
 use super::arrows::{ArrowHeadGap, ArrowLayout};
 use super::binary::BinaryLike;
 use super::calls::GenericCallLayout;
@@ -15,17 +14,16 @@ use super::parentheses::{
 use super::targets::SourceTarget;
 use super::{
     ExpressionContext, ExpressionHeadStep, ExpressionOutput, ExpressionPosition, Formatter,
-    SourceTailOwner,
+    HeadPlacement, SourceTailOwner,
 };
 use crate::formatter::bindings::BindingInitializerOwner;
 use crate::formatter::comments::{
     CommentBinding, CommentCursor, CommentOpening, CommentRunLayout, ExpressionTail,
     HeadGapPlacement, NodeHead, PreparedCommentAdjacency, PreparedHeadGap, PreparedHeadGaps,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
-use crate::formatter::suppression::{
-    ContentMode, DelimitedFollowing, SuppressionPosition, is_suppression_comment,
-};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
+use crate::formatter::lists::PreparedItem;
+use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::formatter::types::generics::CallTypeArgumentLayout;
 use crate::{
     FormatError,
@@ -267,9 +265,7 @@ pub(in crate::formatter) struct AssignmentBoundary<'ast> {
     enclosed_head_binding: Option<CommentBinding>,
     released_head: &'ast [Comment],
     normalized_head_start: u32,
-    head_gap: Option<&'ast PreparedHeadGaps>,
-    head_destination: Option<&'ast super::parentheses::PreparedHeadDestination>,
-    head_scope: Option<super::parentheses::HeadScopeOwner>,
+    head_placement: HeadPlacement<'ast>,
     enclose_moved_head: bool,
     value_tail_operator_prefix: bool,
     operator_tail_destination: OperatorTailDestination,
@@ -359,9 +355,7 @@ impl<'ast> AssignmentBoundary<'ast> {
         self.leading = &[];
         self.released_head = &[];
         self.own_line = false;
-        self.head_gap = None;
-        self.head_destination = None;
-        self.head_scope = None;
+        self.head_placement = HeadPlacement::default();
         true
     }
 
@@ -370,16 +364,17 @@ impl<'ast> AssignmentBoundary<'ast> {
     }
 
     pub(in crate::formatter) fn head_gap_requires_group(&self) -> bool {
-        self.head_gap.is_some_and(|gap| gap.requires_group())
+        self.head_placement
+            .gaps
+            .is_some_and(|gap| gap.requires_group())
     }
 
-    pub(in crate::formatter) fn with_head_gap(
+    pub(in crate::formatter) fn operand_context(
         &self,
-        mut context: ExpressionContext<'ast>,
+        context: ExpressionContext<'ast>,
     ) -> ExpressionContext<'ast> {
-        context.head_gap = self.head_gap;
-        context.head_destination = self.head_destination;
-        context.head_scope = self.head_scope;
+        let mut context = context.with_content_mode(self.mode);
+        context.head_placement = self.head_placement;
         if matches!(self.after_operator, LineConstraint::NewLine(_))
             && self.leading.is_empty()
             && self.released_head.is_empty()
@@ -601,7 +596,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             gap_end: None,
                         },
                         right_context,
-                        None,
                         writer,
                     ),
                 }
@@ -640,7 +634,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_decorated_function_call(decorated_function);
         let rhs = self.assignment_rhs(right, &content);
         let boundary = self.assignment_value_boundary(&target, &rhs, right_context)?;
-        let right_context = boundary.with_head_gap(right_context.with_content_mode(boundary.mode));
+        let right_context = boundary.operand_context(right_context);
         let mut layout = self.assignment_layout(&rhs, context.position, right_context, &boundary);
         let binding = target.binding();
         if let Some(pattern) = binding {
@@ -870,7 +864,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     right,
                     boundary.right_head(),
                     context,
-                    None,
                     writer,
                 )
             }
@@ -892,7 +885,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Some(content),
                 head,
                 context,
-                None,
                 plan,
                 writer,
             ),
@@ -963,7 +955,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             }),
                     },
                     *context,
-                    None,
                     writer,
                     prefix,
                 )
@@ -1114,7 +1105,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer.write_fragment(tail.text);
         self.prepare_leading_comment_gap(comment.span, comment.kind, next_start, true)
             .gap
-            .write(writer, FlatSeparator::Space, Writer::line);
+            .constraint()
+            .write_breakable(writer, FlatSeparator::Space);
     }
 
     pub(in crate::formatter) fn prepare_operator_tail_completion(
@@ -1222,7 +1214,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 continue;
             }
             for &comment in run {
-                if !is_suppression_comment(self.ast, comment) {
+                if !self.has_suppression_in(comment.span) {
                     continue;
                 }
                 let left = match position {
@@ -1293,11 +1285,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             if let Some(annotation) = annotation.filter(|_| self.has_suppression) {
                 let end = expression.span(self.ast).end;
-                let comments = self.ast.comments();
-                let first = comments.partition_point(|comment| comment.span.end <= end);
-                if comments
-                    .get(first)
-                    .is_some_and(|comment| comment.span.start < annotation.span(self.ast).start)
+                if !self
+                    .source_comments_overlapping(Span::new(end, annotation.span(self.ast).start))
+                    .is_empty()
                 {
                     return Ok(legacy_projection);
                 }
@@ -1451,7 +1441,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     packet.attachment = AssignmentPacketAttachment::Detached;
                 }
             }
-            if !self.comment_semantics(comment).is_ordinary() {
+            if !self.comment_roles(comment).is_empty() {
                 packet.attachment = AssignmentPacketAttachment::Protected;
             } else if (comment.kind == CommentKind::Line || alignable)
                 && packet.attachment == AssignmentPacketAttachment::Inline
@@ -1554,7 +1544,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             let last = packet.comments.last()?;
             let adjacent = boundary
-                .head_destination
+                .head_placement
+                .destination
                 .is_some_and(|owner| owner.keeps_source_token())
                 && boundary.layout_start == boundary.right_start
                 && last.span.end <= boundary.right_start
@@ -1621,8 +1612,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let source_opening = content
                 .parentheses
                 .map(|removed| removed.source.outer.start);
-            let (previous, remaining) =
-                self.partition_source_comments(|comment| comment.span.start < left_end);
+            let (previous, remaining) = self.split_source_comments_by_start(left_end);
             let original_right_start = content.expression.span(self.ast).start;
             let (original_count, original_before_count) = if self.has_suppression {
                 let count =
@@ -1637,7 +1627,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let mut first_after_suppression = None;
             if self.has_suppression {
                 for (index, &comment) in remaining[..original_count].iter().enumerate() {
-                    if !is_suppression_comment(self.ast, comment) {
+                    if !self.has_suppression_in(comment.span) {
                         continue;
                     }
                     if index < original_before_count {
@@ -1700,7 +1690,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if self.has_suppression && first_after_suppression.is_none() && count > original_count {
                 first_after_suppression = comments[original_count..]
                     .iter()
-                    .position(|&comment| is_suppression_comment(self.ast, comment))
+                    .position(|&comment| self.has_suppression_in(comment.span))
                     .map(|index| original_count + index);
             }
             let after_mode = if first_after_suppression.is_some_and(|index| index < count) {
@@ -1829,9 +1819,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 enclosed_head_binding: None,
                 released_head: &[],
                 normalized_head_start: content.expression.span(self.ast).start,
-                head_gap: None,
-                head_destination: None,
-                head_scope: context.head_scope,
+                head_placement: HeadPlacement::in_scope(context.head_placement.scope),
                 enclose_moved_head: false,
                 value_tail_operator_prefix: false,
                 operator_tail_destination: context.operator_tail_destination,
@@ -1900,7 +1888,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 boundary.cast_leading = boundary.cast_leading.or_else(|| {
                     self.assignment_generated_cast_layout(content, &heads, *head_context)
                 });
-                boundary.head_gap =
+                boundary.head_placement.gaps =
                     self.assignment_head_gaps(&boundary, &heads, content, head_mode, *head_context);
                 break 'prepared boundary;
             }
@@ -2010,7 +1998,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && before_line
                 && after.is_empty()
                 && self
-                    .prepare_delimited_trailing_run(before, left_end, operator_start, true, None)
+                    .prepare_delimited_trailing_run(before, left_end, operator_start, true)
                     .is_some_and(|run| run.len() == before.len());
             // A movable left suffix and an operator-line suffix have the same
             // emitted owner. Resolve both before choosing the complete RHS layout.
@@ -2147,11 +2135,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .or_else(|| self.enclosed_expression_head_binding(content, leading));
             }
             if !leading.is_empty()
-                && self.has_type_casts
-                && !self.external_opening_owners.is_empty()
-                && let ExprData::ParenthesizedExpression(pair) = content.data
                 && matches!(
-                    self.exterior_cast_head_gap(pair, head_context, boundary.mode),
+                    self.exterior_cast_head_gap(content.data, head_context, boundary.mode),
                     Some(LineConstraint::NewLine(_))
                 )
             {
@@ -2186,7 +2171,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             .all(super::super::source::is_source_whitespace)
                 })
             {
-                boundary.head_destination = self.prepare_head_destination(
+                boundary.head_placement.destination = self.prepare_head_destination(
                     content,
                     *head_context,
                     projected
@@ -2310,7 +2295,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             boundary.cast_leading = boundary
                 .cast_leading
                 .or_else(|| self.assignment_generated_cast_layout(content, &heads, *head_context));
-            boundary.head_gap =
+            boundary.head_placement.gaps =
                 self.assignment_head_gaps(&boundary, &heads, content, head_mode, *head_context);
             boundary
         };
@@ -2354,7 +2339,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         boundary: &mut AssignmentBoundary<'ast>,
         context: &ExpressionContext<'ast>,
     ) -> Result<(), FormatError> {
-        let context = boundary.with_head_gap(context.with_content_mode(boundary.mode));
+        let context = boundary.operand_context(*context);
         boundary.prepared_unary_operand = self.prepare_unary_operand(unary, context)?;
         Ok(())
     }
@@ -2364,11 +2349,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .in_range(span)
             .split_first()
             .is_some_and(|(&prefix, following)| {
-                self.comment_semantics(prefix).is_ordinary()
+                self.comment_roles(prefix).is_empty()
                     && (self.layout_position_starts_line(prefix.span.start)
                         || prefix.kind == CommentKind::Block
                             && following.first().is_some_and(|&annotation| {
-                                self.comment_semantics(annotation).type_cast
+                                self.comment_is_type_cast(annotation)
                                     && self.layout_position_starts_line(annotation.span.start)
                             })
                         || self
@@ -2717,11 +2702,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Keep the actual head's binding opaque before width-driven printing.
         // Unary may generate a source pair around these comments on the next pass.
         let span = operand.span(self.ast);
-        let comments = self.ast.comments();
-        let first = comments.partition_point(|comment| comment.span.start < start);
-        let comments = &comments[first..];
-        let count = comments.partition_point(|comment| comment.span.end <= span.start);
-        self.expression_head_binding(&comments[..count], operand)
+        let comments = self.source_comments_in_range(Span::new(start, span.start));
+        self.expression_head_binding(comments, operand)
             .allows_relocation(Some(span))
     }
 }

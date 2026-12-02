@@ -1,5 +1,7 @@
 //! Variable declarations and their real keyword, binding and initializer owners.
 
+mod typed;
+
 use std::ops::ControlFlow;
 
 use swc_next_ecma_ast::{
@@ -10,13 +12,13 @@ use super::Formatter;
 use super::bindings::{
     BindingGroup, BindingInitializerOwner, InitializerLayout, InitializerLeft, PreparedInitializer,
 };
-use super::comments::{CommentBinding, ExpressionTail};
-use super::diagnostics::FlatSeparator;
-use super::expressions::arguments::{ArgumentLayout, FollowingItem, PreparedItem, Separator};
+use super::comments::{CommentBinding, CommentRoles, ExpressionTail};
 use super::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
 use super::expressions::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, ForInitializerGrammar, TailBoundary,
 };
+use super::line_layout::FlatSeparator;
+use super::lists::{FollowingItem, ListLayout, PreparedItem, Separator, TrailingCommaPolicy};
 use super::statements::{DeclarationKeyword, StatementSourceTail};
 use super::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
@@ -36,20 +38,20 @@ pub(super) struct VariableDeclarationOutput<'ast> {
     pub(super) operator_tail: Option<&'ast DeferredOperatorTail<'ast>>,
 }
 
-pub(super) struct VariableDeclaratorOutput<'ast> {
+struct VariableDeclaratorOutput<'ast> {
     tail: Option<ExpressionTail<'ast>>,
     source_tail: Option<StatementSourceTail>,
     operator_tail: Option<&'ast DeferredOperatorTail<'ast>>,
 }
 
-pub(super) struct PreparedVariableDeclarator<'item> {
-    pub(super) node: VariableDeclarator,
+struct PreparedVariableDeclarator<'item> {
+    node: VariableDeclarator,
     kind: VariableKind,
-    pub(super) item: &'item PreparedItem,
+    item: &'item PreparedItem,
 }
 
 impl<'ast> VariableDeclaratorOutput<'ast> {
-    pub(super) fn formatted(tail: Option<ExpressionTail<'ast>>) -> Self {
+    fn formatted(tail: Option<ExpressionTail<'ast>>) -> Self {
         Self {
             tail,
             source_tail: None,
@@ -57,7 +59,7 @@ impl<'ast> VariableDeclaratorOutput<'ast> {
         }
     }
 
-    pub(super) fn initializer(output: ExpressionOutput<'ast>) -> Self {
+    fn initializer(output: ExpressionOutput<'ast>) -> Self {
         Self {
             tail: output.pending,
             source_tail: StatementSourceTail::expression(&output.right_edge),
@@ -67,7 +69,7 @@ impl<'ast> VariableDeclaratorOutput<'ast> {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
-    pub(super) fn variable_initializer_context(
+    fn variable_initializer_context(
         &self,
         expression: Expr,
         context: VariableContext,
@@ -144,10 +146,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .find_token(gap, comments, "using")
                 .ok_or_else(|| self.unsupported("await using keyword boundary", declaration))?;
             let binding = self.comment_run_binding(comments.iter().copied(), |comment| {
-                let semantics = self.comment_semantics(comment);
-                if semantics.diagnostic || semantics.file_directive {
+                let roles = self.comment_roles(comment);
+                if roles.intersects(CommentRoles::DIAGNOSTIC | CommentRoles::FILE_DIRECTIVE) {
                     CommentBinding::SourceBound
-                } else if semantics.suppression {
+                } else if roles.contains(CommentRoles::SUPPRESSION) {
                     CommentBinding::BoundTo(first.span(ast))
                 } else {
                     // Neither keyword trivia nor a binding head supplies a cast
@@ -224,7 +226,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 Writer::hard_line,
                             );
                         } else {
-                            ArgumentLayout::Lines.separator(
+                            ListLayout::Lines.separator(
                                 separator,
                                 self.source_separator_constraint(
                                     previous_end,
@@ -239,7 +241,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         span,
                         following,
                         Span::new(previous_end, end),
-                        false,
+                        TrailingCommaPolicy::Forbidden,
                         transition,
                         writer,
                     )?;
@@ -441,7 +443,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let boundary = self
             .prepare_initializer_boundary(left, &rhs, equals.operator, equals.source, context)
             .ok()?;
-        let context = boundary.with_head_gap(context.with_content_mode(boundary.mode));
+        let context = boundary.operand_context(context);
         // A released source pair can expose a copied operand even when the
         // initializer boundary itself uses ordinary formatting.
         let copied_operand = value
@@ -454,7 +456,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use crate::formatter::assert_output_after_claims;
+    use crate::formatter::test_support::assert_output_after_claims;
 
     #[test]
     fn released_initializer_directives() {
@@ -471,7 +473,7 @@ mod tests {
     #[test]
     fn initializer_head_placement() {
         use super::{ContentMode, Span, TailBoundary, VariableContext};
-        use crate::formatter::with_statement_claims;
+        use crate::formatter::test_support::with_statement_claims;
         use swc_next_ecma_ast::{DeclData, GetSpan, StmtData};
 
         let source = "const value = /* prettier-ignore */ (// note\nread(  key  ));";

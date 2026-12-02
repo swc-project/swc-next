@@ -1,0 +1,44 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+apply(
+  visible,
+  // eslint-disable-next-line
+  missing
+);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"always"}
+---------- Output ----------
+apply(
+  visible,
+  // eslint-disable-next-line
+  missing,
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+apply(
+  visible,
+  // eslint-disable-next-line
+  missing,
+)
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+apply(
+  visible,
+  // eslint-disable-next-line
+  missing,
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+apply(
+  visible,
+  // eslint-disable-next-line
+  missing,
+)

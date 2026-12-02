@@ -5,7 +5,7 @@ use swc_next_ecma_ast::{Expr, ExprData, GetSpan, NewExpression, Span};
 
 use super::{ExpressionContext, ExpressionPosition, Formatter, MemberLayout, TailOwner};
 use crate::formatter::comments::{CommentRunLayout, ExpressionTail, NodeHead};
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
@@ -90,7 +90,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .with_member_layout(MemberLayout::Tight)
                 .with_content_mode(mode)
                 .with_conditional_envelope(context.conditional_envelope.terminal_head()),
-            None,
             writer,
         )?;
         if let Some(arguments) = arguments {

@@ -5,10 +5,12 @@ use swc_next_ecma_ast::{
 };
 
 use super::Formatter;
-use super::comments::{CommentBinding, CommentBoundary, CommentGap, CommentRunLayout};
-use super::diagnostics::{FlatSeparator, LineConstraint};
-use super::expressions::arguments::{ArgumentLayout, FollowingItem, ItemBoundary};
+use super::comments::{
+    CommentBinding, CommentBoundary, CommentGap, CommentRoles, CommentRunLayout,
+};
 use super::expressions::{ExpressionContext, ExpressionPosition, TailOwner};
+use super::line_layout::{FlatSeparator, LineConstraint};
+use super::lists::{FollowingItem, ItemBoundary, ListLayout, TrailingCommaPolicy};
 use super::suppression::{ContentMode, SuppressionPosition};
 use crate::{FormatError, document::Writer};
 
@@ -278,10 +280,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         suppression: CommentBinding,
     ) -> CommentBinding {
         let binding = self.comment_run_binding(comments.iter().copied(), |comment| {
-            let semantics = self.comment_semantics(comment);
-            if semantics.is_ordinary() {
+            let roles = self.comment_roles(comment);
+            if roles.is_empty() {
                 CommentBinding::Unbound
-            } else if semantics.suppression {
+            } else if roles.contains(CommentRoles::SUPPRESSION) {
                 match suppression {
                     CommentBinding::Unbound => CommentBinding::SourceBound,
                     binding => binding,
@@ -340,16 +342,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_comment_boundary(&after, writer)?;
             }
             after
-                .gap()
+                .line_constraint()
                 .write(writer, FlatSeparator::Space, Writer::hard_line);
         } else {
-            before.gap().write(writer, FlatSeparator::Space, |writer| {
-                if layout.grouped() {
-                    writer.line();
-                } else {
-                    writer.space();
-                }
-            });
+            before
+                .line_constraint()
+                .write(writer, FlatSeparator::Space, |writer| {
+                    if layout.grouped() {
+                        writer.line();
+                    } else {
+                        writer.space();
+                    }
+                });
         }
         if matches!(leading, HeritageLeading::Keyword(_)) {
             if matches!(layout, HeritageLayout::Multiple)
@@ -359,7 +363,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.hard_line();
             } else {
                 self.format_comment_boundary_with_layout(&after, CommentRunLayout::Source, writer)?;
-                keyword_gap.write(writer, FlatSeparator::Space, Writer::line);
+                keyword_gap
+                    .constraint()
+                    .write_breakable(writer, FlatSeparator::Space);
             }
         }
         let write = |formatter: &mut Self, writer: &mut Writer<'ast>| {
@@ -389,17 +395,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     HeritageLeading::AfterKeyword => {
                         formatter.format_comment_boundary(&after, writer)?;
-                        keyword_gap.write(writer, FlatSeparator::Space, Writer::line);
+                        keyword_gap
+                            .constraint()
+                            .write_breakable(writer, FlatSeparator::Space);
                     }
                     HeritageLeading::None => {
                         formatter.format_comment_boundary(&after, writer)?;
-                        after.gap().write(writer, FlatSeparator::Space, |writer| {
-                            if matches!(layout, HeritageLayout::Multiple) && !inline_target {
-                                writer.line();
-                            } else {
-                                writer.space();
-                            }
-                        });
+                        after
+                            .line_constraint()
+                            .write(writer, FlatSeparator::Space, |writer| {
+                                if matches!(layout, HeritageLayout::Multiple) && !inline_target {
+                                    writer.line();
+                                } else {
+                                    writer.space();
+                                }
+                            });
                     }
                 }
                 body(formatter, writer)
@@ -437,7 +447,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .between(Span::new(end, span.start))?
                     .first()
                     .map_or(span.start, |comment| comment.span.start);
-                ArgumentLayout::Lines.separator(
+                ListLayout::Lines.separator(
                     previous.separator,
                     self.source_separator_constraint(end, next, previous.transition.as_ref()),
                     writer,
@@ -450,7 +460,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 span,
                 following,
                 Span::new(end, list_end),
-                false,
+                TrailingCommaPolicy::Forbidden,
                 previous.and_then(|boundary| boundary.transition),
                 writer,
             )?;

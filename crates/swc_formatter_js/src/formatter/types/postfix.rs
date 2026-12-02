@@ -13,7 +13,7 @@ use super::{Formatter, PreparedType, TypeLayout, TypeOutput};
 use crate::formatter::comments::{
     CommentBinding, CommentBoundary, CommentRunLayout, HeadGapPlacement,
 };
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{FormatError, document::Writer};
 
@@ -583,11 +583,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         self.format_comment_boundary(boundary, writer)?;
-        boundary.gap().write(writer, separator, |writer| {
-            if matches!(separator, FlatSeparator::Space) {
-                writer.space();
-            }
-        });
+        boundary
+            .line_constraint()
+            .write(writer, separator, |writer| {
+                if matches!(separator, FlatSeparator::Space) {
+                    writer.space();
+                }
+            });
         Ok(())
     }
 }
@@ -595,7 +597,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::types::tests::{check_each_claim, with_asserted_type};
+    use crate::formatter::test_support::{check_each_claim, with_asserted_type};
 
     fn check_owners(source: &str, left: Option<&str>, key: Option<&str>) {
         with_asserted_type(source, |formatter, node| {

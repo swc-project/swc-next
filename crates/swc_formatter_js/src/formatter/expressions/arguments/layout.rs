@@ -1,66 +1,32 @@
-//! Typed argument selection and immutable layouts over source-owned slots.
+//! The argument list chooses among the layouts offered by its real arguments.
 
-use crate::formatter::functions::FunctionSignatureOwner;
-
-use swc_next_ecma_ast::{
-    Argument, ArgumentData, ArrayExpression, ArrowFunctionBodyData, ArrowFunctionExpression,
-    CallExpression, Expr, ExprData, Function, GetSpan, ObjectExpression, ObjectPropertyKindData,
-    PropertyKeyData, SimpleAssignmentTargetData, Span, SubRange, UnaryOperator,
+use super::callback::{
+    CallbackBody, CallbackRecording, GroupedSignature, RecordedCallback, SelectedCallback,
 };
-
-use super::arguments::{
-    ArgumentGroup, ArgumentHead, CallAlternatives, CallArgumentFrame, CallArgumentPolicy,
-    CallFrameRole, ChainArgumentExpansion, ChainArgumentFacts, SelectedArgumentSequence,
-    SourceArguments,
-};
-use super::arrays::{ArrayArgumentArity, RecordedArray, RecordedArrayArgument};
-use super::arrows::{ArrowBodyGroup, ArrowBodyLayout, PreparedArrowBody, RecordedArrow};
-use super::objects::RecordedObject;
-use super::parentheses::ExpressionContent;
 use super::{
-    ExpressionContext, ExpressionLayout, ExpressionPosition, Formatter, JsxCallbackContext,
+    ArgumentGroup, ArgumentHead, CallAlternatives, CallArgumentPolicy, ChainArgumentExpansion,
+    ChainArgumentFacts, SelectedArgumentSequence,
 };
-use crate::formatter::comments::ExpressionTail;
-use crate::formatter::diagnostics::FlatSeparator;
-use crate::formatter::parameters::{CallbackParameterShape, ParameterFrame};
+use crate::formatter::expressions::arrays::{
+    ArrayArgumentArity, RecordedArray, RecordedArrayArgument,
+};
+use crate::formatter::expressions::objects::RecordedObject;
+use crate::formatter::expressions::parentheses::ExpressionContent;
+use crate::formatter::expressions::{
+    ExpressionContext, ExpressionLayout, ExpressionOutput, ExpressionPosition, Formatter,
+};
+use crate::formatter::line_layout::FlatSeparator;
+use crate::formatter::lists::PreparedItem;
 use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError, TrailingCommas,
     document::{FlatFragment, Fragment, Writer},
 };
-
-#[derive(Clone, Copy)]
-enum CallbackKind {
-    Arrow(ArrowFunctionExpression),
-    Function(Function),
-}
-
-#[derive(Clone, Copy)]
-struct Callback {
-    expression: Expr,
-    kind: CallbackKind,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum CallbackRole {
-    First,
-    Last,
-    Test(ParameterFrame),
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct TestCallback {
-    pub(super) argument: Argument,
-    callback: Callback,
-    parameter_frame: ParameterFrame,
-}
-
-pub(super) struct SelectedCallback {
-    argument: Argument,
-    callback: Callback,
-    role: CallbackRole,
-    prepared_body: Option<PreparedArrowBody>,
-}
+use swc_next_ecma_ast::{
+    Argument, ArgumentData, ArrayExpression, Expr, ExprData, GetSpan, ObjectExpression,
+    ObjectPropertyKindData, PropertyKeyData, SimpleAssignmentTargetData, Span, SubRange,
+    UnaryOperator,
+};
 
 pub(super) struct SelectedObject {
     argument: Argument,
@@ -97,6 +63,13 @@ impl SelectedArgument {
             Self::TypeWrapped(selected) => selected.argument,
         }
     }
+
+    fn can_use_selected_layout(&self, formatter: &Formatter<'_, '_>, item: &PreparedItem) -> bool {
+        match self {
+            Self::Callback(callback) => callback.accepts_boundary(formatter, item),
+            _ => !formatter.argument_has_boundary_comments(item),
+        }
+    }
 }
 
 enum SelectionOutcome {
@@ -118,34 +91,24 @@ enum RecordedValue<'a> {
     FinalObject(RecordedObject<'a>),
     FinalArray(RecordedArray<'a>),
     TypeWrapped(Fragment<'a>),
-    Callback {
-        signature: Option<GroupedSignature<'a>>,
-        body: CallbackBody<'a>,
-        normal: Fragment<'a>,
-        layout: ExpressionLayout,
-    },
+    Callback(RecordedCallback<'a>),
 }
 
-#[derive(Clone, Copy)]
-enum CallbackBody<'a> {
-    /// Keep the existing body group or source hug layout.
-    Retained(Fragment<'a>),
-    /// The expression body and the actual terminal argument boundary share a group.
-    Terminal(Fragment<'a>),
+impl<'a> RecordedValue<'a> {
+    fn normal(&self) -> Fragment<'a> {
+        match self {
+            Self::Ordinary(normal) | Self::TypeWrapped(normal) => *normal,
+            Self::Callback(callback) => callback.normal,
+            Self::FinalObject(object) => object.normal,
+            Self::FinalArray(array) => array.normal,
+        }
+    }
 }
 
 struct RecordedArgument<'a> {
     prefix: Fragment<'a>,
     value: RecordedValue<'a>,
     suffix: Fragment<'a>,
-}
-
-#[derive(Clone, Copy)]
-enum GroupedSignature<'a> {
-    Independent(Fragment<'a>),
-    /// Retain named signature groups while fitting the head in the call.
-    CallFit(Fragment<'a>),
-    Flat(FlatFragment<'a>),
 }
 
 enum GroupedValue<'a> {
@@ -222,12 +185,12 @@ impl<'a> RecordedArgument<'a> {
             RecordedValue::FinalObject(value) => GroupedValue::FinalObject(value),
             RecordedValue::FinalArray(value) => GroupedValue::FinalArray(value),
             RecordedValue::TypeWrapped(value) => GroupedValue::TypeWrapped(value),
-            RecordedValue::Callback {
+            RecordedValue::Callback(RecordedCallback {
                 signature,
                 body,
                 normal,
                 layout,
-            } => {
+            }) => {
                 if layout == ExpressionLayout::Flat
                     && let Some(normal) = normal.try_flat()
                 {
@@ -257,233 +220,6 @@ fn grouping_view(fragment: Fragment<'_>, policy: GroupingPolicy) -> Option<FlatF
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
-    pub(super) fn test_call_frame(
-        &self,
-        call: CallExpression,
-        list: &SourceArguments<'ast>,
-    ) -> Option<CallArgumentFrame> {
-        let ast = self.ast;
-        if call.optional(ast) {
-            return None;
-        }
-        let arguments = call.arguments(ast);
-        let mut items = arguments.iter().map(|id| ast.get_node_in_sub_range(id));
-        let first = items.next()?;
-        let role = if arguments.len() == 1 {
-            if !self.is_test_setup_callee(call.callee(ast)) {
-                return None;
-            }
-            let (expression, call) = self.angular_test_wrapper(first)?;
-            CallFrameRole::TestWrapper { expression, call }
-        } else {
-            if !matches!(arguments.len(), 2 | 3) || !self.is_test_callee(call.callee(ast)) {
-                return None;
-            }
-            if !matches!(
-                self.call_argument_data(first),
-                Some(ExprData::StringLiteral(_) | ExprData::TemplateLiteral(_))
-            ) {
-                return None;
-            }
-            let argument = items.next()?;
-            let timeout = items.next();
-            if timeout.is_some_and(|argument| {
-                !matches!(
-                    self.call_argument_data(argument),
-                    Some(ExprData::NumericLiteral(_))
-                )
-            }) {
-                return None;
-            }
-            if let Some((expression, call)) = self.angular_test_wrapper(argument) {
-                CallFrameRole::TestWrapper { expression, call }
-            } else {
-                let callback = self.callback(argument)?;
-                let (parameters, this_parameter) = match callback.kind {
-                    CallbackKind::Arrow(arrow) => (arrow.params(ast), false),
-                    CallbackKind::Function(function) => {
-                        (function.params(ast), function.this_param(ast).is_some())
-                    }
-                };
-                if timeout.is_some() {
-                    let count = parameters.items(ast).len()
-                        + usize::from(parameters.rest(ast).is_some())
-                        + usize::from(this_parameter);
-                    if !self.callback_has_block(callback) || count > 1 {
-                        return None;
-                    }
-                }
-                // A line comment in the signature owns its following separator.
-                let parameter_frame = if self
-                    .source_comments_in_range(parameters.span(ast))
-                    .iter()
-                    .any(|comment| comment.kind == swc_next_ecma_ast::CommentKind::Line)
-                {
-                    ParameterFrame::Ordinary
-                } else {
-                    ParameterFrame::Fixed
-                };
-                CallFrameRole::TestCallback(TestCallback {
-                    argument,
-                    callback,
-                    parameter_frame,
-                })
-            }
-        };
-        self.argument_boundaries_are_clear(list)
-            .then(|| CallArgumentFrame::fixed(role))
-    }
-
-    pub(super) fn callback_dependency_arguments(&self, arguments: SubRange<Argument>) -> bool {
-        if !matches!(arguments.len(), 2 | 3) {
-            return false;
-        }
-        let ast = self.ast;
-        let mut items = arguments.iter().map(|id| ast.get_node_in_sub_range(id));
-        if arguments.len() == 3
-            && !items.next().is_some_and(|argument| {
-                matches!(
-                    self.call_argument_data(argument),
-                    Some(ExprData::IdentifierReference(_))
-                )
-            })
-        {
-            return false;
-        }
-        let Some(ExprData::ArrowFunctionExpression(callback)) = items
-            .next()
-            .and_then(|argument| self.call_argument_data(argument))
-        else {
-            return false;
-        };
-        let parameters = callback.params(ast);
-        parameters.items(ast).is_empty()
-            && parameters.rest(ast).is_none()
-            && matches!(
-                ast.arrow_function_body_data(callback.body(ast)),
-                ArrowFunctionBodyData::FunctionBody(_)
-            )
-            && items.next().is_some_and(|argument| {
-                matches!(
-                    self.call_argument_data(argument),
-                    Some(ExprData::ArrayExpression(_))
-                )
-            })
-    }
-
-    fn call_argument_data(&self, argument: Argument) -> Option<ExprData> {
-        let ArgumentData::Expr(expression) = self.ast.argument_data(argument) else {
-            return None;
-        };
-        let content = self.expression_content(expression);
-        if content.has_parentheses_comments() {
-            return None;
-        }
-        Some(content.data)
-    }
-
-    fn angular_test_wrapper(&self, argument: Argument) -> Option<(Expr, CallExpression)> {
-        let ast = self.ast;
-        let ArgumentData::Expr(expression) = ast.argument_data(argument) else {
-            return None;
-        };
-        let Some(ExprData::CallExpression(call)) = self.call_argument_data(argument) else {
-            return None;
-        };
-        let ExprData::IdentifierReference(identifier) = self.expression_data(call.callee(ast))
-        else {
-            return None;
-        };
-        matches!(
-            ast.get_utf8(identifier.name(ast)),
-            "async" | "inject" | "fakeAsync" | "waitForAsync"
-        )
-        .then_some((expression, call))
-    }
-
-    pub(super) fn angular_wrapper_frame(
-        &self,
-        list: &SourceArguments<'ast>,
-    ) -> Option<CallArgumentFrame> {
-        let arguments = list.arguments();
-        if arguments.len() != 1 || !self.argument_boundaries_are_clear(list) {
-            return None;
-        }
-        let argument = self.ast.get_node_in_sub_range(arguments.first()?);
-        self.callback(argument)?;
-        Some(CallArgumentFrame::fixed(CallFrameRole::AngularWrapper))
-    }
-
-    pub(super) fn format_test_callback(
-        &mut self,
-        callback: TestCallback,
-        jsx_call: Option<CallExpression>,
-        chain_facts: &mut Option<&mut ChainArgumentFacts>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        if let Some(facts) = chain_facts.as_deref_mut() {
-            facts.has_function = true;
-        }
-        let mut selected = SelectedCallback {
-            argument: callback.argument,
-            callback: callback.callback,
-            role: CallbackRole::Test(callback.parameter_frame),
-            prepared_body: None,
-        };
-        let (value, tail) =
-            self.record_callback(&mut selected, false, false, jsx_call, None, writer)?;
-        match value {
-            RecordedValue::Callback {
-                signature: Some(signature),
-                body: CallbackBody::Retained(body),
-                ..
-            } => {
-                match signature {
-                    GroupedSignature::Independent(signature)
-                    | GroupedSignature::CallFit(signature) => writer.write_fragment(signature),
-                    GroupedSignature::Flat(signature) => writer.write_flat_fragment(signature),
-                }
-                writer.write_fragment(body);
-            }
-            RecordedValue::Callback { normal, .. } | RecordedValue::Ordinary(normal) => {
-                writer.write_fragment(normal);
-            }
-            RecordedValue::FinalObject(_)
-            | RecordedValue::FinalArray(_)
-            | RecordedValue::TypeWrapped(_) => unreachable!(
-                "record_callback only records callback or source-owned ordinary content"
-            ),
-        }
-        Ok(tail)
-    }
-
-    fn callback(&self, argument: Argument) -> Option<Callback> {
-        self.callback_data(self.ast.argument_data(argument))
-    }
-
-    fn callback_data(&self, data: ArgumentData) -> Option<Callback> {
-        let ArgumentData::Expr(expression) = data else {
-            return None;
-        };
-        let content = self.expression_content(expression);
-        self.callback_content(&content)
-    }
-
-    fn callback_content(&self, content: &ExpressionContent) -> Option<Callback> {
-        if content.has_parentheses_comments() {
-            return None;
-        }
-        let kind = match content.data {
-            ExprData::ArrowFunctionExpression(arrow) => CallbackKind::Arrow(arrow),
-            ExprData::Function(function) => CallbackKind::Function(function),
-            _ => return None,
-        };
-        Some(Callback {
-            expression: content.expression,
-            kind,
-        })
-    }
-
     pub(super) fn arguments_are_function_composition(&self, arguments: SubRange<Argument>) -> bool {
         if arguments.len() <= 1 {
             return false;
@@ -541,18 +277,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut items = arguments.iter().map(|id| ast.get_node_in_sub_range(id));
         let first = items.next()?;
         if arguments.len() == 2
-            && let Some(callback) = self.callback(first)
-            && self.callback_has_block(callback)
+            && let Some(callback) = self.first_callback_argument(first)
             && let Some(second) = items.next()
             && let ArgumentData::Expr(expression) = ast.argument_data(second)
             && self.short_callback_neighbor(expression)
         {
-            return Some(SelectedArgument::Callback(SelectedCallback {
-                argument: first,
-                callback,
-                role: CallbackRole::First,
-                prepared_body: None,
-            }));
+            return Some(SelectedArgument::Callback(callback));
         }
         let mut items = arguments.iter().map(|id| ast.get_node_in_sub_range(id));
         let argument = items.next_back()?;
@@ -561,20 +291,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let content = self.expression_content(expression);
         let clear_parentheses = !content.has_parentheses_comments();
-        let callback = match content.data {
+        match content.data {
             ExprData::ArrowFunctionExpression(_)
             | ExprData::Function(_)
-            | ExprData::ParenthesizedExpression(_) => self.callback_content(&content)?,
+            | ExprData::ParenthesizedExpression(_) => self
+                .last_callback_argument(argument, &content, items.next_back())
+                .map(SelectedArgument::Callback),
             ExprData::TsAsExpression(_) | ExprData::TsSatisfiesExpression(_)
                 if clear_parentheses =>
             {
-                return self.select_type_wrapped_argument(
+                self.select_type_wrapped_argument(
                     argument,
                     expression,
                     content,
                     items.next_back(),
                     arguments.len(),
-                );
+                )
             }
             ExprData::ObjectExpression(object) if clear_parentheses => {
                 if let Some(previous) = items.next_back()
@@ -589,11 +321,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 {
                     return None;
                 }
-                return Some(SelectedArgument::FinalObject(SelectedObject {
+                Some(SelectedArgument::FinalObject(SelectedObject {
                     argument,
                     expression,
                     object,
-                }));
+                }))
             }
             ExprData::ArrayExpression(array) if clear_parentheses => {
                 if let Some(previous) = items.next_back()
@@ -613,7 +345,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 {
                     return None;
                 }
-                return Some(SelectedArgument::FinalArray(SelectedArray {
+                Some(SelectedArgument::FinalArray(SelectedArray {
                     argument,
                     expression,
                     array,
@@ -622,26 +354,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     } else {
                         ArrayArgumentArity::Multiple
                     },
-                }));
+                }))
             }
-            _ => return None,
-        };
-        if let Some(previous) = items.next_back()
-            && let Some(previous) = self.callback(previous)
-            && std::mem::discriminant(&previous.kind) == std::mem::discriminant(&callback.kind)
-        {
-            return None;
+            _ => None,
         }
-        let prepared_body = match callback.kind {
-            CallbackKind::Function(_) => None,
-            CallbackKind::Arrow(arrow) => Some(self.callback_can_expand(arrow)?),
-        };
-        Some(SelectedArgument::Callback(SelectedCallback {
-            argument,
-            callback,
-            role: CallbackRole::Last,
-            prepared_body,
-        }))
     }
 
     /// A comment between otherwise empty delimiters is still argument content.
@@ -678,7 +394,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             data = operand.data;
         }
-        let previous = previous.and_then(|argument| self.call_argument_data(argument));
+        let previous = previous.and_then(|argument| self.unwrapped_argument_data(argument));
         let sole_with_comments = || self.source_has_comment_in_range(argument.span(ast));
         let eligible = match data {
             ExprData::ObjectExpression(object) => {
@@ -715,49 +431,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 expression,
                 content,
             }))
-    }
-
-    fn callback_can_expand(&self, arrow: ArrowFunctionExpression) -> Option<PreparedArrowBody> {
-        let root = self.prepare_arrow_body(arrow.body(self.ast));
-        let mut child = None;
-        loop {
-            let body = child.as_ref().unwrap_or(&root);
-            let content = match body {
-                PreparedArrowBody::FunctionBody(_) => return Some(root),
-                PreparedArrowBody::Expression { content, .. } => content,
-            };
-            match content.data {
-                ExprData::ObjectExpression(_)
-                | ExprData::ArrayExpression(_)
-                | ExprData::JsxElement(_)
-                | ExprData::JsxFragment(_) => return Some(root),
-                ExprData::ArrowFunctionExpression(arrow) => {
-                    child = Some(self.prepare_arrow_body(arrow.body(self.ast)));
-                }
-                ExprData::ConditionalExpression(_) | ExprData::CallExpression(_) => {
-                    return child.is_none().then_some(root);
-                }
-                ExprData::ChainExpression(_) | ExprData::TsNonNullExpression(_)
-                    if matches!(
-                        self.chain_element_data(content.data),
-                        ExprData::CallExpression(_)
-                    ) =>
-                {
-                    return child.is_none().then_some(root);
-                }
-                _ => return None,
-            }
-        }
-    }
-
-    fn callback_has_block(&self, callback: Callback) -> bool {
-        match callback.kind {
-            CallbackKind::Function(_) => true,
-            CallbackKind::Arrow(arrow) => matches!(
-                self.ast.arrow_function_body_data(arrow.body(self.ast)),
-                ArrowFunctionBodyData::FunctionBody(_)
-            ),
-        }
     }
 
     fn short_callback_neighbor(&self, mut expression: Expr) -> bool {
@@ -812,7 +485,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.simple_callback_neighbor_data(data, depth)
     }
 
-    pub(super) fn simple_call_argument(&self, argument: Argument, depth: u8) -> bool {
+    pub(in crate::formatter::expressions) fn simple_call_argument(
+        &self,
+        argument: Argument,
+        depth: u8,
+    ) -> bool {
         let ArgumentData::Expr(expression) = self.ast.argument_data(argument) else {
             return false;
         };
@@ -941,161 +618,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn record_callback(
-        &mut self,
-        selected: &mut SelectedCallback,
-        sole_argument: bool,
-        constructor: bool,
-        jsx_call: Option<CallExpression>,
-        independent_callback: Option<ArrowFunctionExpression>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(RecordedValue<'ast>, Option<ExpressionTail<'ast>>), FormatError> {
-        let callback = selected.callback;
-        let frame = match selected.role {
-            CallbackRole::Test(frame) => frame,
-            CallbackRole::First | CallbackRole::Last => ParameterFrame::Ordinary,
-        };
-        let layout = self.expression_layout(callback.expression);
-        let (signature, body, normal, tail, independent) = match callback.kind {
-            CallbackKind::Arrow(arrow) => {
-                let source = self.source_arrow(arrow)?.with_parameter_frame(frame);
-                let context = ExpressionContext::at(ExpressionPosition::Nested)
-                    .with_arrow_layout(super::arrows::ArrowLayout::Argument)
-                    .with_jsx_callback(JsxCallbackContext::argument(
-                        jsx_call,
-                        ExprData::ArrowFunctionExpression(arrow),
-                    ));
-                let recorded = match self.record_arrow(
-                    source,
-                    selected.prepared_body.take(),
-                    if selected.role == CallbackRole::Last {
-                        ArrowBodyGroup::TerminalArgument
-                    } else {
-                        ArrowBodyGroup::Independent
-                    },
-                    context,
-                    writer,
-                )? {
-                    RecordedArrow::Verbatim(value) => {
-                        let (value, ()) = writer.record_with_value(|writer| {
-                            layout.write(writer, |writer| writer.write_fragment(value));
-                            Ok::<_, FormatError>(())
-                        })?;
-                        return Ok((RecordedValue::Ordinary(value), None));
-                    }
-                    RecordedArrow::Formatted(recorded) => recorded,
-                };
-                (
-                    recorded.signature,
-                    if selected.role == CallbackRole::Last
-                        && recorded.body_layout == ArrowBodyLayout::Expression
-                    {
-                        CallbackBody::Terminal(recorded.body.contents())
-                    } else {
-                        CallbackBody::Retained(if recorded.body_layout == ArrowBodyLayout::Hug {
-                            recorded.body.contents()
-                        } else {
-                            recorded.body.grouped()
-                        })
-                    },
-                    recorded.normal,
-                    recorded.tail,
-                    recorded.independent_signature,
-                )
-            }
-            CallbackKind::Function(function) => {
-                let source = self
-                    .source_function_signature(function, FunctionSignatureOwner::Function)?
-                    .with_parameter_frame(frame);
-                if source.enclosing_mode() == ContentMode::Verbatim {
-                    let (value, ()) = writer.record_with_value(|writer| {
-                        layout.write(writer, |writer| {
-                            self.format_verbatim(function.span(self.ast), writer)
-                        })
-                    })?;
-                    return Ok((RecordedValue::Ordinary(value), None));
-                }
-                let independent = !source.has_parameters()
-                    && !source.has_generics()
-                    && function.return_type(self.ast).is_none();
-                let mut shape = (selected.role == CallbackRole::Last
-                    && sole_argument
-                    && layout == ExpressionLayout::Normal)
-                    .then_some(CallbackParameterShape::Identifiers);
-                let (signature, body) = writer.record_with_value(|writer| {
-                    self.format_function_head_with_shape(function, source, shape.as_mut(), writer)
-                })?;
-                let (body, ()) = writer
-                    .record_with_value(|writer| self.format_function_body_boundary(body, writer))?;
-                let (normal, ()) = writer.record_with_value(|writer| {
-                    writer.write_fragment(signature);
-                    writer.write_fragment(body);
-                    Ok::<_, FormatError>(())
-                })?;
-                (
-                    signature,
-                    CallbackBody::Retained(body),
-                    normal,
-                    None,
-                    independent
-                        || constructor && sole_argument
-                        || shape == Some(CallbackParameterShape::Other),
-                )
-            }
-        };
-        let (normal, ()) = writer.record_with_value(|writer| {
-            layout.write(writer, |writer| writer.write_fragment(normal));
-            Ok::<_, FormatError>(())
-        })?;
-        let retain_signature = sole_argument
-            && !signature.preferred_breaks()
-            && !signature.has_intrinsic_lines()
-            && signature.try_flat().is_none();
-        // Without runtime parameters, the generic list owns the signature's
-        // optional breaks. Otherwise the call candidate fits the whole head,
-        // while the callback body remains free to expand.
-        let independent_parameterless_head = retain_signature
-            && match callback.kind {
-                CallbackKind::Arrow(arrow) => {
-                    let parameters = arrow.params(self.ast);
-                    parameters.items(self.ast).is_empty() && parameters.rest(self.ast).is_none()
-                }
-                CallbackKind::Function(function) => {
-                    let parameters = function.params(self.ast);
-                    parameters.items(self.ast).is_empty()
-                        && parameters.rest(self.ast).is_none()
-                        && function.this_param(self.ast).is_none()
-                }
-            };
-        let signature = match (selected.role, callback.kind, layout) {
-            (CallbackRole::Test(_), _, _) => Some(GroupedSignature::Independent(signature)),
-            (CallbackRole::First, CallbackKind::Function(_), ExpressionLayout::Normal) => {
-                Some(GroupedSignature::Independent(signature))
-            }
-            _ if selected.role == CallbackRole::Last
-                && (independent
-                    || independent_parameterless_head
-                    || matches!(callback.kind, CallbackKind::Arrow(arrow)
-                        if independent_callback == Some(arrow))) =>
-            {
-                Some(GroupedSignature::Independent(signature))
-            }
-            _ if selected.role == CallbackRole::Last && retain_signature => {
-                Some(GroupedSignature::CallFit(signature))
-            }
-            _ => signature.try_flat().map(GroupedSignature::Flat),
-        };
-        Ok((
-            RecordedValue::Callback {
-                signature,
-                body,
-                normal,
-                layout,
-            },
-            tail,
-        ))
-    }
-
     pub(super) fn format_selected_arguments(
         &mut self,
         sequence: SelectedArgumentSequence,
@@ -1125,13 +647,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if let Some(opening) = head.source_opening {
                 opening
                     .following
-                    .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    .write_breakable(writer, FlatSeparator::Empty);
             } else {
-                self.opening_line_constraint(content).write(
-                    writer,
-                    FlatSeparator::Empty,
-                    Writer::soft_line,
-                );
+                self.opening_line_constraint(content)
+                    .write_breakable(writer, FlatSeparator::Empty);
             }
             Ok::<_, FormatError>(())
         })?;
@@ -1162,117 +681,126 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if previous.is_none() && head.first_mode == ContentMode::Verbatim {
                 item.set_leading_mode(head.first_mode);
             }
-            let source_generation = self.source_object_layout.generation;
             let selection = selected
                 .take_if(|_| argument == selected_argument && item.mode == ContentMode::Formatted);
-            let (value, tail) = match selection {
-                Some(SelectedArgument::Callback(mut selected))
-                    if (selected.role != CallbackRole::First
-                        || !self.first_callback_has_boundary_comments(&item))
-                        && (selected.role != CallbackRole::Last
-                            || !self.argument_has_boundary_comments(&item)) =>
-                {
-                    if let Some(facts) = argument_facts.as_deref_mut() {
-                        facts.has_function = true;
-                    }
-                    let (mut value, tail) = self.record_callback(
-                        &mut selected,
-                        sole_argument,
-                        head.constructor,
-                        head.jsx_call,
-                        head.independent_callback,
-                        writer,
-                    )?;
-                    if tail.as_ref().is_some_and(|tail| !tail.comments.is_empty())
-                        && let RecordedValue::Callback { normal, .. } = value
-                    {
-                        value = RecordedValue::Ordinary(normal);
-                    }
-                    if matches!(value, RecordedValue::Callback { .. }) {
-                        outcome = SelectionOutcome::Callback;
-                    }
-                    (value, tail)
+            let (value, output) = if let Some(selection) = selection
+                && selection.can_use_selected_layout(self, &item)
+            {
+                let mut facts = argument_facts.as_deref_mut();
+                if let Some(facts) = facts.as_deref_mut() {
+                    facts.has_function |= matches!(&selection, SelectedArgument::Callback(_));
                 }
-                Some(SelectedArgument::FinalObject(selected))
-                    if !self.argument_has_boundary_comments(&item) =>
-                {
-                    let object =
-                        self.record_object_argument(selected.expression, selected.object, writer)?;
-                    outcome = SelectionOutcome::FinalObject {
-                        has_forced: object.forced.is_some(),
-                    };
-                    (RecordedValue::FinalObject(object), None)
-                }
-                Some(SelectedArgument::FinalArray(selected))
-                    if !self.argument_has_boundary_comments(&item) =>
-                {
-                    match self.record_array_argument(
-                        selected.expression,
-                        selected.array,
-                        selected.arity,
-                        writer,
-                    )? {
-                        RecordedArrayArgument::Selected(array) => {
-                            outcome = SelectionOutcome::FinalArray {
-                                has_forced: array.forced.is_some(),
+                let record = |formatter: &mut Self| {
+                    Ok::<_, FormatError>(match selection {
+                        SelectedArgument::Callback(mut selected) => {
+                            let (callback, output) = formatter.record_callback(
+                                &mut selected,
+                                sole_argument,
+                                head.constructor,
+                                head.jsx_call,
+                                head.independent_callback,
+                                writer,
+                            )?;
+                            let value = match callback {
+                                CallbackRecording::Formatted(callback)
+                                    if output
+                                        .pending
+                                        .as_ref()
+                                        .is_none_or(|tail| tail.comments.is_empty()) =>
+                                {
+                                    outcome = SelectionOutcome::Callback;
+                                    RecordedValue::Callback(callback)
+                                }
+                                CallbackRecording::Formatted(callback) => {
+                                    RecordedValue::Ordinary(callback.normal)
+                                }
+                                CallbackRecording::Verbatim(normal) => {
+                                    RecordedValue::Ordinary(normal)
+                                }
                             };
-                            (RecordedValue::FinalArray(array), None)
+                            (value, output)
                         }
-                        RecordedArrayArgument::Ordinary(value) => {
-                            (RecordedValue::Ordinary(value), None)
+                        SelectedArgument::FinalObject(selected) => {
+                            let object = formatter.record_object_argument(
+                                selected.expression,
+                                selected.object,
+                                writer,
+                            )?;
+                            outcome = SelectionOutcome::FinalObject {
+                                has_forced: object.forced.is_some(),
+                            };
+                            (
+                                RecordedValue::FinalObject(object),
+                                ExpressionOutput::closed(None),
+                            )
                         }
-                    }
-                }
-                Some(SelectedArgument::TypeWrapped(selected))
-                    if !self.argument_has_boundary_comments(&item) =>
+                        SelectedArgument::FinalArray(selected) => {
+                            match formatter.record_array_argument(
+                                selected.expression,
+                                selected.array,
+                                selected.arity,
+                                writer,
+                            )? {
+                                RecordedArrayArgument::Selected(array) => {
+                                    outcome = SelectionOutcome::FinalArray {
+                                        has_forced: array.forced.is_some(),
+                                    };
+                                    (
+                                        RecordedValue::FinalArray(array),
+                                        ExpressionOutput::closed(None),
+                                    )
+                                }
+                                RecordedArrayArgument::Ordinary(value) => (
+                                    RecordedValue::Ordinary(value),
+                                    ExpressionOutput::closed(None),
+                                ),
+                            }
+                        }
+                        SelectedArgument::TypeWrapped(selected) => {
+                            let (value, output) = writer.record_with_value(|writer| {
+                                formatter.format_expression_prepared_output(
+                                    selected.expression,
+                                    Some(selected.content),
+                                    ExpressionContext::at(ExpressionPosition::Nested),
+                                    writer,
+                                )
+                            })?;
+                            outcome = SelectionOutcome::TypeWrapped {
+                                has_forced: !value.preferred_breaks(),
+                            };
+                            (RecordedValue::TypeWrapped(value), output)
+                        }
+                    })
+                };
+                let record_value =
+                    |formatter: &mut Self| formatter.format_runtime_item(&item, record);
+                if let Some(facts) = facts
+                    && !facts.source_expanded_object
                 {
-                    let (value, tail) = writer.record_with_value(|writer| {
-                        self.format_expression_prepared(
-                            selected.expression,
-                            Some(selected.content),
-                            ExpressionContext::at(ExpressionPosition::Nested),
-                            writer,
-                        )
-                    })?;
-                    outcome = SelectionOutcome::TypeWrapped {
-                        has_forced: !value.preferred_breaks(),
-                    };
-                    (RecordedValue::TypeWrapped(value), tail)
+                    let ((value, output), expanded) =
+                        self.observe_source_object_expansion(record_value)?;
+                    facts.observe_object_expansion(expanded, value.normal().has_intrinsic_lines());
+                    (value, output)
+                } else {
+                    record_value(self)?
                 }
-                _ => {
-                    let (value, tail) = writer.record_with_value(|writer| {
-                        self.format_argument_with_chain_facts(
+            } else {
+                let (value, output) = writer.record_with_value(|writer| {
+                    self.format_runtime_item(&item, |formatter| {
+                        formatter.format_argument_with_chain_facts(
                             argument,
                             item.mode,
                             head.binary_indent,
                             head.jsx_call,
-                            &mut argument_facts,
+                            argument_facts.as_deref_mut(),
                             writer,
                         )
-                    })?;
-                    (RecordedValue::Ordinary(value), tail)
-                }
+                    })
+                })?;
+                (RecordedValue::Ordinary(value), output)
             };
-            if let Some(facts) = argument_facts.as_deref_mut() {
-                let normal = match &value {
-                    RecordedValue::Ordinary(normal)
-                    | RecordedValue::TypeWrapped(normal)
-                    | RecordedValue::Callback { normal, .. } => *normal,
-                    RecordedValue::FinalObject(object) => object.normal,
-                    RecordedValue::FinalArray(array) => array.normal,
-                };
-                facts.source_expanded_object |= source_generation
-                    != self.source_object_layout.generation
-                    && !normal.has_intrinsic_lines();
-            }
             let (suffix, boundary) = writer.record_with_value(|writer| {
-                self.finish_runtime_argument(
-                    item,
-                    tail,
-                    head.closing,
-                    protect_runtime_items,
-                    writer,
-                )
+                self.finish_delimited_item_with_closing(item, output.pending, head.closing, writer)
             })?;
             previous = Some(boundary);
             recorded.push(RecordedArgument {
@@ -1287,7 +815,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             previous
                 .and_then(|boundary| boundary.terminal_close)
                 .unwrap_or_else(|| head.closing.constraint(self, end, content.end))
-                .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                .write_breakable(writer, FlatSeparator::Empty);
             Ok::<_, FormatError>(())
         })?;
         let fallback_group = match outcome {
@@ -1300,11 +828,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let expand_fallback = matches!(outcome, SelectionOutcome::Callback)
             && recorded.iter().any(|item| match item.value {
                 RecordedValue::Ordinary(value) => value.preferred_breaks(),
-                RecordedValue::Callback {
+                RecordedValue::Callback(RecordedCallback {
                     signature: None,
                     layout: ExpressionLayout::Normal,
                     ..
-                } => true,
+                }) => true,
                 _ => false,
             });
         if let Some(facts) = chain_facts {
@@ -1326,16 +854,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer.write_fragment(opening);
                     for item in &recorded {
                         writer.write_fragment(item.prefix);
-                        match item.value {
-                            RecordedValue::Ordinary(value) | RecordedValue::TypeWrapped(value) => {
-                                writer.write_fragment(value);
-                            }
-                            RecordedValue::FinalObject(object) => {
-                                writer.write_fragment(object.normal)
-                            }
-                            RecordedValue::FinalArray(array) => writer.write_fragment(array.normal),
-                            RecordedValue::Callback { normal, .. } => writer.write_fragment(normal),
-                        }
+                        writer.write_fragment(item.value.normal());
                         writer.write_fragment(item.suffix);
                     }
                 });
@@ -1456,11 +975,7 @@ fn write_grouped_arguments<'a>(
                 body: CallbackBody::Terminal(body),
                 suffix,
             } => {
-                match signature {
-                    GroupedSignature::Independent(signature)
-                    | GroupedSignature::CallFit(signature) => writer.write_fragment(signature),
-                    GroupedSignature::Flat(signature) => writer.write_flat_fragment(signature),
-                }
+                signature.write(writer);
                 writer.group(expand_body, |writer| {
                     writer.write_fragment(body);
                     writer.write_fragment(suffix);
@@ -1494,41 +1009,4 @@ fn write_grouped_arguments<'a>(
     }
     closing.write(writer);
     writer.text(")");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        CallArgumentFrame, CallFrameRole, ExpressionContext, ExpressionPosition, ParameterFrame,
-    };
-    use crate::formatter::with_call_claims;
-
-    fn assert_signature_frame(source: &str, expected: ParameterFrame) {
-        with_call_claims(source, |f, call| {
-            let list = f
-                .source_call(call, &ExpressionContext::at(ExpressionPosition::Nested))
-                .unwrap();
-            let CallArgumentFrame::Fixed {
-                role: CallFrameRole::TestCallback(callback),
-                ..
-            } = list.frame
-            else {
-                panic!("expected a test callback");
-            };
-            assert!(callback.parameter_frame == expected);
-        });
-    }
-
-    #[test]
-    fn test_callback_parameter_comments() {
-        assert_signature_frame(
-            "test('name', (first, // note\nsecond) => {});",
-            ParameterFrame::Ordinary,
-        );
-
-        assert_signature_frame(
-            "test('name', function (first, /* note */ second) {});",
-            ParameterFrame::Fixed,
-        );
-    }
 }

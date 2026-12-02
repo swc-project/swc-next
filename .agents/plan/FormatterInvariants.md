@@ -46,6 +46,13 @@ Inactive directives may become active; do not freeze source to prevent that.
 JavaScript directive prologues remain the exception above. Tool consumption alone
 does not establish a layout contract.
 
+If the source line immediately after an `eslint-disable-next-line` comment
+contains code, keep the directive directly above the start of that code.
+Keep a trailing `eslint-disable-line` on the same line as the preceding code.
+The enclosing syntax, layout, and formatter options govern optional punctuation.
+Later code may wrap even if that changes which diagnostics ESLint suppresses.
+Treat rule names and justifications as opaque comment text.
+
 ## Array holes
 
 Preserve hole counts and element indices. No comment may cross a hole or comma

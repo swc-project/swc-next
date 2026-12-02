@@ -26,7 +26,7 @@ use super::{
 use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
 };
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError,
@@ -675,10 +675,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self.diagnostic_range_is_sensitive(covered_span) {
             return None;
         }
-        let (_, comments) =
-            self.partition_source_comments(|comment| comment.span.end <= covered_span.start);
-        let count = comments.partition_point(|comment| comment.span.start < covered_span.end);
-        let mut comments = &comments[..count];
+        let mut comments = self.source_comments_overlapping(covered_span);
         let mut current = Expr::CallExpression(call);
         let mut context = ExpressionContext::at(ExpressionPosition::Nested);
         let mut grouping = ChainGrouping::new();
@@ -1348,7 +1345,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 chain.head_context,
             );
             let start =
-                self.format_node_head(leading, chain.head_context.expression_start, None, writer)?;
+                self.format_node_head(leading, chain.head_context.expression_start, writer)?;
             head.has_comments = false;
             chain.set_expression_start(start);
         }
@@ -1532,13 +1529,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 }
                                 .write(true, writer);
                             } else {
-                                boundary
-                                    .gap()
-                                    .write(writer, FlatSeparator::Empty, |writer| {
+                                boundary.gap().constraint().write(
+                                    writer,
+                                    FlatSeparator::Empty,
+                                    |writer| {
                                         if matches!(lookup, MemberLookupLayout::Grouped) {
                                             writer.soft_line();
                                         }
-                                    });
+                                    },
+                                );
                             }
                             self.format_member_access(&member.source, boundary, writer)
                         })?;
@@ -1836,7 +1835,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<Option<CallArgumentAlternative<'ast>>, FormatError> {
         if let Some((_, head)) = source.operation_head.take_if(|(owner, _)| *owner == call) {
-            self.format_node_head(head, ExpressionStart::None, None, writer)?;
+            self.format_node_head(head, ExpressionStart::None, writer)?;
             facts.has_boundary_comments = true;
             facts.source_break = true;
         }
@@ -1974,7 +1973,33 @@ fn write_breakable_tail<'ast>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_expression;
+    use crate::formatter::test_support::with_first_expression;
+
+    fn arguments_expand_object(source: &str) -> bool {
+        with_first_expression(source, |formatter, expression| {
+            let ExprData::CallExpression(call) = formatter.ast.expr_data(expression) else {
+                panic!("expected a call")
+            };
+            let context = ExpressionContext::at(ExpressionPosition::Nested);
+            let arguments = formatter.source_call(call, &context).unwrap();
+            let mut writer = Writer::new(formatter.allocator);
+            let recorded = formatter
+                .format_chain_arguments(arguments, None, CallAlternatives::Record, &mut writer)
+                .unwrap();
+            recorded.facts.source_expanded_object
+        })
+    }
+
+    #[test]
+    fn source_expansion_in_chain_arguments() {
+        assert!(!arguments_expand_object("run(make({ id: 1 }));"));
+        assert!(arguments_expand_object("run(make({\n  id: 1\n}));"));
+
+        assert!(arguments_expand_object("run(first, {\n  id: 1\n});"));
+        assert!(!arguments_expand_object(
+            "run(first, {\n  // required line\n  id: 1\n});"
+        ));
+    }
 
     #[test]
     fn assertion_chain_head_comments() {

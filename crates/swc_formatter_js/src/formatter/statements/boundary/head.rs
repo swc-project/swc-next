@@ -6,11 +6,11 @@ use super::super::{
     PreparedStatement, StatementBoundary, StatementItem, StatementSequenceKind, StatementSourceLine,
 };
 use crate::formatter::Formatter;
-use crate::formatter::comments::{CommentBinding, HeadGapPlacement, NodeHead};
-use crate::formatter::diagnostics::LineConstraint;
+use crate::formatter::comments::{CommentBinding, CommentRoles, HeadGapPlacement, NodeHead};
 use crate::formatter::expressions::{
     ExpressionContext, ExpressionPosition, ExpressionStart, StringStatement,
 };
+use crate::formatter::line_layout::LineConstraint;
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, Semicolons, document::Writer};
 
@@ -85,8 +85,7 @@ impl StatementStart {
     ) -> Result<(), FormatError> {
         if ignored_case
             && leading.iter().any(|&comment| {
-                comment.kind == CommentKind::Line
-                    && formatter.comment_semantics(comment).suppression
+                comment.kind == CommentKind::Line && formatter.has_suppression_in(comment.span)
             })
         {
             // The case colon already separates this ignored expression.
@@ -147,10 +146,8 @@ impl Formatter<'_, '_> {
         comments[..end]
             .iter()
             .all(|&comment| {
-                let semantics = self.comment_semantics(comment);
-                !semantics.suppression
-                    && !semantics.diagnostic
-                    && !semantics.has_target_annotation()
+                let roles = self.comment_roles(comment);
+                CommentRoles::FILE_DIRECTIVE.contains(roles)
                     && !self.comment_needs_jsdoc_enclosure(comment)
             })
             .then_some(end)

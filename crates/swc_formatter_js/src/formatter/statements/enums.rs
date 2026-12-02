@@ -9,14 +9,14 @@ use super::Formatter;
 use super::declarations::AmbientDeclarationHead;
 use crate::formatter::bindings::{InitializerLayout, InitializerLeft, PreparedInitializer};
 use crate::formatter::comments::{CommentBoundary, CommentRunLayout, ExpressionTail};
-use crate::formatter::diagnostics::FlatSeparator;
-use crate::formatter::expressions::arguments::{
-    ArgumentLayout, DelimitedClose, FollowingItem, ItemBoundary, PreparedItem,
-};
 use crate::formatter::expressions::assignment::RhsLayout;
-use crate::formatter::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
+use crate::formatter::line_layout::FlatSeparator;
+use crate::formatter::lists::{
+    DelimitedClose, FollowingItem, ItemBoundary, ListLayout, PreparedItem, TrailingCommaPolicy,
+};
 use crate::formatter::literals::StringContext;
+use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::TypeGap;
 use crate::{FormatError, TrailingCommas, document::Writer};
@@ -187,7 +187,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let span = body.span(ast);
         let content = Span::new(span.start + 1, span.end - 1);
-        let quoting = self.property_key_quoting(|| {
+        let quoting = self.property_group_quoting(|| {
             body.members(ast).iter().any(|id| {
                 let member = ast.get_node_in_sub_range(id);
                 let TsEnumMemberNameData::StringLiteral(literal) =
@@ -215,11 +215,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let multiline = comments.len() > 1;
                 writer.group(multiline, |writer| {
                     writer.indent(|writer| {
-                        self.opening_line_constraint(content).write(
-                            writer,
-                            FlatSeparator::Empty,
-                            Writer::soft_line,
-                        );
+                        self.opening_line_constraint(content)
+                            .write_breakable(writer, FlatSeparator::Empty);
                         self.format_comment_run(
                             comments,
                             if multiline {
@@ -231,8 +228,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         )
                     })?;
                     boundary
-                        .gap()
-                        .write(writer, FlatSeparator::Empty, Writer::soft_line);
+                        .line_constraint()
+                        .write_breakable(writer, FlatSeparator::Empty);
                     Ok::<_, FormatError>(())
                 })?;
             }
@@ -275,7 +272,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             .in_range(Span::new(previous_end, member.span.start))
                             .first()
                             .map_or(member.span.start, |comment| comment.span.start);
-                        ArgumentLayout::Lines.separator(
+                        ListLayout::Lines.separator(
                             boundary.separator,
                             self.source_separator_constraint(
                                 previous_end,
@@ -292,7 +289,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         member.span,
                         following,
                         Span::new(previous_end, content.end),
-                        self.options.trailing_commas != TrailingCommas::None,
+                        TrailingCommaPolicy::optional(
+                            self.options.trailing_commas != TrailingCommas::None,
+                        ),
                         previous.and_then(|boundary| boundary.transition),
                         writer,
                     )?;
@@ -503,7 +502,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use crate::formatter::assert_output_after_claims;
+    use crate::formatter::test_support::assert_output_after_claims;
 
     #[test]
     fn released_member_initializers() {

@@ -1,11 +1,10 @@
 //! Expression dispatch and immediate grammar and statement-start contexts.
 
-pub(super) mod arguments;
+mod arguments;
 mod arrays;
 pub(super) mod arrows;
 pub(super) mod assignment;
 mod binary;
-mod callbacks;
 mod calls;
 pub(super) mod chains;
 pub(super) mod comparisons;
@@ -13,9 +12,9 @@ mod conditional;
 mod constructors;
 mod for_initializer;
 pub(super) mod imports;
-mod jsx;
+mod jsx_boundaries;
 mod members;
-pub(super) mod objects;
+mod objects;
 pub(super) mod parentheses;
 pub(super) mod raw_tail;
 mod sequence;
@@ -47,7 +46,7 @@ use self::parentheses::{
 };
 use super::Formatter;
 use super::comments::{
-    ArrayCommentOwner, CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, PreparedHeadGaps,
+    CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, PreparedHeadGaps,
 };
 use super::suppression::ContentMode;
 use crate::{
@@ -330,6 +329,24 @@ pub(super) enum CallArgumentOwner {
     DecoratedFunction(CallExpression),
 }
 
+/// A source gap and its destination are valid at one emitted head. The scope can
+/// follow the left operand even when that operand chooses its own gaps.
+#[derive(Clone, Copy, Default)]
+struct HeadPlacement<'ast> {
+    gaps: Option<&'ast PreparedHeadGaps>,
+    destination: Option<&'ast parentheses::PreparedHeadDestination>,
+    scope: Option<parentheses::HeadScopeOwner>,
+}
+
+impl HeadPlacement<'_> {
+    fn in_scope(scope: Option<parentheses::HeadScopeOwner>) -> Self {
+        Self {
+            scope,
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct ExpressionContext<'ast> {
     position: ExpressionPosition,
@@ -339,9 +356,7 @@ pub(super) struct ExpressionContext<'ast> {
     head_comments: HeadComments,
     /// End of the source prefix assigned to an enclosing expression layout.
     claimed_head_end: u32,
-    head_gap: Option<&'ast PreparedHeadGaps>,
-    head_destination: Option<&'ast parentheses::PreparedHeadDestination>,
-    head_scope: Option<parentheses::HeadScopeOwner>,
+    head_placement: HeadPlacement<'ast>,
     tail_owner: TailOwner,
     operand_indent: OperandIndent,
     /// The actual operator left a Line suffix before this lexical head.
@@ -493,9 +508,7 @@ impl<'ast> ExpressionContext<'ast> {
             parentheses_owner: ParenthesesOwner::Expression,
             head_comments: HeadComments::Pending,
             claimed_head_end: 0,
-            head_gap: None,
-            head_destination: None,
-            head_scope: None,
+            head_placement: HeadPlacement::default(),
             tail_owner: TailOwner::Expression,
             operand_indent: OperandIndent::Auto,
             protected_head_start: None,
@@ -558,9 +571,7 @@ impl<'ast> ExpressionContext<'ast> {
         self.claimed_head_end = parent.claimed_head_end;
         self.protected_head_start = parent.protected_head_start;
         self.emitted_head_binding = parent.emitted_head_binding;
-        self.head_gap = parent.head_gap;
-        self.head_destination = parent.head_destination;
-        self.head_scope = parent.head_scope;
+        self.head_placement = parent.head_placement;
         self
     }
 
@@ -591,9 +602,7 @@ impl<'ast> ExpressionContext<'ast> {
     pub(super) fn inside_parentheses(mut self) -> Self {
         self.body_opening = BodyOpening::Plain;
         self.parentheses_owner = ParenthesesOwner::Parent;
-        self.head_gap = None;
-        self.head_destination = None;
-        self.head_scope = None;
+        self.head_placement = HeadPlacement::default();
         self.source_parentheses_tail = None;
         self.expression_start = ExpressionStart::None;
         self.protected_head_start = None;
@@ -675,9 +684,7 @@ impl<'ast> ExpressionContext<'ast> {
     pub(super) fn with_content_mode(mut self, mode: ContentMode) -> Self {
         self.content_mode = mode;
         if mode == ContentMode::Verbatim {
-            self.head_gap = None;
-            self.head_destination = None;
-            self.head_scope = None;
+            self.head_placement = HeadPlacement::default();
         }
         self
     }
@@ -722,12 +729,19 @@ impl CopiedRawOwner {
     }
 }
 
+/// Closing parentheses on the same covered line can expose the same last
+/// operand after formatting. Every other token ends that association.
+#[derive(Clone, Copy)]
+pub(super) struct CoveredItemEnd {
+    line: Span,
+    endpoints: Span,
+    from_next_line: bool,
+}
+
 /// The boundary actually emitted by the expression, before a parent adds punctuation.
 pub(super) enum ExpressionRightEdge {
     Closed,
     SourceFenceCandidate(CopiedRawOwner),
-    /// The real terminal token ends here on the caller's requested source line.
-    CoveredClosing(u32),
 }
 
 /// Comment ownership and the independently reported expression right edge.
@@ -738,18 +752,6 @@ pub(super) struct ExpressionOutput<'ast> {
 }
 
 impl<'ast> ExpressionOutput<'ast> {
-    /// A type-only bridge has no JavaScript operator-suffix destination.
-    pub(super) fn local(
-        pending: Option<ExpressionTail<'ast>>,
-        right_edge: ExpressionRightEdge,
-    ) -> Self {
-        Self {
-            pending,
-            right_edge,
-            operator_tail: None,
-        }
-    }
-
     pub(super) fn copied(
         pending: Option<ExpressionTail<'ast>>,
         raw: Option<CopiedRawExpression>,
@@ -788,7 +790,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_expression_with_array_comments(expression, context, None, writer)
+        self.format_expression_output(expression, context, writer)
+            .map(|output| output.pending)
     }
 
     fn format_expression_output(
@@ -806,7 +809,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 gap_end: None,
             },
             context,
-            None,
             writer,
         )
     }
@@ -871,38 +873,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 binding,
             },
             context,
-            None,
             entry,
             writer,
         )
-    }
-
-    pub(super) fn format_expression_with_array_comments(
-        &mut self,
-        expression: Expr,
-        context: ExpressionContext<'ast>,
-        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        let tail = self.format_expression_with_leading_comments(
-            expression,
-            NodeHead {
-                comments: &[],
-                content_start: expression.span(self.ast).start,
-                layout: CommentRunLayout::Leading(expression.span(self.ast).start),
-                gap_end: None,
-            },
-            context,
-            array_comments.as_deref_mut(),
-            writer,
-        )?;
-        if let Some(owner) = array_comments {
-            let end = tail
-                .as_ref()
-                .map_or(expression.span(self.ast).end, |tail| tail.source_end);
-            owner.finish_source(self, end);
-        }
-        Ok(tail)
     }
 
     fn format_expression_prepared(
@@ -912,48 +885,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_expression_prepared_with_array_comments(
-            expression, prepared, context, None, writer,
-        )
-    }
-
-    fn format_expression_prepared_with_array_comments(
-        &mut self,
-        expression: Expr,
-        prepared: Option<ExpressionContent>,
-        context: ExpressionContext<'ast>,
-        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        let binding = prepared
-            .as_ref()
-            .and_then(|content| content.parentheses)
-            .map_or(super::comments::CommentBinding::Unbound, |removed| {
-                removed.head.binding
-            });
-        let tail = self.format_expression_leading_prepared(
-            expression,
-            prepared,
-            ResolvedExpressionHead {
-                head: NodeHead {
-                    comments: &[],
-                    content_start: expression.span(self.ast).start,
-                    layout: CommentRunLayout::Source,
-                    gap_end: None,
-                },
-                binding,
-            },
-            context,
-            array_comments.as_deref_mut(),
-            writer,
-        )?;
-        if let Some(owner) = array_comments {
-            let end = tail
-                .as_ref()
-                .map_or(expression.span(self.ast).end, |tail| tail.source_end);
-            owner.finish_source(self, end);
-        }
-        Ok(tail)
+        self.format_expression_prepared_output(expression, prepared, context, writer)
+            .map(|output| output.pending)
     }
 
     pub(super) fn for_head_grammar_pair_is_enclosed(
@@ -1871,7 +1804,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     #[inline]
     fn expression_layout(&self, expression: Expr) -> ExpressionLayout {
-        if self.diagnostic_lines.is_empty() {
+        if self.diagnostic_lines.is_empty() && self.covered_item_end.is_none() {
             return ExpressionLayout::Normal;
         }
         self.expression_layout_with_diagnostics(expression)
@@ -1880,6 +1813,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     #[inline(never)]
     fn expression_layout_with_diagnostics(&self, expression: Expr) -> ExpressionLayout {
         let span = expression.span(self.ast);
+        // A next-line marker before a terminal expression cannot follow the
+        // last token when breaking the value. Keep an eligible value on its line.
+        if self.covered_item_end.is_some_and(|covered| {
+            covered.from_next_line
+                && covered.line.start <= span.start
+                && covered.endpoints.start <= span.end
+                && span.end <= covered.endpoints.end
+        }) {
+            return ExpressionLayout::Flat;
+        }
         if self.diagnostic_line_is_sensitive(span.start)
             && self.line_breaks(span.start, span.end) == 0
         {
@@ -2179,9 +2122,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             ExprData::UnaryExpression(unary) => {
                 let prepared = match entry.plan() {
-                    Some(PreparedExpressionPlan::LintUnary(plan)) if plan.owner == unary => {
-                        return self.format_lint_unary_operand(plan, writer);
-                    }
                     Some(PreparedExpressionPlan::Unary(unary)) => Some(*unary),
                     _ => None,
                 };
@@ -2248,44 +2188,43 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    pub(super) fn with_covered_item_end<T>(
+        &mut self,
+        end: u32,
+        terminal_line: Option<Span>,
+        write: impl FnOnce(&mut Self) -> Result<T, FormatError>,
+    ) -> Result<T, FormatError> {
+        let Some(line) = terminal_line else {
+            return write(self);
+        };
+        let prefix = self
+            .source(Span::new(line.start, end))
+            .trim_end_matches(|c| c == ')' || super::source::is_source_horizontal_whitespace(c));
+        let endpoints = Span::new(line.start + prefix.len() as u32, end);
+        let from_next_line = self.lint_next_line_covers(end - 1);
+        let previous = self.covered_item_end.replace(CoveredItemEnd {
+            line,
+            endpoints,
+            from_next_line,
+        });
+        let result = write(self);
+        self.covered_item_end = previous;
+        result
+    }
+
     fn format_argument(
         &mut self,
         argument: Argument,
         mode: ContentMode,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_argument_with_array_comments(argument, mode, None, writer)
-    }
-
-    fn format_argument_with_array_comments(
-        &mut self,
-        argument: Argument,
-        mode: ContentMode,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_argument_data_with_array_comments(
-            self.ast.argument_data(argument),
-            mode,
-            array_comments,
-            writer,
-        )
-    }
-
-    fn format_argument_data_with_array_comments(
-        &mut self,
-        argument: ArgumentData,
-        mode: ContentMode,
-        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        match argument {
-            ArgumentData::Expr(expression) => self.format_expression_with_array_comments(
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
+        match self.ast.argument_data(argument) {
+            ArgumentData::Expr(expression) => self.format_expression_prepared_output(
                 expression,
+                None,
                 ExpressionContext::at(ExpressionPosition::Nested)
                     .with_content_mode(mode)
                     .with_arrow_layout(arrows::ArrowLayout::Argument),
-                array_comments,
                 writer,
             ),
             ArgumentData::SpreadElement(spread) => {
@@ -2300,10 +2239,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mode: ContentMode,
         frame: Option<parentheses::SourceOpeningPacket<'ast>>,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
         if mode == ContentMode::Verbatim {
             self.format_verbatim(spread.span(self.ast), writer)?;
-            return Ok(None);
+            return Ok(ExpressionOutput::closed(None));
         }
         let argument = spread.argument(self.ast);
         writer.text("...");
@@ -2321,37 +2260,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExpressionContext::at(ExpressionPosition::SpreadArgument).with_content_mode(mode);
         if let Some(frame) = frame {
             self.format_source_opening_packet(frame, context, writer)
+                .map(ExpressionOutput::closed)
         } else {
-            self.format_expression(argument, context, writer)
+            self.format_expression_prepared_output(argument, None, context, writer)
         }
     }
 }
 
 #[cfg(test)]
-fn assert_statement_head(source: &str, expected: &str) {
-    super::with_first_expression(source, |formatter, expression| {
+fn assert_statement_head(source: &str, expected_guard: bool, expected_token: &str) {
+    use super::test_support::{check_each_claim, with_first_expression};
+
+    with_first_expression(source, |formatter, expression| {
         let context = ExpressionContext::at(ExpressionPosition::Statement(
             StringStatement::Parenthesized,
         ));
-        let guard = expected.starts_with(';');
-        assert_eq!(
+        let guard = check_each_claim(formatter, |formatter| {
             formatter
                 .expression_needs_asi_guard(expression, context)
-                .unwrap(),
-            guard
-        );
-        for comment in formatter.ast.comments() {
-            formatter
-                .comments
-                .claim(std::slice::from_ref(comment))
-                .unwrap();
-            assert_eq!(
-                formatter
-                    .expression_needs_asi_guard(expression, context)
-                    .unwrap(),
-                guard
-            );
-        }
+                .unwrap()
+        });
+        assert_eq!(guard, expected_guard);
 
         let mut options = formatter.options;
         options.semicolons = crate::Semicolons::AsNeeded;
@@ -2359,6 +2288,17 @@ fn assert_statement_head(source: &str, expected: &str) {
         Formatter::new(formatter.ast, options, formatter.allocator)
             .format_program(&mut writer)
             .unwrap();
-        assert_eq!(writer.finish().print(options.into()), expected);
+        let output = writer.finish().print(options.into());
+        let mut tokens =
+            TokenReader::new(formatter.allocator, &output, formatter.ast.source_type());
+        let first = tokens.read(0).unwrap();
+        let printed_guard = first.tag() == TokenTag::Semicolon;
+        assert_eq!(printed_guard, expected_guard);
+        let head = if printed_guard {
+            tokens.read(first.end()).unwrap()
+        } else {
+            first
+        };
+        assert_eq!(head.text(&output), expected_token);
     });
 }

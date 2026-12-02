@@ -14,7 +14,7 @@ use crate::formatter::comments::{
     CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
     PreparedCommentAdjacency,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::templates::{TemplateSlot, TemplateSlotLayout};
@@ -105,14 +105,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .parentheses
                 .is_some_and(|removed| removed.head.has_comments)
         {
-            let comments = self.ast.comments();
-            let first = comments.partition_point(|comment| comment.span.start < span.start);
-            self.relocatable_released_expression_head(
-                expression,
-                content,
-                context,
-                &comments[first..],
-            )?
+            let (_, comments) = self.split_source_comments_by_start(span.start);
+            self.relocatable_released_expression_head(expression, content, context, comments)?
         } else {
             None
         };
@@ -183,9 +177,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     Some(content) => formatter.format_prepared_expression_with_leading_comments(
                         expression, content, head, context, writer,
                     ),
-                    None => formatter.format_expression_with_leading_comments(
-                        expression, head, context, None, writer,
-                    ),
+                    None => formatter
+                        .format_expression_with_leading_comments(expression, head, context, writer),
                 }?;
                 let mut closing = after.gap();
                 if after.is_empty()
@@ -320,7 +313,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         !comments.is_empty()
             && comments
                 .iter()
-                .all(|&comment| self.comment_semantics(comment).is_ordinary())
+                .all(|&comment| self.comment_roles(comment).is_empty())
     }
 
     fn template_tag_gap_is_trivia(&self, gap: Span, comments: &[Comment]) -> bool {
@@ -418,7 +411,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             TemplateTagGap::Formatted(gap) => {
                 self.format_comment_boundary(&gap.pending(&self.comments), writer)?;
-                gap.gap().write(writer, FlatSeparator::Empty, |_| {});
+                gap.line_constraint()
+                    .write(writer, FlatSeparator::Empty, |_| {});
             }
         }
         let quasi = head.quasi;
@@ -435,7 +429,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_expression;
+    use crate::formatter::test_support::with_first_expression;
 
     fn check_tag(source: &str, copy_tag: bool, copy_quasi: bool) {
         with_first_expression(source, |formatter, expression| {
@@ -488,35 +482,5 @@ mod tests {
         check_tag("tag /* first */ /* second */ `raw`;", false, false);
 
         check_tag("tag /* @__PURE__ */ `raw`;", false, false);
-    }
-    fn format_tag_source(source: &str) -> String {
-        crate::formatter::with_first_statement(source, |formatter, _| {
-            let mut writer = Writer::new(formatter.allocator);
-            Formatter::new(formatter.ast, formatter.options, formatter.allocator)
-                .format_program(&mut writer)
-                .unwrap();
-            writer.finish().print(formatter.options.into())
-        })
-    }
-
-    #[test]
-    fn tag_parentheses() {
-        let source = "const s = (tag /* note */)`raw`;";
-        let output = format_tag_source(source);
-        assert_eq!(output, "const s = tag /* note */ `raw`;\n");
-        assert_eq!(format_tag_source(&output), output);
-
-        let source = "const s = (tag\n/* first */) /* next */ `raw`;";
-        let output = format_tag_source(source);
-        assert_eq!(output, "const s = tag /* first */ /* next */ `raw`;\n");
-        assert_eq!(format_tag_source(&output), output);
-
-        let source = "function f() { return (tag // first\n) // next\n`raw`; }";
-        let output = format_tag_source(source);
-        assert_eq!(
-            output,
-            "function f() {\n  return tag // first\n  // next\n  `raw`;\n}\n"
-        );
-        assert_eq!(format_tag_source(&output), output);
     }
 }

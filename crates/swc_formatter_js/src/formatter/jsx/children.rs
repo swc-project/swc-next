@@ -8,9 +8,9 @@ use swc_next_ecma_ast::{
     Span, SubRange,
 };
 
-use super::super::parentheses::ExpressionContent;
 use super::{Formatter, JsxBraceRole};
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::expressions::parentheses::ExpressionContent;
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError, QuoteStyle,
@@ -306,7 +306,7 @@ impl JsxChildrenStream {
             Some((JsxSeparator::Words, _)) => {
                 let constraint =
                     jsx_line_constraint(formatter, previous_end, source.start, touches_space);
-                constraint.write(writer, FlatSeparator::Space, |writer| writer.line());
+                constraint.write_breakable(writer, FlatSeparator::Space);
             }
             Some((JsxSeparator::Newline { empty_line }, _)) => {
                 let constraint = formatter.line_constraint(previous_end, source.start);
@@ -470,7 +470,7 @@ fn write_jsx_space<'ast>(
         }
     }
     if let Some(boundary) = following {
-        boundary.write(writer, FlatSeparator::Empty, |writer| writer.soft_line());
+        boundary.write_breakable(writer, FlatSeparator::Empty);
     }
 }
 
@@ -737,7 +737,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_statement_in;
+    use crate::formatter::test_support::with_first_statement_in;
     use swc_next_ecma_ast::Lang;
 
     fn check_child_comments(source: &str, check: impl Fn(&str)) {

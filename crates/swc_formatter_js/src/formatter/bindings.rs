@@ -4,20 +4,19 @@ use super::array_slots::{ArrayListLayout, ArraySlot, array_slots};
 use super::comments::{
     CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, SourceSeparatorTransition,
 };
-use super::diagnostics::{FlatSeparator, LineConstraint};
-use super::expressions::arguments::{ArgumentLayout, DelimitedClose, FollowingItem, Separator};
 use super::expressions::assignment::{AssignmentBoundary, InitializerSource, RhsLayout};
-use super::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
 use super::expressions::targets::{PreparedTarget, SimpleTarget};
 use super::expressions::{ExpressionContext, ExpressionOutput, ExpressionPosition};
+use super::line_layout::{FlatSeparator, LineConstraint};
+use super::lists::{DelimitedClose, FollowingItem, ListLayout, Separator, TrailingCommaPolicy};
+use super::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use super::suppression::{ContentMode, SuppressionPosition};
 use super::types::PreparedBindingAnnotation;
 use super::types::generics::TypeArgumentOwner;
 use crate::{FormatError, TrailingCommas, document::Writer};
 use swc_next_ecma_ast::{
     ArrayPattern, Ast, BindingPattern, BindingPatternData, BindingProperty, Comment, CommentKind,
-    Expr, ExprData, FormalParameterPattern, FormalParameterPatternData, GetSpan, ObjectPattern,
-    Span, TsEnumMemberName, TsTypeAnnotation,
+    Expr, ExprData, GetSpan, ObjectPattern, Span, TsEnumMemberName, TsTypeAnnotation,
 };
 
 pub(super) struct PreparedAnnotatedBinding<'ast> {
@@ -220,7 +219,7 @@ fn binding_separator(separator: Separator, constraint: LineConstraint, writer: &
     if matches!(separator, Separator::EmptyLine) {
         writer.break_parent();
     }
-    ArgumentLayout::Lines.separator(separator, constraint, writer);
+    ListLayout::Lines.separator(separator, constraint, writer);
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
@@ -310,7 +309,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             group
         };
         let write = |writer: &mut Writer<'ast>| {
-            let tail = self.format_binding_with_group(
+            let tail = self.format_binding_pattern(
                 pattern,
                 pattern_group,
                 ContentMode::Formatted,
@@ -346,44 +345,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    pub(super) fn format_parameter_binding(
-        &mut self,
-        pattern: FormalParameterPattern,
-        mode: ContentMode,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        let pattern = self.parameter_binding(pattern);
-        self.format_parameter_pattern(pattern, mode, writer)
-    }
-
-    pub(super) fn format_parameter_pattern(
-        &mut self,
-        pattern: BindingPattern,
-        mode: ContentMode,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_binding_with_group(pattern, BindingGroup::Auto, mode, writer)
-    }
-
-    pub(super) fn format_catch_binding(
-        &mut self,
-        pattern: BindingPattern,
-        mode: ContentMode,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_binding_with_group(pattern, BindingGroup::Auto, mode, writer)
-    }
-
-    pub(super) fn parameter_binding(&self, pattern: FormalParameterPattern) -> BindingPattern {
-        match self.ast.formal_parameter_pattern_data(pattern) {
-            FormalParameterPatternData::BindingIdentifier(node) => {
-                BindingPattern::BindingIdentifier(node)
-            }
-            FormalParameterPatternData::ArrayPattern(node) => BindingPattern::ArrayPattern(node),
-            FormalParameterPatternData::ObjectPattern(node) => BindingPattern::ObjectPattern(node),
-        }
-    }
-
     pub(super) fn empty_binding_has_line_comment(&self, pattern: BindingPattern) -> bool {
         let ast = self.ast;
         let empty = match ast.binding_pattern_data(pattern) {
@@ -399,11 +360,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return false;
         }
         let span = pattern.span(ast);
-        let comments = ast.comments();
-        let start = comments.partition_point(|comment| comment.span.start < span.start);
-        comments[start..]
+        self.source_comments_in_range(span)
             .iter()
-            .take_while(|comment| comment.span.end <= span.end)
             .any(|comment| comment.kind == CommentKind::Line)
     }
 
@@ -418,7 +376,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             BindingGroup::Auto
         };
-        self.format_binding_with_group(pattern, group, mode, writer)
+        self.format_binding_pattern(pattern, group, mode, writer)
     }
 
     pub(super) fn declaration_binding_group(&self, pattern: BindingPattern) -> BindingGroup {
@@ -555,7 +513,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    pub(super) fn format_binding_with_group(
+    pub(super) fn format_binding_pattern(
         &mut self,
         pattern: BindingPattern,
         group: BindingGroup,
@@ -786,12 +744,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         } else {
             let content = self.expression_content(right);
-            let source_comments = self.ast.comments();
             let right_end = right.span(self.ast).end;
-            let following =
-                source_comments.partition_point(|comment| comment.span.start < right_end);
-            let source_end = source_comments
-                .get(following)
+            let (_, following) = self.split_source_comments_by_start(right_end);
+            let source_end = following
+                .first()
                 .filter(|comment| {
                     // A list separator does not change the RHS's same-line tail owner.
                     let gap = self
@@ -809,9 +765,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 InitializerSource::with_following_comment(source_end),
                 initializer_context,
             )?;
-            let first = source_comments.partition_point(|comment| comment.span.start < left.start);
-            let source_clear_left = source_comments
-                .get(first)
+            let (_, from_left) = self.split_source_comments_by_start(left.start);
+            let source_clear_left = from_left
+                .first()
                 .is_none_or(|comment| comment.span.start >= left.end);
             let head_comments = if placement == DefaultCommentPlacement::BindingHead
                 && source_clear_left
@@ -989,7 +945,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     computed.map_or(name.span(self.ast).end, |span| span.end)
                 }
                 InitializerLeft::Binding { pattern, group } => {
-                    let tail = self.format_binding_with_group(pattern, group, left_mode, writer)?;
+                    let tail = self.format_binding_pattern(pattern, group, left_mode, writer)?;
                     self.format_expression_tail(tail, writer)?;
                     pattern.span(self.ast).end
                 }
@@ -1070,7 +1026,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         gap_end: None,
                     },
                     context.with_content_mode(right_mode),
-                    None,
                     writer,
                 );
             }
@@ -1118,7 +1073,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
-        let mut context = boundary.with_head_gap(context.with_content_mode(boundary.mode));
+        let mut context = boundary.operand_context(context);
         if let Some(content) = &content
             && context.is_formatted_conditional_rhs(content.data)
         {
@@ -1218,11 +1173,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("[");
             let end = writer.indent(|writer| {
                 if has_content {
-                    self.opening_line_constraint(content).write(
-                        writer,
-                        FlatSeparator::Empty,
-                        Writer::soft_line,
-                    );
+                    self.opening_line_constraint(content).write_breakable(writer, FlatSeparator::Empty);
                 }
                 let ending = self.format_array_slots(
                     content,
@@ -1241,12 +1192,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             slot.span,
                             slot.following,
                             slot.remaining,
-                            !rest && formatter.options.trailing_commas != TrailingCommas::None,
+                            TrailingCommaPolicy::optional(!rest && formatter.options.trailing_commas != TrailingCommas::None),
                             slot.transition,
                             writer,
                         )?;
                         item.set_leading_mode(slot.mode);
-                        let tail = formatter.format_binding_value(slot.value, item.mode, writer)?;
+                        let tail = formatter.format_runtime_item(&item, |formatter| {
+                            formatter.format_binding_value(slot.value, item.mode, writer)
+                        })?;
                         formatter.finish_delimited_item_with_closing(
                             item,
                             tail,
@@ -1269,11 +1222,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Ok::<_, FormatError>(dangling.last().map_or(end, |comment| comment.span.end))
             })?;
             if has_content {
-                self.line_constraint(end, content.end).write(
-                    writer,
-                    FlatSeparator::Empty,
-                    Writer::soft_line,
-                );
+                self.line_constraint(end, content.end).write_breakable(writer, FlatSeparator::Empty);
             }
             writer.text("]");
             Ok(())
@@ -1297,7 +1246,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let span = object.span(ast);
         let content = Span::new(span.start + 1, span.end - 1);
-        let quoting = self.property_key_quoting(|| {
+        let quoting = self.property_group_quoting(|| {
             object.properties(ast).iter().any(|id| {
                 let property = ast.get_node_in_sub_range(id);
                 self.property_key_requires_quotes(
@@ -1327,12 +1276,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let spaced = self.options.bracket_spacing
                 && (has_items
                     || comments.iter().any(|&comment| {
-                        !self.comment_semantics(comment).is_ordinary()
+                        !self.comment_roles(comment).is_empty()
                             || self.comment_directive(comment).is_some()
                     }));
             let end = writer.indent(|writer| {
                 if has_items || has_comments {
-                    self.binding_brace_line(content, spaced, writer);
+                    self.opening_line_constraint(content)
+                        .write_breakable(writer, FlatSeparator::space_if(spaced));
                 }
                 let mut end = content.start;
                 let mut transition = None;
@@ -1358,7 +1308,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         property.span(ast),
                         following,
                         Span::new(end, content.end),
-                        self.options.trailing_commas != TrailingCommas::None,
+                        TrailingCommaPolicy::optional(
+                            self.options.trailing_commas != TrailingCommas::None,
+                        ),
                         transition,
                         writer,
                     )?;
@@ -1369,7 +1321,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.format_verbatim(property.span(ast), writer)?;
                         None
                     } else {
-                        self.format_binding_property(property, quoting, writer)?
+                        self.format_runtime_item(&item, |formatter| {
+                            formatter.format_binding_property(property, quoting, writer)
+                        })?
                     };
                     let boundary = self.finish_delimited_item_with_closing(
                         item,
@@ -1397,7 +1351,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         rest.span(ast),
                         FollowingItem::End,
                         Span::new(end, content.end),
-                        false,
+                        TrailingCommaPolicy::Forbidden,
                         transition,
                         writer,
                     )?;
@@ -1423,21 +1377,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Ok::<_, FormatError>(dangling.last().map_or(end, |comment| comment.span.end))
             })?;
             if has_items || has_comments {
-                self.line_constraint(end, content.end).write(
-                    writer,
-                    if spaced {
-                        FlatSeparator::Space
-                    } else {
-                        FlatSeparator::Empty
-                    },
-                    |writer| {
-                        if spaced {
-                            writer.line();
-                        } else {
-                            writer.soft_line();
-                        }
-                    },
-                );
+                self.line_constraint(end, content.end)
+                    .write_breakable(writer, FlatSeparator::space_if(spaced));
             }
             writer.text("}");
             Ok(())
@@ -1464,24 +1405,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             separator,
             self.source_separator_constraint(start, head_start, transition),
             writer,
-        );
-    }
-
-    fn binding_brace_line(&self, content: Span, spaced: bool, writer: &mut Writer<'ast>) {
-        self.opening_line_constraint(content).write(
-            writer,
-            if spaced {
-                FlatSeparator::Space
-            } else {
-                FlatSeparator::Empty
-            },
-            |writer| {
-                if spaced {
-                    writer.line();
-                } else {
-                    writer.soft_line();
-                }
-            },
         );
     }
 
@@ -1553,9 +1476,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .then_some(Span::new(property_span.start, key_end));
         writer.group(false, |writer| {
             let clean_width = writer.write_with_clean_text_width(|writer| {
-                self.format_property_key(key, computed, suppression.key, quoting, writer)?;
-                let pending = self.comments.pending_suffix(before);
-                self.comments.claim(pending)?;
+                self.format_property_key(
+                    key,
+                    computed,
+                    suppression.key,
+                    PropertyKeyContext::Ordinary,
+                    quoting,
+                    writer,
+                )?;
+                let pending = self.comments.claim_pending(before)?;
                 self.format_comment_run(pending, CommentRunLayout::SourceAfter(key_end), writer)?;
                 let end = before.last().map_or(key_end, |comment| comment.span.end);
                 if before
@@ -1592,8 +1521,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     });
                 },
                 |writer| {
-                    let after = self.comments.pending_suffix(after);
-                    self.comments.claim(after)?;
+                    let after = self.comments.claim_pending(after)?;
                     self.format_comment_run(
                         after,
                         CommentRunLayout::FlatLeading(value_start),
@@ -1609,7 +1537,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::{DefaultCommentPlacement, DefaultOwner, Span};
-    use crate::formatter::{
+    use crate::formatter::test_support::{
         assert_output_after_claims, with_first_expression, with_first_statement,
     };
     use swc_next_ecma_ast::{ExprData, FormalParameterItemData, GetSpan};

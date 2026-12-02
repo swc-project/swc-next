@@ -1,0 +1,2 @@
+call() /** @type {number} */;
+(value);

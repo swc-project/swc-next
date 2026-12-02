@@ -8,7 +8,7 @@ use super::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, Formatter, ParenthesesOwner, TailOwner,
 };
 use crate::formatter::comments::{CommentRunLayout, NodeHead};
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
@@ -56,10 +56,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let result = if let Some((opening, closing)) = lines {
             let mut write = |writer: &mut Writer<'ast>| {
                 let tail = writer.indent(|writer| {
-                    opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    opening.write_breakable(writer, FlatSeparator::Empty);
                     write(writer)
                 })?;
-                closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                closing.write_breakable(writer, FlatSeparator::Empty);
                 Ok(tail)
             };
             if shares_group {
@@ -191,7 +191,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExpressionContext::at(position)
                 .with_content_mode(mode)
                 .with_tail_owner(TailOwner::ParentOperation),
-            None,
             writer,
         )
     }

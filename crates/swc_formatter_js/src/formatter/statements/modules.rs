@@ -10,16 +10,16 @@ use swc_next_ecma_ast::{
 
 use super::{Formatter, PrintedStatement, StatementBoundary, StatementPunctuation};
 use crate::formatter::bindings::InitializerLayout;
-use crate::formatter::comments::{CommentCursor, CommentRunLayout, NodeHead};
+use crate::formatter::comments::{CommentRoles, CommentRunLayout, NodeHead};
 use crate::formatter::decorators::{DecoratorLayout, DecoratorPrefix};
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
-use crate::formatter::expressions::arguments::{
-    ArgumentLayout, DelimitedClose, FollowingItem, Separator,
-};
 use crate::formatter::expressions::assignment::{AssignmentBoundary, RhsLayout};
-use crate::formatter::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
+use crate::formatter::lists::{
+    DelimitedClose, FollowingItem, ListLayout, Separator, TrailingCommaPolicy,
+};
 use crate::formatter::literals::StringContext;
+use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::suppression::{ContentMode, DelimitedSuppression, SuppressionPosition};
 use crate::{FormatError, TrailingCommas, document::Writer};
 
@@ -141,11 +141,7 @@ impl ModuleListLayout {
         writer: &mut Writer<'ast>,
         items: impl FnOnce(&mut Writer<'ast>) -> Result<LineConstraint, FormatError>,
     ) -> Result<(), FormatError> {
-        let flat = if spaced {
-            FlatSeparator::Space
-        } else {
-            FlatSeparator::Empty
-        };
+        let flat = FlatSeparator::space_if(spaced);
         let edge = |constraint: LineConstraint, writer: &mut Writer<'ast>| {
             constraint.write(writer, flat, |writer| match (self, spaced) {
                 (Self::Inline, true) => writer.space(),
@@ -816,7 +812,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let moved_prefix = !prefix_comments.is_empty()
             && prefix_comments
                 .iter()
-                .all(|&comment| self.comment_semantics(comment).is_ordinary());
+                .all(|&comment| self.comment_roles(comment).is_empty());
         writer.text("export");
         if moved_prefix {
             writer.space();
@@ -855,7 +851,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     ExpressionContext::at(ExpressionPosition::ExportDefault)
                         .with_content_mode(mode)
                         .with_decorated_function_call(self.decorated_function_call(expression)),
-                    None,
                     writer,
                 )?;
                 let punctuation = self.punctuation_for_expression_output(
@@ -1149,8 +1144,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && after.is_empty()
                 && !self.diagnostic_range_is_sensitive(header)
                 && before.iter().all(|&comment| {
-                    let semantics = self.comment_semantics(comment);
-                    semantics.suppression || semantics.is_ordinary()
+                    let roles = self.comment_roles(comment);
+                    roles.contains(CommentRoles::SUPPRESSION) || roles.is_empty()
                 });
             if movable {
                 remainder
@@ -1206,7 +1201,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             })
             .transpose()?;
         if let Some(list) = attribute_list.as_mut() {
-            list.key_quoting = self.property_key_quoting(|| {
+            list.key_quoting = self.property_group_quoting(|| {
                 attributes.iter().any(|id| {
                     let attribute = ast.get_node_in_sub_range(id);
                     let key = match ast.module_export_name_data(attribute.key(ast)) {
@@ -1279,7 +1274,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     && (first.is_none()
                         || comments
                             .iter()
-                            .all(|&comment| self.comment_semantics(comment).is_ordinary())))
+                            .all(|&comment| self.comment_roles(comment).is_empty())))
                 .then_some((header.end, comments));
                 ModuleAttributes {
                     keyword,
@@ -1335,9 +1330,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .map_or(boundary.end, |comment| comment.span.start);
                 let following = matches!(position, SuppressionPosition::OwnLine)
                     && !self.comment_run_ends_line(comment, next);
-                let semantics = self.comment_semantics(comment);
-                let ordinary = semantics.is_ordinary();
-                movable &= semantics.suppression || ordinary;
+                let roles = self.comment_roles(comment);
+                let ordinary = roles.is_empty();
+                movable &= roles.contains(CommentRoles::SUPPRESSION) || ordinary;
                 if following {
                     movable &= !has_tail;
                     head_ordinary |= ordinary;
@@ -1349,7 +1344,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     has_tail = true;
                     tail_ordinary |= ordinary;
                 }
-                if semantics.suppression {
+                if roles.contains(CommentRoles::SUPPRESSION) {
                     if following {
                         relation.following = ContentMode::Verbatim;
                     } else {
@@ -1578,7 +1573,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     span,
                     following,
                     content,
-                    trailing_comma,
+                    TrailingCommaPolicy::optional(trailing_comma),
                     transition,
                     writer,
                 )?;
@@ -1679,7 +1674,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     } else {
                         boundary.separator
                     };
-                    ArgumentLayout::Lines.separator(separator, constraint, writer);
+                    ListLayout::Lines.separator(separator, constraint, writer);
                     incoming = boundary.following_mode;
                 }
                 current = next;
@@ -1728,11 +1723,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         }
         // A comment on the covered line can target the raw item or the following line.
-        let comments = self.ast.comments();
-        let first = comments.partition_point(|comment| comment.span.end <= line.span.start);
-        comments
-            .get(first)
-            .is_none_or(|comment| comment.span.start >= line.span.end)
+        self.source_comments_overlapping(line.span)
+            .is_empty()
             .then_some(LineConstraint::Unconstrained)
     }
 
@@ -1860,7 +1852,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && !self.diagnostic_range_is_sensitive(span)
                 && comments
                     .iter()
-                    .all(|&comment| self.comment_semantics(comment).is_ordinary())
+                    .all(|&comment| self.comment_roles(comment).is_empty())
                 && comments.iter().any(|comment| {
                     comment.kind == CommentKind::Line
                         || self.layout_position_starts_line(comment.span.start)
@@ -1966,7 +1958,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && !self.diagnostic_range_is_sensitive(gap)
             && comments
                 .iter()
-                .all(|&comment| self.comment_semantics(comment).is_ordinary())
+                .all(|&comment| self.comment_roles(comment).is_empty())
             && comments.iter().any(|comment| {
                 comment.kind == CommentKind::Line
                     || self.layout_position_starts_line(comment.span.start)
@@ -2114,10 +2106,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 boundary,
             } => {
                 match self.ast.module_export_name_data(key) {
-                    ModuleExportNameData::IdentifierName(name) => self.format_property_key(
+                    ModuleExportNameData::IdentifierName(name) => self.format_static_property_key(
                         PropertyKey::IdentifierName(name),
-                        None,
                         modes.left,
+                        PropertyKeyContext::ModuleAttribute,
                         quoting,
                         writer,
                     )?,
@@ -2293,7 +2285,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let right = right.span(self);
         let span = Span::new(start, right.start);
-        let comments = CommentCursor::new(self.ast.comments()).in_range(span);
+        let comments = self.source_comments_in_range(span);
         if !self.module_comments_relocatable(comments, Span::new(start, right.end)) {
             return false;
         }
@@ -2432,7 +2424,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let boundary = self.prepare_comment_boundary(comments, gap.start, start);
             self.format_comment_boundary(&boundary, writer)?;
             boundary
-                .gap()
+                .line_constraint()
                 .write(writer, FlatSeparator::Space, Writer::hard_line);
             self.format_decorators(prefix, DecoratorLayout::Class, core_start, writer)?;
         }
@@ -2448,7 +2440,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::{assert_output_after_claims, with_statement_claims};
+    use crate::formatter::test_support::{assert_output_after_claims, with_statement_claims};
     use swc_next_ecma_ast::StmtData;
 
     fn with_import_claims(source: &str, check: impl Fn(&Formatter<'_, '_>, ImportDeclaration)) {

@@ -3,19 +3,18 @@ pub(super) mod bodyless;
 mod methods;
 use super::Formatter;
 use super::comments::{CommentBinding, CommentRunLayout};
-use super::diagnostics::{FlatSeparator, LineConstraint};
-use super::parameters::{CallbackParameterShape, FunctionParameters, ParameterFrame};
+use super::line_layout::{FlatSeparator, LineConstraint};
+use super::lint_lines::{CommentDirective, LintLineDirective};
+use super::parameters::{
+    CallbackParameterShape, FunctionParameters, ParameterFrame, SignatureParameterLayout,
+};
 use super::source::is_source_horizontal_whitespace;
 use super::statements::{
     BracedBodyLayout, FunctionBodyLayout, IncomingStatement, StatementBodyLeading,
 };
-use super::suppression::{
-    CommentDirective, ContentMode, LintLineDirective, SuppressionPosition, is_suppression_comment,
-};
+use super::suppression::{ContentMode, SuppressionPosition};
 use super::types::TypeGap;
-use super::types::callable::{
-    SignatureParameterLayout, SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget,
-};
+use super::types::callable::{SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget};
 use super::types::generics::{TypeListKind, TypeListPrefix, TypeParameterContext};
 use crate::{FormatError, document::Writer};
 pub(super) use methods::{MethodOwner, SourceMethodHeader, SourceMethodPrefix};
@@ -759,12 +758,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
         format: impl FnOnce(&mut Self, &mut Writer<'ast>) -> Result<T, FormatError>,
     ) -> Result<T, FormatError> {
-        let checkpoint = self.comments.clone();
-        let (document, output) = writer.record_with_value(|writer| format(self, writer))?;
-        if let Some(flat) = document.try_flat() {
-            writer.write_flat_fragment(flat);
-        } else {
-            self.comments = checkpoint;
+        let (output, written) = self.try_flat_candidate(writer, format, |_| true)?;
+        if !written {
             self.format_remaining_verbatim(span, writer)?;
         }
         Ok(output)
@@ -966,7 +961,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut needs_first_statement = false;
         for (run, position) in self.suppressed_comment_runs(comments, body_start) {
             for &comment in run {
-                if !is_suppression_comment(self.ast, comment) {
+                if !self.has_suppression_in(comment.span) {
                     continue;
                 }
                 match role {

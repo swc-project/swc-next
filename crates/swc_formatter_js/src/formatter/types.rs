@@ -24,34 +24,27 @@ pub(super) use self::generics::TypeArgumentOwner;
 pub(super) use self::output::TypeOutput;
 
 use super::Formatter;
-use super::bindings::{
-    BindingGroup, BindingInitializerOwner, DefiniteMarker, InitializerGap, InitializerLayout,
-};
 use super::comments::{
-    CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRunLayout, ExpressionTail,
-    PreparedTrailingRun, SourceCommentText,
+    CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRoles, CommentRunLayout,
+    ExpressionTail, PreparedTrailingRun, SourceCommentText,
 };
-use super::diagnostics::{FlatSeparator, LineConstraint};
-use super::expressions::ExpressionOutput;
-use super::expressions::assignment::InitializerSource;
 use super::expressions::assignment::RhsLayout;
+use super::line_layout::{FlatSeparator, LineConstraint};
 use super::literals::StringContext;
-use super::source::{SourceKeywordSpacing, is_source_whitespace};
+use super::source::is_source_whitespace;
 use super::statements::DeclarationKeyword;
 use super::suppression::{
     ContentMode, DelimitedFollowing, DelimitedSourceGap, SuppressionPosition,
-    is_suppression_comment,
 };
-use super::variables::{PreparedVariableDeclarator, VariableContext, VariableDeclaratorOutput};
 use crate::{
     FormatError,
     document::{BodyOpening, Fragment, GroupId, Writer},
 };
 use swc_next_ecma_ast::{
-    Ast, BindingIdentifier, BindingPatternData, Comment, CommentKind, ExprData, GetSpan,
-    IdentifierReference, Span, TsLiteralData, TsParenthesizedType, TsQualifiedName,
-    TsQualifiedNameLeft, TsQualifiedNameLeftData, TsType, TsTypeAliasDeclaration, TsTypeAnnotation,
-    TsTypeData, TsTypeName, TsTypeNameData, TsTypeOperator, UnaryOperator, VariableDeclarator,
+    Ast, BindingIdentifier, Comment, CommentKind, ExprData, GetSpan, IdentifierReference, Span,
+    TsLiteralData, TsParenthesizedType, TsQualifiedName, TsQualifiedNameLeft,
+    TsQualifiedNameLeftData, TsType, TsTypeAliasDeclaration, TsTypeAnnotation, TsTypeData,
+    TsTypeName, TsTypeNameData, TsTypeOperator, UnaryOperator,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -497,6 +490,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_annotation_content_with_layout(content, TypeLayout::Root, true, writer)
     }
 
+    pub(super) fn format_parameter_annotation(
+        &mut self,
+        content: PreparedAnnotation<'ast>,
+        optional: bool,
+        in_parameter_group: bool,
+        writer: &mut Writer<'ast>,
+    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+        if optional && matches!(&content.prefix, TypeBoundaryLayout::Formatted { .. }) {
+            writer.text("?");
+        }
+        let layout =
+            if in_parameter_group && matches!(&content.content, AnnotationContent::Formatted(_)) {
+                TypeLayout::SignatureParameter
+            } else {
+                TypeLayout::Root
+            };
+        self.format_annotation_content_with_layout(content, layout, true, writer)
+    }
+
     fn prepare_annotation_content(
         &self,
         preceding_end: u32,
@@ -699,7 +711,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 self.format_comment_boundary(&after, writer)?;
                 after
-                    .gap()
+                    .line_constraint()
                     .write(writer, FlatSeparator::Space, Writer::space);
             }
         }
@@ -727,7 +739,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         self.format_comment_boundary(before, writer)?;
         if before.is_empty() {
-            before.gap().write(writer, FlatSeparator::Empty, |_| {});
+            before
+                .line_constraint()
+                .write(writer, FlatSeparator::Empty, |_| {});
         } else {
             before.gap().write_separator(writer);
         }
@@ -758,7 +772,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 context,
                 writer,
             )?;
-            return self.format_recorded_type_head_body(recorded, context, layout, writer);
+            return self.format_recorded_type_head(recorded, context, layout, writer);
         }
         self.format_type_comment_gap(after, FlatSeparator::Space, writer)?;
         self.format_prepared_type_parentheses_body(parentheses, context, layout, writer)
@@ -976,6 +990,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
         }
         self.format_recorded_type_head(recorded, TypeContext::Root, layout, writer)
+            .map(|output| output.pending)
     }
 
     fn format_binding_annotation_type_content(
@@ -1347,8 +1362,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let packet_before;
         let (before, after) = match &boundary.layout {
             TypeOperatorLayout::Source(source) => {
+                self.format_source_gap(source.prefix, writer)?;
                 return self
-                    .format_source_type_operator_rhs_body(*source, node, TypeContext::Root, writer)
+                    .format_source_type_rhs(source.after, node, TypeContext::Root, writer)
                     .map(|output| output.pending);
             }
             TypeOperatorLayout::Preceding { packet, after } => {
@@ -1384,6 +1400,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 TypeLayout::OpeningProvided,
                                 writer,
                             )
+                            .map(|output| output.pending)
                         },
                     )
                 });
@@ -1410,7 +1427,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if parentheses.movable {
                 self.format_comment_boundary(before, writer)?;
                 before
-                    .gap()
+                    .line_constraint()
                     .write(writer, FlatSeparator::Space, Writer::space);
                 writer.text("=");
                 let (head, content) = writer.record_with_value(|writer| {
@@ -1455,7 +1472,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if single.movable() {
                 self.format_comment_boundary(before, writer)?;
                 before
-                    .gap()
+                    .line_constraint()
                     .write(writer, FlatSeparator::Space, Writer::space);
                 writer.text("=");
                 let (head, content) = writer.record_with_value(|writer| {
@@ -1486,15 +1503,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if matches!(node.data, TsTypeData::TsUnionType(_)) {
                 self.format_comment_boundary(before, writer)?;
                 before
-                    .gap()
+                    .line_constraint()
                     .write(writer, FlatSeparator::Space, Writer::space);
                 writer.text("=");
                 return writer.group(false, |writer| {
                     writer.indent(|writer| {
                         self.format_comment_boundary(after, writer)?;
                         after
-                            .gap()
-                            .write(writer, FlatSeparator::Space, Writer::line);
+                            .line_constraint()
+                            .write_breakable(writer, FlatSeparator::Space);
                         self.format_prepared_type_content(
                             compound::PreparedTypeContent::Compound(single),
                             TypeContext::Root,
@@ -1537,7 +1554,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             self.format_comment_boundary(before, writer)?;
             before
-                .gap()
+                .line_constraint()
                 .write(writer, FlatSeparator::Space, Writer::space);
             writer.text("=");
             let (head, content) = writer.record_with_value(|writer| {
@@ -1602,7 +1619,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             self.format_comment_boundary(before, writer)?;
             before
-                .gap()
+                .line_constraint()
                 .write(writer, FlatSeparator::Space, Writer::space);
             writer.text("=");
             if self.union_head_is_inline(after.comments(), node.node.span(self.ast).start)
@@ -1660,9 +1677,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     rhs_layout.write(
                         writer,
                         |writer| {
-                            after.gap().write(writer, FlatSeparator::Space, |writer| {
-                                rhs_layout.write_separator(writer);
-                            })
+                            after
+                                .line_constraint()
+                                .write(writer, FlatSeparator::Space, |writer| {
+                                    rhs_layout.write_separator(writer);
+                                })
                         },
                         |writer| {
                             self.format_prepared_intersection_with_head(
@@ -1698,9 +1717,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     rhs_layout.write(
                         writer,
                         |writer| {
-                            after.gap().write(writer, FlatSeparator::Space, |writer| {
-                                rhs_layout.write_separator(writer);
-                            })
+                            after
+                                .line_constraint()
+                                .write(writer, FlatSeparator::Space, |writer| {
+                                    rhs_layout.write_separator(writer);
+                                })
                         },
                         |writer| self.format_prepared_type(node, TypeContext::Root, writer),
                     )
@@ -1715,9 +1736,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 rhs_layout.write(
                     writer,
                     |writer| {
-                        after.gap().write(writer, FlatSeparator::Space, |writer| {
-                            rhs_layout.write_separator(writer);
-                        })
+                        after
+                            .line_constraint()
+                            .write(writer, FlatSeparator::Space, |writer| {
+                                rhs_layout.write_separator(writer);
+                            })
                     },
                     |writer| {
                         self.format_prepared_union(
@@ -1733,15 +1756,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         self.format_comment_boundary(before, writer)?;
         before
-            .gap()
+            .line_constraint()
             .write(writer, FlatSeparator::Space, Writer::space);
         writer.text("=");
         writer.group(false, |writer| {
             writer.indent(|writer| {
                 self.format_comment_boundary(after, writer)?;
                 after
-                    .gap()
-                    .write(writer, FlatSeparator::Space, Writer::line);
+                    .line_constraint()
+                    .write_breakable(writer, FlatSeparator::Space);
                 self.format_prepared_union(
                     union,
                     TypeContext::Root,
@@ -1782,7 +1805,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if expand || layout == TypeLayout::AliasRhs {
             writer.group(false, |writer| {
                 writer.indent(|writer| {
-                    opening.write(writer, FlatSeparator::Space, Writer::line);
+                    opening.write_breakable(writer, FlatSeparator::Space);
                     writer.write_fragment(head);
                     self.format_prepared_type_content(content, TypeContext::Root, layout, writer)
                 })
@@ -1980,7 +2003,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     break 'layout TypeOperatorLayout::Preceding { packet, after };
                 }
                 for &comment in run {
-                    if !is_suppression_comment(self.ast, comment) {
+                    if !self.has_suppression_in(comment.span) {
                         continue;
                     }
                     let preceding = match role {
@@ -2137,11 +2160,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if inline_qualified_block {
             self.format_comment_boundary_after_separator(after, writer)?;
             after
-                .gap()
+                .line_constraint()
                 .write(writer, FlatSeparator::Space, Writer::space);
         } else {
             self.format_comment_boundary(after, writer)?;
-            after.gap().write(writer, space, |writer| {
+            after.line_constraint().write(writer, space, |writer| {
                 if matches!(
                     boundary.role,
                     TypeBoundaryRole::Constraint(_) | TypeBoundaryRole::Default
@@ -2174,7 +2197,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             writer.hard_line();
         } else {
-            before.gap().write(writer, space, |writer| {
+            before.line_constraint().write(writer, space, |writer| {
                 if matches!(space, FlatSeparator::Space) {
                     writer.space();
                 }
@@ -2306,7 +2329,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let right_span = right.node.span(self.ast);
         comment.kind == CommentKind::Line
-            && is_suppression_comment(self.ast, *comment)
+            && self.has_suppression_in(comment.span)
             && right.source_owner.is_none()
             && right.source_head.is_none()
             && self.line_breaks(owner.start, comment.span.end) == 0
@@ -2510,7 +2533,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let empty_after = || self.prepare_comment_boundary(&[], operator.end, right_span.start);
         if let [comment] = comments
             && comment.kind == CommentKind::Block
-            && is_suppression_comment(self.ast, *comment)
+            && self.has_suppression_in(comment.span)
             && self.line_breaks(owner.start, comment.span.end) == 0
         {
             // Preserve the old single-marker EOL gap as well as its raw owner.
@@ -2699,35 +2722,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         .then_some(after)
     }
 
-    /// The inline opening stays with its operator; own-line trivia and the raw
-    /// body share the RHS continuation scope.
-    pub(super) fn format_source_type_operator_rhs_output(
-        &mut self,
-        source: SourceTypeOperator,
-        spacing: SourceKeywordSpacing,
-        node: PreparedType,
-        context: TypeContext,
-        writer: &mut Writer<'ast>,
-    ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        spacing.write(writer, |writer| {
-            self.format_source_gap(source.prefix, writer)
-        })?;
-        self.format_source_type_rhs_after(source.after, node, context, writer)
-            .map(TypeOutput::into_expression)
-    }
-
-    pub(super) fn format_source_type_operator_rhs_body(
-        &mut self,
-        source: SourceTypeOperator,
-        node: PreparedType,
-        context: TypeContext,
-        writer: &mut Writer<'ast>,
-    ) -> Result<TypeOutput<'ast>, FormatError> {
-        self.format_source_gap(source.prefix, writer)?;
-        self.format_source_type_rhs_after(source.after, node, context, writer)
-    }
-
-    fn format_source_type_rhs_after(
+    /// Inline comments stay with the operator. The first own-line packet shares the type's indentation.
+    pub(super) fn format_source_type_rhs(
         &mut self,
         after: Span,
         node: PreparedType,
@@ -2760,8 +2756,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         packet: &PreparedPrecedingTypePacket<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let comments = self.comments.pending_suffix(packet.comments);
-        self.comments.claim(comments)?;
+        let comments = self.comments.claim_pending(packet.comments)?;
         self.format_inline_trailing_comments(comments, writer)
     }
 
@@ -2898,11 +2893,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && self.source_position_starts_line(first.span.start)
             && after
                 .iter()
-                .any(|&comment| is_suppression_comment(self.ast, comment))
+                .any(|&comment| self.has_suppression_in(comment.span))
             && matches!(
                 self.comment_run_binding(after.iter().copied(), |comment| {
-                    let semantics = self.comment_semantics(comment);
-                    if semantics.diagnostic || semantics.file_directive {
+                    let roles = self.comment_roles(comment);
+                    if roles.intersects(CommentRoles::DIAGNOSTIC | CommentRoles::FILE_DIRECTIVE) {
                         CommentBinding::SourceBound
                     } else {
                         CommentBinding::Unbound
@@ -2944,7 +2939,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return None;
             }
             all_following &= self.advance_type_comment_tie(&mut tie, comment, true, context);
-            if is_suppression_comment(self.ast, comment) {
+            if self.has_suppression_in(comment.span) {
                 markers += 1;
                 // Markers do not attach independently. This is the original
                 // type-boundary projection, including its use by binary callers.
@@ -3000,7 +2995,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     || inner.iter().any(|&comment| {
                         comment.span.end > attachment_start
                             || comment.kind != CommentKind::Block
-                            || is_suppression_comment(self.ast, comment)
+                            || self.has_suppression_in(comment.span)
                     }))
             {
                 return None;
@@ -3018,36 +3013,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         head: &SuppressedTypeHead<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let comments = self.comments.pending_suffix(head.comments);
-        self.comments.claim(comments)?;
+        let comments = self.comments.claim_pending(head.comments)?;
         self.format_comment_run(comments, CommentRunLayout::Leading(head.next_start), writer)
     }
 
     pub(super) fn format_suppressed_type_content(
-        &mut self,
-        node: PreparedType,
-        head: &SuppressedTypeHead<'ast>,
-        context: TypeContext,
-        layout: TypeLayout,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_suppressed_type_content_output(node, head, context, layout, writer)
-            .map(|output| output.pending)
-    }
-
-    pub(super) fn format_suppressed_type_content_output(
-        &mut self,
-        node: PreparedType,
-        head: &SuppressedTypeHead<'ast>,
-        context: TypeContext,
-        layout: TypeLayout,
-        writer: &mut Writer<'ast>,
-    ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        self.format_suppressed_type_content_body(node, head, context, layout, writer)
-            .map(TypeOutput::into_expression)
-    }
-
-    pub(super) fn format_suppressed_type_content_body(
         &mut self,
         node: PreparedType,
         head: &SuppressedTypeHead<'ast>,
@@ -3074,7 +3044,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             layout
         };
-        self.format_recorded_type_head_body(recorded, context, layout, writer)
+        self.format_recorded_type_head(recorded, context, layout, writer)
     }
 
     pub(super) fn prepare_type_suppression_head(
@@ -3115,7 +3085,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 break;
             }
             if comment.kind == CommentKind::Block
-                && !is_suppression_comment(self.ast, comment)
+                && !self.has_suppression_in(comment.span)
                 && self.line_breaks(comment.span.start, comment.span.end) == 0
             {
                 return true;
@@ -3190,7 +3160,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TypeSuppressionContext::TypeBoundary,
         );
         let single_line = self.line_breaks(comment.span.start, comment.span.end) == 0;
-        if self.comment_semantics(comment).is_ordinary() {
+        if self.comment_roles(comment).is_empty() {
             // A removed operator can expose a different owner even when both
             // layouts are nonadjacent. Ordinary comments must lead this head.
             prefix.preserves_union_owner &= prefix.source_leads_head;
@@ -3226,10 +3196,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         tie.union_adjacency &= gap.chars().all(|character| matches!(character, ' ' | '\t'));
         let single_line = self.line_breaks(comment.span.start, comment.span.end) == 0;
         let block = comment.kind == CommentKind::Block;
-        let type_attached = block
-            && tie.union_adjacency
-            && single_line
-            && !is_suppression_comment(self.ast, comment);
+        let type_attached =
+            block && tie.union_adjacency && single_line && !self.has_suppression_in(comment.span);
         let expression_attached = type_attached || block && !single_line;
         let following = match context {
             TypeSuppressionContext::TypeBoundary => type_attached || tie.type_leading,
@@ -3293,7 +3261,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.advance_type_comment_tie(&mut selection_tie, comment, true, context);
             let source_following =
                 self.advance_type_comment_tie(&mut source_tie, comment, source_tied, context);
-            let suppression = is_suppression_comment(self.ast, comment);
+            let suppression = self.has_suppression_in(comment.span);
             // The marker keeps its already selected target. Ordinary attachment
             // observes the original physical run, not a simulated inline packet.
             let component_following = if suppression {
@@ -3522,7 +3490,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer,
                 )?;
                 return self
-                    .format_recorded_type_head_body(recorded, context, layout, writer)
+                    .format_recorded_type_head(recorded, context, layout, writer)
                     .map(finish);
             }
             node = head.node;
@@ -3689,7 +3657,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 Ok::<_, FormatError>(gap)
                             })?;
                             if let Some(gap) = gap {
-                                gap.write(writer, FlatSeparator::Empty, |_| {});
+                                gap.constraint().write(writer, FlatSeparator::Empty, |_| {});
                             } else {
                                 writer.soft_line();
                             }
@@ -3724,7 +3692,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     Ok::<_, FormatError>(gap)
                 })?;
                 if let Some(gap) = gap {
-                    gap.write(writer, FlatSeparator::Empty, |_| {});
+                    gap.constraint().write(writer, FlatSeparator::Empty, |_| {});
                 } else {
                     writer.soft_line();
                 }
@@ -3759,7 +3727,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let gap = self.type_tail_closing_gap(tail.as_ref());
         self.format_expression_tail(tail, writer)?;
         if let Some(gap) = gap {
-            gap.write(writer, FlatSeparator::Empty, |_| {});
+            gap.constraint().write(writer, FlatSeparator::Empty, |_| {});
         }
         Ok(())
     }
@@ -3811,12 +3779,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer.group(false, |writer| {
             writer.text("(");
             writer.indent(|writer| {
-                opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                opening.write_breakable(writer, FlatSeparator::Empty);
                 writer.write_fragment(content);
                 self.format_expression_tail(output.pending, writer)
             })?;
             if let Some(gap) = closing_gap {
-                gap.write(writer, FlatSeparator::Empty, |_| {});
+                gap.constraint().write(writer, FlatSeparator::Empty, |_| {});
             } else {
                 writer.soft_line();
             }
@@ -4009,12 +3977,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
             TsTypeData::TsFunctionType(node) => {
-                let _scope = self.recursion_scope(node)?;
-                self.format_callable_type(callable::CallableType::Function(node), writer)
+                self.format_callable_type(callable::CallableType::Function(node), 0, writer)
             }
             TsTypeData::TsConstructorType(node) => {
-                let _scope = self.recursion_scope(node)?;
-                self.format_callable_type(callable::CallableType::Constructor(node), writer)
+                self.format_callable_type(callable::CallableType::Constructor(node), 0, writer)
             }
             TsTypeData::TsTypePredicate(node) => {
                 let _scope = self.recursion_scope(node)?;
@@ -4326,12 +4292,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .map(|owner| owner.span(ast));
             let leading_target = target.filter(|_| {
                 before.iter().all(|&comment| {
-                    !is_suppression_comment(ast, comment) || comment.kind == CommentKind::Line
+                    !self.has_suppression_in(comment.span) || comment.kind == CommentKind::Line
                 })
             });
             let trailing_target = target.filter(|_| {
                 after.iter().all(|&comment| {
-                    !is_suppression_comment(ast, comment) || comment.kind == CommentKind::Line
+                    !self.has_suppression_in(comment.span) || comment.kind == CommentKind::Line
                 })
             });
             let leading_binding = self.comment_binding(before, span, leading_target);
@@ -4517,7 +4483,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     && self.source_line_breaks(span.start + 1, child_span.start) == 0
                     && trailing_comments
                         .iter()
-                        .all(|&comment| self.comment_semantics(comment).is_ordinary())
+                        .all(|&comment| self.comment_roles(comment).is_empty())
                 {
                     writer.indent(|writer| {
                         self.format_prepared_type_body(
@@ -4558,7 +4524,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     trailing,
                     writer,
                 )?;
-                gap.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                gap.constraint()
+                    .write_breakable(writer, FlatSeparator::Empty);
                 writer.text(")");
                 Ok(TypeOutput::closed())
             });
@@ -4762,28 +4729,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: TypeContext,
         layout: TypeLayout,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        self.format_recorded_type_head_output(recorded, context, layout, writer)
-            .map(|output| output.pending)
-    }
-
-    pub(super) fn format_recorded_type_head_output(
-        &mut self,
-        recorded: RecordedTypeHead<'ast>,
-        context: TypeContext,
-        layout: TypeLayout,
-        writer: &mut Writer<'ast>,
-    ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        self.format_recorded_type_head_body(recorded, context, layout, writer)
-            .map(TypeOutput::into_expression)
-    }
-
-    pub(super) fn format_recorded_type_head_body(
-        &mut self,
-        recorded: RecordedTypeHead<'ast>,
-        context: TypeContext,
-        layout: TypeLayout,
-        writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
         let RecordedTypeHead {
             head,
@@ -4849,7 +4794,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             context,
             writer,
         )?;
-        self.format_recorded_type_head_body(recorded, context, layout, writer)
+        self.format_recorded_type_head(recorded, context, layout, writer)
     }
 
     fn annotation_geometry(&self, gap: Span) -> Option<AnnotationGeometry<'ast>> {
@@ -5153,201 +5098,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn typed_initializer_modes(&self, equals: &InitializerGap<'_>) -> (ContentMode, ContentMode) {
-        let mut left = ContentMode::Formatted;
-        let mut right = ContentMode::Formatted;
-        if self.has_suppression && !equals.comments.is_empty() {
-            let split = equals
-                .comments
-                .partition_point(|comment| comment.span.end <= equals.operator.start);
-            let (before, after) = equals.comments.split_at(split);
-            for (packet, end) in [(before, equals.operator.start), (after, equals.span.end)] {
-                for (run, position) in self.suppressed_comment_runs(packet, end) {
-                    for &comment in run {
-                        if !is_suppression_comment(self.ast, comment) {
-                            continue;
-                        }
-                        let binds_to_left = match position {
-                            SuppressionPosition::Inline => {
-                                comment.span.end <= equals.operator.start
-                            }
-                            SuppressionPosition::EndOfLine => comment.kind == CommentKind::Line,
-                            SuppressionPosition::OwnLine => false,
-                        };
-                        if binds_to_left {
-                            left = ContentMode::Verbatim;
-                        } else {
-                            right = ContentMode::Verbatim;
-                        }
-                    }
-                }
-            }
-        }
-        (left, right)
-    }
-
-    pub(super) fn format_typed_variable_declarator(
-        &mut self,
-        prepared: PreparedVariableDeclarator<'_>,
-        annotation: Option<TsTypeAnnotation>,
-        context: VariableContext,
-        definition_owner: Option<VariableDeclarator>,
-        operator_tail_destination: super::expressions::assignment::OperatorTailDestination,
-        writer: &mut Writer<'ast>,
-    ) -> Result<VariableDeclaratorOutput<'ast>, FormatError> {
-        let ast = self.ast;
-        let declarator = prepared.node;
-        let pattern = declarator.id(ast);
-        let pattern_span = pattern.span(ast);
-        let is_definite = declarator.definite(ast);
-        let mut definite = if is_definite && annotation.is_none() {
-            Some(self.variable_definite_marker(declarator, annotation))
-        } else {
-            None
-        };
-        let marker_end = definite
-            .as_ref()
-            .and_then(|marker| marker.source)
-            .map_or(pattern_span.end, |span| span.end);
-        let left_end = annotation.map_or(marker_end, |annotation| annotation.span(ast).end);
-        let owner = Span::new(pattern_span.start, left_end);
-        let Some(right) = declarator.init(ast) else {
-            if is_definite && definite.is_none() {
-                definite = Some(self.variable_definite_marker(declarator, annotation));
-            }
-            let binding = self.prepare_annotated_binding(
-                pattern,
-                owner,
-                definite,
-                annotation,
-                TypeArgumentOwner::Ordinary,
-                ContentMode::Formatted,
-            )?;
-            let group = self.declaration_binding_group(pattern);
-            return self
-                .format_annotated_binding(binding, group, false, writer)
-                .map(VariableDeclaratorOutput::formatted);
-        };
-        let gap = Span::new(left_end, right.span(ast).start);
-        let Some(equals) = self.initializer_gap(gap) else {
-            return Err(self.unsupported("typed variable initializer boundary", declarator));
-        };
-        let (left_mode, right_mode) = self.typed_initializer_modes(&equals);
-        let mut context = self
-            .variable_initializer_context(right, context)
-            .with_operator_tail_destination(operator_tail_destination);
-        let is_identifier_annotation = annotation.is_some()
-            && matches!(
-                ast.binding_pattern_data(pattern),
-                BindingPatternData::BindingIdentifier(_)
-            );
-        let annotation_owner = |data| {
-            if is_identifier_annotation && matches!(data, ExprData::ArrowFunctionExpression(_)) {
-                TypeArgumentOwner::ArrowVariableAnnotation
-            } else {
-                TypeArgumentOwner::Ordinary
-            }
-        };
-        let (group, layout, type_argument_owner) = if left_mode == ContentMode::Verbatim
-            || right_mode == ContentMode::Verbatim
-        {
-            let group = if left_mode == ContentMode::Formatted {
-                self.bound_initializer_binding_group(pattern)
-            } else {
-                BindingGroup::Auto
-            };
-            let content = (left_mode == ContentMode::Formatted && is_identifier_annotation
-                || right_mode == ContentMode::Formatted && definition_owner == Some(declarator))
-            .then(|| self.expression_content(right));
-            if right_mode == ContentMode::Formatted && definition_owner == Some(declarator) {
-                context = context.with_decorated_function_call(
-                    content
-                        .as_ref()
-                        .and_then(|content| self.decorated_function_call_content(content)),
-                );
-            }
-            let type_argument_owner = match content.as_ref() {
-                Some(content)
-                    if left_mode == ContentMode::Formatted && is_identifier_annotation =>
-                {
-                    let data = self.source_parentheses_rhs_content(
-                        content,
-                        context.with_content_mode(right_mode),
-                    );
-                    annotation_owner(data)
-                }
-                _ => TypeArgumentOwner::Ordinary,
-            };
-            (
-                group,
-                InitializerLayout::Bound { gap, right_mode },
-                type_argument_owner,
-            )
-        } else {
-            let content = self.expression_content(right);
-            if definition_owner == Some(declarator) {
-                context = context
-                    .with_decorated_function_call(self.decorated_function_call_content(&content));
-            }
-            let rhs = self
-                .assignment_rhs(right, &content)
-                .in_list_item(prepared.item);
-            let boundary = self.prepare_initializer_boundary(
-                owner,
-                &rhs,
-                equals.operator,
-                InitializerSource::VALUE,
-                context,
-            )?;
-            let data = if is_identifier_annotation {
-                self.source_parentheses_rhs_content(
-                    &content,
-                    context.with_content_mode(boundary.mode),
-                )
-            } else {
-                content.data
-            };
-            let type_argument_owner = annotation_owner(data);
-            let rhs_layout = self.ordinary_rhs_layout(&rhs, context, &boundary);
-            let (group, rhs_layout) = self.binding_initializer_layout(
-                pattern,
-                BindingInitializerOwner::Variable { annotation },
-                content.data,
-                &boundary,
-                rhs_layout,
-            );
-            (
-                group,
-                InitializerLayout::Formatted {
-                    boundary,
-                    rhs_layout,
-                },
-                type_argument_owner,
-            )
-        };
-        group.with_initializer_group(writer, |writer| {
-            if left_mode == ContentMode::Verbatim {
-                self.format_remaining_verbatim(owner, writer)?;
-            } else {
-                if is_definite && definite.is_none() {
-                    definite = Some(self.variable_definite_marker(declarator, annotation));
-                }
-                let binding = self.prepare_annotated_binding(
-                    pattern,
-                    owner,
-                    definite,
-                    annotation,
-                    type_argument_owner,
-                    ContentMode::Formatted,
-                )?;
-                let tail = self.format_annotated_binding(binding, group, true, writer)?;
-                self.format_expression_tail(tail, writer)?;
-            }
-            self.format_initializer_right_with_raw_end(left_end, right, layout, context, writer)
-                .map(VariableDeclaratorOutput::initializer)
-        })
-    }
-
     /// Resolve and claim a movable head before the delimiter chooses its opening.
     pub(super) fn prepare_delimited_type_head(
         &mut self,
@@ -5534,19 +5284,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     /// The operator owns the opening space; the head retains required line breaks.
-    pub(super) fn format_binary_type_rhs_head_output(
-        &mut self,
-        node: PreparedType,
-        context: TypeContext,
-        after: &CommentBoundary<'ast>,
-        head: BinaryTypeHead<'ast>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        self.format_binary_type_rhs_head_body(node, context, after, head, writer)
-            .map(TypeOutput::into_expression)
-    }
-
-    pub(super) fn format_binary_type_rhs_head_body(
+    pub(super) fn format_binary_type_rhs_head(
         &mut self,
         node: PreparedType,
         context: TypeContext,
@@ -5554,7 +5292,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         head: BinaryTypeHead<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
-        self.format_binary_type_rhs_head_body_with_layout(
+        self.format_binary_type_rhs_head_with_layout(
             node,
             context,
             after,
@@ -5564,7 +5302,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )
     }
 
-    fn format_binary_type_rhs_head_body_with_layout(
+    fn format_binary_type_rhs_head_with_layout(
         &mut self,
         node: PreparedType,
         context: TypeContext,
@@ -5594,11 +5332,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let BinaryTypeHead(BinaryTypeHeadLayout::Caller { leading, own_line }) = head else {
             if after.is_empty() {
-                after.gap().write(writer, FlatSeparator::Empty, |_| {});
+                after
+                    .line_constraint()
+                    .write(writer, FlatSeparator::Empty, |_| {});
             } else {
                 self.format_comment_boundary_after_separator(after, writer)?;
                 after
-                    .gap()
+                    .line_constraint()
                     .write(writer, FlatSeparator::Space, Writer::space);
             }
             return self.format_prepared_type_body(node, context, layout, writer);
@@ -5622,7 +5362,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             _ if recorded.riding => None,
             Some(opening) => Some(opening),
             _ => {
-                return self.format_recorded_type_head_body(recorded, context, layout, writer);
+                return self.format_recorded_type_head(recorded, context, layout, writer);
             }
         };
         writer.indent(|writer| {
@@ -5631,12 +5371,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 // keeps its indentation without emitting another opening gap.
                 opening.write(writer, FlatSeparator::Empty, Writer::hard_line);
             }
-            self.format_recorded_type_head_body(
-                recorded,
-                context,
-                TypeLayout::CallerIndented,
-                writer,
-            )
+            self.format_recorded_type_head(recorded, context, TypeLayout::CallerIndented, writer)
         })
     }
 
@@ -5647,22 +5382,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         after: &CommentBoundary<'ast>,
         head: BinaryTypeHead<'ast>,
         writer: &mut Writer<'ast>,
-    ) -> Result<ExpressionOutput<'ast>, FormatError> {
+    ) -> Result<TypeOutput<'ast>, FormatError> {
         if let BinaryTypeHeadLayout::UnionOpening(opening) = head.0 {
-            return self
-                .format_union_on_opening_line(
-                    node,
-                    context,
-                    Some(TypeContinuation::Syntax),
-                    opening,
-                    writer,
-                )
-                .map(TypeOutput::into_expression);
+            return self.format_union_on_opening_line(
+                node,
+                context,
+                Some(TypeContinuation::Syntax),
+                opening,
+                writer,
+            );
         }
         let span = node.node.span(self.ast);
         let layout = self.continuation_type_layout(span, TypeLayout::Root);
         if after.is_empty() && matches!(head.0, BinaryTypeHeadLayout::Direct) {
-            after.gap().write(writer, FlatSeparator::Empty, |_| {});
+            after
+                .line_constraint()
+                .write(writer, FlatSeparator::Empty, |_| {});
             self.format_type_body_before_continuation(span, writer, |formatter, writer| {
                 formatter.format_prepared_type_body(node, context, layout, writer)
             })
@@ -5671,22 +5406,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             CommentBinding::Unbound
         ) {
             self.format_type_body_before_continuation(span, writer, |formatter, writer| {
-                formatter.format_binary_type_rhs_head_body_with_layout(
+                formatter.format_binary_type_rhs_head_with_layout(
                     node, context, after, head, layout, writer,
                 )
             })
         } else if layout == TypeLayout::ContinuationRoot && node.source_owner.is_none() {
             self.format_comment_boundary_after_separator(after, writer)?;
             after
-                .gap()
+                .line_constraint()
                 .write(writer, FlatSeparator::Space, Writer::space);
             self.format_type_body_before_continuation(span, writer, |formatter, writer| {
                 formatter.format_prepared_type_body(node, context, layout, writer)
             })
         } else {
-            self.format_binary_type_rhs_head_body(node, context, after, head, writer)
+            self.format_binary_type_rhs_head(node, context, after, head, writer)
         }
-        .map(TypeOutput::into_expression)
     }
 
     pub(super) fn prepare_qualified_name_boundary(
@@ -5701,34 +5435,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         gap: Span,
     ) -> Result<TypeBoundary<'ast>, FormatError> {
         self.prepare_type_boundary(gap, TypeBoundaryTarget::ModuleReference)
-    }
-
-    fn variable_definite_marker(
-        &self,
-        declarator: VariableDeclarator,
-        annotation: Option<TsTypeAnnotation>,
-    ) -> DefiniteMarker {
-        if annotation.is_some() {
-            return DefiniteMarker {
-                source: None,
-                movable: false,
-            };
-        }
-        let ast = self.ast;
-        let end = declarator
-            .init(ast)
-            .map_or(declarator.span(ast).end, |right| right.span(ast).start);
-        let gap = Span::new(declarator.id(ast).span(ast).end, end);
-        let source = self
-            .find_source_token(gap, "!")
-            .map(|marker| Span::new(marker, marker + 1));
-        let prefix = Span::new(gap.start, source.map_or(gap.start, |span| span.start));
-        let comments = self.source_comments_in_range(prefix);
-        let movable = !comments.is_empty()
-            && self
-                .comment_binding(comments, prefix, None)
-                .allows_relocation(None);
-        DefiniteMarker { source, movable }
     }
 }
 
@@ -5954,7 +5660,9 @@ fn arrow_return_pair_needs_source_syntax(mut node: TsType, ast: &Ast<'_>) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_first_expression;
+    use crate::formatter::test_support::{
+        assert_output_after_claims, check_each_claim, with_asserted_type,
+    };
 
     #[test]
     fn type_gap_comments() {
@@ -5985,7 +5693,6 @@ mod tests {
 
     #[test]
     fn member_annotations() {
-        use crate::formatter::assert_output_after_claims;
         assert_output_after_claims(
             "type Box = { item /* : */ : /* prettier-ignore */ N  .  Type };",
             "N  .  Type",
@@ -5998,7 +5705,6 @@ mod tests {
 
     #[test]
     fn binding_annotations() {
-        use crate::formatter::assert_output_after_claims;
         assert_output_after_claims(
             "let value /* : */ : /* prettier-ignore */ N  .  Type;",
             "N  .  Type",
@@ -6011,53 +5717,7 @@ mod tests {
     }
 
     #[test]
-    fn definite_markers() {
-        use crate::formatter::{assert_output_after_claims, with_first_statement};
-        use swc_next_ecma_ast::{DeclData, StmtData};
-
-        with_first_statement("let name /* ! */ /* note */ !;", |formatter, stmt| {
-            let ast = formatter.ast;
-            let StmtData::Declaration(decl) = ast.stmt_data(stmt) else {
-                panic!()
-            };
-            let DeclData::VariableDeclaration(var) = ast.decl_data(decl) else {
-                panic!()
-            };
-            let binding = ast.get_node_in_sub_range(var.declarators(ast).first().unwrap());
-            let original = formatter.variable_definite_marker(binding, None);
-            assert!(original.movable);
-            formatter.comments.claim(ast.comments()).unwrap();
-            let claimed = formatter.variable_definite_marker(binding, None);
-            assert_eq!(original.source, claimed.source);
-            assert!(claimed.movable);
-        });
-        assert_output_after_claims("let name /* ! */ /* note */ !;", "name!");
-    }
-
-    #[test]
-    fn typed_initializer_owners() {
-        use crate::formatter::assert_output_after_claims;
-        assert_output_after_claims(
-            "const value: N /* inner */ .  Type /* prettier-ignore */ = make();",
-            ".  Type",
-        );
-        assert_output_after_claims(
-            "const value: T = /* prettier-ignore */ N  .  make();",
-            "N  .  make()",
-        );
-
-        let line = "const value: N  .  Type = // prettier-ignore\n(read(  wrong  ));";
-        assert_output_after_claims(line, "N  .  Type");
-        assert_output_after_claims(line, "read(wrong)");
-
-        let block = "const value: N  .  Type = /* prettier-ignore */\n(read(  wrong  ));";
-        assert_output_after_claims(block, "value: N.Type");
-        assert_output_after_claims(block, "read(  wrong  )");
-    }
-
-    #[test]
     fn type_operator_ownership() {
-        use crate::formatter::assert_output_after_claims;
         assert_output_after_claims(
             r"value as N /* fake . */ . /* prettier-ignore */ \u0054ype;",
             r"\u0054ype",
@@ -6071,19 +5731,6 @@ mod tests {
             ". Thing",
         );
         assert_output_after_claims("type Label = /* prettier-ignore */ N . Label;", "N . Label");
-    }
-
-    pub(super) fn with_asserted_type<T>(
-        source: &str,
-        check: impl FnOnce(&mut Formatter<'_, '_>, TsType) -> T,
-    ) -> T {
-        with_first_expression(source, |formatter, expression| {
-            let ast = formatter.ast;
-            let ExprData::TsAsExpression(assertion) = ast.expr_data(expression) else {
-                panic!("expected a type assertion");
-            };
-            check(formatter, assertion.type_annotation(ast))
-        })
     }
 
     fn with_keyof_operand<T>(
@@ -6120,21 +5767,6 @@ mod tests {
                     == TypeLayout::ContinuationRoot
             }));
         });
-    }
-
-    pub(super) fn check_each_claim<T: PartialEq + std::fmt::Debug>(
-        formatter: &mut Formatter<'_, '_>,
-        decision: impl Fn(&Formatter<'_, '_>) -> T,
-    ) -> T {
-        let expected = decision(formatter);
-        for comment in formatter.ast.comments() {
-            formatter
-                .comments
-                .claim(std::slice::from_ref(comment))
-                .unwrap();
-            assert_eq!(decision(formatter), expected);
-        }
-        expected
     }
 
     fn check_prefix(source: &str, raw_owner: Option<&str>) {

@@ -3,9 +3,9 @@
 use swc_next_ecma_ast::{Comment, Decl, DeclData, GetSpan, Span, StmtData};
 
 use super::{Formatter, StatementItem, StatementSourceTerminator};
-use crate::formatter::diagnostics::LineConstraint;
+use crate::formatter::line_layout::LineConstraint;
 use crate::formatter::source::is_source_whitespace;
-use crate::formatter::suppression::{ContentMode, SuppressionPosition, is_suppression_comment};
+use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 
 #[derive(Clone, Copy)]
 pub(super) enum StatementTailRelation {
@@ -153,7 +153,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             first = index;
             following = comment.span.start;
-            suppression |= is_suppression_comment(self.ast, *comment);
+            suppression |= self.has_suppression_in(comment.span);
         }
         if !suppression {
             return None;
@@ -228,7 +228,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .source(Span::new(start, comment.span.start))
                     .contains(';');
             }
-            preserve |= empty_terminator && is_suppression_comment(self.ast, comment);
+            preserve |= empty_terminator && self.has_suppression_in(comment.span);
             previous = comment.span.end;
         }
         if !preserve {
@@ -494,7 +494,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::{ContentMode, Formatter, StatementItem, StatementTailRelation};
-    use crate::formatter::with_first_statement;
+    use crate::formatter::test_support::with_first_statement;
 
     #[test]
     fn statement_gap_comments() {

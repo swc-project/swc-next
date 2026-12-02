@@ -1,0 +1,10 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+/*#__PURE__*/ [slot].at(0) | mask | limit;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+;
+/*#__PURE__*/ [slot].at(0) | mask | limit

@@ -8,7 +8,7 @@ use swc_next_ecma_ast::{
 use super::{
     DeclarationKeyword, Formatter, PrintedStatement, StatementBoundary, StatementPunctuation,
 };
-use crate::formatter::diagnostics::FlatSeparator;
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::literals::StringContext;
 use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::{TypeBoundary, TypeContext, TypeGap, TypeLayout};
@@ -267,7 +267,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::with_statement_claims;
+    use crate::formatter::test_support::with_statement_claims;
     use swc_next_ecma_ast::{DeclData, StmtData};
 
     #[test]

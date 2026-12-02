@@ -13,12 +13,12 @@ use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
     PreparedCommentAdjacency, comments_in_range,
 };
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
 use crate::formatter::expressions::targets::SourceTarget;
 use crate::formatter::expressions::{
     ExpressionContext, ExpressionPosition, ForInitializerGrammar, IterationSourceKind, TailOwner,
 };
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::formatter::variables::VariableContext;
 use crate::{FormatError, document::Writer};
@@ -771,8 +771,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 continue;
             };
             gap.source |= run.iter().any(|comment| {
-                comment.span.end <= span.end
-                    && crate::formatter::suppression::is_suppression_comment(self.ast, *comment)
+                comment.span.end <= span.end && self.has_suppression_in(comment.span)
             });
             let preceding = match relation {
                 HeaderRelation::First | HeaderRelation::Empty => false,
@@ -951,7 +950,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             ..
                         } => {
                             layout = head_layout;
-                            following.write(writer, flat, default);
+                            following.constraint().write(writer, flat, default);
                             leading
                         }
                         HeaderGapOutput::Source {
@@ -1027,11 +1026,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             write(writer)?
         };
-        closing_gap.write(writer, FlatSeparator::Empty, |writer| {
-            if classic && !empty {
-                writer.soft_line();
-            }
-        });
+        closing_gap
+            .constraint()
+            .write(writer, FlatSeparator::Empty, |writer| {
+                if classic && !empty {
+                    writer.soft_line();
+                }
+            });
         writer.text(")");
         Ok(body_operator_tail)
     }
@@ -1214,7 +1215,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let riding = token.ends_node
                 && !before.is_empty()
                 && self
-                    .prepare_delimited_trailing_run(before, start, token.span.start, true, None)
+                    .prepare_delimited_trailing_run(before, start, token.span.start, true)
                     .is_some_and(|run| run.len() == before.len());
             if riding {
                 let pending = self.comments.claim_pending(before)?;
@@ -1233,10 +1234,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .prepare_comment_boundary(before, start, token.span.start)
                         .gap(),
                 };
-                constraint.write(writer, flat, |writer| match flat {
-                    FlatSeparator::Empty => writer.soft_line(),
-                    FlatSeparator::Space => writer.line(),
-                });
+                constraint
+                    .constraint()
+                    .write(writer, flat, |writer| match flat {
+                        FlatSeparator::Empty => writer.soft_line(),
+                        FlatSeparator::Space => writer.line(),
+                    });
             } else if matches!(token.text, "(" | "await") && !before.is_empty() {
                 self.format_control_header_gap(before, start, token.span.start, writer)?;
             } else if token.space || token.text == "(" {
@@ -1250,7 +1253,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         CommentGap::Source(self.line_constraint(start, first))
                     }
                 };
-                constraint.write(writer, FlatSeparator::Space, Writer::space);
+                constraint
+                    .constraint()
+                    .write(writer, FlatSeparator::Space, Writer::space);
                 self.format_comment_run(
                     pending,
                     CommentRunLayout::FlatLeading(token.span.start),
@@ -1265,7 +1270,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .prepare_comment_boundary(before, start, token.span.start)
                         .gap(),
                 };
-                constraint.write(writer, FlatSeparator::Empty, |_| {});
+                constraint
+                    .constraint()
+                    .write(writer, FlatSeparator::Empty, |_| {});
             }
             writer.text(token.text);
             let operator_adjacency = if token.ends_node
@@ -1392,7 +1399,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .with_content_mode(mode)
                         .with_tail_owner(TailOwner::ParentOperation)
                         .with_operator_tail_destination(operator_tail_destination),
-                    None,
                     writer,
                 )
                 .map(|output| HeaderItemTail {
@@ -1429,7 +1435,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     context
                         .with_content_mode(ContentMode::Verbatim)
                         .with_tail_owner(TailOwner::ParentOperation),
-                    None,
                     writer,
                 )?;
                 self.capture_expression_tail(Span::new(span.end, node.span.end), tail)
@@ -1471,7 +1476,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use crate::formatter::assert_output_after_claims;
+    use crate::formatter::test_support::assert_output_after_claims;
 
     #[test]
     fn protected_header_item_comments() {

@@ -12,8 +12,10 @@ use super::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, Formatter, HeadComments,
     IterationSourceKind, TailOwner,
 };
-use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
-use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::comments::{
+    CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
+};
+use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, DelimitedSuppression};
 use crate::{FormatError, document::Writer};
@@ -167,7 +169,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .comments
             .in_range(head)
             .iter()
-            .any(|&comment| self.comment_semantics(comment).type_cast)
+            .any(|&comment| self.comment_is_type_cast(comment))
             && self.source_cast_head(content.expression).is_none())
         .then_some(removed.source)
     }
@@ -394,7 +396,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )
         {
             context.expression_start =
-                self.format_node_head(head, context.expression_start, None, writer)?;
+                self.format_node_head(head, context.expression_start, writer)?;
             return self
                 .format_prepared_generated_enclosure(
                     PreparedGeneratedEnclosure {
@@ -409,14 +411,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let start = if enclosed_head {
             context.expression_start
         } else {
-            self.format_node_head(head, context.expression_start, None, writer)?
+            self.format_node_head(head, context.expression_start, writer)?
         };
         if start.needs_asi_guard() {
             writer.text(";");
         }
         if parenthesize {
             writer.text("(");
-            context.head_scope = None;
+            context.head_placement.scope = None;
             context = context.with_operator_tail_destination(OperatorTailDestination::Local);
             context = self.with_head_scope(context, &sequence_content(sequence));
         }
@@ -434,7 +436,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let tail = writer.group(false, |writer| {
             let write_items = |writer: &mut Writer<'ast>| {
                 if enclosed {
-                    opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    opening.write_breakable(writer, FlatSeparator::Empty);
                 }
                 let boundary = expressions
                     .next()
@@ -470,7 +472,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let mut write_rest = |writer: &mut Writer<'ast>| loop {
                     boundary
                         .separator
-                        .write(writer, FlatSeparator::Space, Writer::line);
+                        .write_breakable(writer, FlatSeparator::Space);
                     let following = expressions
                         .next()
                         .map(|next| self.sequence_boundary(boundary.next, next, item_position))
@@ -532,13 +534,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let (pending, close_on_next_line) = self.format_parentheses_tail(
                     context.source_parentheses_tail,
                     tail.pending,
-                    None,
                     writer,
                 )?;
                 if close_on_next_line {
                     writer.hard_line();
                 } else if enclosed {
-                    closing.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                    closing.write_breakable(writer, FlatSeparator::Empty);
                 }
                 ExpressionOutput::closed(pending)
             } else {
@@ -596,7 +597,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             prepared,
             ResolvedExpressionHead { head, binding },
             context.with_content_mode(mode).with_tail_owner(tail_owner),
-            None,
             writer,
         )
     }
@@ -717,16 +717,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut optimizer = false;
         let mut ignored = false;
         for &comment in packet {
-            let semantics = self.comment_semantics(comment);
+            let roles = self.comment_roles(comment);
             if comment.kind != CommentKind::Block
-                || semantics.diagnostic
-                || semantics.file_directive
-                || semantics.type_cast
+                || roles.intersects(
+                    CommentRoles::DIAGNOSTIC
+                        | CommentRoles::FILE_DIRECTIVE
+                        | CommentRoles::TYPE_CAST,
+                )
             {
                 return None;
             }
-            optimizer |= semantics.optimizer;
-            ignored |= semantics.suppression;
+            optimizer |= roles.contains(CommentRoles::OPTIMIZER);
+            ignored |= roles.contains(CommentRoles::SUPPRESSION);
         }
         let binding = match (optimizer, ignored) {
             (true, false)

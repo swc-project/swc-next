@@ -12,7 +12,8 @@ foo(
 foo(
   alpha,
   // eslint-disable-next-line comma-dangle
-  gamma,);
+  gamma,
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
@@ -20,7 +21,8 @@ foo(
 foo(
   alpha,
   // eslint-disable-next-line comma-dangle
-  gamma,)
+  gamma,
+)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
@@ -28,7 +30,8 @@ foo(
 foo(
   alpha,
   // eslint-disable-next-line comma-dangle
-  gamma,);
+  gamma,
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -36,4 +39,5 @@ foo(
 foo(
   alpha,
   // eslint-disable-next-line comma-dangle
-  gamma,)
+  gamma,
+)

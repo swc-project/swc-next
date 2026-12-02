@@ -9,8 +9,8 @@ use super::generics::TypeParameterContext;
 use super::members::{IncomingTypeMember, TypeMemberBodyIncoming, TypeMemberBodyKind};
 use super::{Formatter, TypeGap};
 use crate::formatter::comments::{CommentBinding, CommentBoundary, CommentGap};
-use crate::formatter::diagnostics::FlatSeparator;
 use crate::formatter::heritage::{HeritageItem, HeritageLayout, HeritageOwners, HeritagePrefix};
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::statements::DeclarationKeyword;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{FormatError, document::Writer};
@@ -127,7 +127,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 following,
             } => {
                 self.format_comment_boundary(&boundary.pending(&self.comments), writer)?;
-                following.write(writer, FlatSeparator::Space, Writer::space);
+                following
+                    .constraint()
+                    .write(writer, FlatSeparator::Space, Writer::space);
             }
         }
         let body_span = body.span(self.ast);
@@ -398,7 +400,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use crate::formatter::assert_output_after_claims;
+    use crate::formatter::test_support::assert_output_after_claims;
 
     #[test]
     fn interface_ownership() {

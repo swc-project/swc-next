@@ -1,5 +1,5 @@
 use super::*;
-use crate::formatter::{assert_output_after_claims, with_first_statement};
+use crate::formatter::test_support::{assert_output_after_claims, with_first_statement};
 use swc_next_ecma_ast::DeclData;
 
 fn with_class(source: &str, check: impl Fn(&mut Formatter<'_, '_>, Class)) {

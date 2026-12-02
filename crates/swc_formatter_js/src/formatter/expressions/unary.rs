@@ -1,8 +1,7 @@
 //! Prefix and postfix operators with explicitly owned operand boundaries.
 
 use swc_next_ecma_ast::{
-    Comment, CommentKind, Expr, ExprData, GetSpan, Span, UnaryExpression, UnaryOperator,
-    UpdateExpression,
+    Comment, CommentKind, ExprData, GetSpan, Span, UnaryExpression, UnaryOperator, UpdateExpression,
 };
 
 use super::binary::BinaryLike;
@@ -11,12 +10,15 @@ use super::parentheses::{
 };
 use super::targets::SourceTarget;
 use super::{
-    EmittedHeadBinding, ExpressionContext, ExpressionOutput, ExpressionPosition,
-    ExpressionRightEdge, Formatter, OperandIndent, ParenthesesOwner, ResolvedExpressionHead,
+    CoveredItemEnd, EmittedHeadBinding, ExpressionContext, ExpressionOutput, ExpressionPosition,
+    Formatter, OperandIndent, ParenthesesOwner, ResolvedExpressionHead,
 };
-use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
-use crate::formatter::diagnostics::FlatSeparator;
-use crate::formatter::suppression::{CommentDirective, ContentMode, LintLineDirective};
+use crate::formatter::comments::{
+    CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
+};
+use crate::formatter::line_layout::FlatSeparator;
+use crate::formatter::lint_lines::{CommentDirective, LintLineDirective};
+use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
 struct UnaryOperandTail<'ast> {
@@ -61,8 +63,8 @@ pub(super) struct PreparedUnaryOperand<'ast> {
     annotation: Option<PreparedAnnotationParentheses>,
 }
 
-pub(super) struct PreparedLintUnaryOperand<'ast> {
-    pub(super) owner: UnaryExpression,
+struct PreparedLintUnaryOperand<'ast> {
+    owner: UnaryExpression,
     source: UnaryOperandSource<'ast>,
     line: Span,
 }
@@ -75,7 +77,7 @@ impl PreparedUnaryOperand<'_> {
     ) -> bool {
         self.owner == unary
             && self.mode == context.content_mode
-            && self.head_scope == context.head_scope
+            && self.head_scope == context.head_placement.scope
     }
 
     pub(super) fn formatted_layout_body(&self) -> Option<&ExpressionContent> {
@@ -246,16 +248,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// A list can request the operand's real terminal line. Only a marker
     /// owned by this unary expression can choose its source enclosure.
-    pub(super) fn prepare_lint_unary_operand(
+    fn prepare_lint_unary_operand(
         &self,
-        expression: Expr,
-        line: Span,
+        owner: UnaryExpression,
+        end: CoveredItemEnd,
     ) -> Option<PreparedLintUnaryOperand<'ast>> {
-        let ExprData::UnaryExpression(owner) = self.expression_data(expression) else {
-            return None;
-        };
+        let CoveredItemEnd {
+            line, endpoints, ..
+        } = end;
         let span = owner.span(self.ast);
-        if self.diagnostic_range_is_sensitive(span) || span.end <= line.start || span.end > line.end
+        if !(endpoints.start <= span.end && span.end <= endpoints.end)
+            || self.diagnostic_range_is_sensitive(span)
         {
             return None;
         }
@@ -360,7 +363,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         PreparedUnaryOperand {
             owner: unary,
             mode: context.content_mode,
-            head_scope: context.head_scope,
+            head_scope: context.head_placement.scope,
             source,
             head,
             tail,
@@ -424,11 +427,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return false;
         }
         let span = unary.span(self.ast);
-        let semantics = self.comment_semantics(*comment);
-        semantics.optimizer
-            && !semantics.type_cast
-            && !semantics.diagnostic
-            && !semantics.file_directive
+        let roles = self.comment_roles(*comment);
+        roles.contains(CommentRoles::OPTIMIZER)
+            && !roles.contains(CommentRoles::TYPE_CAST)
+            && !roles.contains(CommentRoles::DIAGNOSTIC)
+            && !roles.contains(CommentRoles::FILE_DIRECTIVE)
             && !self.diagnostic_range_is_sensitive(span)
             && !self.lint_line_intersects(span)
             && !self.has_line_directive_in(span)
@@ -441,6 +444,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         prepared_cache: Option<&PreparedUnaryOperand<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
+        if let Some(end) = self.covered_item_end
+            && let Some(plan) = self.prepare_lint_unary_operand(unary, end)
+        {
+            return self.format_lint_unary_operand(&plan, writer);
+        }
         let operator = unary.operator(self.ast);
         let word_operator = matches!(
             operator,
@@ -546,13 +554,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let context = source.context.with_operand_indent(operand_indent);
             let mut output = match source_pair {
                 Some(boundary) => self
-                    .format_protected_grammar_parentheses(
-                        boundary,
-                        source.content,
-                        context,
-                        None,
-                        writer,
-                    )
+                    .format_protected_grammar_parentheses(boundary, source.content, context, writer)
                     .map(ExpressionOutput::closed)?,
                 None => self.format_expression_prepared_output(
                     source.content.expression,
@@ -580,7 +582,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_prepared_unary_operand(&prepared, writer)
     }
 
-    pub(super) fn format_lint_unary_operand(
+    fn format_lint_unary_operand(
         &mut self,
         plan: &PreparedLintUnaryOperand<'ast>,
         writer: &mut Writer<'ast>,
@@ -600,7 +602,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 source_end: operator_end,
                 comments,
             }),
-            None,
             writer,
         )?;
         if let Some(last) = leading.last() {
@@ -618,7 +619,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .write(writer, separator, |_| {});
         }
         let context = plan.source.context.with_content_mode(mode);
-        let mut output = match self.ast.expr_data(argument) {
+        let output = match self.ast.expr_data(argument) {
             ExprData::ParenthesizedExpression(pair) => {
                 self.format_lint_operand_parentheses(pair, context, line, writer)?;
                 ExpressionOutput::closed(None)
@@ -653,9 +654,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         };
-        if matches!(output.right_edge, ExpressionRightEdge::Closed) {
-            output.right_edge = ExpressionRightEdge::CoveredClosing(span.end);
-        }
         Ok(output)
     }
 
@@ -729,7 +727,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             Some(content),
                             resolved,
                             body_context,
-                            None,
                             &plan,
                             writer,
                         )?
@@ -740,7 +737,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             Some(content),
                             resolved,
                             body_context,
-                            None,
                             writer,
                         )?
                     };

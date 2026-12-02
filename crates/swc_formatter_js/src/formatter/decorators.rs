@@ -8,8 +8,8 @@ use swc_next_ecma_ast::{
 
 use super::Formatter;
 use super::comments::{CommentBinding, CommentRunLayout, NodeHead};
-use super::diagnostics::FlatSeparator;
 use super::expressions::{ExpressionContext, ExpressionPosition};
+use super::line_layout::FlatSeparator;
 use super::source::{is_source_horizontal_whitespace, is_source_whitespace};
 use super::suppression::{ContentMode, SuppressionPosition};
 use crate::{FormatError, document::Writer};
@@ -536,7 +536,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let boundary = self.prepare_comment_boundary(trailing, span.end, leading_start);
                 self.format_comment_boundary_after(&boundary, adjacency, writer)?;
                 boundary
-                    .gap()
+                    .line_constraint()
                     .write(writer, FlatSeparator::Space, |writer| {
                         if keep_inline_suppression {
                             writer.space();
@@ -556,7 +556,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     ) {
                         self.format_comment_run(leading, CommentRunLayout::Source, writer)?;
                         self.prepare_comment_boundary(leading, leading_start, following)
-                            .gap()
+                            .line_constraint()
                             .write(writer, FlatSeparator::Space, |writer| {
                                 if keep_inline_suppression {
                                     writer.space();

@@ -6,7 +6,6 @@ use swc_next_ecma_ast::{
 
 use super::Formatter;
 use super::comments::{CommentRunLayout, NodeHead};
-use super::diagnostics::{FlatSeparator, LineConstraint};
 use super::expressions::chains::PreparedChain;
 use super::expressions::parentheses::{
     ExpressionContent, ParenthesisInner, ResolvedExpressionHead, SourceParentheses,
@@ -15,6 +14,7 @@ use super::expressions::{
     ExpressionContext, ExpressionHeadStep, ExpressionOutput, ExpressionPosition, OperandIndent,
     SourceTailOwner, TailOwner,
 };
+use super::line_layout::{FlatSeparator, LineConstraint};
 use super::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
@@ -79,15 +79,6 @@ struct RestrictedHeadComments<'ast> {
 }
 
 impl<'ast> RestrictedHeadComments<'ast> {
-    fn new(comments: &'ast [Comment], span: Span) -> Self {
-        let first = comments.partition_point(|comment| comment.span.start < span.start);
-        let comments = &comments[first..];
-        let count = comments.partition_point(|comment| comment.span.end <= span.end);
-        Self {
-            remaining: &comments[..count],
-        }
-    }
-
     fn before(&mut self, end: u32) {
         while let Some((last, rest)) = self.remaining.split_last()
             && last.span.end > end
@@ -355,7 +346,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         gap_end: None,
                     },
                     context,
-                    None,
                     writer,
                 )
             },
@@ -448,8 +438,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         scope: Span,
         grammar: RestrictedGrammar,
     ) -> Result<RestrictedHeadFacts, FormatError> {
-        let mut comments =
-            RestrictedHeadComments::new(self.ast.comments(), expression.span(self.ast));
+        let mut comments = RestrictedHeadComments {
+            remaining: self.source_comments_in_range(expression.span(self.ast)),
+        };
         if comments.remaining.is_empty() {
             return Ok(RestrictedHeadFacts {
                 expression,

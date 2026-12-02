@@ -186,14 +186,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     pub(super) fn call_span_is_source_clear(&self, span: Span) -> bool {
-        if self.diagnostic_range_is_sensitive(span) {
-            return false;
-        }
-        let (_, comments) =
-            self.partition_source_comments(|comment| comment.span.end <= span.start);
-        comments
-            .first()
-            .is_none_or(|comment| comment.span.start >= span.end)
+        !self.diagnostic_range_is_sensitive(span)
+            && self.source_comments_overlapping(span).is_empty()
     }
 
     fn call_member_callee_is_compact(&self, expression: Expr, emitted: EmittedHeadBinding) -> bool {
@@ -225,12 +219,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             };
         }
-        let (_, comments) =
-            self.partition_source_comments(|comment| comment.span.end <= span.start);
-        if comments
-            .first()
-            .is_none_or(|comment| comment.span.start >= span.end)
-        {
+        let comments = self.source_comments_overlapping(span);
+        if comments.is_empty() {
             return true;
         }
         let EmittedHeadBinding::Resolved {
@@ -240,8 +230,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         else {
             return false;
         };
-        let count = comments.partition_point(|comment| comment.span.start < span.end);
-        let comments = &comments[..count];
         // The complete unbound packet is emitted before the callee. Every
         // other source comment still prevents compact receiver layout.
         comments
