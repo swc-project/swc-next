@@ -11,7 +11,7 @@ use swc_next_ecma_ast::{
     LabelIdentifier, Lang, PrivateIdentifier, SourceType, Traverse, TraverseCtx, TraverseWith,
     TsTypeAnnotation, Visit, VisitMut, VisitMutWith, VisitWith,
 };
-use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+use swc_next_ecma_codegen::{NumberFormat, Options as GeneratorOptions, generate};
 use swc_next_ecma_minifier::{Minifier, MinifierOptions};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SemanticAst, SyntaxChecks, analyze};
@@ -177,11 +177,25 @@ fn bench_syntax_check(ast: AstCtx<'static>) {
     ));
 }
 
+fn setup_generate(source: &'static str, filename: &str) -> (AstCtx<'static>, GeneratorOptions) {
+    let ast = setup_program(source, Lang::from_path(filename));
+    let options = GeneratorOptions {
+        ascii_only: true,
+        inline_script: true,
+        minify: true,
+        source_map_path: Some(filename.into()),
+        comments: true,
+        number_format: NumberFormat::Preserve,
+    };
+    (ast, options)
+}
+
 #[library_benchmark]
-#[bench::typescript(setup_program(TYPESCRIPT, Lang::Js))]
-#[bench::cal_com_tsx(setup_program(CAL_COM_TSX, Lang::Tsx))]
-fn bench_generate(ast: AstCtx<'static>) {
-    black_box(generate(&ast, GeneratorOptions::default()));
+#[bench::typescript(setup_generate(TYPESCRIPT, "typescript.js"))]
+#[bench::cal_com_tsx(setup_generate(CAL_COM_TSX, "cal.com.tsx"))]
+fn bench_generate(input: (AstCtx<'static>, GeneratorOptions)) {
+    let (ast, options) = black_box(input);
+    black_box(generate(&ast, options));
 }
 
 fn setup_formatter_program(source: &'static str, lang: Lang) -> &'static AstCtx<'static> {
