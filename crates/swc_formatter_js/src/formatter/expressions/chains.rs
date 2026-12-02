@@ -883,14 +883,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn prepare_fluent_chain(
-        &self,
-        expression: Expr,
-        context: ExpressionContext<'ast>,
-    ) -> Result<PreparedChain<'ast>, FormatError> {
-        self.prepare_chain(expression, context, Vec::new(), None)
-    }
-
     fn prepare_chain(
         &self,
         expression: Expr,
@@ -966,14 +958,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 },
                 ExprData::CallExpression(call) => {
-                    let arguments = self.source_call(call, &current_context)?;
+                    let mut arguments = self.source_call(call, &current_context)?;
                     if arguments.call_mode == ContentMode::Verbatim {
                         current_context = current_context.with_content_mode(ContentMode::Verbatim);
                         break;
                     }
+                    let callee_context = arguments.callee_context(current_context);
+                    if arguments.has_multiline_template_frame() {
+                        // A terminal template call owns its callee layout even
+                        // when a bare lookup follows the call.
+                        if matches!(suffix, ChainSuffix::Collecting { .. }) {
+                            break;
+                        }
+                        if calls != 0 && self.call_continues_chain(arguments.callee, callee_context)
+                        {
+                            arguments.use_ordinary_template_frame();
+                        }
+                    }
                     current = arguments.callee;
                     head_content = None;
-                    current_context = arguments.callee_context(current_context);
+                    current_context = callee_context;
                     if let ChainSuffix::Collecting { parts } = suffix {
                         suffix = ChainSuffix::Complete { parts };
                     }
@@ -1185,7 +1189,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        let chain = self.prepare_fluent_chain(expression, context)?;
+        let chain = self.prepare_chain(expression, context, Vec::new(), None)?;
         self.format_prepared_chain(chain, writer)
     }
 
@@ -1220,6 +1224,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if let Some(parenthesized) = argument.as_parenthesized_expression(self.ast)
             && !self.source_parentheses_head_is_removable(parenthesized, content, context)
+        {
+            return Ok(None);
+        }
+        if let ExprData::CallExpression(call) = content.data
+            && self.call_has_multiline_template_frame(call, &context)?
         {
             return Ok(None);
         }

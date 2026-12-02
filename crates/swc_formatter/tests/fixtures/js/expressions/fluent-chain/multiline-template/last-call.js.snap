@@ -1,0 +1,58 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+expect(someFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThr)).toMatchInlineSnapshot(`
+  result
+`);
+
+expect(someFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThr)).not.toMatchInlineSnapshot(String.raw`
+  ${result}
+`);
+
+request.fetch(`first
+second`).then(`another
+message`);
+
+expect(someFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThr)).toMatchInlineSnapshot(`single line`);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+expect(someFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThr))
+  .toMatchInlineSnapshot(`
+  result
+`);
+
+expect(someFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThr))
+  .not.toMatchInlineSnapshot(String.raw`
+  ${result}
+`);
+
+request.fetch(`first
+second`).then(`another
+message`);
+
+expect(
+  someFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThr),
+).toMatchInlineSnapshot(`single line`);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed","trailingCommas":"none"}
+---------- Output ----------
+expect(someFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThr))
+  .toMatchInlineSnapshot(`
+  result
+`)
+
+expect(someFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThr))
+  .not.toMatchInlineSnapshot(String.raw`
+  ${result}
+`)
+
+request.fetch(`first
+second`).then(`another
+message`)
+
+expect(
+  someFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThr)
+).toMatchInlineSnapshot(`single line`)

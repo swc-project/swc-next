@@ -1,0 +1,73 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+connect(`first
+second`).then(response => { use(response); done(); });
+
+new Client(`first
+second`).fetch().then(response => { use(response); done(); });
+
+request.fetch(`first
+second`).then(onComplete).value;
+
+expect(someFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThr)).format(String.raw`
+  ${result}
+`).value;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+connect(`first
+second`).then((response) => {
+  use(response);
+  done();
+});
+
+new Client(`first
+second`)
+  .fetch()
+  .then((response) => {
+    use(response);
+    done();
+  });
+
+request
+  .fetch(
+    `first
+second`,
+  )
+  .then(onComplete).value;
+
+expect(someFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThr))
+  .format(String.raw`
+  ${result}
+`).value;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed","trailingCommas":"none"}
+---------- Output ----------
+connect(`first
+second`).then((response) => {
+  use(response)
+  done()
+})
+
+new Client(`first
+second`)
+  .fetch()
+  .then((response) => {
+    use(response)
+    done()
+  })
+
+request
+  .fetch(
+    `first
+second`
+  )
+  .then(onComplete).value
+
+expect(someFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThr))
+  .format(String.raw`
+  ${result}
+`).value

@@ -1,0 +1,60 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+request?.fetch<Result>(`first
+second`)!.then(response => { use(response); done(); });
+
+(request?.fetch<Result>(`first
+second`)).then(response => { use(response); done(); });
+
+expect(someFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThr))?.format(String.raw`
+  ${result}
+`);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+request
+  ?.fetch<Result>(
+    `first
+second`,
+  )!
+  .then((response) => {
+    use(response);
+    done();
+  });
+
+(request?.fetch<Result>(`first
+second`)).then((response) => {
+  use(response);
+  done();
+});
+
+expect(someFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThr))
+  ?.format(String.raw`
+  ${result}
+`);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed","trailingCommas":"none"}
+---------- Output ----------
+request
+  ?.fetch<Result>(
+    `first
+second`
+  )!
+  .then((response) => {
+    use(response)
+    done()
+  })
+
+;(request?.fetch<Result>(`first
+second`)).then((response) => {
+  use(response)
+  done()
+})
+
+expect(someFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThr))
+  ?.format(String.raw`
+  ${result}
+`)

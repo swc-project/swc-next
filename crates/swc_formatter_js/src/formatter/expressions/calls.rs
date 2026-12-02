@@ -273,6 +273,34 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         .then_some(callee)
     }
 
+    /// Only a possible template argument can give an otherwise fluent call its
+    /// own frame. The normal call and chain printers prepare their own lists.
+    pub(super) fn call_has_multiline_template_frame(
+        &self,
+        call: CallExpression,
+        context: &ExpressionContext<'ast>,
+    ) -> Result<bool, FormatError> {
+        let ast = self.ast;
+        let arguments = call.arguments(ast);
+        if arguments.len() != 1 {
+            return Ok(false);
+        }
+        let Some(argument) = arguments.get_node(ast, 0) else {
+            return Ok(false);
+        };
+        if !matches!(ast.argument_data(argument), ArgumentData::Expr(expression)
+            if matches!(ast.expr_data(expression),
+                ExprData::TemplateLiteral(_)
+                    | ExprData::TaggedTemplateExpression(_)
+                    | ExprData::ParenthesizedExpression(_)))
+        {
+            return Ok(false);
+        }
+        Ok(self
+            .source_call(call, context)?
+            .has_multiline_template_frame())
+    }
+
     pub(super) fn format_call(
         &mut self,
         call: CallExpression,

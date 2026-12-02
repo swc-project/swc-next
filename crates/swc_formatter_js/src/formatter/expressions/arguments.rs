@@ -396,6 +396,21 @@ impl<'ast> SourceArguments<'ast> {
         self.frame.is_fixed()
     }
 
+    pub(super) fn has_multiline_template_frame(&self) -> bool {
+        matches!(
+            self.frame,
+            CallArgumentFrame::Fixed {
+                role: CallFrameRole::MultilineTemplate,
+                ..
+            }
+        )
+    }
+
+    pub(super) fn use_ordinary_template_frame(&mut self) {
+        debug_assert!(self.has_multiline_template_frame());
+        self.frame = CallArgumentFrame::Ordinary;
+    }
+
     pub(super) fn has_outside_prefix(&self) -> bool {
         if self
             .type_arguments
