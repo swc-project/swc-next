@@ -328,20 +328,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    /// Collection arguments can keep their call delimiters around a type wrapper.
-    pub(super) fn call_argument_is_collection(&self, mut expression: Expr) -> bool {
-        loop {
-            let content = self.expression_content(expression);
-            expression = match content.data {
-                ExprData::ArrayExpression(_) | ExprData::ObjectExpression(_) => return true,
-                ExprData::TsAsExpression(assertion) => assertion.expression(self.ast),
-                ExprData::TsSatisfiesExpression(assertion) => assertion.expression(self.ast),
-                ExprData::TsTypeAssertion(assertion) => assertion.expression(self.ast),
-                _ => return false,
-            };
-        }
-    }
-
     /// A short cast neighbor has an atomic type after bounded array/reference peeling.
     pub(super) fn short_argument_type(&self, mut annotation: TsType) -> bool {
         let ast = self.ast;

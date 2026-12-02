@@ -3,6 +3,7 @@
 mod callback;
 mod layout;
 
+use super::arrows::ArrowLayout;
 use super::calls::CallCallee;
 use super::typescript::ExpressionTypeArguments;
 use super::{
@@ -825,7 +826,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && facts.is_none()
             && (jsx_call.is_none() || mode == ContentMode::Verbatim)
         {
-            return self.format_argument(argument, mode, writer);
+            return self.format_argument_value(argument, mode, ArrowLayout::Argument, writer);
         }
         let data = self.ast.argument_data(argument);
         let content = match data {
@@ -857,7 +858,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let context = ExpressionContext::at(ExpressionPosition::Nested)
             .with_operand_indent(operand_indent)
             .with_content_mode(mode)
-            .with_arrow_layout(super::arrows::ArrowLayout::Argument)
+            .with_arrow_layout(ArrowLayout::Argument)
             .with_jsx_callback(jsx_callback);
         match data {
             ArgumentData::Expr(expression) => {
@@ -1516,7 +1517,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || source_opening.is_none()
                 && arguments.len() == 1
                 && first.is_some_and(|argument| match ast.argument_data(argument.node) {
-                    ArgumentData::Expr(expression) => self.call_argument_is_collection(expression),
+                    ArgumentData::Expr(expression) => {
+                        self.sole_collection_argument_can_hug(expression)
+                    }
                     ArgumentData::SpreadElement(_) => false,
                 })
                 && self.comments.in_range(content).is_empty()

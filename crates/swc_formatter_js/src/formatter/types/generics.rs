@@ -956,9 +956,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let first_span = first.span(ast);
                 let before = Span::new(content.start, first_span.start);
                 let after = Span::new(first_span.end, content.end);
-                let before_comments = self.comments.in_range(before);
-                let after_comments = self.comments.in_range(after);
-                if [(before, before_comments), (after, after_comments)]
+                let before_comments = self.source_comments_in_range(before);
+                let after_comments = self.source_comments_in_range(after);
+                let unbound_edges = [(before, before_comments), (after, after_comments)]
                     .into_iter()
                     .all(|(gap, comments)| {
                         matches!(
@@ -967,7 +967,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         ) && !comments
                             .iter()
                             .any(|comment| comment.kind == CommentKind::Line)
-                    })
+                    });
+                // A bare object can share the angle lines that the source already
+                // uses. The list's opening and closing constraints still apply.
+                let inline_edges = unbound_edges
+                    || matches!(prepared.data, TsTypeData::TsTypeLiteral(_))
+                        && before_comments.is_empty()
+                        && after_comments.is_empty()
+                        && self.source_line_constraint(before.start, before.end)
+                            == LineConstraint::SameLine
+                        && self.source_line_constraint(after.start, after.end)
+                            == LineConstraint::SameLine;
+                if inline_edges
                     && after_comments
                         .last()
                         .is_none_or(|comment| !self.comment_run_ends_line(*comment, after.end))

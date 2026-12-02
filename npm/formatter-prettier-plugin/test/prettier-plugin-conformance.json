@@ -39845,6 +39845,26 @@
         "prettierNative": "class C {\n  withoutObservableAccess<\n    T,\n  >(\n    value: T,\n  ): T & {\n    observable: X;\n  } {}\n}\n"
       }
     ],
+    "ts/callable-signature-layout/nested-bindings/covered-signature.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\ndeclare function f(x: number, { a, b: { c } }: Unknown): void;\n",
+        "prettierNative": "// @ts-expect-error\ndeclare function f(\n  x: number,\n  {\n    a,\n    b: { c },\n  }: Unknown,\n): void;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\ndeclare function f(x: number, { a, b: { c } }: Unknown): void\n",
+        "prettierNative": "// @ts-expect-error\ndeclare function f(\n  x: number,\n  {\n    a,\n    b: { c },\n  }: Unknown,\n): void\n"
+      }
+    ],
     "ts/callable-signature-layout/nested-type-argument/alias.ts": [
       {
         "options": {
@@ -55753,6 +55773,66 @@
         "prettierNative": "callee/* outer */ <Type> // inner\n`value`;\n"
       }
     ],
+    "ts/type-arguments/diagnostic-object/covered-opening.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\ntype T = TaggedEnum<\n  {\n    a: 1;\n  }\n>;\n",
+        "prettierNative": "// @ts-expect-error\ntype T = TaggedEnum<{\n  a: 1;\n}>;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\ntype T = TaggedEnum<\n  {\n    a: 1\n  }\n>\n",
+        "prettierNative": "// @ts-expect-error\ntype T = TaggedEnum<{\n  a: 1\n}>\n"
+      }
+    ],
+    "ts/type-arguments/diagnostic-object/covered-packet.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\ntype T = TaggedEnum</* note */ {\n    a: 1;\n  }\n>;\n",
+        "prettierNative": "// @ts-expect-error\ntype T = TaggedEnum</* note */ {\n  a: 1;\n}>;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\ntype T = TaggedEnum</* note */ {\n    a: 1\n  }\n>\n",
+        "prettierNative": "// @ts-expect-error\ntype T = TaggedEnum</* note */ {\n  a: 1\n}>\n"
+      }
+    ],
+    "ts/type-arguments/diagnostic-object/multiple-arguments.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// @ts-expect-error\ntype T = Foo<string, {\n    a: 1;\n  }\n>;\n",
+        "prettierNative": "// @ts-expect-error\ntype T = Foo<\n  string,\n  {\n    a: 1;\n  }\n>;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// @ts-expect-error\ntype T = Foo<string, {\n    a: 1\n  }\n>\n",
+        "prettierNative": "// @ts-expect-error\ntype T = Foo<\n  string,\n  {\n    a: 1\n  }\n>\n"
+      }
+    ],
     "ts/type-arguments/ignored-tails/heritage.ts": [
       {
         "options": {
@@ -60767,6 +60847,25 @@
         },
         "swcPlugin": "type T =\n  | /* head */ First\n  // member tail\n  | Second;\n",
         "prettierNative": "type T =\n  /* head */ | First\n  // member tail\n  | Second;\n"
+      }
+    ],
+    "tsx/calls/test-frames/curried-callback/generic.tsx": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "test(\"passes through\", <T,>(item: T) =>\n  (key: keyof T) => <Widget value={item[key]} />);\n",
+        "prettierNative": "test(\"passes through\", <T>(item: T) =>\n  (key: keyof T) => <Widget value={item[key]} />);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "test(\"passes through\", <T,>(item: T) =>\n  (key: keyof T) => (\n    <Widget value={item[key]} />\n  ))\n",
+        "prettierNative": "test(\"passes through\", <T>(item: T) =>\n  (key: keyof T) => (\n    <Widget value={item[key]} />\n  ))\n"
       }
     ],
     "tsx/ignored-asi-gap/generic-arrow.tsx": [

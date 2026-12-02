@@ -1,0 +1,18 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+someObject.someMethodNameThatIsRatherLong.anotherMethodNameeeeeee(<FooBarBazQux>[]);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+someObject.someMethodNameThatIsRatherLong.anotherMethodNameeeeeee(
+  <FooBarBazQux>[],
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+someObject.someMethodNameThatIsRatherLong.anotherMethodNameeeeeee(
+  <FooBarBazQux>[],
+)

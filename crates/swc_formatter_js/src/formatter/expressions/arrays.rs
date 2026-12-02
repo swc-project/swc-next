@@ -5,6 +5,7 @@ use swc_next_ecma_ast::{
     UnaryOperator,
 };
 
+use super::arrows::ArrowLayout;
 use super::parentheses::{NumericArgumentContent, NumericContentView};
 use super::{ExpressionOutput, Formatter};
 use crate::formatter::array_slots::{ArrayItem, ArrayListLayout, array_slots};
@@ -465,7 +466,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         item.write_array_element(writer, |writer| {
-            self.format_argument(argument, item.mode, writer)
+            self.format_argument_value(argument, item.mode, ArrowLayout::Ordinary, writer)
         })
     }
 

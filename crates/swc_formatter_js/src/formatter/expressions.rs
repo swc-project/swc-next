@@ -2060,7 +2060,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_function(function, writer)?;
             }
             ExprData::ArrowFunctionExpression(arrow) => {
-                return self.format_arrow_with_raw_end(arrow, context, writer);
+                return self.format_arrow(arrow, context, arrows::ArrowFrame::Expression, writer);
             }
             ExprData::ArrayExpression(array) => {
                 self.format_array(array, context.body_opening, writer)?
@@ -2251,10 +2251,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         result
     }
 
-    fn format_argument(
+    fn format_argument_value(
         &mut self,
         argument: Argument,
         mode: ContentMode,
+        arrow_layout: arrows::ArrowLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         match self.ast.argument_data(argument) {
@@ -2263,7 +2264,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 None,
                 ExpressionContext::at(ExpressionPosition::Nested)
                     .with_content_mode(mode)
-                    .with_arrow_layout(arrows::ArrowLayout::Argument),
+                    .with_arrow_layout(arrow_layout),
                 writer,
             ),
             ArgumentData::SpreadElement(spread) => {

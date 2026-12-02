@@ -1,0 +1,30 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const factories = [<T extends object>(requestContext: T, applicationConfiguration: T, otherConnectionOptions: T) => (item: T) => item];
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const factories = [
+  <T extends object>(
+      requestContext: T,
+      applicationConfiguration: T,
+      otherConnectionOptions: T,
+    ) =>
+    (item: T) =>
+      item,
+];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+const factories = [
+  <T extends object>(
+      requestContext: T,
+      applicationConfiguration: T,
+      otherConnectionOptions: T,
+    ) =>
+    (item: T) =>
+      item,
+]

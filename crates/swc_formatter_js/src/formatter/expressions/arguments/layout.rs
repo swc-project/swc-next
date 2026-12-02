@@ -363,23 +363,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         no_elements && !self.source_has_comment_in_range(span)
     }
 
-    /// Eligibility follows the operand; layout and comments belong to the assertion.
-    fn select_type_wrapped_argument(
-        &self,
-        argument: Argument,
-        expression: Expr,
-        content: ExpressionContent,
-        previous: Option<Argument>,
-        arity: usize,
-    ) -> Option<SelectedArgument> {
+    pub(super) fn sole_collection_argument_can_hug(&self, expression: Expr) -> bool {
+        let outer = self.expression_data(expression);
+        if matches!(
+            outer,
+            ExprData::ArrayExpression(_) | ExprData::ObjectExpression(_)
+        ) {
+            return true;
+        }
+        match self.type_wrapped_argument_content(outer) {
+            Some(ExprData::ArrayExpression(array)) => !array.elements(self.ast).is_empty(),
+            Some(ExprData::ObjectExpression(object)) => !object.properties(self.ast).is_empty(),
+            _ => false,
+        }
+    }
+
+    /// Inspect the assertion's contents while its syntax and comments keep their owners.
+    fn type_wrapped_argument_content(&self, mut data: ExprData) -> Option<ExprData> {
         let ast = self.ast;
-        let outer_kind = std::mem::discriminant(&content.data);
-        let mut data = content.data;
         loop {
             let operand = match data {
                 ExprData::TsAsExpression(assertion) => assertion.expression(ast),
                 ExprData::TsSatisfiesExpression(assertion) => assertion.expression(ast),
-                _ => break,
+                ExprData::TsTypeAssertion(assertion) => assertion.expression(ast),
+                _ => return Some(data),
             };
             let operand = self.expression_content(operand);
             // An exposed head can become a call-slot comment after printing.
@@ -392,43 +399,46 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             data = operand.data;
         }
-        let previous = previous.and_then(|argument| self.unwrapped_argument_data(argument));
-        let sole_with_comments = || self.source_has_comment_in_range(argument.span(ast));
-        let eligible = match data {
-            ExprData::ObjectExpression(object) => {
-                previous.is_none_or(|data| !matches!(data, ExprData::ObjectExpression(_)))
-                    && if arity == 1 {
-                        sole_with_comments()
-                    } else {
-                        !self.collection_argument_is_empty(
-                            object.properties(ast).is_empty(),
-                            object.span(ast),
-                        )
-                    }
+    }
+
+    fn select_type_wrapped_argument(
+        &self,
+        argument: Argument,
+        expression: Expr,
+        content: ExpressionContent,
+        previous: Option<Argument>,
+        arity: usize,
+    ) -> Option<SelectedArgument> {
+        // Adjacent arguments compare their outer syntax. The operand determines
+        // whether the selected argument can break inside its own frame.
+        if previous
+            .and_then(|argument| self.unwrapped_argument_data(argument))
+            .is_some_and(|data| {
+                std::mem::discriminant(&data) == std::mem::discriminant(&content.data)
+            })
+        {
+            return None;
+        }
+        let operand = self.type_wrapped_argument_content(content.data)?;
+        let ast = self.ast;
+        let eligible = match operand {
+            ExprData::ObjectExpression(_) | ExprData::ArrayExpression(_) if arity == 1 => {
+                self.source_has_comment_in_range(argument.span(ast))
             }
+            ExprData::ObjectExpression(object) => !self
+                .collection_argument_is_empty(object.properties(ast).is_empty(), object.span(ast)),
             ExprData::ArrayExpression(array) => {
-                previous.is_none_or(|data| {
-                    !matches!(data, ExprData::ArrayExpression(_))
-                        && !(arity == 2 && matches!(data, ExprData::ArrowFunctionExpression(_)))
-                }) && if arity == 1 {
-                    sole_with_comments()
-                } else {
-                    !self.collection_argument_is_empty(
-                        array.elements(ast).is_empty(),
-                        array.span(ast),
-                    )
-                }
+                !self.collection_argument_is_empty(array.elements(ast).is_empty(), array.span(ast))
             }
             ExprData::Function(_) => true,
             ExprData::ArrowFunctionExpression(arrow) => self.callback_can_expand(arrow).is_some(),
             _ => false,
         };
-        (eligible && previous.is_none_or(|data| std::mem::discriminant(&data) != outer_kind))
-            .then_some(SelectedArgument::TypeWrapped(SelectedTypeWrapped {
-                argument,
-                expression,
-                content,
-            }))
+        eligible.then_some(SelectedArgument::TypeWrapped(SelectedTypeWrapped {
+            argument,
+            expression,
+            content,
+        }))
     }
 
     fn short_callback_neighbor(&self, mut expression: Expr) -> bool {
@@ -878,16 +888,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && let Some(opening) = grouping_view(opening, policy)
             && let Some(closing) = GroupedClosing::prepare(&grouped_items, closing, policy)
         {
-            // Expanding a selected argument also expands its surrounding syntax.
-            // Conditional groups isolate candidate-local requests, so the call
-            // owner emits this explicitly, as Prettier's willBreak check does.
-            if fallback.preferred_breaks() {
-                writer.break_parent();
-            }
             let (grouped, ()) = writer.record_with_value(|writer| {
                 write_grouped_arguments(opening, &grouped_items, closing, false, writer);
                 Ok::<_, FormatError>(())
             })?;
+            // Conditional groups isolate breaks. Propagate the breaks in the
+            // layout that the enclosing expression measures.
+            if grouped.preferred_breaks() {
+                writer.break_parent();
+            }
             let expanded = if matches!(
                 outcome,
                 SelectionOutcome::FinalObject { has_forced: true }

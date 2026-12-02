@@ -1,0 +1,30 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+consume((requestAuthenticationContext, applicationConfiguration, otherConnectionOptions) => (item) => item);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+consume(
+  (
+    requestAuthenticationContext,
+    applicationConfiguration,
+    otherConnectionOptions,
+  ) =>
+    (item) =>
+      item,
+);
+
+---------- Options ----------
+{"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":40,"semicolons":"as-needed","trailingCommas":"none"}
+---------- Output ----------
+consume(
+  (
+    requestAuthenticationContext,
+    applicationConfiguration,
+    otherConnectionOptions
+  ) =>
+    item =>
+      item
+)

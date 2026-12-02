@@ -1,0 +1,76 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+it("returns a function", () => () => { return 1; });
+
+test.only("the name stays attached when the callback wraps", () => () => { return 1; });
+
+it("the name stays attached when the returned expression wraps", () => () => 1);
+
+describe("outer", () => { it("inner", () => () => // body
+{ return 1; }); });
+
+consume("ordinary call", () => () => { return 1; });
+
+test("single signature", (first, second) => { return first + second; });
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+it("returns a function", () => () => {
+  return 1;
+});
+
+test.only("the name stays attached when the callback wraps", () => () => {
+  return 1;
+});
+
+it("the name stays attached when the returned expression wraps", () => () => 1);
+
+describe("outer", () => {
+  it("inner", () => () =>
+    // body
+    {
+      return 1;
+    });
+});
+
+consume("ordinary call", () => () => {
+  return 1;
+});
+
+test("single signature", (first, second) => {
+  return first + second;
+});
+
+---------- Options ----------
+{"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+it("returns a function", () => () => {
+  return 1
+})
+
+test.only("the name stays attached when the callback wraps", () =>
+  () => {
+    return 1
+  })
+
+it("the name stays attached when the returned expression wraps", () =>
+  () =>
+    1)
+
+describe("outer", () => {
+  it("inner", () => () =>
+    // body
+    {
+      return 1
+    })
+})
+
+consume("ordinary call", () => () => {
+  return 1
+})
+
+test("single signature", (first, second) => {
+  return first + second
+})

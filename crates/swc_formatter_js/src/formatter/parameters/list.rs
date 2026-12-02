@@ -429,12 +429,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 {
                     item.set_leading_mode(ContentMode::Verbatim);
                 }
-                let prepared = self.prepare_callable_parameter(member, item.mode)?;
-                let prepared = if let Some(hug) = hug {
-                    prepared.share_signature_group(hug)
-                } else {
-                    prepared
-                };
+                let prepared = self.prepare_callable_parameter(member, item.mode, hug)?;
                 let tail = self.format_prepared_parameter_item(prepared, writer)?;
                 let boundary =
                     self.finish_delimited_item_with_closing(item, tail, closing, writer)?;
