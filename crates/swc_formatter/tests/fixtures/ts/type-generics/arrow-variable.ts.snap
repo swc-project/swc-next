@@ -21,11 +21,10 @@ const result: LongerReference<
 ---------- Output ----------
 const result: LongerReference<
   OneMoreType
-> =
-  (
-    value,
-  ) =>
-    value
+> = (
+  value,
+) =>
+  value
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20,"trailingCommas":"none"}

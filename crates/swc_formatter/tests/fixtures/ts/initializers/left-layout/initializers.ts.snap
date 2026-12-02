@@ -1,0 +1,30 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const query: string = `select * from some_table where some_column = 1 and other_column = 2 and x`;
+const taggedQuery: string = sql`select * from some_table where some_column = 1 and other_column = 2`;
+const definition: Type = class extends DefaultDefinitionForTheLongRunningMigrationService {};
+const resultValue: string | number | undefined | null | boolean | symbol | Foo = true;
+const annotationWithAnOrdinaryUnion: string | number = `select * from some_table where some_column = 1 and other_column = 2`;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const query: string = `select * from some_table where some_column = 1 and other_column = 2 and x`;
+const taggedQuery: string = sql`select * from some_table where some_column = 1 and other_column = 2`;
+const definition: Type = class extends DefaultDefinitionForTheLongRunningMigrationService {};
+const resultValue: string | number | undefined | null | boolean | symbol | Foo =
+  true;
+const annotationWithAnOrdinaryUnion: string | number =
+  `select * from some_table where some_column = 1 and other_column = 2`;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const query: string = `select * from some_table where some_column = 1 and other_column = 2 and x`
+const taggedQuery: string = sql`select * from some_table where some_column = 1 and other_column = 2`
+const definition: Type = class extends DefaultDefinitionForTheLongRunningMigrationService {}
+const resultValue: string | number | undefined | null | boolean | symbol | Foo =
+  true
+const annotationWithAnOrdinaryUnion: string | number =
+  `select * from some_table where some_column = 1 and other_column = 2`

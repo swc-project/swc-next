@@ -363,6 +363,33 @@
         "prettierNative": "x = \"s\"; // c // @ts-ignore\ny;\n"
       }
     ],
+    "js/assignment-operator-comments/coverage-head.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function uncovered() {\n  const result = /* c8 ignore next */\n    missing.get(\"key\").value;\n  return result;\n}\n\nfunction covered() {\n  const result =\n    /* c8 ignore next */\n    missing.get(\"key\").value;\n  return result;\n}\n",
+        "prettierNative": "function uncovered() {\n  const result = /* c8 ignore next */ missing.get(\"key\").value;\n  return result;\n}\n\nfunction covered() {\n  const result =\n    /* c8 ignore next */\n    missing.get(\"key\").value;\n  return result;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function uncovered() {\n  const result = /* c8 ignore next */\n    missing.get(\"key\").value;\n  return result;\n}\n\nfunction covered() {\n  const result =\n    /* c8 ignore next */\n    missing.get(\"key\").value;\n  return result;\n}\n",
+        "prettierNative": "function uncovered() {\n  const result =\n    /* c8 ignore next */\n    missing.get(\"key\").value;\n  return result;\n}\n\nfunction covered() {\n  const result =\n    /* c8 ignore next */\n    missing.get(\"key\").value;\n  return result;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function uncovered() {\n  const result = /* c8 ignore next */\n    missing.get(\"key\").value\n  return result\n}\n\nfunction covered() {\n  const result =\n    /* c8 ignore next */\n    missing.get(\"key\").value\n  return result\n}\n",
+        "prettierNative": "function uncovered() {\n  const result = /* c8 ignore next */ missing.get(\"key\").value\n  return result\n}\n\nfunction covered() {\n  const result =\n    /* c8 ignore next */\n    missing.get(\"key\").value\n  return result\n}\n"
+      }
+    ],
     "js/assignment-operator-comments/declarator-comma.js": [
       {
         "options": {
@@ -57470,17 +57497,6 @@
         "prettierNative": "const result: LongerReference<\r\n\tOneMoreType\r\n> = /* prettier-ignore */ value => value;\r\n"
       }
     ],
-    "ts/type-generics/arrow-variable-parentheses.ts": [
-      {
-        "options": {
-          "lineWidth": 1,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const result: LongerReference<\n  OneMoreType\n> =\n  (\n    value,\n  ) =>\n    value\n",
-        "prettierNative": "const result: LongerReference<\n  OneMoreType\n> = (\n  value,\n) =>\n  value\n"
-      }
-    ],
     "ts/type-generics/arrow-variable-retained-annotation.ts": [
       {
         "options": {
@@ -57516,17 +57532,6 @@
         },
         "swcPlugin": "const result: (LongerReference<OneMoreType> /* annotation tail */) =\r\n\t(value) => value;\r\n",
         "prettierNative": "const result: LongerReference<\r\n\tOneMoreType\r\n> /* annotation tail */ = (\r\n\tvalue\r\n) => value;\r\n"
-      }
-    ],
-    "ts/type-generics/arrow-variable.ts": [
-      {
-        "options": {
-          "lineWidth": 1,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const result: LongerReference<\n  OneMoreType\n> =\n  (\n    value,\n  ) =>\n    value\n",
-        "prettierNative": "const result: LongerReference<\n  OneMoreType\n> = (\n  value,\n) =>\n  value\n"
       }
     ],
     "ts/type-generics/bound-layout/default-suffix.ts": [

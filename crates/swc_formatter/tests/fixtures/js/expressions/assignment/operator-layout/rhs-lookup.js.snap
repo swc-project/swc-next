@@ -1,0 +1,46 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+target.state = model.configuration.applicationDefaults.someOtherVeryLongPropertyName.nestedSettings;
+result = model.configuration.applicationDefaults.someOtherVeryLongPropertyName.nestedSettings;
+const state = model.configuration.applicationDefaults.someOtherVeryLongPropertyName.nestedSettings;
+
+holder.selected = client.filter(predicate)
+
+  .map(transform).sort(compare);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+target.state =
+  model.configuration.applicationDefaults.someOtherVeryLongPropertyName.nestedSettings;
+result =
+  model.configuration.applicationDefaults.someOtherVeryLongPropertyName
+    .nestedSettings;
+const state =
+  model.configuration.applicationDefaults.someOtherVeryLongPropertyName
+    .nestedSettings;
+
+holder.selected = client
+  .filter(predicate)
+
+  .map(transform)
+  .sort(compare);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+target.state =
+  model.configuration.applicationDefaults.someOtherVeryLongPropertyName.nestedSettings
+result =
+  model.configuration.applicationDefaults.someOtherVeryLongPropertyName
+    .nestedSettings
+const state =
+  model.configuration.applicationDefaults.someOtherVeryLongPropertyName
+    .nestedSettings
+
+holder.selected = client
+  .filter(predicate)
+
+  .map(transform)
+  .sort(compare)

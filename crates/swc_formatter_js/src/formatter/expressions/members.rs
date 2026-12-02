@@ -245,7 +245,10 @@ pub(super) enum MemberLookupOwner {
 impl MemberLookupOwner {
     pub(super) fn from_context(context: ExpressionContext<'_>) -> Self {
         if matches!(context.position, ExpressionPosition::MemberAssignmentObject)
-            || context.member_layout == MemberLayout::Tight
+            || matches!(
+                context.member_layout,
+                MemberLayout::Tight | MemberLayout::RhsNonIdentifierTarget
+            )
         {
             Self::InlineContext
         } else if matches!(context.position, ExpressionPosition::MemberObject(_)) {

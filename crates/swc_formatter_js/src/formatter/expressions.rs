@@ -205,6 +205,8 @@ enum MemberLayout {
     Normal,
     Tight,
     Rhs,
+    /// A direct lookup stays inline while fluent calls keep their chain groups.
+    RhsNonIdentifierTarget,
 }
 
 /// One lexical head discovery is shared by a call's callee and receiver path.

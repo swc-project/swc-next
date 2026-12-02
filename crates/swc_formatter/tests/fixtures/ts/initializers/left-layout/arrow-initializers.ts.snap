@@ -1,0 +1,28 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+export const handler: Handler<APIGatewayProxyEvent, APIGatewayProxyResult> = async (event) => ({ statusCode: 200 });
+export const runWithAnAnnotationThatDoesNotHaveAnInternalBreak: Handler = async () => ({ statusCode: 200 });
+export const shortHandler: Handler<Request, Result> = (event) => event.result;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+export const handler: Handler<
+  APIGatewayProxyEvent,
+  APIGatewayProxyResult
+> = async (event) => ({ statusCode: 200 });
+export const runWithAnAnnotationThatDoesNotHaveAnInternalBreak: Handler =
+  async () => ({ statusCode: 200 });
+export const shortHandler: Handler<Request, Result> = (event) => event.result;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+export const handler: Handler<
+  APIGatewayProxyEvent,
+  APIGatewayProxyResult
+> = async (event) => ({ statusCode: 200 })
+export const runWithAnAnnotationThatDoesNotHaveAnInternalBreak: Handler =
+  async () => ({ statusCode: 200 })
+export const shortHandler: Handler<Request, Result> = (event) => event.result

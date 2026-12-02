@@ -10,7 +10,7 @@ use crate::formatter::bindings::{
     BindingGroup, BindingInitializerOwner, DefiniteMarker, InitializerGap, InitializerLayout,
 };
 use crate::formatter::comments::PunctuationDestination;
-use crate::formatter::expressions::assignment::InitializerSource;
+use crate::formatter::expressions::assignment::{InitializerSource, RhsByLeft, RhsLayout};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::types::generics::TypeArgumentOwner;
 use crate::{FormatError, document::Writer};
@@ -72,7 +72,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 TypeArgumentOwner::Ordinary
             }
         };
-        let (group, layout, type_argument_owner) = if left_mode == ContentMode::Verbatim
+        let mut rhs_by_left = None;
+        let (group, mut layout, type_argument_owner) = if left_mode == ContentMode::Verbatim
             || right_mode == ContentMode::Verbatim
         {
             let group = if left_mode == ContentMode::Formatted {
@@ -132,14 +133,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 content.data
             };
             let type_argument_owner = annotation_owner(data);
-            let rhs_layout = self.ordinary_rhs_layout(&rhs, context, &boundary);
-            let (group, rhs_layout) = self.binding_initializer_layout(
+            let mut rhs_layout = self.ordinary_rhs_layout(&rhs, context, &boundary);
+            let (group, keep_inline) = self.binding_initializer_layout(
                 pattern,
                 BindingInitializerOwner::Variable { annotation },
                 content.data,
                 &boundary,
-                rhs_layout,
             );
+            if keep_inline {
+                rhs_layout = RhsLayout::NeverBreakAfterOperator;
+            } else if type_argument_owner == TypeArgumentOwner::ArrowVariableAnnotation
+                && matches!(rhs_layout, RhsLayout::Fluid)
+                && boundary.permits_left_layout()
+            {
+                rhs_by_left = Some(RhsByLeft::InlineWhenBreakable);
+            } else if self
+                .fixed_left_rhs_layout(data, &boundary, rhs_layout)
+                .is_some()
+            {
+                rhs_by_left = Some(RhsByLeft::InlineWhenFixed);
+            }
             (
                 group,
                 InitializerLayout::Formatted {
@@ -150,9 +163,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )
         };
         group.with_initializer_group(writer, |writer| {
-            if left_mode == ContentMode::Verbatim {
-                self.format_remaining_verbatim(owner, writer)?;
-            } else {
+            layout.write_left(rhs_by_left, writer, |writer| {
+                if left_mode == ContentMode::Verbatim {
+                    return self.format_remaining_verbatim(owner, writer);
+                }
                 let binding = self.prepare_annotated_binding(
                     pattern,
                     owner,
@@ -162,8 +176,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     ContentMode::Formatted,
                 )?;
                 let tail = self.format_annotated_binding(binding, group, true, writer)?;
-                self.format_expression_tail(tail, writer)?;
-            }
+                self.format_expression_tail(tail, writer)
+            })?;
             self.format_initializer_right_with_raw_end(left_end, right, layout, context, writer)
                 .map(VariableDeclaratorOutput::initializer)
         })
