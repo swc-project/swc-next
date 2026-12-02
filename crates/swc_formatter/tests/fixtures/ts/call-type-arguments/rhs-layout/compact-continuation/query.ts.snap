@@ -1,0 +1,26 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const queryResult = useQuery<Array<{ id: string; name: string; count: number }>>(options);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const queryResult =
+  useQuery<Array<{ id: string; name: string; count: number }>>(options);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const queryResult =
+  useQuery<Array<{ id: string; name: string; count: number }>>(options)
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":100,"semicolons":"always"}
+---------- Output ----------
+const queryResult = useQuery<Array<{ id: string; name: string; count: number }>>(options);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":100,"semicolons":"as-needed"}
+---------- Output ----------
+const queryResult = useQuery<Array<{ id: string; name: string; count: number }>>(options)

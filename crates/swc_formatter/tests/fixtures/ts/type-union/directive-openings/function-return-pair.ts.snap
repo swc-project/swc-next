@@ -41,3 +41,33 @@ function f(
   ) {
   return a
 }
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+function f(
+	a: A,
+	// @ts-expect-error
+):
+	(
+		| First
+		| Second
+		// fallback
+	) {
+	return a;
+}
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+function f(
+	a: A,
+	// @ts-expect-error
+):
+	(
+		| First
+		| Second
+		// fallback
+	) {
+	return a
+}

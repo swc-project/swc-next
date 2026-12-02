@@ -1,0 +1,30 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const renderer = ((/** @type {boolean} */ (isNativeEnvironment()) && supportsNativeConfiguration() && isNativeConfigurationEnabled() ? useNativeConfiguration : useWebConfiguration)) ? primaryRenderer : fallbackRenderer;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const renderer = (
+  /** @type {boolean} */ (isNativeEnvironment()) &&
+  supportsNativeConfiguration() &&
+  isNativeConfigurationEnabled()
+    ? useNativeConfiguration
+    : useWebConfiguration
+)
+  ? primaryRenderer
+  : fallbackRenderer;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const renderer = (
+  /** @type {boolean} */ (isNativeEnvironment()) &&
+  supportsNativeConfiguration() &&
+  isNativeConfigurationEnabled()
+    ? useNativeConfiguration
+    : useWebConfiguration
+)
+  ? primaryRenderer
+  : fallbackRenderer

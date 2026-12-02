@@ -780,6 +780,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source: None,
         };
         let sensitive = self.diagnostic_range_is_sensitive(span);
+        // The last token of a consequent can end a covered line. Keep the
+        // colon and alternate on their original side of that line boundary.
         let lint_start = if operator == ":" {
             span.start.saturating_sub(1)
         } else {

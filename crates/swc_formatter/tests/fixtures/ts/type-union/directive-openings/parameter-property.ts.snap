@@ -30,3 +30,25 @@ class Component {
       A | B | C = defaults,
   ) {}
 }
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+class Component {
+	constructor(
+		// @ts-expect-error unresolved props
+		public value:
+			A | B | C = defaults,
+	) {}
+}
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+class Component {
+	constructor(
+		// @ts-expect-error unresolved props
+		public value:
+			A | B | C = defaults,
+	) {}
+}

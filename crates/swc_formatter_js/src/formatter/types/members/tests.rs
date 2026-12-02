@@ -210,6 +210,10 @@ fn index_signature_opening() {
 #[test]
 fn empty_member_body() {
     assert_output_after_claims("type Shape = { /* prettier-ignore */     };", "     }");
+
+    assert_output_after_claims("type T = { // note\n };", "\n}");
+
+    assert_output_after_claims("interface T { /* note */ }", "\n}");
 }
 
 fn check_ending(source: &str, expected: &str) {

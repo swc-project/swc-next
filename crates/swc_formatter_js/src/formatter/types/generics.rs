@@ -29,8 +29,9 @@ use crate::{
 };
 
 pub(in crate::formatter) enum CallTypeArgumentLayout {
-    OwnBody,
-    Candidates,
+    Noncompact,
+    Function,
+    TypeBody,
 }
 
 #[derive(Clone, Copy)]
@@ -1888,18 +1889,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         }
         let projected = super::context::type_without_parentheses(data, self.ast);
-        if matches!(projected, TsTypeData::TsMappedType(_)) {
-            return Some(CallTypeArgumentLayout::OwnBody);
-        }
+        // Releasing a pair around a noncompact type keeps the type's own layout.
         if call_type_is_noncompact(projected) {
-            return Some(CallTypeArgumentLayout::OwnBody);
+            return Some(CallTypeArgumentLayout::Noncompact);
         }
-        // A nested type body owns its breaks. The assignment's fluid group
-        // measures the recorded call at the actual printed column.
         let layout = if matches!(projected, TsTypeData::TsFunctionType(_)) {
-            CallTypeArgumentLayout::Candidates
+            CallTypeArgumentLayout::Function
         } else {
-            CallTypeArgumentLayout::OwnBody
+            CallTypeArgumentLayout::TypeBody
         };
         self.call_type_arguments_have_break(first, TypeArgumentBreakBasis::WidthSensitiveBody)
             .then_some(layout)

@@ -8,5 +8,15 @@
     "lineWidth": 40,
     "indentStyle": "space",
     "semicolons": "as-needed"
+  },
+  {
+    "lineWidth": 40,
+    "indentStyle": "tab",
+    "semicolons": "always"
+  },
+  {
+    "lineWidth": 40,
+    "indentStyle": "tab",
+    "semicolons": "as-needed"
   }
 ]

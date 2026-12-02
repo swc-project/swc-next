@@ -27,3 +27,23 @@ const value = missing satisfies
   | FirstLongTypeName<WithGeneric>
   | SecondLongTypeName<WithGeneric>
   | Third
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+// @ts-expect-error
+const value = missing satisfies
+
+	| FirstLongTypeName<WithGeneric>
+	| SecondLongTypeName<WithGeneric>
+	| Third;
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+// @ts-expect-error
+const value = missing satisfies
+
+	| FirstLongTypeName<WithGeneric>
+	| SecondLongTypeName<WithGeneric>
+	| Third

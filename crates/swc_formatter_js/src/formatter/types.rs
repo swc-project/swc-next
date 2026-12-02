@@ -310,7 +310,7 @@ pub(super) struct BinaryTypeHead<'ast>(BinaryTypeHeadLayout<'ast>);
 
 enum BinaryTypeHeadLayout<'ast> {
     Direct,
-    UnionOpening(LineConstraint),
+    UnionOpening(UnionOpening<'ast>),
     /// Block packets with no separator breaks need no transferable type frontier.
     InlineNamed,
     /// A named RHS owns its complete block head without a continuation scope.
@@ -319,6 +319,11 @@ enum BinaryTypeHeadLayout<'ast> {
         leading: Option<compound::MovableTypeHead<'ast>>,
         own_line: Option<LineConstraint>,
     },
+}
+
+struct UnionOpening<'ast> {
+    line: LineConstraint,
+    comments: &'ast [Comment],
 }
 
 pub(super) struct RecordedTypeHead<'ast> {
@@ -567,49 +572,61 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn union_opening_line(
         &self,
-        mut node: PreparedType,
+        node: PreparedType,
         gap: CommentGap,
         comments: &[Comment],
-    ) -> Option<LineConstraint> {
-        let CommentGap::Source(opening @ LineConstraint::NewLine(_)) = gap else {
+    ) -> Option<UnionOpening<'ast>> {
+        let CommentGap::Source(line @ LineConstraint::NewLine(_)) = gap else {
             return None;
         };
         if !comments.is_empty() {
             return None;
         }
+        let leading = self.union_opening_span(node, TypeContext::Root, |pair| {
+            pair.leading_comments.is_empty()
+        })?;
+        self.source_comments_in_range(leading)
+            .is_empty()
+            .then_some(UnionOpening {
+                line,
+                comments: &[],
+            })
+    }
+
+    fn union_opening_span(
+        &self,
+        mut node: PreparedType,
+        context: TypeContext,
+        accepts_head: impl Fn(&PreparedTypeParentheses<'ast>) -> bool,
+    ) -> Option<Span> {
         // The opening belongs to the type we print after dropping transparent pairs.
         while let TsTypeData::TsParenthesizedType(pair) = node.data {
-            let pair = self.prepare_type_parentheses(
-                pair,
-                node.source_owner,
-                node.source_head,
-                TypeContext::Root,
-            );
-            if pair.source || !pair.leading_comments.is_empty() || !pair.trailing_unbound {
+            let pair =
+                self.prepare_type_parentheses(pair, node.source_owner, node.source_head, context);
+            if pair.source || !pair.trailing_unbound || !accepts_head(&pair) {
                 return None;
             }
             node = pair.child;
         }
-        self.union_has_clear_opening(node).then_some(opening)
+        self.union_leading_span(node)
     }
 
-    fn union_has_clear_opening(&self, node: PreparedType) -> bool {
+    fn union_leading_span(&self, node: PreparedType) -> Option<Span> {
         if node.source_owner.is_some() {
-            return false;
+            return None;
         }
         let TsTypeData::TsUnionType(union) = node.data else {
-            return false;
+            return None;
         };
         let members = union.types(self.ast);
         if members.len() < 2 {
-            return false;
+            return None;
         }
         let first = self.ast.get_node_in_sub_range(members.first().unwrap());
-        self.source_comments_in_range(Span::new(
+        Some(Span::new(
             node.node.span(self.ast).start,
             first.span(self.ast).start,
         ))
-        .is_empty()
     }
 
     /// The delimiter supplies the opening and the union keeps one indent scope.
@@ -618,11 +635,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         node: PreparedType,
         context: TypeContext,
         continuation: Option<TypeContinuation>,
-        opening: LineConstraint,
+        opening: UnionOpening<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
         writer.indent(|writer| {
-            opening.write(writer, FlatSeparator::Empty, Writer::hard_line);
+            opening
+                .line
+                .write(writer, FlatSeparator::Empty, Writer::hard_line);
             let span = node.node.span(self.ast);
             // A generated continuation pair must use the same union layout as
             // the source pair on the next pass.
@@ -635,7 +654,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 TypeLayout::CallerIndented
             };
             let write = |formatter: &mut Self, writer: &mut Writer<'ast>| {
-                formatter.format_prepared_type_body(node, context, layout, writer)
+                let comments = formatter.comments.pending_suffix(opening.comments);
+                if comments.is_empty() {
+                    return formatter.format_prepared_type_body(node, context, layout, writer);
+                }
+                formatter.format_prepared_type_with_caller_head_body(
+                    node,
+                    formatter.type_movable_head(node, context),
+                    context,
+                    comments,
+                    layout,
+                    writer,
+                )
             };
             match continuation {
                 Some(continuation) => {
@@ -816,6 +846,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
+        let pending = after.pending(&self.comments);
         if node.source_owner.is_none()
             && compound_head
             && (!after.is_empty() || leading_head.is_some())
@@ -824,17 +855,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 CommentBinding::Unbound
             )
         {
-            writer.space();
+            if pending.is_empty() {
+                // The transferred head has no comment left to supply its line break.
+                after
+                    .line_constraint()
+                    .write(writer, FlatSeparator::Space, Writer::space);
+            } else {
+                writer.space();
+            }
             return self.format_prepared_type_with_caller_head_body(
                 node,
                 leading_head,
                 context,
-                after,
+                pending.comments(),
                 layout,
                 writer,
             );
         }
-        self.format_type_comment_gap(after, FlatSeparator::Space, writer)?;
+        self.format_type_comment_gap(&pending, FlatSeparator::Space, writer)?;
         self.format_prepared_type_body(node, context, layout, writer)
     }
 
@@ -4766,7 +4804,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             node,
             leading_head,
             context,
-            after,
+            after.comments(),
             layout,
             writer,
         )
@@ -4778,7 +4816,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         node: PreparedType,
         leading_head: Option<compound::MovableTypeHead<'ast>>,
         context: TypeContext,
-        after: &CommentBoundary<'ast>,
+        comments: &'ast [Comment],
         layout: TypeLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
@@ -4789,12 +4827,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let recorded = self.record_type_head(
             content,
-            PendingTypeHead::new(
-                after.comments(),
-                node.node.span(self.ast).start,
-                leading_head,
-            )
-            .with_caller_prefix(),
+            PendingTypeHead::new(comments, node.node.span(self.ast).start, leading_head)
+                .with_caller_prefix(),
             context,
             writer,
         )?;

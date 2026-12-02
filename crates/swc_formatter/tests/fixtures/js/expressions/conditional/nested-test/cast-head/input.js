@@ -1,0 +1,1 @@
+const renderer = ((/** @type {boolean} */ (isNativeEnvironment()) && supportsNativeConfiguration() && isNativeConfigurationEnabled() ? useNativeConfiguration : useWebConfiguration)) ? primaryRenderer : fallbackRenderer;

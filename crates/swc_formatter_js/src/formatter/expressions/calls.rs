@@ -12,10 +12,7 @@ use crate::formatter::comments::{CommentBinding, ExpressionTail};
 use crate::formatter::literals::StringContext;
 use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::generics::CallTypeArgumentLayout;
-use crate::{
-    FormatError,
-    document::{FlatFragment, Fragment, Writer},
-};
+use crate::{FormatError, document::Writer};
 use swc_next_ecma_ast::ArgumentData;
 use swc_next_ecma_ast::{
     Argument, ArrowFunctionBodyData, ArrowFunctionExpression, CallExpression, Expr, ExprData,
@@ -43,37 +40,6 @@ pub(super) struct CallCallee {
     pub(super) mode: ContentMode,
     pub(super) access: AccessKind,
     pub(super) curried_call: Option<CallExpression>,
-}
-
-/// A call measured from the same document that supplies its expanded layout.
-pub(super) struct GenericCallLayout<'ast> {
-    document: Fragment<'ast>,
-    flat: Option<FlatFragment<'ast>>,
-}
-
-impl<'ast> GenericCallLayout<'ast> {
-    pub(super) fn record<T>(
-        writer: &mut Writer<'ast>,
-        write: impl FnOnce(&mut Writer<'ast>) -> Result<T, FormatError>,
-    ) -> Result<(Self, T), FormatError> {
-        let (document, result) = writer.record_with_value(write)?;
-        let flat = (!document.preferred_breaks())
-            .then(|| document.try_flat())
-            .flatten();
-        Ok((Self { document, flat }, result))
-    }
-
-    pub(super) fn flat(&self) -> Option<FlatFragment<'ast>> {
-        self.flat
-    }
-
-    pub(super) fn expanded(self, writer: &Writer<'ast>) -> Fragment<'ast> {
-        writer.group_fragment(true, self.document)
-    }
-
-    pub(super) fn document(self) -> Fragment<'ast> {
-        self.document
-    }
 }
 
 impl CallCallee {

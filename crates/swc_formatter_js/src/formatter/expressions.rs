@@ -942,8 +942,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )
     }
 
-    pub(super) fn conditional_test_pair_is_enclosed(position: ExpressionPosition) -> bool {
-        matches!(position, ExpressionPosition::ConditionalTest)
+    /// A conditional in test position borrows the indent of its enclosing pair.
+    pub(super) fn conditional_test_pair_is_enclosed(
+        data: ExprData,
+        position: ExpressionPosition,
+    ) -> bool {
+        matches!(data, ExprData::ConditionalExpression(_))
+            && matches!(position, ExpressionPosition::ConditionalTest)
     }
 
     fn formatted_expression_opening(&self, data: ExprData) -> ExpressionOpening {

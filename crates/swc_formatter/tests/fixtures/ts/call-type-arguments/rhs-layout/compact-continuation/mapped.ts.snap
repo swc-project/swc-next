@@ -1,0 +1,26 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const handlerResult = createHandlerMock<{ [Key in keyof Events]: Events[Key] }>();
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const handlerResult =
+  createHandlerMock<{ [Key in keyof Events]: Events[Key] }>();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const handlerResult =
+  createHandlerMock<{ [Key in keyof Events]: Events[Key] }>()
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":100,"semicolons":"always"}
+---------- Output ----------
+const handlerResult = createHandlerMock<{ [Key in keyof Events]: Events[Key] }>();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":100,"semicolons":"as-needed"}
+---------- Output ----------
+const handlerResult = createHandlerMock<{ [Key in keyof Events]: Events[Key] }>()
