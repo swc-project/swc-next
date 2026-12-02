@@ -444,11 +444,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     pub(in crate::formatter) fn format_expression_type_arguments(
         &mut self,
-        arguments: ExpressionTypeArguments<'ast>,
+        arguments: &ExpressionTypeArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        match arguments.prefix {
+        match &arguments.prefix {
             ExpressionTypeArgumentPrefix::Source(gap, comments) => {
                 let line_tail = tail.as_ref().is_some_and(|tail| {
                     tail.comments
@@ -457,7 +457,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 });
                 let needs_line = line_tail
                     && !self
-                        .source(gap)
+                        .source(*gap)
                         .chars()
                         .take_while(|&character| is_source_whitespace(character))
                         .any(|character| matches!(character, '\r' | '\n'));
@@ -467,7 +467,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     // protected gap. Only CR/LF in literal text flushes a suffix.
                     writer.hard_line();
                 }
-                self.format_verbatim_with_comments(gap, comments, writer)?;
+                self.format_verbatim_with_comments(*gap, comments, writer)?;
             }
             ExpressionTypeArgumentPrefix::Formatted { before, optional } => {
                 let before = if let Some(tail) = tail {
@@ -557,7 +557,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.instantiation_operand_context(node, context, arguments.callee_mode),
             writer,
         )?;
-        self.format_expression_type_arguments(arguments, tail, writer)?;
+        self.format_expression_type_arguments(&arguments, tail, writer)?;
         Ok(None)
     }
 

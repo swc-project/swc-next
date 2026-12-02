@@ -1096,7 +1096,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer.hard_line();
                         writer.text(")");
                         if let Some(arguments) = heritage.arguments {
-                            formatter.format_expression_type_arguments(arguments, None, writer)?;
+                            formatter.format_expression_type_arguments(&arguments, None, writer)?;
                         }
                         return Ok(None);
                     }
@@ -1133,7 +1133,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     write_superclass(formatter, writer)?
                 };
                 if let Some(arguments) = heritage.arguments {
-                    formatter.format_expression_type_arguments(arguments, tail, writer)?;
+                    formatter.format_expression_type_arguments(&arguments, tail, writer)?;
                 } else if matches!(heritage.comments, SuperclassComments::BeforeBody) {
                     return Ok(tail);
                 } else {

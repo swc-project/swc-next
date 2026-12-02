@@ -155,7 +155,7 @@ fn expression_type_argument_comments() {
                 }
 
                 let mut writer = Writer::new(f.allocator);
-                f.format_expression_type_arguments(before, None, &mut writer)
+                f.format_expression_type_arguments(&before, None, &mut writer)
                     .unwrap();
                 assert!(f.comments.first().is_none());
                 let printed = writer.finish().print(f.options.into());

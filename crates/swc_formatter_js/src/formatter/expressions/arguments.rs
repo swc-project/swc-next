@@ -1193,7 +1193,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     pub(super) fn format_source_arguments(
         &mut self,
-        list: SourceArguments<'ast>,
+        list: &SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
@@ -1203,7 +1203,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     pub(super) fn format_chain_arguments(
         &mut self,
-        list: SourceArguments<'ast>,
+        list: &SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
         alternatives: Option<CallAlternatives>,
         last_argument: LastArgumentObservation,
@@ -1230,7 +1230,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn format_observed_source_arguments(
         &mut self,
-        list: SourceArguments<'ast>,
+        list: &SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
         recording: Option<&mut ChainRecording<'ast>>,
         writer: &mut Writer<'ast>,
@@ -1254,7 +1254,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn format_source_argument_list(
         &mut self,
-        list: SourceArguments<'ast>,
+        list: &SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
         mut recording: Option<&mut ChainRecording<'ast>>,
         writer: &mut Writer<'ast>,
@@ -1272,9 +1272,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             callee_mode,
             call_mode,
             prefix_mode,
-            type_arguments,
+            ref type_arguments,
             source_opening,
-            prefix,
+            ref prefix,
             group,
             mut frame,
             jsx_call,
@@ -1282,7 +1282,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             constructor,
             allow_composition,
             ..
-        } = list;
+        } = *list;
         let first_mode = first.map_or(ContentMode::Formatted, |argument| argument.mode);
         let opening = delimiters.start;
         let carries_operator =
@@ -1305,12 +1305,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let comments = if tail.is_some() {
                         formatter.comments.between(Span::new(source_end, opening))?
                     } else {
-                        comments
+                        *comments
                     };
                     has_outside_prefix |= !comments.is_empty();
                     formatter.comments.claim(comments)?;
                     formatter
-                        .format_empty_argument_prefix(comments, operator, source_end, writer)?;
+                        .format_empty_argument_prefix(comments, *operator, source_end, writer)?;
                     if operator.is_some() {
                         writer.text("?.");
                     }
@@ -1393,7 +1393,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             .comments
                             .between(Span::new(source_end, operator.start))?
                     } else {
-                        before
+                        *before
                     };
                     has_outside_prefix |= !before.is_empty();
                     let boundary =

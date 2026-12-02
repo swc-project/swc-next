@@ -1663,7 +1663,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 ChainPart::Call { arguments, .. } => {
                     tail = argument_frame.write(writer, |writer| {
-                        self.format_source_arguments(arguments, tail.take(), writer)
+                        self.format_source_arguments(&arguments, tail.take(), writer)
                     })?;
                 }
                 ChainPart::NonNull(source) => {
@@ -1762,7 +1762,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         end = ChainHeadEnd::Other;
                         self.write_chain_call(
                             call,
-                            arguments,
+                            &arguments,
                             source,
                             &mut facts,
                             CallAlternatives::Omit,
@@ -1838,7 +1838,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             terminal_arguments = Some(writer.record_with_value(|writer| {
                                 self.write_chain_call(
                                     call,
-                                    arguments,
+                                    &arguments,
                                     source,
                                     &mut facts,
                                     CallAlternatives::Record,
@@ -1848,7 +1848,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         } else {
                             self.write_chain_call(
                                 call,
-                                arguments,
+                                &arguments,
                                 source,
                                 &mut facts,
                                 CallAlternatives::Omit,
@@ -1969,7 +1969,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn write_chain_call(
         &mut self,
         call: CallExpression,
-        arguments: SourceArguments<'ast>,
+        arguments: &SourceArguments<'ast>,
         source: &mut ChainSource<'ast, '_>,
         facts: &mut GroupFacts,
         alternatives: CallAlternatives,
@@ -2152,7 +2152,7 @@ mod tests {
             let mut writer = Writer::new(formatter.allocator);
             let recorded = formatter
                 .format_chain_arguments(
-                    arguments,
+                    &arguments,
                     None,
                     Some(CallAlternatives::Record),
                     LastArgumentObservation::SourceObject,
