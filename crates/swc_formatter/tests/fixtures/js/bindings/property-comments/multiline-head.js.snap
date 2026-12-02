@@ -1,0 +1,26 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const {
+  key: /* attachment */
+    /* rename */ // describes the binding
+    value,
+} = source;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const {
+  key: /* attachment */
+    /* rename */ // describes the binding
+    value,
+} = source;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const {
+  key: /* attachment */
+    /* rename */ // describes the binding
+    value,
+} = source

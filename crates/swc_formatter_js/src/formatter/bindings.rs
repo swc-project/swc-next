@@ -2,7 +2,8 @@
 use super::Formatter;
 use super::array_slots::{ArrayListLayout, ArraySlot, array_slots};
 use super::comments::{
-    CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, SourceSeparatorTransition,
+    CommentBinding, CommentRunLayout, ExpressionTail, HeadGapPlacement, NodeHead,
+    SourceSeparatorTransition,
 };
 use super::expressions::assignment::{AssignmentBoundary, InitializerSource, RhsLayout};
 use super::expressions::targets::{PreparedTarget, SimpleTarget};
@@ -1380,7 +1381,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let key = property.key(ast);
         let property_span = property.span(ast);
         let value_span = value.span(ast);
-        let key_end = if property.computed(ast) {
+        let computed = property.computed(ast);
+        let key_end = if computed {
             let gap = Span::new(key.span(ast).end, value_span.start);
             self.find_source_token(gap, "]")
                 .map(|end| end + 1)
@@ -1390,73 +1392,148 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let gap = Span::new(key_end, value_span.start);
         let comments = self.source_comments_in_range(gap);
-        let Some(colon) = self.find_token(gap, comments, ":") else {
+        let Some(colon_start) = self.find_token(gap, comments, ":") else {
             return Err(self.unsupported("binding property colon", property));
         };
-        let (before, after) =
-            comments.split_at(comments.partition_point(|comment| comment.span.end <= colon));
-        let value = self.prepare_binding_value(value, value_span, colon + 1, property_span)?;
+        let colon = Span::new(colon_start, colon_start + 1);
+        let before_count = comments.partition_point(|comment| comment.span.end <= colon.start);
+        let (before, after) = comments.split_at(before_count);
+        let value = self.prepare_binding_value(value, value_span, colon.end, property_span)?;
         let value_start = value.start();
         let after = if value_start < value_span.start {
             &after[..after.partition_point(|comment| comment.span.end <= value_start)]
         } else {
             after
         };
-        let key_trailing = if self.has_suppression && property.computed(ast) {
-            self.source_comments_in_range(Span::new(key.span(ast).end, colon))
+        let key_trailing = if self.has_suppression && computed {
+            self.source_comments_in_range(Span::new(key.span(ast).end, colon.start))
         } else {
             before
         };
-        let key_leading = (self.has_suppression && property.computed(ast))
+        let key_leading = (self.has_suppression && computed)
             .then(|| Span::new(property_span.start + 1, key.span(ast).start));
-        let suppression = self.property_suppression(
-            key_leading,
-            key_trailing,
-            after,
-            Span::new(colon, colon + 1),
-            value_start,
-        );
+        let suppression =
+            self.property_suppression(key_leading, key_trailing, after, colon, value_start);
         if suppression.enclosing == ContentMode::Verbatim {
             self.format_remaining_verbatim(property_span, writer)?;
             return Ok(None);
         }
         let mode = suppression.value;
+        let header = if comments.is_empty() {
+            &[][..]
+        } else {
+            self.binding_property_header(
+                &comments[..before_count + after.len()],
+                before_count,
+                Span::new(property_span.start, key_end),
+                colon,
+                value_start,
+            )
+        };
+        let before = &before[header.len().min(before_count)..];
+        let after = &after[header.len().saturating_sub(before_count)..];
+        let before_end = before.last().map_or(key_end, |comment| comment.span.end);
+        let before_colon = self.token_gap_constraint(before_end, colon.start);
         let next = after
             .first()
             .map_or(value_start, |comment| comment.span.start);
-        let value_prefix = if mode == ContentMode::Verbatim {
-            self.source_line_constraint(colon + 1, next)
+        let first_breaks = if after.is_empty() {
+            0
         } else {
-            self.line_constraint(colon + 1, next)
+            self.line_breaks(colon.end, next)
         };
-        let computed = property
-            .computed(ast)
-            .then_some(Span::new(property_span.start, key_end));
+        let after_header = header.len() > before_count;
+        let packet_spans_lines = after.split_last().is_some_and(|(last, previous)| {
+            self.line_breaks(next, last.span.start) != 0
+                || previous
+                    .iter()
+                    .any(|comment| comment.kind == CommentKind::Line)
+        });
+        let own_line_value_head = if after_header && !after.is_empty() {
+            // An inline block can travel with the binding after its
+            // preceding line comment becomes the property header.
+            self.line_breaks(next, value_start) != 0
+                || after
+                    .iter()
+                    .any(|comment| comment.kind == CommentKind::Line)
+        } else {
+            first_breaks != 0
+        };
+        let source_value_head =
+            mode == ContentMode::Formatted && (own_line_value_head || packet_spans_lines);
+        // A next-line block directive after the colon can cover the binding's default.
+        let lint_owned = self.lint_gap_is_covered(colon.start, value_start)
+            || self.has_line_directive_in(Span::new(colon.end, value_start));
+        let value_prefix = if lint_owned || mode == ContentMode::Verbatim {
+            self.source_line_constraint(colon.end, next)
+        } else if source_value_head {
+            if own_line_value_head {
+                LineConstraint::NewLine(first_breaks.max(1))
+            } else {
+                LineConstraint::SameLine
+            }
+        } else {
+            self.line_constraint(colon.end, next)
+        };
+        let value_continues = source_value_head
+            || lint_owned
+                && (matches!(value_prefix, LineConstraint::NewLine(_))
+                    || self.source_line_breaks(next, value_start) != 0);
+        let value_head = if lint_owned {
+            CommentRunLayout::RetainedLeading(value_start)
+        } else if source_value_head {
+            CommentRunLayout::SourceLeading {
+                next: value_start,
+                placement: HeadGapPlacement::OwnLine,
+            }
+        } else {
+            CommentRunLayout::FlatLeading(value_start)
+        };
+        let computed = computed.then_some(Span::new(property_span.start, key_end));
+        let write_key = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+            formatter.format_property_key(
+                key,
+                computed,
+                suppression.key,
+                PropertyKeyContext::Ordinary,
+                quoting,
+                writer,
+            )
+        };
+        let recorded_key = if header.is_empty() {
+            None
+        } else {
+            // A computed key can claim its own comments before the header is emitted.
+            let (key, ()) = writer.record_with_value(|writer| write_key(self, writer))?;
+            let pending = self.comments.claim_pending(header)?;
+            if !pending.is_empty() {
+                self.format_comment_run(pending, CommentRunLayout::Source, writer)?;
+                writer.hard_line();
+            }
+            Some(key)
+        };
         writer.group(false, |writer| {
             let clean_width = writer.write_with_clean_text_width(|writer| {
-                self.format_property_key(
-                    key,
-                    computed,
-                    suppression.key,
-                    PropertyKeyContext::Ordinary,
-                    quoting,
-                    writer,
-                )?;
+                if let Some(key) = recorded_key {
+                    writer.write_fragment(key);
+                } else {
+                    write_key(self, writer)?;
+                }
                 let pending = self.comments.claim_pending(before)?;
                 self.format_comment_run(pending, CommentRunLayout::SourceAfter(key_end), writer)?;
-                let end = before.last().map_or(key_end, |comment| comment.span.end);
-                if before
-                    .last()
-                    .is_some_and(|comment| comment.kind == CommentKind::Line)
-                {
-                    writer.hard_line();
-                } else {
-                    self.line_constraint(end, colon)
-                        .write(writer, FlatSeparator::Empty, |_| {});
-                }
+                before_colon.write(writer, FlatSeparator::Empty, |writer| {
+                    if before
+                        .last()
+                        .is_some_and(|comment| comment.kind == CommentKind::Line)
+                    {
+                        writer.hard_line();
+                    }
+                });
                 Ok::<_, FormatError>(())
             })?;
-            let layout = if clean_width
+            let layout = if value_continues {
+                RhsLayout::BreakAfterOperator
+            } else if clean_width
                 .is_some_and(|width| !self.is_short_object_key(key, computed.is_some(), width))
                 && after.is_empty()
                 && suppression.key == ContentMode::Formatted
@@ -1467,28 +1544,61 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 RhsLayout::NeverBreakAfterOperator
             };
             writer.text(":");
-            layout.write(
+            layout.write_with_operator_constraint(
                 writer,
+                value_prefix,
                 |writer| {
                     value_prefix.write(writer, FlatSeparator::Space, |writer| {
-                        if matches!(layout, RhsLayout::NeverBreakAfterOperator) {
-                            writer.space();
-                        } else {
-                            writer.line();
-                        }
-                    });
+                        layout.write_separator(writer)
+                    })
                 },
                 |writer| {
                     let after = self.comments.claim_pending(after)?;
-                    self.format_comment_run(
-                        after,
-                        CommentRunLayout::FlatLeading(value_start),
-                        writer,
-                    )?;
+                    self.format_comment_run(after, value_head, writer)?;
                     self.format_binding_value(value, mode, writer)
                 },
             )
         })
+    }
+
+    fn binding_property_header(
+        &self,
+        comments: &'ast [Comment],
+        before_count: usize,
+        key: Span,
+        colon: Span,
+        value_start: u32,
+    ) -> &'ast [Comment] {
+        let (before, after) = comments.split_at(before_count);
+        let inline_line_packet = |comments: &[Comment], start| {
+            comments
+                .iter()
+                .enumerate()
+                .find(|(_, comment)| comment.kind == CommentKind::Line)
+                .filter(|(_, comment)| self.line_breaks(start, comment.span.start) == 0)
+                .map_or(0, |(index, _)| index + 1)
+        };
+        let mut count = inline_line_packet(before, key.end);
+        // A header takes a prefix of the gap so remaining comments keep source order.
+        if count == before_count {
+            count += inline_line_packet(after, colon.end);
+        }
+        if count == 0 {
+            return &[];
+        }
+        let boundary = Span::new(key.start, value_start);
+        if self.lint_gap_is_covered(boundary.start, boundary.end)
+            || self.has_comment_directive_in(Span::new(key.end, value_start))
+            || !self
+                .comment_binding(comments, boundary, None)
+                .allows_relocation(None)
+            || comments
+                .iter()
+                .any(|&comment| self.comment_is_jsdoc_binding(comment))
+        {
+            return &[];
+        }
+        &comments[..count]
     }
 }
 
@@ -1509,6 +1619,14 @@ mod tests {
         assert_output_after_claims(
             "const [item\n/* prettier-ignore */\n= N  .  value] = list;",
             "N  .  value",
+        );
+    }
+
+    #[test]
+    fn binding_property_comments() {
+        assert_output_after_claims(
+            "const { [key /* lookup */]: // note\n value } = source;",
+            "]: value",
         );
     }
 

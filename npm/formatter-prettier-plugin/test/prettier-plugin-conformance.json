@@ -1537,6 +1537,46 @@
         "prettierNative": "({\n  // tail\n  k: a,\n} = b);\n"
       }
     ],
+    "js/bindings/property-comments/multiline-head.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const {\n  key: /* attachment */\n    /* rename */ // describes the binding\n    value,\n} = source;\n",
+        "prettierNative": "const {\n  /* attachment */\n  key:\n    /* rename */ // describes the binding\n    value,\n} = source;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const {\n  key: /* attachment */\n    /* rename */ // describes the binding\n    value,\n} = source\n",
+        "prettierNative": "const {\n  /* attachment */\n  key:\n    /* rename */ // describes the binding\n    value,\n} = source\n"
+      }
+    ],
+    "js/bindings/property-comments/next-line-block.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const {\n  [missingKey]: /* eslint-disable-next-line no-undef -- fallback is provided at runtime */\n    value = missingDefault,\n} = source;\n",
+        "prettierNative": "const {\n  /* eslint-disable-next-line no-undef -- fallback is provided at runtime */\n  [missingKey]: value = missingDefault,\n} = source;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const {\n  [missingKey]: /* eslint-disable-next-line no-undef -- fallback is provided at runtime */\n    value = missingDefault,\n} = source\n",
+        "prettierNative": "const {\n  /* eslint-disable-next-line no-undef -- fallback is provided at runtime */\n  [missingKey]: value = missingDefault,\n} = source\n"
+      }
+    ],
     "js/call-arguments/terminal-block-diagnostic-blank.js": [
       {
         "options": {
@@ -39100,6 +39140,26 @@
         },
         "swcPlugin": "// @ts-expect-error\nconst { alpha, beta: renamed, /* note */\n  ...remaining\n} = f();\n",
         "prettierNative": "// @ts-expect-error\nconst { alpha, beta: renamed /* note */, ...remaining } = f();\n"
+      }
+    ],
+    "ts/bindings/property-comments/diagnostic.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "declare const source: Record<string, number>;\nconst {\n  [missingKey]: // @ts-expect-error\n  value = missingDefault,\n} = source;\n",
+        "prettierNative": "declare const source: Record<string, number>;\nconst {\n  // @ts-expect-error\n  [missingKey]: value = missingDefault,\n} = source;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare const source: Record<string, number>\nconst {\n  [missingKey]: // @ts-expect-error\n  value = missingDefault,\n} = source\n",
+        "prettierNative": "declare const source: Record<string, number>\nconst {\n  // @ts-expect-error\n  [missingKey]: value = missingDefault,\n} = source\n"
       }
     ],
     "ts/bodyless-block-boundary/ambient-module.ts": [
