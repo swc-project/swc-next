@@ -1,0 +1,59 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+class A extends B {
+  m() {
+    send((a < b), x | super.y > `t`);
+    send((a < b), x & super.y > `t`);
+  }
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+class A extends B {
+  m() {
+    send((a < b), x | (super.y > `t`));
+    send((a < b), x & (super.y > `t`));
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+class A extends B {
+  m() {
+    send((a < b), x | (super.y > `t`))
+    send((a < b), x & (super.y > `t`))
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+class A extends B {
+  m() {
+    send(
+      (a < b),
+      x |
+        (super.y >
+          `t`),
+    );
+    send(
+      (a < b),
+      x &
+        (super.y >
+          `t`),
+    );
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":80}
+---------- Output ----------
+class A extends B {
+	m() {
+		send((a < b), x | (super.y > `t`));
+		send((a < b), x & (super.y > `t`));
+	}
+}

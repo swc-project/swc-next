@@ -1,0 +1,33 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const result = ((factory?.build)<Options> // configure
+).bind(null);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const result = (
+  factory?.build<Options> // configure
+).bind(null);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const result = (
+  factory?.build<Options> // configure
+).bind(null)
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+const result = (
+  factory?.build<Options> // configure
+).bind(null);
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":80}
+---------- Output ----------
+const result = (
+	factory?.build<Options> // configure
+).bind(null);

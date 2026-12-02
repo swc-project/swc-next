@@ -3,30 +3,41 @@ use super::AccessKind;
 
 use swc_next_ecma_ast::{Expr, ExprData, GetSpan, NewExpression, Span};
 
+use super::arguments::SourceArguments;
+use super::typescript::ExpressionTypeArguments;
 use super::{ExpressionContext, ExpressionPosition, Formatter, MemberLayout, TailOwner};
 use crate::formatter::comments::{CommentRunLayout, ExpressionTail, NodeHead};
 use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
+pub(super) struct SourceConstructor<'ast> {
+    arguments: Option<SourceArguments<'ast>>,
+    bare_types: Option<ExpressionTypeArguments<'ast>>,
+    pub(super) callee_mode: ContentMode,
+}
+
 impl<'ast, 'source> Formatter<'ast, 'source> {
-    pub(super) fn format_new(
-        &mut self,
+    pub(super) fn new_has_source_arguments(&self, constructor: NewExpression) -> bool {
+        let ast = self.ast;
+        let suffix_end = constructor.type_arguments(ast).map_or_else(
+            || constructor.callee(ast).span(ast).end,
+            |arguments| arguments.span(ast).end,
+        );
+        constructor.span(ast).end != suffix_end
+    }
+
+    pub(super) fn source_constructor(
+        &self,
         constructor: NewExpression,
-        context: ExpressionContext<'ast>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+    ) -> Result<SourceConstructor<'ast>, FormatError> {
         let callee = constructor.callee(self.ast);
-        let callee_span = callee.span(self.ast);
         let span = constructor.span(self.ast);
         let mut types = constructor
             .type_arguments(self.ast)
             .map(|node| self.prepare_expression_type_arguments(callee, node, AccessKind::Ordinary))
             .transpose()?;
-        let suffix_end = types
-            .as_ref()
-            .map_or(callee_span.end, |types| types.node.span(self.ast).end);
-        let arguments = if span.end == suffix_end {
+        let arguments = if !self.new_has_source_arguments(constructor) {
             None
         } else {
             let source = if let Some(types) = types.take() {
@@ -49,6 +60,34 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source.constructor = true;
             Some(source)
         };
+        let keyword_gap = Span::new(span.start + 3, callee.span(self.ast).start);
+        let callee_mode = if self.has_suppression_in(keyword_gap) {
+            ContentMode::Verbatim
+        } else if let Some(arguments) = &arguments {
+            arguments.callee_head().mode
+        } else if let Some(types) = &types {
+            types.callee_mode
+        } else {
+            ContentMode::Formatted
+        };
+        Ok(SourceConstructor {
+            arguments,
+            bare_types: types,
+            callee_mode,
+        })
+    }
+
+    pub(super) fn format_new(
+        &mut self,
+        constructor: NewExpression,
+        context: ExpressionContext<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+        let SourceConstructor {
+            arguments,
+            bare_types,
+            callee_mode,
+        } = self.source_constructor(constructor)?;
         if arguments
             .as_ref()
             .is_some_and(|arguments| arguments.call_mode == ContentMode::Verbatim)
@@ -56,20 +95,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_verbatim_expression(Expr::NewExpression(constructor), context, writer)?;
             return Ok(None);
         }
-        let keyword_end = span.start + 3;
+        let callee = constructor.callee(self.ast);
+        let callee_span = callee.span(self.ast);
+        let keyword_end = constructor.span(self.ast).start + 3;
         let leading = self
             .comments
             .between(Span::new(keyword_end, callee_span.start))?;
-        let leading_mode = self.content_mode(leading);
-        let mode = if leading_mode == ContentMode::Verbatim {
-            leading_mode
-        } else if let Some(arguments) = &arguments {
-            arguments.callee_mode
-        } else if let Some(types) = &types {
-            types.callee_mode
-        } else {
-            ContentMode::Formatted
-        };
         writer.text("new");
         let next = leading
             .first()
@@ -88,14 +119,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExpressionContext::at(ExpressionPosition::NewCallee)
                 .with_tail_owner(TailOwner::ParentOperation)
                 .with_member_layout(MemberLayout::Tight)
-                .with_content_mode(mode)
+                .with_content_mode(callee_mode)
                 .with_conditional_envelope(context.conditional_envelope.terminal_head()),
             writer,
         )?;
         if let Some(arguments) = arguments {
             self.format_source_arguments(arguments, tail, writer)
         } else {
-            if let Some(types) = types {
+            if let Some(types) = bare_types {
                 self.format_expression_type_arguments(types, tail, writer)?;
             } else if let Some(tail) = &tail
                 && tail

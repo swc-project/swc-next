@@ -1,0 +1,49 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+check((i < limit), unique(value) > (min || fallback));
+check((i < limit), keyof(value) > (min || fallback));
+check((a < b), readonly(x) | y > (lo || hi));
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+check((i < limit), unique(value) > (min || fallback));
+check((i < limit), keyof(value) > (min || fallback));
+check((a < b), readonly(x) | (y > (lo || hi)));
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+check((i < limit), unique(value) > (min || fallback))
+check((i < limit), keyof(value) > (min || fallback))
+check((a < b), readonly(x) | (y > (lo || hi)))
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+check(
+  (i < limit),
+  unique(value) >
+    (min ||
+      fallback),
+);
+check(
+  (i < limit),
+  keyof(value) >
+    (min ||
+      fallback),
+);
+check(
+  (a < b),
+  readonly(x) |
+    (y >
+      (lo || hi)),
+);
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":80}
+---------- Output ----------
+check((i < limit), unique(value) > (min || fallback));
+check((i < limit), keyof(value) > (min || fallback));
+check((a < b), readonly(x) | (y > (lo || hi)));

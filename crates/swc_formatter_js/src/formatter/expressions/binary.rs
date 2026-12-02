@@ -485,6 +485,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(ChainParent::right_mode)
     }
 
+    pub(super) fn binary_operand_modes(
+        &self,
+        binary: BinaryLike,
+    ) -> Result<(ContentMode, ContentMode), FormatError> {
+        let entry = self.prepare_binary_entry(binary, binary.left.span(self.ast).end)?;
+        Ok((entry.left_mode(), entry.right_mode()))
+    }
+
     fn prepare_binary_entry(
         &self,
         binary: BinaryLike,

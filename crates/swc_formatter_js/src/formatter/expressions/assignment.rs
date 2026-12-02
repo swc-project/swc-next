@@ -40,6 +40,7 @@ use swc_next_formatter_core::PrintOptions;
 struct AssignmentExpressionHead<'ast> {
     content: ExpressionContent,
     source_owner: Option<Expr>,
+    retains_source_head: bool,
     context: ExpressionContext<'ast>,
 }
 
@@ -264,7 +265,7 @@ pub(in crate::formatter) struct AssignmentBoundary<'ast> {
     cast_leading: Option<CastLeadingLayout>,
     enclosed_head_binding: Option<CommentBinding>,
     released_head: &'ast [Comment],
-    normalized_head_start: u32,
+    binding_head_end: u32,
     head_placement: HeadPlacement<'ast>,
     enclose_moved_head: bool,
     value_tail_operator_prefix: bool,
@@ -360,7 +361,7 @@ impl<'ast> AssignmentBoundary<'ast> {
     }
 
     pub(in crate::formatter) fn binding_head_end(&self) -> u32 {
-        self.normalized_head_start
+        self.binding_head_end
     }
 
     pub(in crate::formatter) fn head_gap_requires_group(&self) -> bool {
@@ -1300,7 +1301,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 operand_context
             };
             let head = self.expression_content(expression);
+            let retains_source_head = head
+                .parentheses
+                .is_some_and(|removed| removed.head.has_comments)
+                && expression
+                    .as_parenthesized_expression(self.ast)
+                    .is_some_and(|pair| {
+                        !self.source_parentheses_head_is_removable(pair, &head, context)
+                    });
             if context.content_mode == ContentMode::Verbatim
+                || retains_source_head
                 || head.parentheses.is_some_and(|removed| {
                     !removed.head.binding.allows_relocation(None)
                         || self.expression_has_generated_head_frame(&head, context)
@@ -1314,6 +1324,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return Ok(Some(AssignmentExpressionHead {
                     content: head,
                     source_owner: Some(expression),
+                    retains_source_head,
                     context,
                 }));
             }
@@ -1328,6 +1339,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return Ok(Some(AssignmentExpressionHead {
                     content: head,
                     source_owner: operand_owner,
+                    retains_source_head: false,
                     context,
                 }));
             }
@@ -1349,6 +1361,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         legacy_projection = Some(AssignmentExpressionHead {
                             content: head,
                             source_owner: None,
+                            retains_source_head: false,
                             context,
                         });
                     }
@@ -1358,6 +1371,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     return Ok(Some(AssignmentExpressionHead {
                         content: head,
                         source_owner: operand_owner,
+                        retains_source_head: false,
                         context,
                     }));
                 }
@@ -1795,6 +1809,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let comments = exposed.as_ref().map_or(comments, |head| {
                 &remaining[..comments.len() + head.comments.len()]
             });
+            let retains_source_head = projected
+                .as_ref()
+                .is_some_and(|head| head.retains_source_head);
             let mut boundary = AssignmentBoundary {
                 before: &[],
                 moved: &[],
@@ -1818,7 +1835,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 cast_leading: None,
                 enclosed_head_binding: None,
                 released_head: &[],
-                normalized_head_start: content.expression.span(self.ast).start,
+                binding_head_end: if retains_source_head {
+                    right_start
+                } else {
+                    content.expression.span(self.ast).start
+                },
                 head_placement: HeadPlacement::in_scope(context.head_placement.scope),
                 enclose_moved_head: false,
                 value_tail_operator_prefix: false,
@@ -1839,6 +1860,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if verbatim_opening.is_none()
                     && head_mode == ContentMode::Formatted
                     && removed.head.binding.allows_relocation(None)
+                    && !retains_source_head
                 {
                     released_head = Some(head);
                 } else {

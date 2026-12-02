@@ -1,0 +1,48 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const {
+  label = (/* cached */
+    cache?.read<T> // optional lookup
+  )?.name,
+} = data;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const {
+  label = (
+    /* cached */
+    cache?.read<T> // optional lookup
+  )?.name,
+} = data;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const {
+  label = (
+    /* cached */
+    cache?.read<T> // optional lookup
+  )?.name,
+} = data
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+const {
+  label = (
+    /* cached */
+    cache?.read<T> // optional lookup
+  )?.name,
+} = data;
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":80}
+---------- Output ----------
+const {
+	label = (
+		/* cached */
+		cache?.read<T> // optional lookup
+	)?.name,
+} = data;
