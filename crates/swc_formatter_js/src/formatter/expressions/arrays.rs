@@ -13,7 +13,8 @@ use crate::formatter::diagnostics::TerminalCloseBoundary;
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lint_lines::RuntimeListLint;
 use crate::formatter::lists::{
-    FollowingItem, ItemBoundary, ItemOpening, ListLayout, PreparedItem, TrailingCommaPolicy,
+    FollowingItem, ItemBoundary, ItemOpening, ListLayout, PreparedItem, RuntimeItemProtection,
+    TrailingCommaPolicy,
 };
 use crate::formatter::suppression::ContentMode;
 use crate::{
@@ -455,7 +456,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )?;
         item.set_leading_mode(slot.mode);
         let output = if lint.protect_items {
-            let line = self.protect_runtime_item(&mut item);
+            let line =
+                self.protect_runtime_item(&mut item, RuntimeItemProtection::AdjacentOperands);
             self.with_covered_item_end(item.item_end(), line, |formatter| {
                 formatter.format_array_item_expression(slot.value, &item, writer)
             })?

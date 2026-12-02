@@ -20,10 +20,10 @@ console.log("hello", value)
 {"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
 ---------- Output ----------
 // eslint-disable-next-line no-console
-console.log("hello", value);
+console.log('hello', value);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"quoteStyle":"single","semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-console
-console.log("hello", value)
+console.log('hello', value)

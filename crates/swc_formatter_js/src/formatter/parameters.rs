@@ -11,7 +11,8 @@ use super::comments::CommentRunLayout;
 use super::decorators::DecoratorPrefix;
 use super::line_layout::{FlatSeparator, LineConstraint};
 use super::lists::{
-    DelimitedClose, FollowingItem, ListLayout, ListPosition, Separator, TrailingCommaPolicy,
+    DelimitedClose, FollowingItem, ListLayout, ListPosition, RuntimeItemProtection, Separator,
+    TrailingCommaPolicy,
 };
 use super::suppression::{ContentMode, DelimitedSuppression, SuppressionPosition};
 mod items;
@@ -736,7 +737,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         item.set_leading_mode(ContentMode::Verbatim);
                     }
                     let terminal_line = if protect_runtime_items {
-                        self.protect_runtime_item(&mut item)
+                        self.protect_runtime_item(
+                            &mut item,
+                            RuntimeItemProtection::AdjacentOperands,
+                        )
                     } else {
                         None
                     };

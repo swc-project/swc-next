@@ -13602,6 +13602,79 @@
         "prettierNative": "callee /* tail */(\n  argument\n);\n"
       }
     ],
+    "js/expressions/call/covered-callback/ignored.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "run(\n  /* prettier-ignore */ () => {\n    inspect(  value  )\n    // eslint-disable-next-line no-undef\n}, [missing]);\n",
+        "prettierNative": "run(\n  /* prettier-ignore */ () => {\n    inspect(  value  )\n    // eslint-disable-next-line no-undef\n},\n  [missing],\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "run(\n  /* prettier-ignore */ () => {\n    inspect(  value  )\n    // eslint-disable-next-line no-undef\n}, [missing]);\n",
+        "prettierNative": "run(\n  /* prettier-ignore */ () => {\n    inspect(  value  )\n    // eslint-disable-next-line no-undef\n},\n  [missing],\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "run(\n  /* prettier-ignore */ () => {\n    inspect(  value  )\n    // eslint-disable-next-line no-undef\n}, [missing])\n",
+        "prettierNative": "run(\n  /* prettier-ignore */ () => {\n    inspect(  value  )\n    // eslint-disable-next-line no-undef\n},\n  [missing],\n)\n"
+      }
+    ],
+    "js/expressions/call/covered-callback/nested.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function create() {\n  // eslint-disable-next-line no-undef\n  return new Promise(\n    (\n      resolve,\n      reject,\n    ) =>\n      dispatch(\n        this,\n        \"ready\",\n        function* () {\n          // eslint-disable-next-line no-console\n          console.log(\"working\");\n          resolve();\n        },\n      ),\n  );\n}\n",
+        "prettierNative": "function create() {\n  // eslint-disable-next-line no-undef\n  return new Promise(\n    (\n      resolve,\n      reject,\n    ) =>\n      dispatch(\n        this,\n        \"ready\",\n        function* () {\n          // eslint-disable-next-line no-console\n          console.log(\n            \"working\",\n          );\n          resolve();\n        },\n      ),\n  );\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function create() {\n  // eslint-disable-next-line no-undef\n  return new Promise(\n    (\n      resolve,\n      reject,\n    ) =>\n      dispatch(\n        this,\n        \"ready\",\n        function* () {\n          // eslint-disable-next-line no-console\n          console.log(\"working\")\n          resolve()\n        },\n      ),\n  )\n}\n",
+        "prettierNative": "function create() {\n  // eslint-disable-next-line no-undef\n  return new Promise(\n    (\n      resolve,\n      reject,\n    ) =>\n      dispatch(\n        this,\n        \"ready\",\n        function* () {\n          // eslint-disable-next-line no-console\n          console.log(\n            \"working\",\n          )\n          resolve()\n        },\n      ),\n  )\n}\n"
+      }
+    ],
+    "js/expressions/call/covered-callback/same-line.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "teardown(() => { // eslint-disable-line no-undef\n  cleanup();\n});\n",
+        "prettierNative": "teardown(() => {\n  // eslint-disable-line no-undef\n  cleanup();\n});\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "teardown(() => { // eslint-disable-line no-undef\n    cleanup();\n  },\n);\n",
+        "prettierNative": "teardown(() => {\n  // eslint-disable-line no-undef\n  cleanup();\n});\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "teardown(() => { // eslint-disable-line no-undef\n    cleanup()\n  },\n)\n",
+        "prettierNative": "teardown(() => {\n  // eslint-disable-line no-undef\n  cleanup()\n})\n"
+      }
+    ],
     "js/expressions/call/curried/diagnostic-boundary.mjs": [
       {
         "options": {
@@ -15123,7 +15196,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "result =\n  fallback ||\n  // eslint-disable-next-line no-undef\n  valid() ? request('success')() : request('error')();\n",
+        "swcPlugin": "result =\n  fallback ||\n  // eslint-disable-next-line no-undef\n  valid() ? request(\"success\")() : request(\"error\")();\n",
         "prettierNative": "result =\n  fallback ||\n  // eslint-disable-next-line no-undef\n  valid()\n    ? request(\"success\")()\n    : request(\"error\")();\n"
       },
       {
@@ -15132,7 +15205,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "result =\n  fallback ||\n  // eslint-disable-next-line no-undef\n  valid() ? request('success')() : request('error')()\n",
+        "swcPlugin": "result =\n  fallback ||\n  // eslint-disable-next-line no-undef\n  valid() ? request(\"success\")() : request(\"error\")()\n",
         "prettierNative": "result =\n  fallback ||\n  // eslint-disable-next-line no-undef\n  valid()\n    ? request(\"success\")()\n    : request(\"error\")()\n"
       },
       {
@@ -15140,7 +15213,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "result =\n  fallback ||\n  // eslint-disable-next-line no-undef\n  valid() ? request('success')() : request('error')();\n",
+        "swcPlugin": "result =\n  fallback ||\n  // eslint-disable-next-line no-undef\n  valid() ? request(\"success\")() : request(\"error\")();\n",
         "prettierNative": "result =\n  fallback ||\n  // eslint-disable-next-line no-undef\n  valid()\n    ? request(\n        \"success\",\n      )()\n    : request(\n        \"error\",\n      )();\n"
       },
       {
@@ -15148,7 +15221,7 @@
           "lineWidth": 8,
           "indentStyle": "space"
         },
-        "swcPlugin": "result =\n  fallback ||\n  // eslint-disable-next-line no-undef\n  valid() ? request('success')() : request('error')();\n",
+        "swcPlugin": "result =\n  fallback ||\n  // eslint-disable-next-line no-undef\n  valid() ? request(\"success\")() : request(\"error\")();\n",
         "prettierNative": "result =\n  fallback ||\n  // eslint-disable-next-line no-undef\n  valid()\n    ? request(\n        \"success\",\n      )()\n    : request(\n        \"error\",\n      )();\n"
       },
       {
@@ -15157,7 +15230,7 @@
           "indentStyle": "space",
           "indentWidth": 4
         },
-        "swcPlugin": "result =\n    fallback ||\n    // eslint-disable-next-line no-undef\n    valid() ? request('success')() : request('error')();\n",
+        "swcPlugin": "result =\n    fallback ||\n    // eslint-disable-next-line no-undef\n    valid() ? request(\"success\")() : request(\"error\")();\n",
         "prettierNative": "result =\n    fallback ||\n    // eslint-disable-next-line no-undef\n    valid()\n        ? request(\n              \"success\",\n          )()\n        : request(\n              \"error\",\n          )();\n"
       },
       {
@@ -15166,7 +15239,7 @@
           "indentStyle": "tab",
           "indentWidth": 4
         },
-        "swcPlugin": "result =\n\tfallback ||\n\t// eslint-disable-next-line no-undef\n\tvalid() ? request('success')() : request('error')();\n",
+        "swcPlugin": "result =\n\tfallback ||\n\t// eslint-disable-next-line no-undef\n\tvalid() ? request(\"success\")() : request(\"error\")();\n",
         "prettierNative": "result =\n\tfallback ||\n\t// eslint-disable-next-line no-undef\n\tvalid()\n\t\t? request(\n\t\t\t\t\"success\",\n\t\t\t)()\n\t\t: request(\n\t\t\t\t\"error\",\n\t\t\t)();\n"
       },
       {
@@ -15175,7 +15248,7 @@
           "indentStyle": "space",
           "indentWidth": 1
         },
-        "swcPlugin": "result =\n fallback ||\n // eslint-disable-next-line no-undef\n valid() ? request('success')() : request('error')();\n",
+        "swcPlugin": "result =\n fallback ||\n // eslint-disable-next-line no-undef\n valid() ? request(\"success\")() : request(\"error\")();\n",
         "prettierNative": "result =\n fallback ||\n // eslint-disable-next-line no-undef\n valid()\n  ? request(\n     \"success\",\n    )()\n  : request(\n     \"error\",\n    )();\n"
       },
       {
@@ -15184,7 +15257,7 @@
           "indentStyle": "space",
           "lineEnding": "crlf"
         },
-        "swcPlugin": "result =\r\n  fallback ||\r\n  // eslint-disable-next-line no-undef\r\n  valid() ? request('success')() : request('error')();\r\n",
+        "swcPlugin": "result =\r\n  fallback ||\r\n  // eslint-disable-next-line no-undef\r\n  valid() ? request(\"success\")() : request(\"error\")();\r\n",
         "prettierNative": "result =\r\n  fallback ||\r\n  // eslint-disable-next-line no-undef\r\n  valid()\r\n    ? request(\"success\")()\r\n    : request(\"error\")();\r\n"
       }
     ],
@@ -32582,27 +32655,6 @@
         "prettierNative": "call(\n  zero() /* eslint-disable-next-line no-undef */,\n\n  first(),\n  second(),\n);\n"
       }
     ],
-    "js/statement-source-lines/canonical/expression.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "quoteStyle": "single"
-        },
-        "swcPlugin": "// eslint-disable-next-line no-console\nconsole.log(\"hello\", value);\n",
-        "prettierNative": "// eslint-disable-next-line no-console\nconsole.log('hello', value);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "quoteStyle": "single",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "// eslint-disable-next-line no-console\nconsole.log(\"hello\", value)\n",
-        "prettierNative": "// eslint-disable-next-line no-console\nconsole.log('hello', value)\n"
-      }
-    ],
     "js/statement-source-lines/cast-guard/empty-body.js": [
       {
         "options": {
@@ -32750,6 +32802,46 @@
         "prettierNative": "items = [\n  ,\n  // eslint-disable-line no-undef\n  1,\n]\n"
       }
     ],
+    "js/statement-source-lines/opener-same-line/block-member-next-line.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "foo({ /* eslint-disable-line no-undef */\n}).bar(missing);\n",
+        "prettierNative": "foo({/* eslint-disable-line no-undef */}).bar(missing);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "foo({ /* eslint-disable-line no-undef */\n}).bar(missing)\n",
+        "prettierNative": "foo({/* eslint-disable-line no-undef */}).bar(missing)\n"
+      }
+    ],
+    "js/statement-source-lines/opener-same-line/block-member-same-line.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "foo({ /* eslint-disable-line no-undef */ }).bar(missing);\n",
+        "prettierNative": "foo({/* eslint-disable-line no-undef */}).bar(missing);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "foo({ /* eslint-disable-line no-undef */ }).bar(missing)\n",
+        "prettierNative": "foo({/* eslint-disable-line no-undef */}).bar(missing)\n"
+      }
+    ],
     "js/statement-source-lines/opener-same-line/block-packet.js": [
       {
         "options": {
@@ -32757,7 +32849,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "lookup({ /* lookup is injected */ /* eslint-disable-line no-undef */\n  },\n);\n",
+        "swcPlugin": "lookup({ /* lookup is injected */ /* eslint-disable-line no-undef */\n});\n",
         "prettierNative": "lookup({\n  /* lookup is injected */\n  /* eslint-disable-line no-undef */\n});\n"
       },
       {
@@ -32766,7 +32858,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "lookup({ /* lookup is injected */ /* eslint-disable-line no-undef */\n  },\n)\n",
+        "swcPlugin": "lookup({ /* lookup is injected */ /* eslint-disable-line no-undef */\n})\n",
         "prettierNative": "lookup({\n  /* lookup is injected */\n  /* eslint-disable-line no-undef */\n})\n"
       }
     ],
@@ -32817,7 +32909,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "lookup({ // eslint-disable-line no-undef\n  },\n);\n",
+        "swcPlugin": "lookup({ // eslint-disable-line no-undef\n});\n",
         "prettierNative": "lookup({\n  // eslint-disable-line no-undef\n});\n"
       },
       {
@@ -32826,7 +32918,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "lookup({ // eslint-disable-line no-undef\n  },\n)\n",
+        "swcPlugin": "lookup({ // eslint-disable-line no-undef\n})\n",
         "prettierNative": "lookup({\n  // eslint-disable-line no-undef\n})\n"
       }
     ],

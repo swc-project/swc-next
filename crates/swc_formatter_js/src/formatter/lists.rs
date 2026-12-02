@@ -113,6 +113,17 @@ impl DelimitedClose {
     }
 }
 
+/// How far a runtime list's source-line constraint reaches into its operands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RuntimeItemProtection {
+    /// Preserve source operands on either side of a protected separator.
+    AdjacentOperands,
+    /// Preserve an operand that fits wholly on the source line.
+    ContainedOperand,
+    /// The operand can format independently from its covered separator.
+    Separator,
+}
+
 pub(super) struct ItemOpening {
     pub(super) head: CommentRunLayout,
     /// The preceding boundary's certificate for borrowing the leading comment packet.

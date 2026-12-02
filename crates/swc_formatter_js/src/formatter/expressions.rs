@@ -55,6 +55,20 @@ use crate::{
     document::{BodyOpening, Writer},
 };
 
+fn is_single_token_value(data: ExprData) -> bool {
+    matches!(
+        data,
+        ExprData::IdentifierReference(_)
+            | ExprData::ThisExpression(_)
+            | ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::RegExpLiteral(_)
+    )
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum AccessKind {
     Ordinary,

@@ -17,8 +17,8 @@ use crate::formatter::coverage::gap_is_covered;
 use crate::formatter::diagnostics::TerminalCloseBoundary;
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::{
-    DelimitedClose, FollowingItem, ItemBoundary, ItemOpening, ListLayout, PreparedItem, Separator,
-    TrailingCommaPolicy,
+    DelimitedClose, FollowingItem, ItemBoundary, ItemOpening, ListLayout, PreparedItem,
+    RuntimeItemProtection, Separator, TrailingCommaPolicy,
 };
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
@@ -177,6 +177,7 @@ struct SelectedArgumentSequence {
 struct ArgumentHead {
     first_mode: ContentMode,
     source_opening: Option<SourceArgumentOpening>,
+    covered_opening: Option<LineConstraint>,
     ordinary_group: ArgumentGroup,
     /// Ordinary and selected layouts consume the same prepared list closer.
     closing: DelimitedClose,
@@ -1491,29 +1492,38 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                selected: SelectedArgument,
                                mut recording: Option<&mut ChainRecording<'ast>>,
                                writer: &mut Writer<'ast>| {
-            let expansion = formatter.format_selected_arguments(
-                SelectedArgumentSequence {
-                    arguments,
-                    content,
-                    protect_runtime_items,
-                },
-                ArgumentHead {
-                    first_mode,
-                    source_opening,
-                    ordinary_group: group,
-                    closing,
-                    jsx_call,
-                    independent_callback: frame.independent_callback(),
-                    constructor,
-                    binary_indent,
-                },
-                selected,
-                recording
-                    .as_deref_mut()
-                    .map(|recording| &mut recording.facts),
-                alternatives,
-                writer,
-            )?;
+            let write = |formatter: &mut Self, covered_opening| {
+                formatter.format_selected_arguments(
+                    SelectedArgumentSequence {
+                        arguments,
+                        content,
+                        protect_runtime_items,
+                    },
+                    ArgumentHead {
+                        first_mode,
+                        source_opening,
+                        covered_opening,
+                        ordinary_group: group,
+                        closing,
+                        jsx_call,
+                        independent_callback: frame.independent_callback(),
+                        constructor,
+                        binary_indent,
+                    },
+                    selected,
+                    recording
+                        .as_deref_mut()
+                        .map(|recording| &mut recording.facts),
+                    alternatives,
+                    writer,
+                )
+            };
+            let expansion = match covered_opening {
+                Some(constraint) => {
+                    formatter.with_call_argument_lines(callee_span.end, opening, constraint, write)
+                }
+                None => write(formatter, None),
+            }?;
             if let (Some(recording), Some(expansion)) = (recording, expansion) {
                 recording.candidate = Some(CallArgumentAlternative {
                     prefix: call_prefix,
@@ -1525,9 +1535,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 has_outside_prefix,
             })
         };
+        let hugs_collection = || {
+            source_opening.is_none()
+                && arguments.len() == 1
+                && first.is_some_and(|argument| match ast.argument_data(argument.node) {
+                    ArgumentData::Expr(expression) => {
+                        self.sole_collection_argument_can_hug(expression)
+                    }
+                    ArgumentData::SpreadElement(_) => false,
+                })
+                && !self.source_has_comment_in_range(content)
+                && !self.diagnostic_range_is_sensitive(content)
+        };
         let can_select = !fixed_frame
-            && covered_opening.is_none()
             && !expand
+            // A sole collection already hugs a covered opener in its ordinary frame.
+            && (covered_opening.is_none() || !hugs_collection())
             && coverage.is_none_or(|lines| !lines.blocks_selection);
         let formatted_selection = can_select
             && first_mode == ContentMode::Formatted
@@ -1536,17 +1559,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if formatted_selection && let Some(selected) = self.select_argument_layout(arguments) {
             return format_selected(self, selected, recording, writer);
         }
-        let hugged = fixed_frame
-            || source_opening.is_none()
-                && arguments.len() == 1
-                && first.is_some_and(|argument| match ast.argument_data(argument.node) {
-                    ArgumentData::Expr(expression) => {
-                        self.sole_collection_argument_can_hug(expression)
-                    }
-                    ArgumentData::SpreadElement(_) => false,
-                })
-                && self.comments.in_range(content).is_empty()
-                && !self.diagnostic_range_is_sensitive(content);
+        let hugged = fixed_frame || hugs_collection();
         let hugged = hugged
             && coverage.is_none_or(|lines| lines.opening.is_none() && lines.closing.is_none());
         if can_select
@@ -1861,7 +1874,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             item.set_leading_mode(layout.first_mode);
         }
         let terminal_line = if layout.protect_runtime_items {
-            self.protect_runtime_item(&mut item)
+            // A token contained on the covered line has no internal layout to protect.
+            let protection = match self.ast.argument_data(argument) {
+                ArgumentData::Expr(expression)
+                    if super::is_single_token_value(self.ast.expr_data(expression)) =>
+                {
+                    RuntimeItemProtection::Separator
+                }
+                _ => RuntimeItemProtection::ContainedOperand,
+            };
+            self.protect_runtime_item(&mut item, protection)
         } else {
             None
         };

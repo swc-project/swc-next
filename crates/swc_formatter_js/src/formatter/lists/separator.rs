@@ -2,7 +2,7 @@
 
 use super::{
     DelimitedClose, ElisionLayout, FollowingItem, ItemBoundary, ListLayout, PreparedItem,
-    Separator, SeparatorSpacing, TrailingCommaPolicy,
+    RuntimeItemProtection, Separator, SeparatorSpacing, TrailingCommaPolicy,
 };
 use crate::formatter::Formatter;
 use crate::formatter::comments::{
@@ -969,10 +969,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(in crate::formatter) fn protect_runtime_item(
         &self,
         item: &mut PreparedItem,
+        protection: RuntimeItemProtection,
     ) -> Option<Span> {
         let left = item.item_span.end;
         let covered_line = left.checked_sub(1).and_then(|end| self.lint_line_at(end));
-        if item.item_span.start < left
+        if protection != RuntimeItemProtection::Separator
+            && item.item_span.start < left
             && covered_line.is_some_and(|line| line.start <= item.item_span.start)
         {
             item.set_leading_mode(ContentMode::Verbatim);
@@ -990,16 +992,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Covered-line spans exclude terminators, so containment also proves
         // that this source gap has no semantic line break.
         let covered = covered_line.is_some_and(|line| right <= line.end);
-        let semantic_gap = !covered && self.has_line_directive_in(gap);
-        if covered || semantic_gap {
-            item.set_leading_mode(ContentMode::Verbatim);
-            item.source_following_mode = Some(ContentMode::Verbatim);
-        } else if self
+        if covered || self.has_line_directive_in(gap) {
+            if protection == RuntimeItemProtection::AdjacentOperands {
+                item.set_leading_mode(ContentMode::Verbatim);
+            }
+        } else if !self
             .lint_line_at(right)
             .is_some_and(|line| left <= line.start)
         {
-            // Keep an uncovered predecessor off the following covered line.
-            item.source_following_mode = Some(ContentMode::Verbatim);
+            return None;
+        }
+        match protection {
+            RuntimeItemProtection::AdjacentOperands => {
+                item.source_following_mode = Some(ContentMode::Verbatim)
+            }
+            // The argument list owns the separator. Each value retains its
+            // own content mode, including an ignore bound on either side.
+            RuntimeItemProtection::ContainedOperand | RuntimeItemProtection::Separator => {
+                item.retain_coverage_gap()
+            }
         }
         None
     }

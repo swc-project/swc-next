@@ -1,0 +1,17 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+foo({ /* eslint-disable-line no-undef */
+}).bar(missing);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+foo({ /* eslint-disable-line no-undef */
+}).bar(missing);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+foo({ /* eslint-disable-line no-undef */
+}).bar(missing)

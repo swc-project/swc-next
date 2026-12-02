@@ -169,6 +169,8 @@ pub(super) struct RuntimeListLint {
 #[derive(Default)]
 pub(super) struct LintLineCoverage {
     lines: Vec<CoveredLine>,
+    /// A grouped continuation can leave a preceding next-line target with its caller.
+    layout_start: u32,
     suppression_markers: Vec<Span>,
     directives: Vec<DirectiveMarker>,
     // Raw directive facts include invalid multiline same-line markers;
@@ -301,6 +303,7 @@ impl LintLineCoverage {
             });
         Self {
             lines,
+            layout_start: 0,
             suppression_markers,
             directives,
             effective,
@@ -319,21 +322,17 @@ impl LintLineCoverage {
     }
 
     pub(super) fn intersects(&self, span: Span) -> bool {
-        if span.start >= span.end
+        let start = span.start.max(self.layout_start);
+        if start >= span.end
             || self
                 .lines
                 .first()
                 .is_none_or(|line| span.end <= line.span.start)
-            || self
-                .lines
-                .last()
-                .is_some_and(|line| line.span.end <= span.start)
+            || self.lines.last().is_some_and(|line| line.span.end <= start)
         {
             return false;
         }
-        let first = self
-            .lines
-            .partition_point(|line| line.span.end <= span.start);
+        let first = self.lines.partition_point(|line| line.span.end <= start);
         self.lines
             .get(first)
             .is_some_and(|line| line.span.start < span.end)
@@ -341,6 +340,10 @@ impl LintLineCoverage {
 
     #[cold]
     fn touches_gap(&self, start: u32, end: u32) -> bool {
+        let start = start.max(self.layout_start);
+        if start > end {
+            return false;
+        }
         let first = self.lines.partition_point(|line| line.span.end <= start);
         self.lines
             .get(first)
@@ -348,6 +351,9 @@ impl LintLineCoverage {
     }
 
     fn covered_line_at(&self, offset: u32) -> Option<CoveredLine> {
+        if offset < self.layout_start {
+            return None;
+        }
         let first = self.lines.partition_point(|line| line.span.end <= offset);
         self.lines
             .get(first)
@@ -656,6 +662,33 @@ impl Formatter<'_, '_> {
             (gap.end < line.end).then_some(LineConstraint::SameLine)
         });
         (lint, opening)
+    }
+
+    /// The callee already starts the target line. Its independently laid out
+    /// arguments can move to a continuation. Markers in those arguments still
+    /// constrain their own lines.
+    #[cold]
+    pub(super) fn with_call_argument_lines<T>(
+        &mut self,
+        callee_end: u32,
+        opening: u32,
+        covered_opening: LineConstraint,
+        write: impl FnOnce(&mut Self, Option<LineConstraint>) -> T,
+    ) -> T {
+        if let Some(line) = callee_end
+            .checked_sub(1)
+            .and_then(|offset| self.lint_lines.covered_line_at(offset))
+            && line.from_next_line
+            && line.marker.is_some()
+            && opening < line.span.end
+        {
+            let previous = std::mem::replace(&mut self.lint_lines.layout_start, line.span.end);
+            let result = write(self, None);
+            self.lint_lines.layout_start = previous;
+            result
+        } else {
+            write(self, Some(covered_opening))
+        }
     }
 
     pub(super) fn lint_list_opening_constraint(&self, gap: Span) -> Option<LineConstraint> {
