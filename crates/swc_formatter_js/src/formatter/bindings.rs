@@ -1103,10 +1103,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .write(writer, FlatSeparator::Space, |writer| {
                     if boundary.rhs_requires_line() {
                         writer.hard_line();
-                    } else if matches!(rhs_layout, RhsLayout::NeverBreakAfterOperator) {
-                        writer.space();
                     } else {
-                        writer.line();
+                        rhs_layout.write_separator(writer);
                     }
                 });
         };

@@ -1,0 +1,139 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function f() {
+  const cb =
+    vi.fn<
+      (
+        data: {
+          id: number;
+          text: string;
+        },
+        variables: { text: string },
+      ) => void
+    >();
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":30}
+---------- Output ----------
+function f() {
+  const cb = vi.fn<
+    (
+      data: {
+        id: number;
+        text: string;
+      },
+      variables: {
+        text: string;
+      },
+    ) => void
+  >();
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":30,"semicolons":"as-needed"}
+---------- Output ----------
+function f() {
+  const cb = vi.fn<
+    (
+      data: {
+        id: number
+        text: string
+      },
+      variables: {
+        text: string
+      },
+    ) => void
+  >()
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40}
+---------- Output ----------
+function f() {
+  const cb = vi.fn<
+    (
+      data: {
+        id: number;
+        text: string;
+      },
+      variables: { text: string },
+    ) => void
+  >();
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+function f() {
+  const cb = vi.fn<
+    (
+      data: {
+        id: number
+        text: string
+      },
+      variables: { text: string },
+    ) => void
+  >()
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":60}
+---------- Output ----------
+function f() {
+  const cb = vi.fn<
+    (
+      data: {
+        id: number;
+        text: string;
+      },
+      variables: { text: string },
+    ) => void
+  >();
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":60,"semicolons":"as-needed"}
+---------- Output ----------
+function f() {
+  const cb = vi.fn<
+    (
+      data: {
+        id: number
+        text: string
+      },
+      variables: { text: string },
+    ) => void
+  >()
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+function f() {
+  const cb = vi.fn<
+    (
+      data: {
+        id: number;
+        text: string;
+      },
+      variables: { text: string },
+    ) => void
+  >();
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+function f() {
+  const cb = vi.fn<
+    (
+      data: {
+        id: number
+        text: string
+      },
+      variables: { text: string },
+    ) => void
+  >()
+}

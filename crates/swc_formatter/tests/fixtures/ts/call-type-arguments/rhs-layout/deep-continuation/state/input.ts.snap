@@ -1,0 +1,60 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+if (allowed) {
+  if (allowed) {
+    if (allowed) {
+      if (allowed) {
+        if (allowed) {
+          if (allowed) {
+            if (allowed) {
+              const cb = useState<Array<{ id: number; text: string; xxxxxxxxxxxxxxxxx: boolean }>>(null);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+if (allowed) {
+  if (allowed) {
+    if (allowed) {
+      if (allowed) {
+        if (allowed) {
+          if (allowed) {
+            if (allowed) {
+              const cb = useState<
+                Array<{ id: number; text: string; xxxxxxxxxxxxxxxxx: boolean }>
+              >(null);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+if (allowed) {
+  if (allowed) {
+    if (allowed) {
+      if (allowed) {
+        if (allowed) {
+          if (allowed) {
+            if (allowed) {
+              const cb = useState<
+                Array<{ id: number; text: string; xxxxxxxxxxxxxxxxx: boolean }>
+              >(null)
+            }
+          }
+        }
+      }
+    }
+  }
+}

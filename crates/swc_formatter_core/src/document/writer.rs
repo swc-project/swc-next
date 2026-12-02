@@ -685,6 +685,17 @@ impl<'a> Writer<'a> {
         Ok((RecordedGroup { grouped }, value))
     }
 
+    /// Tests a flat fragment at the start of a continuation indented one level
+    /// beyond the current writing scope.
+    pub fn flat_fits_on_continuation(
+        &self,
+        fragment: FlatFragment<'_>,
+        options: PrintOptions,
+    ) -> bool {
+        let column = (self.indent_levels as usize + 1) * usize::from(options.indent_width.value());
+        super::printer::flat_fits_at_column(fragment.0, column, options)
+    }
+
     /// Whether the line containing `child` must exceed the width after `preceding`.
     ///
     /// `following` immediately follows `preceding` in the current writer scope,

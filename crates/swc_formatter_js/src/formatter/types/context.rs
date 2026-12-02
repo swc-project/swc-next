@@ -376,7 +376,7 @@ fn jsdoc_operand_looks_like_parameter(data: TsTypeData, ast: &Ast<'_>) -> bool {
     }
 }
 
-fn type_without_parentheses(mut data: TsTypeData, ast: &Ast<'_>) -> TsTypeData {
+pub(super) fn type_without_parentheses(mut data: TsTypeData, ast: &Ast<'_>) -> TsTypeData {
     while let TsTypeData::TsParenthesizedType(pair) = data {
         data = ast.ts_type_data(pair.type_annotation(ast));
     }

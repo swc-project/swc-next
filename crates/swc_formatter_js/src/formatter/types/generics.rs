@@ -30,6 +30,11 @@ use crate::{
     document::{ConditionTarget, GroupId, GroupRequest, GroupScope, IndentScope, Writer},
 };
 
+pub(in crate::formatter) enum CallTypeArgumentLayout {
+    OwnBody,
+    Candidates,
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::formatter) enum TypeListKind {
     Arguments,
@@ -196,58 +201,75 @@ pub(in crate::formatter) struct TypeAnglePacket<'ast> {
     next_start: u32,
 }
 
-/// Source expansion preferences and literal lines in a comment/diagnostic-clear
-/// type list. Other type groups remain free to break by width.
-struct RequiredTypeBreak<'formatter, 'ast, 'source> {
-    formatter: &'formatter Formatter<'ast, 'source>,
-    required: bool,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TypeArgumentBreakBasis {
+    Source,
+    WidthSensitiveBody,
 }
 
-impl<'source> Visit<'source> for RequiredTypeBreak<'_, '_, 'source> {
+/// Source-preferred expansion and bodies whose width-driven expansion can
+/// become a source preference on the next parse.
+struct TypeArgumentBreak<'formatter, 'ast, 'source> {
+    formatter: &'formatter Formatter<'ast, 'source>,
+    basis: TypeArgumentBreakBasis,
+    found: bool,
+}
+
+impl<'source> Visit<'source> for TypeArgumentBreak<'_, '_, 'source> {
     fn ast(&self) -> &Ast<'source> {
         self.formatter.ast
     }
 
     fn visit_ts_type(&mut self, node: TsType) {
-        if !self.required {
+        if !self.found {
             node.visit_children_with(self);
         }
     }
 
     fn visit_ts_type_literal(&mut self, node: TsTypeLiteral) {
-        self.required |= self.formatter.type_literal_requires_break(node);
-        if !self.required {
+        self.found |= match self.basis {
+            TypeArgumentBreakBasis::Source => self.formatter.type_literal_requires_break(node),
+            TypeArgumentBreakBasis::WidthSensitiveBody => !node.members(self.ast()).is_empty(),
+        };
+        if !self.found {
             node.visit_children_with(self);
         }
     }
 
     fn visit_ts_mapped_type(&mut self, node: TsMappedType) {
-        self.required |= self.formatter.mapped_type_requires_break(node);
-        if !self.required {
+        self.found |= self.basis == TypeArgumentBreakBasis::WidthSensitiveBody
+            || self.formatter.mapped_type_requires_break(node);
+        if !self.found {
             node.visit_children_with(self);
         }
     }
 
     fn visit_object_expression(&mut self, node: ObjectExpression) {
-        self.required |= self.formatter.object_body_expands(node);
-        if !self.required {
+        self.found |= match self.basis {
+            TypeArgumentBreakBasis::Source => self.formatter.object_body_expands(node),
+            TypeArgumentBreakBasis::WidthSensitiveBody => !node.properties(self.ast()).is_empty(),
+        };
+        if !self.found {
             node.visit_children_with(self);
         }
     }
 
     fn visit_function_body(&mut self, node: FunctionBody) {
-        self.required |= self.formatter.function_body_requires_break(node);
+        self.found |= self.basis == TypeArgumentBreakBasis::Source
+            && self.formatter.function_body_requires_break(node);
     }
 
     fn visit_class_body(&mut self, node: ClassBody) {
-        self.required |= self.formatter.class_body_first_member(node).is_some();
+        self.found |= self.basis == TypeArgumentBreakBasis::Source
+            && self.formatter.class_body_first_member(node).is_some();
     }
 
     fn visit_template_element(&mut self, node: TemplateElement) {
-        self.required |= self
-            .formatter
-            .template_element_raw(node)
-            .contains(['\r', '\n']);
+        self.found |= self.basis == TypeArgumentBreakBasis::Source
+            && self
+                .formatter
+                .template_element_raw(node)
+                .contains(['\r', '\n']);
     }
 }
 
@@ -1936,30 +1958,65 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         node: TsTypeParameterInstantiation,
     ) -> bool {
-        let ast = self.ast;
-        let parameters = node.params(ast);
-        if parameters.len() != 1 {
-            return false;
+        self.single_call_type_argument(node).is_some_and(|first| {
+            !call_type_is_noncompact(self.ast.ts_type_data(first))
+                && !self.call_type_arguments_have_break(first, TypeArgumentBreakBasis::Source)
+        })
+    }
+
+    pub(in crate::formatter) fn call_type_argument_layout(
+        &self,
+        node: TsTypeParameterInstantiation,
+    ) -> Option<CallTypeArgumentLayout> {
+        let first = self.single_call_type_argument(node)?;
+        let data = self.ast.ts_type_data(first);
+        if call_type_is_noncompact(data) {
+            return None;
         }
-        let Some(first) = parameters.first() else {
-            return false;
+        let projected = super::context::type_without_parentheses(data, self.ast);
+        if matches!(projected, TsTypeData::TsMappedType(_)) {
+            return Some(CallTypeArgumentLayout::OwnBody);
+        }
+        if call_type_is_noncompact(projected) {
+            return Some(CallTypeArgumentLayout::OwnBody);
+        }
+        // A nested type body owns its breaks. The assignment's fluid group
+        // measures the recorded call at the actual printed column.
+        let layout = if matches!(projected, TsTypeData::TsFunctionType(_)) {
+            CallTypeArgumentLayout::Candidates
+        } else {
+            CallTypeArgumentLayout::OwnBody
         };
-        let first = ast.get_node_in_sub_range(first);
-        if matches!(
-            ast.ts_type_data(first),
-            TsTypeData::TsUnionType(_)
-                | TsTypeData::TsIntersectionType(_)
-                | TsTypeData::TsTypeLiteral(_)
-        ) {
-            return false;
+        self.call_type_arguments_have_break(first, TypeArgumentBreakBasis::WidthSensitiveBody)
+            .then_some(layout)
+    }
+
+    fn single_call_type_argument(&self, node: TsTypeParameterInstantiation) -> Option<TsType> {
+        let parameters = node.params(self.ast);
+        if parameters.len() != 1 {
+            return None;
         }
-        let mut breaks = RequiredTypeBreak {
+        Some(self.ast.get_node_in_sub_range(parameters.first()?))
+    }
+
+    fn call_type_arguments_have_break(&self, first: TsType, basis: TypeArgumentBreakBasis) -> bool {
+        let mut breaks = TypeArgumentBreak {
             formatter: self,
-            required: false,
+            basis,
+            found: false,
         };
         first.visit_with(&mut breaks);
-        !breaks.required
+        breaks.found
     }
+}
+
+fn call_type_is_noncompact(data: TsTypeData) -> bool {
+    matches!(
+        data,
+        TsTypeData::TsUnionType(_)
+            | TsTypeData::TsIntersectionType(_)
+            | TsTypeData::TsTypeLiteral(_)
+    )
 }
 
 #[cfg(test)]

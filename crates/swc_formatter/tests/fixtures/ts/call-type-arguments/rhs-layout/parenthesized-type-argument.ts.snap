@@ -1,0 +1,78 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const longNamedVariable: Local = vi.fn<({ first: Short; second: LongName; third: number })>();
+---------- Options ----------
+{"indentStyle":"space","lineWidth":30}
+---------- Output ----------
+const longNamedVariable: Local =
+  vi.fn<{
+    first: Short;
+    second: LongName;
+    third: number;
+  }>();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":30,"semicolons":"as-needed"}
+---------- Output ----------
+const longNamedVariable: Local =
+  vi.fn<{
+    first: Short
+    second: LongName
+    third: number
+  }>()
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40}
+---------- Output ----------
+const longNamedVariable: Local = vi.fn<{
+  first: Short;
+  second: LongName;
+  third: number;
+}>();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+const longNamedVariable: Local = vi.fn<{
+  first: Short
+  second: LongName
+  third: number
+}>()
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":60}
+---------- Output ----------
+const longNamedVariable: Local = vi.fn<{
+  first: Short;
+  second: LongName;
+  third: number;
+}>();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":60,"semicolons":"as-needed"}
+---------- Output ----------
+const longNamedVariable: Local = vi.fn<{
+  first: Short
+  second: LongName
+  third: number
+}>()
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const longNamedVariable: Local = vi.fn<{
+  first: Short;
+  second: LongName;
+  third: number;
+}>();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const longNamedVariable: Local = vi.fn<{
+  first: Short
+  second: LongName
+  third: number
+}>()

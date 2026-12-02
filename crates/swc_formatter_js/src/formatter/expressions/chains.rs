@@ -670,6 +670,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         call: CallExpression,
         covered_span: Span,
+        candidate_owner: Option<CallExpression>,
     ) -> Option<RhsCallChainOwnership> {
         if self.diagnostic_range_is_sensitive(covered_span) {
             return None;
@@ -710,7 +711,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     head.object
                 }
                 ExprData::CallExpression(call) => {
-                    if !self.assignment_call_is_short(call) {
+                    if !self.call_has_short_rhs_frame(call, Some(call) == candidate_owner) {
                         return None;
                     }
                     let callee_end = call.callee(self.ast).span(self.ast).end;

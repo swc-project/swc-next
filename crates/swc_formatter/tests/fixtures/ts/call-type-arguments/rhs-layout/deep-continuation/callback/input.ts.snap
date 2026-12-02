@@ -1,0 +1,48 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+describe("s0", () => {
+  describe("s1", () => {
+    describe("s2", () => {
+      describe("s3", () => {
+        describe("s4", () => {
+          const cb = vi.fn<Array<{ id: number; text: string; flag: boolean }>>();
+        });
+      });
+    });
+  });
+});
+---------- Options ----------
+{"indentStyle":"space","lineWidth":63,"semicolons":"always"}
+---------- Output ----------
+describe("s0", () => {
+  describe("s1", () => {
+    describe("s2", () => {
+      describe("s3", () => {
+        describe("s4", () => {
+          const cb = vi.fn<
+            Array<{ id: number; text: string; flag: boolean }>
+          >();
+        });
+      });
+    });
+  });
+});
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":63,"semicolons":"as-needed"}
+---------- Output ----------
+describe("s0", () => {
+  describe("s1", () => {
+    describe("s2", () => {
+      describe("s3", () => {
+        describe("s4", () => {
+          const cb = vi.fn<
+            Array<{ id: number; text: string; flag: boolean }>
+          >()
+        })
+      })
+    })
+  })
+})
