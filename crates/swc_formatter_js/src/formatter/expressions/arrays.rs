@@ -526,7 +526,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         item.write_array_element(writer, |writer| {
-            self.format_argument(argument, item.mode, None, writer)
+            self.format_argument(argument, item.mode, writer)
         })
     }
 
@@ -539,9 +539,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(ExpressionOutput<'ast>, Option<DelimitedClose>), FormatError> {
         let line = self.runtime_terminal_line(item);
-        let output = item.write_array_element(writer, |writer| {
-            self.format_argument(argument, item.mode, line, writer)
-        })?;
+        let output =
+            self.with_covered_item_end(argument.span(self.ast).end, line, |formatter| {
+                formatter.format_array_item_expression(argument, item, writer)
+            })?;
         let planned = match (line, &output.right_edge) {
             (Some(line), ExpressionRightEdge::CoveredClosing(end)) => {
                 self.runtime_terminal_packet(item, *end, line)

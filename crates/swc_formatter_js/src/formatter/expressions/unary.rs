@@ -253,7 +253,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         owner: UnaryExpression,
         end: CoveredItemEnd,
     ) -> Option<PreparedLintUnaryOperand<'ast>> {
-        let CoveredItemEnd { line, endpoints } = end;
+        let CoveredItemEnd {
+            line, endpoints, ..
+        } = end;
         let span = owner.span(self.ast);
         if !(endpoints.start <= span.end && span.end <= endpoints.end)
             || self.diagnostic_range_is_sensitive(span)

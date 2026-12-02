@@ -6,13 +6,13 @@ use swc_next_ecma_ast::{
 };
 
 use super::{CallArgumentFrame, CallFrameRole, SourceArguments};
-use crate::formatter::comments::ExpressionTail;
 use crate::formatter::expressions::arrows::{
     ArrowBodyGroup, ArrowBodyLayout, ArrowLayout, PreparedArrowBody, RecordedArrow,
 };
 use crate::formatter::expressions::parentheses::ExpressionContent;
 use crate::formatter::expressions::{
-    ExpressionContext, ExpressionLayout, ExpressionPosition, Formatter, JsxCallbackContext,
+    ExpressionContext, ExpressionLayout, ExpressionOutput, ExpressionPosition, Formatter,
+    JsxCallbackContext,
 };
 use crate::formatter::functions::FunctionSignatureOwner;
 use crate::formatter::lists::PreparedItem;
@@ -261,14 +261,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         callback: TestCallback,
         jsx_call: Option<CallExpression>,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let mut selected = SelectedCallback {
             argument: callback.argument,
             callback: callback.callback,
             role: CallbackRole::Test(callback.parameter_frame),
             prepared_body: None,
         };
-        let (value, tail) =
+        let (value, output) =
             self.record_callback(&mut selected, false, false, jsx_call, None, writer)?;
         match value {
             CallbackRecording::Formatted(RecordedCallback {
@@ -282,7 +282,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             CallbackRecording::Formatted(callback) => writer.write_fragment(callback.normal),
             CallbackRecording::Verbatim(normal) => writer.write_fragment(normal),
         }
-        Ok(tail)
+        Ok(output)
     }
 
     fn callback(&self, argument: Argument) -> Option<Callback> {
@@ -402,14 +402,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         jsx_call: Option<CallExpression>,
         independent_callback: Option<ArrowFunctionExpression>,
         writer: &mut Writer<'ast>,
-    ) -> Result<(CallbackRecording<'ast>, Option<ExpressionTail<'ast>>), FormatError> {
+    ) -> Result<(CallbackRecording<'ast>, ExpressionOutput<'ast>), FormatError> {
         let callback = selected.callback;
         let frame = match selected.role {
             CallbackRole::Test(frame) => frame,
             CallbackRole::First | CallbackRole::Last => ParameterFrame::Ordinary,
         };
         let layout = self.expression_layout(callback.expression);
-        let (signature, body, normal, tail, independent) = match callback.kind {
+        let (signature, body, normal, output, independent) = match callback.kind {
             CallbackKind::Arrow(arrow) => {
                 let source = self.source_arrow(arrow)?.with_parameter_frame(frame);
                 let context = ExpressionContext::at(ExpressionPosition::Nested)
@@ -434,7 +434,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             layout.write(writer, |writer| writer.write_fragment(value));
                             Ok::<_, FormatError>(())
                         })?;
-                        return Ok((CallbackRecording::Verbatim(value), None));
+                        return Ok((
+                            CallbackRecording::Verbatim(value),
+                            ExpressionOutput::closed(None),
+                        ));
                     }
                     RecordedArrow::Formatted(recorded) => recorded,
                 };
@@ -452,7 +455,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         })
                     },
                     recorded.normal,
-                    recorded.tail,
+                    recorded.output,
                     recorded.independent_signature,
                 )
             }
@@ -466,7 +469,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             self.format_verbatim(function.span(self.ast), writer)
                         })
                     })?;
-                    return Ok((CallbackRecording::Verbatim(value), None));
+                    return Ok((
+                        CallbackRecording::Verbatim(value),
+                        ExpressionOutput::closed(None),
+                    ));
                 }
                 let independent = !source.has_parameters()
                     && !source.has_generics()
@@ -489,7 +495,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     signature,
                     CallbackBody::Retained(body),
                     normal,
-                    None,
+                    ExpressionOutput::closed(None),
                     independent
                         || constructor && sole_argument
                         || shape == Some(CallbackParameterShape::Other),
@@ -545,7 +551,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 normal,
                 layout,
             }),
-            tail,
+            output,
         ))
     }
 }

@@ -72,7 +72,7 @@ pub(super) struct FormattedRecordedArrow<'a> {
     pub(super) body: RecordedGroup<'a>,
     pub(super) body_layout: ArrowBodyLayout,
     pub(super) normal: Fragment<'a>,
-    pub(super) tail: Option<ExpressionTail<'a>>,
+    pub(super) output: ExpressionOutput<'a>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -998,7 +998,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let (signature, source_body) = writer
                 .record_with_value(|writer| self.format_arrow_head(source, context, writer))?;
             let body_layout = source_body.layout();
-            let (body, tail) = writer.record_group_with_value(|writer| {
+            let (body, output) = writer.record_group_with_value(|writer| {
                 self.format_arrow_body_content(source_body, body_group, writer)
             })?;
             let (normal, ()) = writer.record_with_value(|writer| {
@@ -1018,7 +1018,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 body,
                 body_layout,
                 normal,
-                tail: tail.pending,
+                output,
             }));
         };
         let chain = self.record_arrow_chain(source, first_child, context, writer)?;
@@ -1042,7 +1042,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             body: chain.body,
             body_layout: chain.body_layout,
             normal,
-            tail: chain.output.pending,
+            output: chain.output,
         }))
     }
 

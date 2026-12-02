@@ -257,6 +257,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Some(DelimitedClose::Lint { closing, comma })
     }
 
+    /// Keep the terminal line in scope while the selected item actually prints its operands.
+    pub(in crate::formatter) fn format_runtime_item<T>(
+        &mut self,
+        item: &PreparedItem,
+        write: impl FnOnce(&mut Self) -> Result<T, FormatError>,
+    ) -> Result<T, FormatError> {
+        if !self.has_lint_line_directives() {
+            return write(self);
+        }
+        self.with_covered_item_end(item.item_span.end, self.runtime_terminal_line(item), write)
+    }
+
     /// A missing-comma diagnostic targets the last token, even if the list closer is on another line.
     #[cold]
     pub(in crate::formatter) fn runtime_terminal_line(&self, item: &PreparedItem) -> Option<Span> {

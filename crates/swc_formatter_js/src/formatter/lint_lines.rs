@@ -469,6 +469,12 @@ impl Formatter<'_, '_> {
         self.lint_lines.line_at(offset)
     }
 
+    pub(super) fn lint_next_line_covers(&self, offset: u32) -> bool {
+        self.lint_lines
+            .covered_line_at(offset)
+            .is_some_and(|line| line.from_next_line)
+    }
+
     /// A child on a covered line owns the trailing same-line marker inside it.
     pub(super) fn trailing_lint_line_start(&self, child: Span) -> Option<u32> {
         let line = self.lint_lines.covered_line_at(child.start)?;

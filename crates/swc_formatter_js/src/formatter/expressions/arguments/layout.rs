@@ -690,10 +690,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if let Some(facts) = facts.as_deref_mut() {
                     facts.has_function |= matches!(&selection, SelectedArgument::Callback(_));
                 }
-                let record_value = |formatter: &mut Self| {
+                let record = |formatter: &mut Self| {
                     Ok::<_, FormatError>(match selection {
                         SelectedArgument::Callback(mut selected) => {
-                            let (callback, tail) = formatter.record_callback(
+                            let (callback, output) = formatter.record_callback(
                                 &mut selected,
                                 sole_argument,
                                 head.constructor,
@@ -703,7 +703,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             )?;
                             let value = match callback {
                                 CallbackRecording::Formatted(callback)
-                                    if tail
+                                    if output
+                                        .pending
                                         .as_ref()
                                         .is_none_or(|tail| tail.comments.is_empty()) =>
                                 {
@@ -717,7 +718,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     RecordedValue::Ordinary(normal)
                                 }
                             };
-                            (value, ExpressionOutput::closed(tail))
+                            (value, output)
                         }
                         SelectedArgument::FinalObject(selected) => {
                             let object = formatter.record_object_argument(
@@ -771,6 +772,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }
                     })
                 };
+                let record_value =
+                    |formatter: &mut Self| formatter.format_runtime_item(&item, record);
                 if let Some(facts) = facts
                     && !facts.source_expanded_object
                 {
@@ -783,14 +786,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             } else {
                 let (value, output) = writer.record_with_value(|writer| {
-                    self.format_argument_with_chain_facts(
-                        argument,
-                        &item,
-                        head.binary_indent,
-                        head.jsx_call,
-                        argument_facts.as_deref_mut(),
-                        writer,
-                    )
+                    self.format_runtime_item(&item, |formatter| {
+                        formatter.format_argument_with_chain_facts(
+                            argument,
+                            item.mode,
+                            head.binary_indent,
+                            head.jsx_call,
+                            argument_facts.as_deref_mut(),
+                            writer,
+                        )
+                    })
                 })?;
                 (RecordedValue::Ordinary(value), output)
             };

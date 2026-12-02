@@ -1,0 +1,84 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const [
+  first,
+  delta = -
+  // eslint-disable-next-line comma-dangle
+  getDelta()
+] = offsets;
+
+const {
+  retries,
+  delay = -
+  // eslint-disable-next-line comma-dangle
+  getDelay()
+} = settings;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"always"}
+---------- Output ----------
+const [
+  first,
+  delta = -
+  // eslint-disable-next-line comma-dangle
+  getDelta()
+] = offsets;
+
+const {
+  retries,
+  delay = -
+  // eslint-disable-next-line comma-dangle
+  getDelay()
+} = settings;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+const [
+  first,
+  delta = -
+  // eslint-disable-next-line comma-dangle
+  getDelta()
+] = offsets
+
+const {
+  retries,
+  delay = -
+  // eslint-disable-next-line comma-dangle
+  getDelay()
+} = settings
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const [
+  first,
+  delta = -
+  // eslint-disable-next-line comma-dangle
+  getDelta()
+] = offsets;
+
+const {
+  retries,
+  delay = -
+  // eslint-disable-next-line comma-dangle
+  getDelay()
+} = settings;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const [
+  first,
+  delta = -
+  // eslint-disable-next-line comma-dangle
+  getDelta()
+] = offsets
+
+const {
+  retries,
+  delay = -
+  // eslint-disable-next-line comma-dangle
+  getDelay()
+} = settings

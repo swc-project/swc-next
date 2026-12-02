@@ -735,6 +735,7 @@ impl CopiedRawOwner {
 pub(super) struct CoveredItemEnd {
     line: Span,
     endpoints: Span,
+    from_next_line: bool,
 }
 
 /// The boundary actually emitted by the expression, before a parent adds punctuation.
@@ -1805,7 +1806,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     #[inline]
     fn expression_layout(&self, expression: Expr) -> ExpressionLayout {
-        if self.diagnostic_lines.is_empty() {
+        if self.diagnostic_lines.is_empty() && self.covered_item_end.is_none() {
             return ExpressionLayout::Normal;
         }
         self.expression_layout_with_diagnostics(expression)
@@ -1814,6 +1815,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     #[inline(never)]
     fn expression_layout_with_diagnostics(&self, expression: Expr) -> ExpressionLayout {
         let span = expression.span(self.ast);
+        // A next-line marker before a terminal expression cannot follow the
+        // last token when breaking the value. Keep an eligible value on its line.
+        if self.covered_item_end.is_some_and(|covered| {
+            covered.from_next_line
+                && covered.line.start <= span.start
+                && covered.endpoints.start <= span.end
+                && span.end <= covered.endpoints.end
+        }) {
+            return ExpressionLayout::Flat;
+        }
         if self.diagnostic_line_is_sensitive(span.start)
             && self.line_breaks(span.start, span.end) == 0
         {
@@ -2179,26 +2190,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn format_runtime_item_expression(
+    pub(super) fn with_covered_item_end<T>(
         &mut self,
-        expression: Expr,
-        content: Option<ExpressionContent>,
-        context: ExpressionContext<'ast>,
+        end: u32,
         terminal_line: Option<Span>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<ExpressionOutput<'ast>, FormatError> {
+        write: impl FnOnce(&mut Self) -> Result<T, FormatError>,
+    ) -> Result<T, FormatError> {
         let Some(line) = terminal_line else {
-            return self.format_expression_prepared_output(expression, content, context, writer);
+            return write(self);
         };
-        let end = expression.span(self.ast).end;
         let prefix = self
             .source(Span::new(line.start, end))
             .trim_end_matches(|c| c == ')' || super::source::is_source_horizontal_whitespace(c));
         let endpoints = Span::new(line.start + prefix.len() as u32, end);
-        let previous = self
-            .covered_item_end
-            .replace(CoveredItemEnd { line, endpoints });
-        let result = self.format_expression_prepared_output(expression, content, context, writer);
+        let from_next_line = self.lint_next_line_covers(end - 1);
+        let previous = self.covered_item_end.replace(CoveredItemEnd {
+            line,
+            endpoints,
+            from_next_line,
+        });
+        let result = write(self);
         self.covered_item_end = previous;
         result
     }
@@ -2207,21 +2218,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         argument: Argument,
         mode: ContentMode,
-        terminal_line: Option<Span>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         match self.ast.argument_data(argument) {
-            ArgumentData::Expr(expression) => self.format_runtime_item_expression(
+            ArgumentData::Expr(expression) => self.format_expression_prepared_output(
                 expression,
                 None,
                 ExpressionContext::at(ExpressionPosition::Nested)
                     .with_content_mode(mode)
                     .with_arrow_layout(arrows::ArrowLayout::Argument),
-                terminal_line,
                 writer,
             ),
             ArgumentData::SpreadElement(spread) => {
-                self.format_spread_element(spread, mode, None, terminal_line, writer)
+                self.format_spread_element(spread, mode, None, writer)
             }
         }
     }
@@ -2231,7 +2240,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         spread: swc_next_ecma_ast::SpreadElement,
         mode: ContentMode,
         frame: Option<parentheses::SourceOpeningPacket<'ast>>,
-        terminal_line: Option<Span>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         if mode == ContentMode::Verbatim {
@@ -2256,7 +2264,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_source_opening_packet(frame, context, writer)
                 .map(ExpressionOutput::closed)
         } else {
-            self.format_runtime_item_expression(argument, None, context, terminal_line, writer)
+            self.format_expression_prepared_output(argument, None, context, writer)
         }
     }
 }

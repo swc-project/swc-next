@@ -1197,7 +1197,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             writer,
                         )?;
                         item.set_leading_mode(slot.mode);
-                        let tail = formatter.format_binding_value(slot.value, item.mode, writer)?;
+                        let tail = formatter.format_runtime_item(&item, |formatter| {
+                            formatter.format_binding_value(slot.value, item.mode, writer)
+                        })?;
                         formatter.finish_delimited_item_with_closing(
                             item,
                             tail,
@@ -1319,7 +1321,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.format_verbatim(property.span(ast), writer)?;
                         None
                     } else {
-                        self.format_binding_property(property, quoting, writer)?
+                        self.format_runtime_item(&item, |formatter| {
+                            formatter.format_binding_property(property, quoting, writer)
+                        })?
                     };
                     let boundary = self.finish_delimited_item_with_closing(
                         item,

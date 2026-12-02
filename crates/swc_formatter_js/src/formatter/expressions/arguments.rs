@@ -756,23 +756,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn format_argument_with_chain_facts(
         &mut self,
         argument: Argument,
-        item: &PreparedItem,
+        mode: ContentMode,
         binary_indent: OperandIndent,
         jsx_call: Option<CallExpression>,
         mut facts: Option<&mut ChainArgumentFacts>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        let mode = item.mode;
-        let terminal_line = if self.has_lint_line_directives() {
-            self.runtime_terminal_line(item)
-        } else {
-            None
-        };
         if binary_indent == OperandIndent::Expression
             && facts.is_none()
             && (jsx_call.is_none() || mode == ContentMode::Verbatim)
         {
-            return self.format_argument(argument, mode, terminal_line, writer);
+            return self.format_argument(argument, mode, writer);
         }
         let data = self.ast.argument_data(argument);
         let content = match data {
@@ -807,15 +801,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_arrow_layout(super::arrows::ArrowLayout::Argument)
             .with_jsx_callback(jsx_callback);
         let write = |formatter: &mut Self, writer: &mut Writer<'ast>| match data {
-            ArgumentData::Expr(expression) => formatter.format_runtime_item_expression(
-                expression,
-                content,
-                context,
-                terminal_line,
-                writer,
-            ),
+            ArgumentData::Expr(expression) => {
+                formatter.format_expression_prepared_output(expression, content, context, writer)
+            }
             ArgumentData::SpreadElement(spread) => {
-                formatter.format_spread_element(spread, mode, None, terminal_line, writer)
+                formatter.format_spread_element(spread, mode, None, writer)
             }
         };
         if let Some(facts) = facts
@@ -1483,33 +1473,35 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     if previous.is_none() && first_mode == ContentMode::Verbatim {
                         item.set_leading_mode(first_mode);
                     }
-                    let output = if let Some(callback) = frame.test_callback()
-                        && callback.argument == argument && item.mode == ContentMode::Formatted
-                    {
-                        if let Some(facts) = chain_facts.as_deref_mut() {
-                            facts.has_function = true;
+                    let output = self.format_runtime_item(&item, |formatter| {
+                        if let Some(callback) = frame.test_callback()
+                            && callback.argument == argument && item.mode == ContentMode::Formatted
+                        {
+                            if let Some(facts) = chain_facts.as_deref_mut() {
+                                facts.has_function = true;
+                            }
+                            formatter.format_test_callback(callback, jsx_call, writer)
+                        } else if let Some((wrapper_expression, wrapper)) = frame.angular_wrapper()
+                            && matches!(ast.argument_data(argument), ArgumentData::Expr(expression) if expression == wrapper_expression)
+                        {
+                            formatter.format_expression_output(
+                                wrapper_expression,
+                                ExpressionContext::at(ExpressionPosition::Nested)
+                                    .with_content_mode(item.mode)
+                                    .with_angular_test_wrapper(wrapper),
+                                writer,
+                            )
+                        } else {
+                            formatter.format_argument_with_chain_facts(
+                                argument,
+                                item.mode,
+                                binary_indent,
+                                jsx_call,
+                                chain_facts.as_deref_mut(),
+                                writer,
+                            )
                         }
-                        ExpressionOutput::closed(self.format_test_callback(callback, jsx_call, writer)?)
-                    } else if let Some((wrapper_expression, wrapper)) = frame.angular_wrapper()
-                        && matches!(ast.argument_data(argument), ArgumentData::Expr(expression) if expression == wrapper_expression)
-                    {
-                        self.format_expression_output(
-                            wrapper_expression,
-                            ExpressionContext::at(ExpressionPosition::Nested)
-                                .with_content_mode(item.mode)
-                                .with_angular_test_wrapper(wrapper),
-                            writer,
-                        )?
-                    } else {
-                        self.format_argument_with_chain_facts(
-                            argument,
-                            &item,
-                            binary_indent,
-                            jsx_call,
-                            chain_facts.as_deref_mut(),
-                            writer,
-                        )?
-                    };
+                    })?;
                     previous = Some(self.finish_runtime_argument(
                         item,
                         output,
@@ -1532,6 +1524,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .write_breakable(writer, FlatSeparator::Empty);
             }
             if let CallArgumentFrame::Fixed { closing, .. } = frame {
+                let closing = match closing {
+                    LineConstraint::Unconstrained => terminal_close.unwrap_or(closing),
+                    _ => closing,
+                };
                 closing.write(writer, FlatSeparator::Empty, |_| {});
             }
             writer.text(")");

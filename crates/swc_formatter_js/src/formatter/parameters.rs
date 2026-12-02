@@ -752,7 +752,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         } else {
                             (None, None)
                         };
-                        self.format_runtime_parameter(parameter, item.mode, hug, prepared, writer)?
+                        self.format_runtime_item(&item, |formatter| {
+                            formatter.format_runtime_parameter(
+                                parameter, item.mode, hug, prepared, writer,
+                            )
+                        })?
                     };
                     if next.is_none() && private_boundary.is_none() {
                         let source_closing = DelimitedClose::Terminal(
