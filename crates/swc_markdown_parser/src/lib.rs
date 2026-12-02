@@ -1,16 +1,21 @@
 //! Parse Markdown into ordered blocks, inline nodes, and ranges into the original UTF-8 source.
 
 mod block;
+mod footnote;
 mod inline;
 mod inline_store;
 pub use inline_store::{InlineNodes, InlineText, LinkId};
+mod link;
 mod reference;
 mod source;
 pub use block::{
-    can_continue_link_definition, is_front_matter_closing_line, is_table_delimiter_row,
-    liquid_block_delimiter, starts_display_math, starts_footnote_definition,
+    alert_label, can_continue_link_definition, front_matter_opener, html_interrupts_paragraph,
+    interrupts_paragraph, is_front_matter_closing_line, is_standalone_html_tag,
+    is_table_delimiter_row, liquid_block_delimiter, starts_display_math,
+    starts_footnote_definition,
 };
 pub use inline::{delimiter_flanking, emphasis_runs_match};
+pub use link::link_suffix_fields;
 pub use reference::character_reference;
 mod syntax;
 pub use syntax::{SyntaxCursor, SyntaxKind, SyntaxPart, SyntaxRole, SyntaxView};
@@ -75,7 +80,7 @@ pub fn parse_with_options(source: &str, mut options: ParseOptions) -> Document<'
                 kind: BlockKind::Recovery(RecoveryReason::InputSize),
             }]
         } else {
-            parser.blocks(lines.clone(), 0, true)
+            parser.blocks(lines.clone())
         };
         (
             blocks,
@@ -90,7 +95,7 @@ pub fn parse_with_options(source: &str, mut options: ParseOptions) -> Document<'
         inline_store = inline_store::InlineStore::default();
         blocks = block::Parser::new(source, options, &mut inline_store)
             .with_reference_definitions(&first_definitions)
-            .blocks(lines.clone(), 0, true);
+            .blocks(lines.clone());
     }
     Document {
         source,
@@ -129,37 +134,8 @@ impl<'a> Document<'a> {
     /// Resolve a reference using its label or its normalized identifier. The first definition wins.
     pub fn definition(&self, label: &str) -> Option<&DefinitionEntry> {
         self.first_definitions
-            .get(&identifier(label))
+            .get(&link::identifier(label))
             .map(|&index| &self.definitions[index])
-    }
-}
-
-fn identifier(label: &str) -> String {
-    let mut normalized = String::with_capacity(label.len());
-    append_identifier(&mut normalized, label);
-    normalized
-}
-
-fn append_identifier(normalized: &mut String, label: &str) {
-    let start = normalized.len();
-    if label.bytes().all(|byte| matches!(byte, b'!'..=b'~')) {
-        normalized.push_str(label);
-        normalized[start..].make_ascii_lowercase();
-        return;
-    }
-    for word in label.split_whitespace() {
-        if normalized.len() != start {
-            normalized.push(' ');
-        }
-        normalized.push_str(word);
-    }
-    if normalized[start..].is_ascii() {
-        normalized[start..].make_ascii_lowercase();
-    } else {
-        // TODO: Use `str::to_casefold_unnormalized` once stable (rust-lang/rust#157000).
-        let folded = unicase::UniCase::unicode(&normalized[start..]).to_folded_case();
-        normalized.truncate(start);
-        normalized.push_str(&folded);
     }
 }
 
@@ -647,6 +623,25 @@ mod tests {
         assert_eq!(fenced.code.value, "  λ");
         assert_eq!(fenced.code.source_offset(0), doc.source.find('\t'));
         assert_eq!(fenced.code.source_offset(2), doc.source.find('λ'));
+
+        let doc = parse("- ~~~\r\n  body\r\n\r\n\r\n- next");
+        let BlockKind::List(list) = &doc.blocks[0].kind else {
+            panic!("expected a list");
+        };
+        let code = &fence(&list.items[0].blocks[0]).code;
+        assert_eq!(code.value, "body\n\n");
+        assert_eq!(
+            code.source_offset(code.value.len()),
+            Some(list.items[0].span.end)
+        );
+
+        let doc = parse_extended("[^n]: - ~~~\n      body\n\n");
+        let tree = doc.syntax();
+        let code = tree
+            .descendants()
+            .find(|node| node.kind == SyntaxKind::Code { fenced: true })
+            .unwrap();
+        assert_eq!(code.lines().len(), 2);
     }
 
     #[test]
@@ -677,6 +672,13 @@ mod tests {
 
         let lines = body("> a\r\nb", SyntaxKind::Quote);
         assert_eq!(lines, [("a", false, 0), ("b", true, 0)]);
+
+        let doc = parse("> a\n   > b\n    > c");
+        let quote = doc.syntax().children()[0];
+        let mut parts = Vec::new();
+        quote.read(&mut parts);
+        let markers: Vec<_> = parts.iter().map(|part| part.span).collect();
+        assert_eq!(markers, [Span::new(0, 1), Span::new(7, 8)]);
 
         let lines = body("- [x]\n  task\n  ~~~\n\tbody\n  ~~~", SyntaxKind::ListItem);
         assert_eq!(
@@ -790,6 +792,113 @@ mod tests {
     }
 
     #[test]
+    fn reference_precedence() {
+        fn links(source: &str, options: ParseOptions) -> Vec<(&str, Option<&str>)> {
+            let doc = parse_with_options(source, options);
+            paragraph(&doc, &doc.blocks[0])
+                .iter()
+                .filter_map(|node| {
+                    let (InlineKind::Link(id) | InlineKind::Image(id)) = node.kind else {
+                        return None;
+                    };
+                    let destination = match doc.link(id).target {
+                        LinkTarget::Inline { destination, .. } => Some(destination),
+                        LinkTarget::Reference { identifier, .. } => doc
+                            .reference_definition(identifier)
+                            .map(|entry| entry.definition.destination),
+                    };
+                    Some((
+                        node.span.text(source),
+                        destination.map(|span| span.text(source)),
+                    ))
+                })
+                .collect()
+        }
+
+        for dialect in [Dialect::Markdown, Dialect::Extended] {
+            let options = ParseOptions {
+                dialect,
+                ..Default::default()
+            };
+            let parsed = links("See [1][Test Text](/guide).", options);
+            assert_eq!(parsed, [("[Test Text](/guide)", Some("/guide"))]);
+
+            let parsed = links(
+                "See [intro][guide][handbook].\n\n[intro]: /intro\n[handbook]: /docs",
+                options,
+            );
+            assert_eq!(parsed, [("[guide][handbook]", Some("/docs"))]);
+
+            let parsed = links("See ![overview][API](/guide).", options);
+            assert_eq!(parsed, [("[API](/guide)", Some("/guide"))]);
+
+            let parsed = links(
+                "See [intro][guide][handbook].\n\n[guide]: /guide\n[handbook]: /docs",
+                options,
+            );
+            assert_eq!(
+                parsed,
+                [
+                    ("[intro][guide]", Some("/guide")),
+                    ("[handbook]", Some("/docs"))
+                ]
+            );
+
+            let parsed = links("See [overview][guide](draft link).", options);
+            assert_eq!(parsed, [("[overview][guide]", None)]);
+        }
+    }
+
+    #[test]
+    fn reference_labels() {
+        let doc = parse("[guide\u{a0}!]: /french\n[guide !]: /plain");
+        assert_eq!(
+            doc.text(
+                doc.definition("Guide\u{a0}!")
+                    .unwrap()
+                    .definition
+                    .destination
+            ),
+            "/french"
+        );
+        assert_eq!(
+            doc.text(doc.definition("Guide !").unwrap().definition.destination),
+            "/plain"
+        );
+
+        let label = "🌱".repeat(999);
+        let source = format!("[{label}]: /url\n\n[{label}]");
+        let doc = parse(&source);
+        assert!(doc.definition(&label).is_some());
+
+        let label = "🌱".repeat(1000);
+        let source = format!("[{label}]: /url");
+        assert!(parse(&source).definitions.is_empty());
+
+        let padding = " ".repeat(998);
+        let source = format!("[a{padding}b][]\n\n[a b]: /url");
+        let doc = parse(&source);
+        assert!(
+            !doc.syntax()
+                .descendants()
+                .any(|node| matches!(node.kind, SyntaxKind::Link { .. }))
+        );
+
+        let source = format!("[read][a{padding}b]\n\n[read]: /fallback\n[a b]: /url");
+        let doc = parse(&source);
+        let first = paragraph(&doc, &doc.blocks[0])[0];
+        assert!(matches!(first.kind, InlineKind::Link(_)));
+        assert_eq!(doc.text(first.span), "[read]");
+
+        let source = format!("[{label}][guide]\n\n[guide]: /url");
+        let doc = parse(&source);
+        assert!(matches!(
+            paragraph(&doc, &doc.blocks[0])[0].kind,
+            InlineKind::Link(_)
+        ));
+    }
+
+    #[test]
     fn inline_values() {
         let doc = parse("` first ` [x][ẞ] `second\nline`");
         let nodes = paragraph(&doc, &doc.blocks[0]);
@@ -808,6 +917,46 @@ mod tests {
         assert_eq!(doc.inline_text(first), "first");
         assert_eq!(doc.inline_text(identifier), "ss");
         assert_eq!(doc.inline_text(second), "second line");
+    }
+
+    #[test]
+    fn code_spans() {
+        fn after_escape<'a>(doc: &'a Document<'_>, nodes: &[Inline]) -> (usize, &'a str) {
+            let [escape, span, ..] = nodes else { panic!() };
+            assert!(matches!(escape.kind, InlineKind::Escape));
+            let InlineKind::CodeSpan { width, value } = span.kind else {
+                panic!()
+            };
+            (width, doc.inline_text(value))
+        }
+
+        let doc = parse(r"Run \``*--help*` to inspect the options.");
+        assert_eq!(
+            after_escape(&doc, &paragraph(&doc, &doc.blocks[0])[1..]),
+            (1, "*--help*")
+        );
+
+        let doc = parse(r#"Show \``printf "``%s``"`."#);
+        assert_eq!(
+            after_escape(&doc, &paragraph(&doc, &doc.blocks[0])[1..]),
+            (1, r#"printf "``%s``""#)
+        );
+
+        let doc = parse(r"Use the [\``]`](/tokens) character.");
+        let InlineKind::Link(link) = paragraph(&doc, &doc.blocks[0])[1].kind else {
+            panic!()
+        };
+        assert_eq!(
+            after_escape(&doc, doc.inlines(doc.link(link).children)),
+            (1, "]")
+        );
+
+        let doc = parse(r"Read ``\`` middle`` after the command.");
+        let InlineKind::CodeSpan { width: 2, value } = paragraph(&doc, &doc.blocks[0])[1].kind
+        else {
+            panic!()
+        };
+        assert_eq!(doc.inline_text(value), "\\");
     }
 
     #[test]
@@ -887,6 +1036,50 @@ mod tests {
     }
 
     #[test]
+    fn link_fields() {
+        fn inline_target(source: &str) -> Option<(&str, Option<&str>)> {
+            let doc = parse(source);
+            paragraph(&doc, &doc.blocks[0]).iter().find_map(|node| {
+                let InlineKind::Link(id) = node.kind else {
+                    return None;
+                };
+                let LinkTarget::Inline { destination, title } = doc.link(id).target else {
+                    return None;
+                };
+                Some((doc.text(destination), title.map(|span| doc.text(span))))
+            })
+        }
+
+        assert_eq!(inline_target(r"[guide](Getting\ Started.md)"), None);
+
+        assert_eq!(
+            inline_target(r#"[guide](docs\ "Install")"#),
+            Some((r"docs\", Some(r#""Install""#)))
+        );
+
+        assert_eq!(inline_target("[guide](docs (Install (Windows)))"), None);
+
+        assert_eq!(
+            inline_target(r"[guide](docs (Install \(Windows\)))"),
+            Some(("docs", Some(r"(Install \(Windows\))")))
+        );
+
+        let doc = parse("[guide]: <Getting Started.md> \"Install on\nWindows\"");
+        let definition = &doc.definition("guide").unwrap().definition;
+        assert_eq!(
+            doc.text(definition.title.unwrap()),
+            "\"Install on\nWindows\""
+        );
+
+        let doc = parse("[guide]: docs (Install (Windows)");
+        assert!(doc.definitions.is_empty());
+
+        let doc = parse("[guide]: docs\n(Install (Windows)");
+        assert!(doc.definition("guide").unwrap().definition.title.is_none());
+        assert!(matches!(doc.blocks[1].kind, BlockKind::Paragraph(_)));
+    }
+
+    #[test]
     fn nested_links() {
         fn links(source: &str) -> Vec<&str> {
             let document = parse(source);
@@ -932,7 +1125,7 @@ mod tests {
     }
 
     #[test]
-    fn literal_autolinks() {
+    fn autolinks() {
         fn links(source: &str, options: ParseOptions) -> Vec<&str> {
             let doc = parse_with_options(source, options);
             doc.syntax()
@@ -975,6 +1168,14 @@ mod tests {
 
             assert!(links("__https://a.b__", options).is_empty());
 
+            assert!(links("See www.build_preview.local.", options).is_empty());
+
+            let url = "https://build_preview.apps.example.test";
+            assert_eq!(
+                links("https://build_preview.apps.example.test.", options),
+                [url]
+            );
+
             assert!(links("x/www.a.b", options).is_empty());
 
             assert_eq!(links("(www.a.b)", options), ["www.a.b"]);
@@ -1007,6 +1208,68 @@ mod tests {
             assert!(links("install typescript@4.9.5", options).is_empty());
 
             assert_eq!(links("mail user@a.1b.", options), ["user@a.1b"]);
+
+            assert_eq!(
+                links("Contact -alerts@example.org.", options),
+                ["-alerts@example.org"]
+            );
+
+            assert_eq!(
+                links("(.archive@example.org)", options),
+                [".archive@example.org"]
+            );
+
+            assert_eq!(links("<admin@localhost>", options), ["<admin@localhost>"]);
+
+            assert!(links(r"<admin\+tag@example.test>", options).is_empty());
+
+            let uri = "<https://example.test/Coût\u{a0}total.pdf>";
+            assert_eq!(links(uri, options), [uri]);
+
+            assert!(links("<urn:product\u{1f}id>", options).is_empty());
+
+            assert!(links("<urn:product\u{7f}id>", options).is_empty());
+        }
+    }
+
+    #[test]
+    fn inline_html() {
+        fn inline_kinds(source: &str, options: ParseOptions) -> Vec<SyntaxKind> {
+            let doc = parse_with_options(source, options);
+            doc.syntax().children()[0]
+                .children()
+                .into_iter()
+                .map(|node| node.kind)
+                .collect()
+        }
+
+        for dialect in [Dialect::Markdown, Dialect::Extended] {
+            let options = ParseOptions {
+                dialect,
+                ..Default::default()
+            };
+
+            let kinds = inline_kinds("a<!>b", options);
+            assert_eq!(kinds, [SyntaxKind::Text]);
+
+            let kinds = inline_kinds("Use <! before [the name](#name) and > after it.", options);
+            assert_eq!(
+                kinds,
+                [
+                    SyntaxKind::Text,
+                    SyntaxKind::Link {
+                        image: false,
+                        reference: None,
+                    },
+                    SyntaxKind::Text,
+                ]
+            );
+
+            let kinds = inline_kinds("a <!d> b", options);
+            assert_eq!(
+                kinds,
+                [SyntaxKind::Text, SyntaxKind::InlineHtml, SyntaxKind::Text]
+            );
         }
     }
 
@@ -1030,6 +1293,36 @@ mod tests {
             paragraph(&doc, &doc.blocks[0])[0].kind,
             InlineKind::Emphasis(_)
         ));
+
+        let doc = parse("Copy *\u{2028}heading* from the export.");
+        assert!(matches!(
+            paragraph(&doc, &doc.blocks[0])[1].kind,
+            InlineKind::Emphasis(_)
+        ));
+
+        let doc = parse("Copy a\u{2028}_summary_ from the export.");
+        assert!(matches!(
+            paragraph(&doc, &doc.blocks[0]),
+            [Inline {
+                kind: InlineKind::Text,
+                ..
+            }]
+        ));
+
+        let doc = parse("Copy *\u{b}heading* from the export.");
+        assert!(matches!(
+            paragraph(&doc, &doc.blocks[0])[1].kind,
+            InlineKind::Emphasis(_)
+        ));
+
+        let doc = parse("Copy *\u{a0}heading* from the export.");
+        assert!(matches!(
+            paragraph(&doc, &doc.blocks[0]),
+            [Inline {
+                kind: InlineKind::Text,
+                ..
+            }]
+        ));
     }
 
     #[test]
@@ -1049,6 +1342,69 @@ mod tests {
         let doc = parse("[a\n> b]: /c");
         assert!(doc.definitions.is_empty());
         assert!(matches!(doc.blocks[1].kind, BlockKind::BlockQuote(_)));
+
+        let doc = parse("[a]:\n|name|value|\n|-|-|");
+        assert!(doc.definitions.is_empty());
+        assert_eq!(doc.blocks.len(), 2);
+        assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
+        assert!(matches!(doc.blocks[1].kind, BlockKind::Table(_)));
+
+        let doc = parse("- [a]:\n  |name|value|\n  |-|-|");
+        assert!(doc.definitions.is_empty());
+        let BlockKind::List(list) = &doc.blocks[0].kind else {
+            panic!()
+        };
+        let blocks = &list.items[0].blocks;
+        assert_eq!(blocks.len(), 2);
+        assert!(matches!(blocks[0].kind, BlockKind::Paragraph(_)));
+        assert!(matches!(blocks[1].kind, BlockKind::Table(_)));
+
+        let doc = parse("[a]: /u\n|name|value|\n|-|-|");
+        assert!(doc.definition("a").is_some());
+        assert_eq!(doc.blocks.len(), 2);
+        assert!(matches!(doc.blocks[0].kind, BlockKind::Definition(_)));
+        assert!(matches!(doc.blocks[1].kind, BlockKind::Table(_)));
+    }
+
+    #[test]
+    fn delimited_blocks() {
+        let doc = parse("Install\n{{ site.version\n}} today.");
+        assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
+        assert_eq!(doc.text(doc.blocks[0].span), doc.source());
+
+        let doc = parse("> Install\n> {% if enabled\n> continued");
+        let children = doc.syntax().children()[0].children();
+        assert_eq!(children.len(), 1);
+        assert_eq!(children[0].kind, SyntaxKind::Paragraph);
+
+        let doc = parse("Install\n{% if enabled\n%}");
+        assert!(matches!(
+            doc.blocks[1].kind,
+            BlockKind::Extension(BlockExtension::Liquid { .. })
+        ));
+
+        let doc = parse_extended("Cost\n$$ per service\nvaries.");
+        assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
+        assert_eq!(doc.text(doc.blocks[0].span), doc.source());
+
+        let doc = parse_extended("First\n$$\nx\n\n$$");
+        assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
+        assert_eq!(doc.text(doc.blocks[0].span), "First\n$$\nx");
+
+        let doc = parse_extended("First\n$$\nx\n$$");
+        assert!(matches!(
+            doc.blocks[1].kind,
+            BlockKind::Extension(BlockExtension::Math {
+                closing: Some(_),
+                ..
+            })
+        ));
+
+        let doc = parse("First\n$$\nx");
+        assert!(matches!(
+            doc.blocks[1].kind,
+            BlockKind::Extension(BlockExtension::Math { closing: None, .. })
+        ));
     }
 
     #[test]
@@ -1069,6 +1425,45 @@ mod tests {
     }
 
     #[test]
+    fn footnote_references() {
+        fn link_fields(source: &str) -> (&str, &str) {
+            let doc = parse_extended(source);
+            let [_, node, _] = paragraph(&doc, &doc.blocks[0]) else {
+                panic!()
+            };
+            let InlineKind::Link(id) = node.kind else {
+                panic!()
+            };
+            let link = doc.link(id);
+            let LinkTarget::Inline { destination, .. } = link.target else {
+                panic!()
+            };
+            (link.label.text(source), destination.text(source))
+        }
+
+        let fields = link_fields("See [^operator [a-z]](/regex) for details.");
+        assert_eq!(fields, ("^operator [a-z]", "/regex"));
+
+        let fields = link_fields("See [^ and $](/anchors) for details.");
+        assert_eq!(fields, ("^ and $", "/anchors"));
+
+        let fields = link_fields("See [^](/anchors) for details.");
+        assert_eq!(fields, ("^", "/anchors"));
+
+        let doc = parse_extended("Read the note[^error\\]code].\n\n[^error\\]code]: A note.");
+        let nodes = paragraph(&doc, &doc.blocks[0]);
+        let InlineKind::Extension(InlineExtension::Footnote { label }) = nodes[1].kind else {
+            panic!()
+        };
+        assert_eq!(doc.text(label), "error\\]code");
+        assert!(
+            doc.syntax()
+                .descendants()
+                .any(|n| n.kind == SyntaxKind::FootnoteDefinition)
+        );
+    }
+
+    #[test]
     fn description_paragraphs() {
         let doc = parse_extended("Term\n: first\n\n    second\n\n  outside");
         let tree = doc.syntax();
@@ -1077,6 +1472,66 @@ mod tests {
         assert_eq!(description.children()[2].kind, SyntaxKind::Paragraph);
         assert_eq!(doc.text(description.children()[2].span), "second");
         assert_eq!(doc.text(tree.children()[2].span).trim_start(), "outside");
+    }
+
+    #[test]
+    fn html_blocks() {
+        fn kinds(node: SyntaxCursor<'_>) -> Vec<SyntaxKind> {
+            node.children()
+                .into_iter()
+                .map(|child| child.kind)
+                .collect()
+        }
+
+        let heading = SyntaxKind::Heading {
+            level: 1,
+            setext: false,
+        };
+        for dialect in [Dialect::Markdown, Dialect::Extended] {
+            let options = ParseOptions {
+                dialect,
+                ..Default::default()
+            };
+
+            let doc = parse_with_options("<SCRIPT/>\n\n# Heading", options);
+            assert_eq!(
+                kinds(doc.syntax()),
+                [SyntaxKind::Paragraph, SyntaxKind::Blank, heading]
+            );
+            assert_eq!(kinds(doc.syntax().children()[0]), [SyntaxKind::InlineHtml]);
+
+            let doc = parse_with_options("text\n<script/>\nmore", options);
+            assert_eq!(kinds(doc.syntax()), [SyntaxKind::Paragraph]);
+
+            let doc = parse_with_options("<div/x>\n\n# Heading", options);
+            assert_eq!(
+                kinds(doc.syntax()),
+                [SyntaxKind::Paragraph, SyntaxKind::Blank, heading]
+            );
+
+            let doc = parse_with_options("text\n<div/>\nmore", options);
+            assert_eq!(
+                kinds(doc.syntax()),
+                [SyntaxKind::Paragraph, SyntaxKind::Html]
+            );
+
+            let doc = parse_with_options("<script defer/>\n\n# Heading", options);
+            assert_eq!(kinds(doc.syntax()), [SyntaxKind::Html]);
+
+            let doc = parse_with_options("<pre><script></script>\n\n*text*\n</pre>", options);
+            assert_eq!(
+                kinds(doc.syntax()),
+                [SyntaxKind::Html, SyntaxKind::Blank, SyntaxKind::Paragraph]
+            );
+            assert_eq!(doc.text(doc.blocks[0].span), "<pre><script></script>");
+
+            let doc = parse_with_options("> <pre>\n> </SCRIPT>\n> text\ncontinued", options);
+            assert_eq!(kinds(doc.syntax()), [SyntaxKind::Quote]);
+            assert_eq!(
+                kinds(doc.syntax().children()[0]),
+                [SyntaxKind::Html, SyntaxKind::Paragraph]
+            );
+        }
     }
 
     #[test]
@@ -1109,9 +1564,14 @@ mod tests {
 
         let doc = parse("> - item\n\t~~~\noutside");
         let tree = doc.syntax();
-        let quote = tree.children()[0];
-        assert_eq!(doc.text(quote.children()[0].span), "- item\n\t~~~");
-        assert_eq!(doc.text(quote.children()[1].span), "outside");
+        let [item] = tree.children()[0].children()[0].children()[..] else {
+            panic!("expected one list item");
+        };
+        let [body] = item.children()[..] else {
+            panic!("expected one paragraph");
+        };
+        assert_eq!(body.kind, SyntaxKind::Paragraph);
+        assert_eq!(doc.text(body.span), "item\n\t~~~\noutside");
 
         let doc = parse("> [^n]: note\n> continued\n> 2. item\nnext");
         let tree = doc.syntax();
@@ -1148,6 +1608,11 @@ mod tests {
 
     #[test]
     fn table_boundaries() {
+        fn assert_only_paragraph(blocks: &[Block]) {
+            assert_eq!(blocks.len(), 1);
+            assert!(matches!(blocks[0].kind, BlockKind::Paragraph(_)));
+        }
+
         let doc = parse("> a | b\n> - | -\nc | d");
         let tree = doc.syntax();
         assert_eq!(
@@ -1174,6 +1639,41 @@ mod tests {
         assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
         assert!(matches!(doc.blocks[1].kind, BlockKind::Table(_)));
         assert!(matches!(doc.blocks[2].kind, BlockKind::List(_)));
+
+        let extended = ParseOptions {
+            dialect: Dialect::Extended,
+            ..Default::default()
+        };
+        for options in [ParseOptions::default(), extended] {
+            let doc = parse_with_options("x\n    |a|b|\n|-|-|", options);
+            assert_only_paragraph(&doc.blocks);
+
+            let doc = parse_with_options("x\n\t|a|b|\n|-|-|", options);
+            assert_only_paragraph(&doc.blocks);
+
+            let doc = parse_with_options("> x\n>     |a|b|\n> |-|-|", options);
+            assert_eq!(doc.blocks.len(), 1);
+            let BlockKind::BlockQuote(blocks) = &doc.blocks[0].kind else {
+                panic!()
+            };
+            assert_only_paragraph(blocks);
+
+            let doc = parse_with_options("- x\n      |a|b|\n  |-|-|\ncontinued", options);
+            assert_eq!(doc.blocks.len(), 1);
+            let BlockKind::List(list) = &doc.blocks[0].kind else {
+                panic!()
+            };
+            assert_only_paragraph(&list.items[0].blocks);
+
+            let doc = parse_with_options("[a]: /u\n    |a|b|\n|-|-|", options);
+            assert!(matches!(doc.blocks[0].kind, BlockKind::Definition(_)));
+            assert_only_paragraph(&doc.blocks[1..]);
+
+            let doc = parse_with_options("x\n   |a|b|\n|-|-|", options);
+            assert_eq!(doc.blocks.len(), 2);
+            assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
+            assert!(matches!(doc.blocks[1].kind, BlockKind::Table(_)));
+        }
     }
 
     #[test]

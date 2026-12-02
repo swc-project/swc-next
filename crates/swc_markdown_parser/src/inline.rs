@@ -1,3 +1,5 @@
+mod autolink;
+
 use std::{
     borrow::Cow,
     cell::{Cell, OnceCell},
@@ -6,9 +8,10 @@ use std::{
 
 use smallvec::SmallVec;
 use swc_next_simd::memchr::AsciiByteSet;
-use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
+use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCategory};
 
 use crate::inline_store::{Checkpoint, InlineStore};
+use crate::link;
 use crate::{
     Dialect, Inline, InlineExtension, InlineKind, InlineNodes, Link, LinkTarget, ParseOptions,
     RecoveryReason, ReferenceKind, SourceLine, Span,
@@ -363,9 +366,6 @@ struct TickClosers {
 
 impl TickClosers {
     fn closing(&mut self, bytes: &[u8], start: usize, width: usize, end: usize) -> Option<usize> {
-        if start != 0 && bytes[start - 1] == b'\x60' {
-            return None;
-        }
         if self.pairs.is_none() && start >= self.scanned_to {
             let after = start + width;
             let next = memchr::memchr(b'\x60', &bytes[after..end]).map(|offset| after + offset);
@@ -392,7 +392,17 @@ impl TickClosers {
             while pos > 0 && bytes[pos - 1] == b'\x60' {
                 pos -= 1;
             }
-            if let Some(next) = last.insert(end - pos, pos) {
+            let width = end - pos;
+            // An escape can consume the first tick of an opener. Only complete
+            // runs can close it because code span contents are literal.
+            if width > 1
+                && pos > 0
+                && bytes[pos - 1] == b'\\'
+                && let Some(&next) = last.get(&(width - 1))
+            {
+                pairs.insert(pos + 1, next);
+            }
+            if let Some(next) = last.insert(width, pos) {
                 pairs.insert(pos, next);
             }
         }
@@ -449,17 +459,15 @@ struct Parser<'a> {
     options: ParseOptions,
     references: References<'a>,
 }
-const INLINE_MARKERS: AsciiByteSet = AsciiByteSet::new(b"\\\n\x60*_~&[$!<{");
+const INLINE_MARKER_BYTES: &[u8] = b"\\\n\x60*_~&[$!<{";
+const INLINE_MARKERS: AsciiByteSet = AsciiByteSet::new(INLINE_MARKER_BYTES);
 // A scheme needs a colon, while a www link or an email needs a dot.
 const INLINE_MARKERS_OR_AUTOLINK: AsciiByteSet = INLINE_MARKERS.with_bytes(b":.");
 
-// Bare URL schemes start with H, W or F. Email local parts may start with a letter or digit.
+// Bare URL schemes start with H, W or F.
 const INLINE_STARTS: AsciiByteSet = INLINE_MARKERS.with_bytes(b"HhWwFf");
-const INLINE_STARTS_WITH_EMAIL: AsciiByteSet = INLINE_MARKERS
-    .with_bytes(b"+")
-    .with_range(b'a', b'z')
-    .with_range(b'A', b'Z')
-    .with_range(b'0', b'9');
+const INLINE_STARTS_WITH_EMAIL: AsciiByteSet =
+    autolink::EMAIL_LOCAL_BYTES.with_bytes(INLINE_MARKER_BYTES);
 
 #[derive(Clone, Copy)]
 struct LiteralAutolinks {
@@ -603,21 +611,6 @@ impl<'a> Parser<'a> {
                     crate::reference::length(&self.input.text[p..end])
                         .map(|n| (p, p + n, InlineKind::Extension(InlineExtension::Entity)))
                 }
-                b'[' if self.options.dialect == Dialect::Extended
-                    && bytes.get(p + 1) == Some(&b'^') =>
-                {
-                    self.find(p + 2, end, "]")
-                        .filter(|&c| c > p + 2 && !self.input.text[p + 2..c].contains(['[', '\n']))
-                        .map(|c| {
-                            (
-                                p,
-                                c + 1,
-                                InlineKind::Extension(InlineExtension::Footnote {
-                                    label: self.input.span(p + 2, c),
-                                }),
-                            )
-                        })
-                }
                 b'$' if self.options.dialect == Dialect::Extended => {
                     let width = run(bytes, p, end);
                     let matched = self.math(p, end, width, &mut no_single_math_closer);
@@ -630,10 +623,9 @@ impl<'a> Parser<'a> {
                 b'!' if p + 1 < end && bytes[p + 1] == b'[' => {
                     self.link(p, end, depth, true, &openings, autolinks)
                 }
-                b'[' if bytes.get(p + 1) == Some(&b'[') => self
-                    .wiki_link(p, end)
+                b'[' => self
+                    .bracket_extension(p, end)
                     .or_else(|| self.link(p, end, depth, false, &openings, autolinks)),
-                b'[' => self.link(p, end, depth, false, &openings, autolinks),
                 b'<' => self.angle(p, end).map(|(next, kind)| {
                     let kind = match kind {
                         AngleKind::Html => InlineKind::Html,
@@ -653,10 +645,10 @@ impl<'a> Parser<'a> {
                 b'$' if bytes.get(p + 1) == Some(&b'$') => {
                     self.delimited(p, end, "$$", InlineKind::Raw)
                 }
-                b if b.is_ascii_alphanumeric()
-                    || self.options.dialect == Dialect::Extended && b == b'+' =>
+                b if autolink::EMAIL_LOCAL_BYTES.contains(b)
+                    && (b != b'+' || self.options.dialect == Dialect::Extended) =>
                 {
-                    bare_autolink(
+                    autolink::literal(
                         &self.input.text[p..end],
                         (p > start).then(|| bytes[p - 1]),
                         self.options.dialect,
@@ -681,7 +673,8 @@ impl<'a> Parser<'a> {
                 text_start = next;
                 p = next;
             } else {
-                p += self.input.text[p..end].chars().next().unwrap().len_utf8();
+                // Only ASCII start bytes reach the token dispatch above.
+                p += 1;
             }
         }
         if text_start < end {
@@ -728,6 +721,35 @@ impl<'a> Parser<'a> {
         self.work = self.work.saturating_sub(hit.map_or(limit, |n| n + 1));
         hit.map(|n| start + n)
     }
+
+    fn bracket_extension(
+        &mut self,
+        start: usize,
+        end: usize,
+    ) -> Option<(usize, usize, InlineKind)> {
+        let bytes = self.input.text.as_bytes();
+        match &bytes[start..end] {
+            [b'[', b'[', ..] => self.wiki_link(start, end),
+            [b'[', b'^', ..] if self.options.dialect == Dialect::Extended => {
+                let body = start + 2;
+                let limit = end.min(body.saturating_add(self.work));
+                let scanned = crate::footnote::scan_label(&bytes[body..limit]);
+                self.work -= match scanned {
+                    Ok(length) | Err(length) => length,
+                };
+                let next = body + scanned.ok()?;
+                Some((
+                    start,
+                    next,
+                    InlineKind::Extension(InlineExtension::Footnote {
+                        label: self.input.span(body, next - 1),
+                    }),
+                ))
+            }
+            _ => None,
+        }
+    }
+
     fn wiki_link(&mut self, start: usize, end: usize) -> Option<(usize, usize, InlineKind)> {
         let body = start + 2;
         if body >= end {
@@ -834,7 +856,7 @@ impl<'a> Parser<'a> {
             Some(("?>", 2))
         } else if src.starts_with("<![CDATA[") {
             Some(("]]>", 9))
-        } else if src.starts_with("<!") {
+        } else if starts_html_declaration(src) {
             Some((">", 2))
         } else {
             None
@@ -853,44 +875,7 @@ impl<'a> Parser<'a> {
             Err(inspected) => self.work = self.work.saturating_sub(inspected.saturating_sub(1)),
         }
 
-        let bytes = &src.as_bytes()[1..src.len().min(self.work.saturating_add(1))];
-        let closing = bytes
-            .iter()
-            .position(|byte| matches!(byte, b'<' | b'>' | b' ' | b'\t' | b'\r' | b'\n'));
-        self.work = self
-            .work
-            .saturating_sub(closing.map_or(bytes.len(), |index| index + 1));
-        let closing = closing.filter(|&index| bytes[index] == b'>')?;
-        let next = p + 1 + closing;
-        let value = &self.input.text[p + 1..next];
-        let scheme = value.split_once(':').is_some_and(|(key, _)| {
-            (2..=32).contains(&key.len())
-                && key.as_bytes()[0].is_ascii_alphabetic()
-                && key
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"+.-".contains(&b))
-        });
-        let extended = self.options.dialect == Dialect::Extended;
-        let email = value.split_once('@').is_some_and(|(local, domain)| {
-            !local.is_empty()
-                && if extended {
-                    local
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-/=?^_`{|}~.".contains(&b))
-                        && domain.split('.').all(|label| {
-                            (1..=63).contains(&label.len())
-                                && !label.starts_with('-')
-                                && !label.ends_with('-')
-                                && label
-                                    .bytes()
-                                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-                        })
-                } else {
-                    domain.contains('.')
-                }
-        });
-        let auto = (scheme || email) && !value.chars().any(|c| c.is_whitespace() || c == '<');
-        auto.then_some((next + 1, AngleKind::Autolink))
+        autolink::angle(src, &mut self.work).map(|length| (p + length, AngleKind::Autolink))
     }
     fn delimiter(
         &mut self,
@@ -984,8 +969,11 @@ impl<'a> Parser<'a> {
             let bytes = text.as_bytes();
             let before = start.checked_sub(1).map_or(b' ', |pos| bytes[pos]);
             let after = bytes.get(start + width).copied().unwrap_or(b' ');
-            let classify = |b: u8| (matches!(b, b'\t'..=b'\r' | b' '), b.is_ascii_punctuation());
-            return flanking(char::from(flank_mark), classify(before), classify(after));
+            return flanking(
+                char::from(flank_mark),
+                classify_ascii_delimiter_neighbor(before),
+                classify_ascii_delimiter_neighbor(after),
+            );
         }
         delimiter_flanking(
             char::from(flank_mark),
@@ -1102,7 +1090,19 @@ impl<'a> Parser<'a> {
         let label = self.input.span(open + 1, pos);
         let after = pos + 1;
         let checkpoint = self.store.checkpoint();
-        let (next, target) = self.link_target(open + 1, pos, end)?;
+        let (next, target) = if bytes[after..end].first() == Some(&b'(')
+            && let Some((next, destination, title)) = self.inline_link_fields(after + 1, end)
+        {
+            (
+                next,
+                LinkTarget::Inline {
+                    destination: self.input.span(destination.start, destination.end),
+                    title: title.map(|s| self.input.span(s.start, s.end)),
+                },
+            )
+        } else {
+            self.reference_target(open + 1, pos, end)?
+        };
         if matches!(inactive, Some(InactiveLink::Shortcut))
             && matches!(
                 target,
@@ -1164,20 +1164,24 @@ impl<'a> Parser<'a> {
             self.link_openers.pop();
         }
         let crosses_left = has_text_delimiter(&children, &closing_delimiters);
-        if let LinkTarget::Reference { identifier, .. } = &target
-            && (crosses_left || next < end && !label_openers.is_empty())
-            && !self.references.may_resolve(self.store.text(*identifier))
-            && (crosses_left || self.reference_emphasis.crosses(&label_openers, next))
+        let crosses_right = next < end && !label_openers.is_empty();
+        let full_reference = matches!(
+            target,
+            LinkTarget::Reference {
+                kind: ReferenceKind::Full,
+                ..
+            }
+        );
+        let adjacent_target = full_reference && next < end && matches!(bytes[next], b'(' | b'[');
+        if (crosses_left || crosses_right || adjacent_target)
+            && !self.link_may_resolve(&target)
+            && (crosses_left
+                || adjacent_target && self.overlapping_link(after, next, end)
+                || crosses_right && self.reference_emphasis.crosses(&label_openers, next))
         {
             // The second label has already failed resolution. It may still
             // introduce its own inline or full link when scanning resumes.
-            if matches!(
-                target,
-                LinkTarget::Reference {
-                    kind: ReferenceKind::Full,
-                    ..
-                }
-            ) {
+            if full_reference {
                 self.inactive_links
                     .entry(after)
                     .or_insert(InactiveLink::Shortcut);
@@ -1193,17 +1197,17 @@ impl<'a> Parser<'a> {
             );
         }
         let children = self.store.append(merged_text(&mut children));
+        // Each delimiter occupies one source byte, even across projected lines.
+        let delimiters = |start, end| {
+            let span = self.input.span(start, end);
+            [
+                Span::new(span.start, span.start + 1),
+                Span::new(span.end - 1, span.end),
+            ]
+        };
         let link = self.store.push_link(Link {
-            brackets: [
-                self.input.span(open, open + 1),
-                self.input.span(pos, pos + 1),
-            ],
-            target_delimiters: (next != after).then(|| {
-                [
-                    self.input.span(after, after + 1),
-                    self.input.span(next - 1, next),
-                ]
-            }),
+            brackets: delimiters(open, pos + 1),
+            target_delimiters: (next != after).then(|| delimiters(after, next)),
             label,
             children,
             target,
@@ -1219,6 +1223,20 @@ impl<'a> Parser<'a> {
         ))
     }
 
+    // A full reference's second label can also start a link with its own target.
+    // Look up that target before keeping the unresolved reference as a source node.
+    fn overlapping_link(&mut self, start: usize, after: usize, end: usize) -> bool {
+        if self.input.text.as_bytes()[after] == b'(' {
+            return self.inline_link_fields(after + 1, end).is_some();
+        }
+        let checkpoint = self.store.checkpoint();
+        let resolves = self
+            .reference_target(start + 1, after - 1, end)
+            .is_some_and(|(next, target)| next > after && self.link_may_resolve(&target));
+        self.store.rewind(checkpoint);
+        resolves
+    }
+
     fn link_may_resolve(&self, target: &LinkTarget) -> bool {
         match target {
             LinkTarget::Inline { .. } => true,
@@ -1228,7 +1246,25 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn link_target(
+    fn inline_link_fields(
+        &mut self,
+        begin: usize,
+        end: usize,
+    ) -> Option<(usize, Span, Option<Span>)> {
+        let limit = end.min(begin.saturating_add(self.work));
+        match link::inline_target(&self.input.text.as_bytes()[..limit], begin) {
+            Ok(fields) => {
+                self.work -= fields.0 - begin;
+                Some(fields)
+            }
+            Err(at) => {
+                self.work = self.work.saturating_sub(at - begin);
+                None
+            }
+        }
+    }
+
+    fn reference_target(
         &mut self,
         label_start: usize,
         close: usize,
@@ -1236,27 +1272,8 @@ impl<'a> Parser<'a> {
     ) -> Option<(usize, LinkTarget)> {
         let text = &self.input.text;
         let after = close + 1;
-        let suffix = text.as_bytes()[after..end].first();
-        if suffix == Some(&b'(') {
-            let begin = after + 1;
-            let limit = end.min(begin.saturating_add(self.work));
-            match destination_and_title(text, begin, limit, true) {
-                Ok((finish, dest, title)) => {
-                    self.work -= finish - begin;
-                    return Some((
-                        finish,
-                        LinkTarget::Inline {
-                            destination: self.input.span(dest.start, dest.end),
-                            title: title.map(|s| self.input.span(s.start, s.end)),
-                        },
-                    ));
-                }
-                Err(at) => self.work = self.work.saturating_sub(at - begin),
-            }
-        }
-
         let mut raw = label_start..close;
-        let (next, label, kind) = if suffix == Some(&b'[')
+        let (next, label, kind) = if text.as_bytes()[after..end].first() == Some(&b'[')
             && let Some(second_close) = self.reference_label_end(after + 1, end)
         {
             let second = after + 1..second_close;
@@ -1272,19 +1289,27 @@ impl<'a> Parser<'a> {
             (after, None, ReferenceKind::Shortcut)
         };
         let raw = &text[raw];
-        link_label_has_text(raw).then(|| {
-            (
-                next,
-                LinkTarget::Reference {
-                    label,
-                    identifier: self.store.push_identifier(raw),
-                    kind,
-                },
-            )
-        })
+        let (next, label, raw, kind) = match link::check_label(raw) {
+            Ok(()) => (next, label, raw, kind),
+            Err(link::LabelError::TooLong) if kind == ReferenceKind::Full => {
+                let first = &text[label_start..close];
+                link::check_label(first).ok()?;
+                (after, None, first, ReferenceKind::Shortcut)
+            }
+            Err(_) => return None,
+        };
+        Some((
+            next,
+            LinkTarget::Reference {
+                label,
+                identifier: self.store.push_identifier(raw),
+                kind,
+            },
+        ))
     }
 
     fn reference_label_end(&mut self, mut pos: usize, end: usize) -> Option<usize> {
+        let end = end.min(pos.saturating_add(link::MAX_LABEL_BYTES + 1));
         let bytes = self.input.text.as_bytes();
         while pos < end {
             self.work = self.work.checked_sub(1)?;
@@ -1379,10 +1404,8 @@ fn merged_text(nodes: &mut [Inline]) -> &[Inline] {
     &nodes[..=last]
 }
 
-pub(crate) fn link_label_has_text(label: &str) -> bool {
-    label
-        .bytes()
-        .any(|byte| !matches!(byte, b' ' | b'\t' | b'\n' | b'\r'))
+pub(crate) fn starts_html_declaration(source: &str) -> bool {
+    matches!(source.as_bytes(), [b'<', b'!', byte, ..] if byte.is_ascii_alphabetic())
 }
 
 /// Scan one ordinary HTML tag and report its byte length or the inspected prefix.
@@ -1469,21 +1492,29 @@ fn skip_html_space(bytes: &[u8], mut pos: usize) -> usize {
 /// Whether a delimiter run between these characters can open and can close, in that order.
 /// An underscore also observes CommonMark's restriction on intraword emphasis.
 pub fn delimiter_flanking(mark: char, prev: Option<char>, next: Option<char>) -> (bool, bool) {
-    let pw = prev.is_none_or(char::is_whitespace);
-    let nw = next.is_none_or(char::is_whitespace);
-    let punct = |c: char| {
-        if c.is_ascii() {
-            c.is_ascii_punctuation()
-        } else {
-            matches!(
-                c.general_category_group(),
-                GeneralCategoryGroup::Punctuation | GeneralCategoryGroup::Symbol
-            )
-        }
-    };
-    let pp = prev.is_some_and(punct);
-    let np = next.is_some_and(punct);
-    flanking(mark, (pw, pp), (nw, np))
+    flanking(
+        mark,
+        classify_delimiter_neighbor(prev.unwrap_or(' ')),
+        classify_delimiter_neighbor(next.unwrap_or(' ')),
+    )
+}
+
+fn classify_delimiter_neighbor(ch: char) -> (bool, bool) {
+    if ch.is_ascii() {
+        return classify_ascii_delimiter_neighbor(ch as u8);
+    }
+    match ch.general_category_group() {
+        GeneralCategoryGroup::Punctuation | GeneralCategoryGroup::Symbol => (false, true),
+        GeneralCategoryGroup::Separator => (
+            ch.general_category() == GeneralCategory::SpaceSeparator,
+            false,
+        ),
+        _ => (false, false),
+    }
+}
+
+fn classify_ascii_delimiter_neighbor(byte: u8) -> (bool, bool) {
+    (byte.is_ascii_whitespace(), byte.is_ascii_punctuation())
 }
 
 fn flanking(mark: char, (pw, pp): (bool, bool), (nw, np): (bool, bool)) -> (bool, bool) {
@@ -1512,251 +1543,4 @@ pub(crate) fn run(bytes: &[u8], start: usize, end: usize) -> usize {
         .iter()
         .take_while(|&&b| b == bytes[start])
         .count()
-}
-
-pub(crate) fn destination_and_title(
-    text: &str,
-    start: usize,
-    end: usize,
-    link: bool,
-) -> Result<(usize, Span, Option<Span>), usize> {
-    let bytes = text.as_bytes();
-    let spaces = |mut p: usize| {
-        while p < end && bytes[p].is_ascii_whitespace() {
-            p += 1;
-        }
-        p
-    };
-    let begin = spaces(start);
-    let mut p = begin;
-    if p < end && bytes[p] == b'<' {
-        p += 1;
-        while p < end {
-            match bytes[p] {
-                b'\\' if p + 1 < end => p += 2,
-                b'<' | b'\n' => return Err(p),
-                b'>' => break,
-                _ => p += 1,
-            }
-        }
-        if p == end {
-            return Err(p);
-        }
-        p += 1;
-    } else {
-        const DELIMITERS: AsciiByteSet = AsciiByteSet::new(b"\\() \t\n\x0c\r");
-        let mut level = 0;
-        while p < end {
-            let Some(offset) = DELIMITERS.find(&bytes[p..end]) else {
-                p = end;
-                break;
-            };
-            p += offset;
-            match bytes[p] {
-                b'\\' if p + 1 < end => {
-                    p += 2;
-                    continue;
-                }
-                b'(' => level += 1,
-                b')' if level == 0 => break,
-                b')' => level -= 1,
-                b if b.is_ascii_whitespace() => break,
-                _ => {}
-            }
-            p += 1;
-        }
-        if level > 0 || !link && p == begin {
-            return Err(p);
-        }
-    }
-    let dest = Span::new(begin, p);
-    let before = p;
-    p = spaces(p);
-    let title = if p < end && p != before && matches!(bytes[p], b'\'' | b'"' | b'(') {
-        let title_start = p;
-        let close = if bytes[p] == b'(' { b')' } else { bytes[p] };
-        p += 1;
-        while p < end && bytes[p] != close {
-            if bytes[p] == b'\\' && p + 1 < end {
-                p += 1;
-            }
-            p += 1;
-        }
-        if p == end {
-            return Err(p);
-        }
-        p += 1;
-        let title = Span::new(title_start, p);
-        p = spaces(p);
-        Some(title)
-    } else {
-        None
-    };
-    if link {
-        (p < end && bytes[p] == b')')
-            .then_some((p + 1, dest, title))
-            .ok_or(p)
-    } else {
-        (p == end).then_some((p, dest, title)).ok_or(p)
-    }
-}
-
-fn email_character(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'-')
-}
-
-fn autolink_host_start(ch: char) -> bool {
-    if ch.is_ascii() {
-        ch.is_ascii_alphanumeric()
-    } else {
-        !ch.is_whitespace() && ch.general_category_group() != GeneralCategoryGroup::Punctuation
-    }
-}
-
-/// A budget boundary is not a token boundary: never accept a partial link.
-fn scan_link_part(text: &str, work: &mut usize, stop: impl Fn(char) -> bool) -> Option<usize> {
-    let limit = text.floor_char_boundary((*work).min(text.len()));
-    if let Some((end, ch)) = text[..limit].char_indices().find(|&(_, ch)| stop(ch)) {
-        *work -= end + ch.len_utf8();
-        return Some(end);
-    }
-    if limit < text.len() {
-        *work = 0;
-        return None;
-    }
-    *work -= limit;
-    Some(limit)
-}
-
-/// GFM literal links consume a single word; punctuation outside a balanced URL stays ordinary text.
-fn bare_autolink(
-    text: &str,
-    previous: Option<u8>,
-    dialect: Dialect,
-    autolinks: LiteralAutolinks,
-    work: &mut usize,
-) -> Option<usize> {
-    // An ASCII letter would extend the scheme, www prefix, or email name.
-    if previous.is_some_and(|byte| byte.is_ascii_alphabetic()) {
-        return None;
-    }
-    if autolinks.urls
-        && let Some(size) = bare_url(text, previous, dialect, work)
-    {
-        return Some(size);
-    }
-    if autolinks.emails && !previous.is_some_and(email_character) {
-        return bare_email(text, work);
-    }
-    None
-}
-
-fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize) -> Option<usize> {
-    let lower_prefix = |prefix: &str| {
-        text.get(..prefix.len())
-            .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
-    };
-    let scheme = if lower_prefix("https://") {
-        8
-    } else if lower_prefix("http://") {
-        7
-    } else if dialect == Dialect::Extended && lower_prefix("ftp://") {
-        6
-    } else if lower_prefix("www.") {
-        if previous.is_some_and(|byte| {
-            !byte.is_ascii_whitespace() && !matches!(byte, b'*' | b'_' | b'~' | b'(')
-        }) {
-            return None;
-        }
-        0
-    } else {
-        return None;
-    };
-    let after_scheme = &text[scheme..];
-    if !after_scheme.starts_with(autolink_host_start) {
-        return None;
-    }
-    let terminates = |ch: char| {
-        ch.is_whitespace() || ch == '<' || dialect != Dialect::Extended && matches!(ch, '>' | '"')
-    };
-    *work = work.saturating_sub(scheme);
-    let host_end = scheme
-        + scan_link_part(after_scheme, work, |ch| {
-            matches!(ch, '/' | ':' | '?' | '#') || terminates(ch)
-        })?;
-    let authority = &text[scheme..host_end];
-    if authority.contains('_') {
-        // cmark-gfm checks underscores in the initial ASCII hostname labels.
-        let host = authority
-            .split(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_')))
-            .next()?;
-        // cmark-gfm leaves the final byte of the inline input for punctuation
-        // trimming. Earlier underscores in the last two domain labels count.
-        let host = if scheme + host.len() == text.len() {
-            host.strip_suffix('_').unwrap_or(host)
-        } else {
-            host
-        };
-        if host.rsplit('.').take(2).any(|label| label.contains('_')) {
-            return None;
-        }
-    }
-    let rest = &text[host_end..];
-    let end = if let Some(path) = rest.strip_prefix(['/', ':', '?', '#']) {
-        host_end + 1 + scan_link_part(path, work, terminates)?
-    } else {
-        host_end
-    };
-    let url = &text[..end];
-    let mut extra_closes = memchr::memchr_iter(b')', url.as_bytes())
-        .count()
-        .saturating_sub(memchr::memchr_iter(b'(', url.as_bytes()).count());
-    // GFM excludes a trailing entity-shaped suffix from a literal URL, even
-    // when the name itself is unknown.
-    let mut adjusted = url;
-    while let Some(last) = adjusted.as_bytes().last() {
-        if dialect == Dialect::Extended
-            && *last == b';'
-            && let Some(before) = adjusted[..adjusted.len() - 1]
-                .trim_end_matches(|c: char| c.is_ascii_alphanumeric())
-                .strip_suffix('&')
-            && before.len() + 2 < adjusted.len()
-        {
-            adjusted = before;
-        } else if *last == b')' && extra_closes > 0 {
-            extra_closes -= 1;
-            adjusted = &adjusted[..adjusted.len() - 1];
-        } else if matches!(
-            last,
-            b'.' | b',' | b'!' | b'?' | b':' | b';' | b'*' | b'_' | b'~' | b'\'' | b'"'
-        ) {
-            adjusted = &adjusted[..adjusted.len() - 1];
-        } else {
-            break;
-        }
-    }
-    Some(adjusted.len())
-}
-
-fn bare_email(text: &str, work: &mut usize) -> Option<usize> {
-    let at = scan_link_part(text, work, |ch| {
-        !ch.is_ascii() || !email_character(ch as u8)
-    })?;
-    if text.as_bytes().get(at) != Some(&b'@') {
-        return None;
-    }
-    let domain = &text[at + 1..];
-    let count = scan_link_part(domain, work, |ch| {
-        !ch.is_ascii_alphanumeric() && !matches!(ch, '-' | '.')
-    })?;
-    let domain = domain[..count].trim_end_matches('.');
-    (domain
-        .as_bytes()
-        .last()
-        .is_some_and(u8::is_ascii_alphabetic)
-        && domain.contains('.')
-        && domain.split('.').all(|segment| {
-            !segment.is_empty() && !segment.starts_with('-') && !segment.ends_with('-')
-        }))
-    .then_some(at + 1 + domain.len())
 }

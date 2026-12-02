@@ -5,9 +5,9 @@ use crate::ItemBlocks;
 use std::ops::Range;
 
 use super::{
-    FenceMark, HtmlEnd, Marker, ParagraphContinuation, Parser, can_continue, complete_html_tag,
-    extent, fence_close, fence_open, html_mode, lazy_candidate, list_marker,
-    paragraph_continuation, quote, table_row, thematic, visible,
+    BlockScope, FenceMark, HtmlEnd, Marker, ParagraphContinuation, Parser, alert_label,
+    can_continue, complete_html_tag, extent, fence_close, fence_open, html_mode, lazy_candidate,
+    list_marker, paragraph_continuation, quote, table, thematic, visible,
 };
 use crate::{
     Block, BlockExtension, BlockKind, Dialect, List, ListItem, MAX_DEPTH, SourceLine, SourceLines,
@@ -23,7 +23,7 @@ impl Parser<'_> {
         parent: Option<ContainerCursor<'_>>,
     ) -> (usize, BlockKind) {
         let label = if self.options.dialect == Dialect::Extended {
-            alert_label(self.source, first)
+            alert_label_span(self.source, first)
         } else {
             None
         };
@@ -122,15 +122,6 @@ impl Parser<'_> {
                 break;
             }
             let child = if let Some(child) = prefix.strip(source, line) {
-                // A lazy row can still supply indentation to an inner list. Its
-                // stripped remainder can open a different leaf than the ancestor saw.
-                if line.lazy
-                    && parent
-                        .as_mut()
-                        .is_some_and(|cursor| cursor.needs_local_view(source, i, depth))
-                {
-                    parent = None;
-                }
                 child
             } else if lazy_candidate(source, line) && local.accepts(source, i, &mut parent) {
                 SourceLine { lazy: true, ..line }
@@ -141,24 +132,20 @@ impl Parser<'_> {
             body.push(child);
         }
         let scanned = body.len();
-        if !matches!(prefix, ContainerPrefix::Quote) {
-            body.truncate(
-                body.iter()
-                    .rposition(|line| !line.blank(source))
-                    .map_or(1, |i| i + 1),
-            );
-        }
         let cursor = parent.unwrap_or(local);
         let shared =
             (!cursor.scan.records.is_empty() && !cursor.scan.reached_limit).then_some(cursor);
         let body = SourceLines::from(body.as_slice());
-        let consumed = body.len();
         let mut task = None;
-        let blocks = if matches!(prefix, ContainerPrefix::Quote) && shared.is_none() {
-            self.quoted_body(body, depth + 1)
+        let (consumed, blocks) = if matches!(prefix, ContainerPrefix::Quote) && shared.is_none() {
+            (scanned, self.quoted_body(body, depth + 1))
         } else {
-            let first_task = matches!(prefix, ContainerPrefix::ListItem(_)).then_some(&mut task);
-            self.blocks_in(body, depth + 1, false, shared, first_task)
+            let scope = match prefix {
+                ContainerPrefix::Quote => BlockScope::Nested,
+                ContainerPrefix::ListItem(_) => BlockScope::ListItem(&mut task),
+                ContainerPrefix::Footnote => BlockScope::Footnote,
+            };
+            self.blocks_in(body, depth + 1, scope, shared)
         };
         ContainerBody {
             scanned,
@@ -183,7 +170,7 @@ impl Parser<'_> {
             lines = inside;
             previous = end;
         }
-        let mut blocks = self.blocks_in(lines, depth + ends.len(), false, None, None);
+        let (_, mut blocks) = self.blocks_in(lines, depth + ends.len(), BlockScope::Nested, None);
         for lines in layers.into_iter().rev() {
             blocks = smallvec::smallvec![Block {
                 span: extent(&lines),
@@ -210,7 +197,8 @@ impl Parser<'_> {
             };
             // A tab's width depends on the original column. An alert consumes its label.
             if source.as_bytes()[line.content.start..inner.content.start].contains(&b'\t')
-                || self.options.dialect == Dialect::Extended && alert_label(source, inner).is_some()
+                || self.options.dialect == Dialect::Extended
+                    && alert_label_span(source, inner).is_some()
             {
                 break;
             }
@@ -270,21 +258,13 @@ impl Parser<'_> {
     }
 }
 
-fn alert_label(source: &str, line: SourceLine) -> Option<Span> {
+fn alert_label_span(source: &str, line: SourceLine) -> Option<Span> {
     if line.virtual_spaces != 0 {
         return None;
     }
-    let (name, tail) = line
-        .content
-        .text(source)
-        .strip_prefix("[!")?
-        .split_once(']')?;
-    (matches!(name, "NOTE" | "TIP" | "CAUTION" | "WARNING" | "IMPORTANT")
-        && tail
-            .as_bytes()
-            .first()
-            .is_none_or(|b| matches!(b, b' ' | b'\t')))
-    .then(|| Span::new(line.content.start + 2, line.content.start + 2 + name.len()))
+    let label = alert_label(line.content.text(source))?;
+    let start = line.content.start + 2;
+    Some(Span::new(start, start + label.len()))
 }
 
 impl Marker {
@@ -330,6 +310,11 @@ enum ContainerPrefix {
 }
 impl ContainerPrefix {
     fn strip(self, source: &str, line: SourceLine) -> Option<SourceLine> {
+        // After an enclosing prefix is missing, the rest of the row belongs
+        // to the open paragraph, including indentation resembling an item prefix.
+        if line.lazy {
+            return None;
+        }
         match self {
             Self::Quote => quote(source, line),
             Self::Footnote if line.blank(source) => Some(line),
@@ -345,7 +330,7 @@ impl ContainerPrefix {
 enum OpenLeaf {
     None,
     /// The last content line may become a table header.
-    Paragraph(Span),
+    Paragraph(SourceLine),
     Table,
     Fence(FenceMark),
     Html(HtmlEnd),
@@ -404,12 +389,6 @@ impl ContainerCursor<'_> {
         let level = (depth - self.scan.depth) as u8;
         !self.scan.reached_limit
             && matches!(self.scan.records.get(self.row), Some(ContainerLine::Opened(range)) if range.contains(&level))
-    }
-
-    fn needs_local_view(&mut self, source: &str, offset: usize, depth: usize) -> bool {
-        let level = (depth - self.scan.depth) as u8;
-        matches!(self.record(source, offset), ContainerLine::Lazy(range) if range.start < level)
-            || self.scan.reached_limit
     }
 
     fn record(&mut self, source: &str, offset: usize) -> &ContainerLine {
@@ -472,7 +451,7 @@ impl ContainerScan {
         self.leaf = if complete_html_tag(source, line) {
             OpenLeaf::Html(HtmlEnd::CompleteTag)
         } else {
-            OpenLeaf::Paragraph(line.content)
+            OpenLeaf::Paragraph(line)
         };
         true
     }
@@ -504,10 +483,10 @@ impl ContainerScan {
                 }
                 return ContainerLine::None;
             }
-            OpenLeaf::Table if table_row(source, line) => return ContainerLine::None,
+            OpenLeaf::Table if table::is_body_row(source, line) => return ContainerLine::None,
             OpenLeaf::Paragraph(previous) => match paragraph_continuation(source, previous, line) {
                 ParagraphContinuation::Text => {
-                    self.leaf = OpenLeaf::Paragraph(line.content);
+                    self.leaf = OpenLeaf::Paragraph(line);
                     return ContainerLine::None;
                 }
                 ParagraphContinuation::Heading(..) => {
@@ -518,7 +497,7 @@ impl ContainerScan {
                     self.leaf = OpenLeaf::Table;
                     return ContainerLine::None;
                 }
-                ParagraphContinuation::End => {}
+                ParagraphContinuation::End(_) => {}
             },
             _ => {}
         }
@@ -547,7 +526,7 @@ impl ContainerScan {
                 OpenLeaf::Html(mode)
             }
         } else if line.indent(source) < 4 && can_continue(source, line) {
-            OpenLeaf::Paragraph(line.content)
+            OpenLeaf::Paragraph(line)
         } else {
             OpenLeaf::None
         };

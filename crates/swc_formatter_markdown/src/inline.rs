@@ -6,13 +6,18 @@ use std::{
 
 use swc_next_formatter_core::Writer;
 use swc_next_markdown_parser::{
-    Block, BlockKind, Definition, Document, Inline, InlineKind, Link, LinkTarget, ReferenceKind,
-    SourceLine, Span, can_continue_link_definition, is_table_delimiter_row, liquid_block_delimiter,
-    parse, starts_display_math, starts_footnote_definition,
+    Block, Definition, Dialect, Document, Inline, InlineKind, Link, LinkTarget, ReferenceKind,
+    SourceLine, Span, can_continue_link_definition, html_interrupts_paragraph,
+    interrupts_paragraph, is_standalone_html_tag, is_table_delimiter_row, link_suffix_fields,
+    liquid_block_delimiter, starts_display_math, starts_footnote_definition,
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
 
-use crate::{Formatter, ProseWrap, blocks::write_source_lines, link_text};
+use crate::{
+    Formatter, ProseWrap,
+    blocks::{InlinePlacement, write_inline_lines, write_source_lines},
+    link_text,
+};
 
 #[derive(Clone, Copy, Default, Eq, Ord, PartialEq, PartialOrd)]
 enum Separation {
@@ -22,16 +27,37 @@ enum Separation {
     SourceLine,
     HardLine,
     ExplicitLine,
-    LiteralLine,
+    SoftLineAfterBackslash,
+    SpaceHardBreak,
 }
 
-#[derive(Clone, Copy)]
+impl Separation {
+    fn trailing_spaces(self) -> &'static str {
+        match self {
+            Self::SoftLineAfterBackslash => " ",
+            Self::SpaceHardBreak => "  ",
+            _ => "",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
 struct Word {
     before: Separation,
     start: usize,
     end: usize,
     html_only: bool,
+    starts_with_text: bool,
+    ends_with_text: bool,
     prefix: LinePrefix,
+    keep_with_previous: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Fragment {
+    Text,
+    Inline,
+    Html,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -43,6 +69,16 @@ enum LinePrefix {
 }
 
 impl Word {
+    fn is_empty(self) -> bool {
+        self.start == self.end
+    }
+
+    fn join(&mut self, next: Self) {
+        self.end = next.end;
+        self.html_only &= next.html_only;
+        self.ends_with_text = next.ends_with_text;
+    }
+
     fn text(self, buffer: &str) -> &str {
         &buffer[self.start..self.end]
     }
@@ -86,13 +122,48 @@ pub(super) struct ProseBuffers {
 
 struct Prose<'a> {
     wrap: ProseWrap,
+    alignment: &'a str,
     words: Vec<Word>,
     buffer: String,
-    start: usize,
-    before: Separation,
-    prefix: LinePrefix,
-    html_only: bool,
+    current: Word,
+    reference_suffixes: Vec<ReferenceSuffix>,
     source: &'a InlineSource<'a>,
+}
+
+struct ReferenceSuffix {
+    word: usize,
+    marker: usize,
+}
+
+impl ReferenceSuffix {
+    fn protect(&self, buffer: &str, words: &mut [Word]) {
+        let suffix = &buffer[self.marker..];
+        let Some((destination, title)) = link_suffix_fields(suffix) else {
+            return;
+        };
+        let definition = suffix.starts_with(':');
+        let angle = destination.text(suffix).starts_with('<');
+        let destination_end = self.marker + destination.end;
+        let fields_end = self.marker + title.unwrap_or(destination).end;
+        for word in &mut words[self.word..] {
+            // An angle destination cannot contain a newline.
+            if angle
+                && word.before == Separation::SourceLine
+                && word.start > self.marker + destination.start
+                && word.start < destination_end
+            {
+                word.before = Separation::HardLine;
+            }
+            // Ending the line after either field would register the definition.
+            // Each separator occupies one byte in the flat buffer.
+            if definition && (word.start == destination_end + 1 || word.start == fields_end + 1) {
+                word.keep_with_previous = true;
+            }
+            if word.start > fields_end {
+                break;
+            }
+        }
+    }
 }
 
 struct InlineSource<'a> {
@@ -115,18 +186,33 @@ impl<'a> InlineSource<'a> {
     }
 
     // Inline nodes, including children of links and emphasis, are visited in source order.
-    fn indent_protects_break(&self, end: usize) -> bool {
+    fn paragraph_break_prefix(&self, end: usize, separation: Separation) -> Option<LinePrefix> {
         let mut index = self.line_index.get();
         while let [previous, next, ..] = &self.lines[index..] {
             if previous.ending.end >= end {
                 self.line_index.set(index);
-                return previous.ending.end == end
-                    && next.indent_protects_paragraph(self.document.source, *previous);
+                if previous.ending.end != end {
+                    return None;
+                }
+                let source = self.document.source;
+                if next.indent_protects_paragraph(source, *previous) {
+                    return Some(LinePrefix::Indent);
+                }
+                if next.normalization_opens_table(source, *previous) {
+                    // Soft breaks can join the delimiter to its header. An escape
+                    // protects a required break even if its previous line reflows.
+                    return Some(if separation == Separation::SourceLine {
+                        LinePrefix::Indent
+                    } else {
+                        LinePrefix::Escape
+                    });
+                }
+                return None;
             }
             index += 1;
         }
         self.line_index.set(index);
-        false
+        None
     }
 
     // A shorter code delimiter can pair with an earlier literal run, even across a link label.
@@ -176,6 +262,7 @@ impl<'a> Prose<'a> {
     fn new(
         source: &'a InlineSource<'a>,
         wrap: ProseWrap,
+        alignment: &'a str,
         mut buffers: ProseBuffers,
         capacity: usize,
     ) -> Self {
@@ -184,42 +271,129 @@ impl<'a> Prose<'a> {
         buffers.text.reserve(capacity);
         Self {
             wrap,
+            alignment,
             words: buffers.words,
             buffer: buffers.text,
-            start: 0,
-            before: Separation::None,
-            prefix: LinePrefix::None,
-            html_only: false,
+            current: Word::default(),
+            reference_suffixes: Vec::new(),
             source,
         }
     }
 
-    fn atom(&mut self, text: &str) {
-        if !text.is_empty() {
-            self.html_only = false;
+    fn append(&mut self, text: &str, fragment: Fragment) {
+        if text.is_empty() {
+            return;
+        }
+        if self.wrap != ProseWrap::Preserve {
+            let first = self.current.is_empty();
+            if first {
+                self.current.starts_with_text = fragment == Fragment::Text;
+            }
+            self.current.ends_with_text = fragment == Fragment::Text;
+            self.current.html_only =
+                fragment == Fragment::Html && (first || self.current.html_only);
         }
         self.buffer.push_str(text);
+        self.current.end = self.buffer.len();
     }
 
-    fn html(&mut self, text: &str) {
-        self.html_only |= self.buffer.len() == self.start;
-        self.buffer.push_str(text);
+    fn groups_spaces(&self, first: Option<&u8>, html_only: bool) -> bool {
+        match self.wrap {
+            ProseWrap::Preserve => true,
+            // Punctuation-led words and HTML can affect the following source
+            // line. A plain text run can keep its interior spaces together.
+            ProseWrap::Never => !html_only && !first.is_some_and(u8::is_ascii_punctuation),
+            ProseWrap::Always => false,
+        }
+    }
+
+    fn atom(&mut self, text: &str) {
+        self.append(text, Fragment::Inline);
+    }
+
+    fn reference_suffix_can_reflow(&self, block: &Block, node: &Inline, link: &Link) -> bool {
+        let LinkTarget::Reference { kind, .. } = link.target else {
+            return false;
+        };
+        let multiline = block.lines.len() > 1;
+        if self.wrap == ProseWrap::Preserve || self.wrap == ProseWrap::Never && !multiline {
+            return false;
+        }
+        let suffix = &self.source.document.source[node.span.end..block.span.end];
+        match suffix.as_bytes().first() {
+            Some(b':') => {
+                self.buffer.is_empty()
+                    && kind == ReferenceKind::Shortcut
+                    && matches!(node.kind, InlineKind::Link(_))
+            }
+            Some(b'(') => {
+                multiline
+                    && suffix[1..]
+                        .trim_start_matches([' ', '\t'])
+                        .starts_with(['<', '\r', '\n'])
+            }
+            _ => false,
+        }
     }
 
     fn text(&mut self, text: &str) {
-        let bytes = text.as_bytes();
-        if self.wrap == ProseWrap::Preserve && normalized_spaces(text) {
-            if text.starts_with(' ') {
-                self.separate(Separation::Space);
+        if self.wrap == ProseWrap::Preserve {
+            if !normalized_spaces(text) {
+                return self.normalize_text(text);
             }
-            // A normalized run has at most one space at either edge.
-            let body = text.strip_prefix(' ').unwrap_or(text);
-            self.atom(body.strip_suffix(' ').unwrap_or(body));
-            if text.ends_with(' ') {
-                self.separate(Separation::Space);
+            // This run shares the line. A pending separator supplies the leading space.
+            let value = if self.current.is_empty() || self.current.end < self.buffer.len() {
+                text.strip_prefix(' ').unwrap_or(text)
+            } else {
+                text
+            };
+            if let Some(&last) = value.as_bytes().last() {
+                self.buffer.push_str(value);
+                self.current.end = self.buffer.len() - usize::from(last == b' ');
             }
             return;
         }
+        let body = text.strip_prefix(' ').unwrap_or(text);
+        let body = body.strip_suffix(' ').unwrap_or(body);
+        let split_words = match text_spacing(body) {
+            TextSpacing::Unbroken => false,
+            TextSpacing::Spaced if !body.starts_with(' ') && !body.ends_with(' ') => {
+                !self.groups_spaces(body.as_bytes().first(), false)
+            }
+            // An outside space adjacent to a space in the body also needs normalization.
+            _ => return self.normalize_text(text),
+        };
+        if text.starts_with(' ') {
+            self.separate(Separation::Space);
+        }
+        let start = self.buffer.len();
+        self.append(body, Fragment::Text);
+        if split_words {
+            // The normalized bytes already contain the separators. Record
+            // the words in that range without copying each one separately.
+            for offset in memchr::memchr_iter(b' ', body.as_bytes()) {
+                let end = start + offset;
+                self.words.push(Word {
+                    end,
+                    ..self.current
+                });
+                self.current = Word {
+                    before: Separation::Space,
+                    start: end + 1,
+                    end: self.buffer.len(),
+                    starts_with_text: true,
+                    ends_with_text: true,
+                    ..Word::default()
+                };
+            }
+        }
+        if text.ends_with(' ') {
+            self.separate(Separation::Space);
+        }
+    }
+
+    fn normalize_text(&mut self, text: &str) {
+        let bytes = text.as_bytes();
         let mut start = 0;
         for (index, &byte) in bytes.iter().enumerate() {
             let separator = match byte {
@@ -236,58 +410,80 @@ impl<'a> Prose<'a> {
                 b'\r' | b'\n' => Separation::SourceLine,
                 _ => continue,
             };
-            self.atom(&text[start..index]);
+            self.append(&text[start..index], Fragment::Text);
             self.separate(separator);
             start = index + 1;
         }
-        self.atom(&text[start..]);
+        self.append(&text[start..], Fragment::Text);
     }
 
     fn separate(&mut self, separator: Separation) {
-        if self.start != self.buffer.len() {
-            self.finish_word();
-            // A later word can join this one by extending the earlier range.
+        if self.current.is_empty() {
+            if !self.words.is_empty() {
+                self.current.before = self.current.before.max(separator);
+            }
+            return;
+        }
+        if self.current.end == self.buffer.len() {
             self.buffer.push(' ');
-            self.start = self.buffer.len();
         }
-        if !self.words.is_empty() {
-            self.before = self.before.max(separator);
-        }
-    }
-
-    fn finish_word(&mut self) {
-        let word = Word {
-            before: std::mem::take(&mut self.before),
-            start: self.start,
-            end: self.buffer.len(),
-            html_only: std::mem::take(&mut self.html_only),
-            prefix: std::mem::take(&mut self.prefix),
-        };
-        // Preserved prose never breaks at an ordinary space. Keep the whole
-        // run together while recording source and forced breaks separately.
-        if self.wrap == ProseWrap::Preserve
-            && word.before == Separation::Space
-            && let Some(previous) = self.words.last_mut()
+        if separator == Separation::Space
+            && self.groups_spaces(
+                self.buffer.as_bytes().get(self.current.start),
+                self.current.html_only,
+            )
         {
-            previous.end = word.end;
-            previous.html_only &= word.html_only;
-        } else {
-            self.words.push(word);
+            return;
+        }
+        self.words.push(self.current);
+        self.current = Word {
+            before: separator,
+            start: self.buffer.len(),
+            end: self.buffer.len(),
+            ..Word::default()
+        };
+    }
+
+    fn starts_table_delimiter(&self, index: usize, text: &str) -> bool {
+        match text.as_bytes().first() {
+            Some(b'|') if text.len() == 1 => {
+                // Padding after the opening pipe puts the first cell in the next word.
+                self.words.get(index + 1).is_some_and(|next| {
+                    let cell = next.text(&self.buffer);
+                    next.before < Separation::HardLine
+                        && cell.starts_with([':', '-'])
+                        && is_table_delimiter_row(cell)
+                })
+            }
+            Some(b'|' | b':' | b'-') => is_table_delimiter_row(text),
+            _ => false,
         }
     }
 
-    fn starts_table_delimiter(&self, index: usize) -> bool {
-        let text = self.words[index].text(&self.buffer);
-        if text == "|" {
-            // Padding after the opening pipe puts the first cell in the next word.
-            return self.words.get(index + 1).is_some_and(|next| {
-                let cell = next.text(&self.buffer);
-                next.before < Separation::HardLine
-                    && cell.starts_with([':', '-'])
-                    && is_table_delimiter_row(cell)
-            });
+    fn requires_prefix_word(&self, index: usize, word: &str) -> bool {
+        match word.as_bytes().first() {
+            Some(b'|' | b':' | b'-') if self.starts_table_delimiter(index, word) => true,
+            Some(b'<') => {
+                html_interrupts_paragraph(word.split(['\r', '\n']).next().unwrap_or(word))
+            }
+            Some(b'>') => true,
+            Some(b'[') => starts_footnote_definition(word),
+            Some(b':') => self.source.document.dialect() == Dialect::Extended && word == ":",
+            Some(b'$') => starts_display_math(word),
+            Some(b'{') => {
+                let first_line = word.split(['\r', '\n']).next().unwrap_or(word);
+                liquid_block_delimiter(first_line).is_some()
+            }
+            Some(b'#') => word.len() <= 6 && word.bytes().all(|byte| byte == b'#'),
+            Some(b'+') => word.len() == 1,
+            Some(b'`') => word.starts_with("```"),
+            Some(b'~') => word.starts_with("~~~"),
+            Some(b'=' | b'-' | b'*' | b'_') => word
+                .bytes()
+                .all(|byte| matches!(byte, b'=' | b'-' | b'*' | b'_')),
+            Some(b'0'..=b'9') => ordered_marker(word).is_some(),
+            _ => false,
         }
-        text.starts_with(['|', ':', '-']) && is_table_delimiter_row(text)
     }
 
     // After a required break, attach the delimiter to the first word that rules out
@@ -313,44 +509,89 @@ impl<'a> Prose<'a> {
         (end, prefix)
     }
 
-    // At a required line start, keep the later dollar sign that made this line prose.
-    fn anchor_math_opener(&self, index: usize) -> usize {
-        if !starts_display_math(self.words[index].text(&self.buffer)) {
-            return index;
+    fn write_definition_prefix(&self, blank: bool, writer: &mut Writer<'_>) {
+        let Some(first) = self.words.first() else {
+            return;
+        };
+        let line = first
+            .text(&self.buffer)
+            .split(['\r', '\n'])
+            .next()
+            .unwrap_or_default();
+        if interrupts_paragraph(line) {
+            writer.text("    ");
+            return;
         }
-        self.words[index + 1..]
-            .iter()
-            .take_while(|word| word.before == Separation::Space)
-            .position(|word| word.text(&self.buffer).contains('$'))
-            .map_or(index, |offset| index + offset + 1)
+        let marker = line.split([' ', '\t']).next().unwrap_or_default();
+        if !blank || list_marker_can_interrupt(marker).is_some() {
+            return;
+        }
+        writer.hard_line();
     }
 
-    fn finish(&mut self) {
-        let wrap = self.wrap;
-        if self.start != self.buffer.len() {
-            self.finish_word();
+    fn into_text(mut self) -> String {
+        self.finish(false);
+        if let [word] = self.words.as_slice()
+            && word.start == 0
+            && word.prefix == LinePrefix::None
+        {
+            self.buffer.truncate(word.end);
+            return self.buffer;
         }
-        if self.words.is_empty() {
+        let mut result = String::with_capacity(self.buffer.len());
+        for part in self.words {
+            match part.before {
+                Separation::None => {}
+                Separation::Space => result.push(' '),
+                _ => {
+                    result.push_str(part.before.trailing_spaces());
+                    result.push('\n');
+                    result.push_str(self.alignment);
+                }
+            }
+            result.push_str(&part.value(&self.buffer));
+        }
+        result
+    }
+
+    fn finish(&mut self, after_definition: bool) {
+        let wrap = self.wrap;
+        if !self.current.is_empty() {
+            self.words.push(self.current);
+        }
+        // Line-start protection and joining both act on a boundary between words.
+        if self.words.len() < 2 {
             return;
+        }
+        if wrap == ProseWrap::Preserve && self.finish_preserved_lines() {
+            return;
+        }
+        for suffix in &self.reference_suffixes {
+            suffix.protect(&self.buffer, &mut self.words);
         }
         let mut count = 1;
         // A group can grow as words join. Inspect only its last original word for Liquid.
         let mut previous_word = self.words[0];
-        let mut join_through = if wrap == ProseWrap::Always {
-            self.anchor_math_opener(0)
-        } else {
-            0
-        };
+        let first = previous_word.text(&self.buffer);
+        let mut join_through =
+            protect_line_start(first, &mut self.words[1..], &self.buffer, wrap, true);
+        if after_definition
+            && self.words[1].before == Separation::Space
+            && list_marker_can_interrupt(first) == Some(true)
+        {
+            // Keep the body with its marker so its paragraph indentation remains necessary after wrapping.
+            join_through = join_through.max(1);
+        }
         for index in 1..self.words.len() {
             let mut word = self.words[index];
             let value = word.text(&self.buffer);
-            let ends_line = self
-                .words
-                .get(index + 1)
-                .is_none_or(|next| next.before >= Separation::SourceLine);
-            let setext = ends_line && setext_marker(value);
-            let join = word.before == Separation::SourceLine
-                && (value.starts_with('>') || word.prefix == LinePrefix::Indent && !setext);
+            let setext = word.before >= Separation::SourceLine
+                && setext_marker(value)
+                && self
+                    .words
+                    .get(index + 1)
+                    .is_none_or(|next| next.before >= Separation::SourceLine);
+            let join = may_join_source_line(word, value) && !setext;
             if join {
                 word.before = Separation::Space;
                 word.prefix = LinePrefix::None;
@@ -369,41 +610,64 @@ impl<'a> Prose<'a> {
             if word.before >= Separation::HardLine {
                 if setext {
                     word.prefix = LinePrefix::Escape;
-                } else if wrap == ProseWrap::Always && word.prefix == LinePrefix::None {
-                    if self.starts_table_delimiter(index) {
+                } else if word.prefix == LinePrefix::None {
+                    if wrap == ProseWrap::Always && self.starts_table_delimiter(index, value) {
                         (join_through, word.prefix) = self.anchor_table_delimiter(index);
                     } else {
-                        join_through = self.anchor_math_opener(index);
+                        join_through = index
+                            + protect_line_start(
+                                value,
+                                &mut self.words[index + 1..],
+                                &self.buffer,
+                                wrap,
+                                false,
+                            );
                     }
                 }
             }
             if word.before == Separation::Space
                 && (join
+                    || word.keep_with_previous
                     || wrap != ProseWrap::Always
                     || index <= join_through
-                    || cjk()
+                    || previous_group.ends_with_text && word.starts_with_text && cjk()
                     || ends_with_unescaped_backslash(left)
                     || previous_word.liquid_needs_following_word(&self.buffer)
-                    || self.starts_table_delimiter(index)
-                    || requires_prefix_word(value)
-                        && !(adjacent_html && html_can_start_line(value)))
+                    || self.requires_prefix_word(index, value))
             {
-                let previous = &mut self.words[count - 1];
-                previous.end = word.end;
-                previous.html_only &= word.html_only;
+                self.words[count - 1].join(word);
             } else {
-                if word.before == Separation::HardLine && ends_with_unescaped_backslash(left) {
-                    // A single trailing space keeps the source newline a soft break.
-                    // Include the space stored after every word and preserve it in the Doc.
-                    self.words[count - 1].end += 1;
-                    word.before = Separation::LiteralLine;
-                }
+                protect_trailing_backslash(&mut word, left);
                 self.words[count] = word;
                 count += 1;
             }
             previous_word = word;
         }
         self.words.truncate(count);
+    }
+
+    // Preserve already groups ordinary spaces. Only a possible join between
+    // source lines needs the reflow rules. Otherwise resolve the breaks in place.
+    fn finish_preserved_lines(&mut self) -> bool {
+        let mut previous = self.words[0];
+        let lines = &mut self.words[1..];
+        if lines
+            .iter()
+            .any(|&word| may_join_source_line(word, word.text(&self.buffer)))
+        {
+            return false;
+        }
+        for next in lines {
+            if setext_marker(next.text(&self.buffer)) {
+                next.prefix = LinePrefix::Escape;
+            }
+            if next.before == Separation::SourceLine {
+                next.before = Separation::HardLine;
+            }
+            protect_trailing_backslash(next, previous.text(&self.buffer));
+            previous = *next;
+        }
+        true
     }
 }
 
@@ -413,11 +677,17 @@ impl<'a> Formatter<'a, '_, '_> {
         block: &Block,
         nodes: &[Inline],
         wrap: ProseWrap,
+        placement: InlinePlacement<'_>,
         writer: &mut Writer<'a>,
     ) {
-        if wrap != ProseWrap::Always
+        let at_document_start = matches!(placement, InlinePlacement::DocumentStart);
+        if !matches!(placement, InlinePlacement::AfterDefinition { .. })
+            && wrap != ProseWrap::Always
             && let Some(text) = self.plain_inline_text(nodes)
         {
+            if at_document_start {
+                self.preserve_prose_start(block, text, false, writer);
+            }
             writer.text(text);
             return;
         }
@@ -438,11 +708,41 @@ impl<'a> Formatter<'a, '_, '_> {
         let mut prose = Prose::new(
             &source,
             wrap,
+            placement.hanging_indent(),
             std::mem::take(&mut self.prose_buffers),
             capacity,
         );
-        self.collect_inlines(block, nodes, wrap, Emphasis::default(), &mut prose);
-        prose.finish();
+        let emphasis = EmphasisScope::new(self.document, nodes);
+        self.collect_inlines(
+            block,
+            nodes,
+            Separation::SourceLine,
+            emphasis.context(),
+            &mut prose,
+        );
+        prose.finish(matches!(placement, InlinePlacement::AfterDefinition { .. }));
+        if let InlinePlacement::AfterDefinition { blank, .. } = placement {
+            prose.write_definition_prefix(blank, writer);
+        } else if at_document_start
+            && let Some(first) = prose.words.first()
+            && first.prefix == LinePrefix::None
+        {
+            self.preserve_prose_start(
+                block,
+                first.text(&prose.buffer),
+                prose.words.len() > 1,
+                writer,
+            );
+        }
+        // All words share the same text buffer. Borrow their slices from a single
+        // arena copy when there are no literal newlines to expand.
+        let flat_text = memchr::memchr2(b'\r', b'\n', prose.buffer.as_bytes())
+            .is_none()
+            .then(|| self.context.allocator().alloc_str(&prose.buffer));
+        let write_word = |part: &Word, writer: &mut Writer<'a>| match flat_text {
+            Some(text) => writer.text(part.value(text)),
+            None => write_inline_lines(writer, &part.value(&prose.buffer), prose.alignment),
+        };
         if wrap == ProseWrap::Always && prose.words.len() > 1 {
             writer.fill(|writer| {
                 let mut parts = prose.words.iter().peekable();
@@ -451,14 +751,14 @@ impl<'a> Formatter<'a, '_, '_> {
                         writer.fill_entry(|writer| write_separator(writer, part.before));
                     }
                     writer.fill_entry(|writer| {
-                        write_source_lines(writer, &part.value(&prose.buffer));
+                        write_word(part, writer);
                         // A Markdown hard break belongs to the content being
                         // laid out, like a newline inside an inline node.
                         while let Some(part) =
                             parts.next_if(|part| part.before >= Separation::ExplicitLine)
                         {
                             write_separator(writer, part.before);
-                            write_source_lines(writer, &part.value(&prose.buffer));
+                            write_word(part, writer);
                         }
                     });
                 }
@@ -466,7 +766,7 @@ impl<'a> Formatter<'a, '_, '_> {
         } else {
             for part in &prose.words {
                 write_separator(writer, part.before);
-                write_source_lines(writer, &part.value(&prose.buffer));
+                write_word(part, writer);
             }
         }
         self.prose_buffers = ProseBuffers {
@@ -516,80 +816,52 @@ impl<'a> Formatter<'a, '_, '_> {
         if let Some(text) = self.plain_inline_text(nodes) {
             return Cow::Borrowed(text);
         }
-        Cow::Owned(self.collect_inline_text(
-            block,
-            nodes,
-            ProseWrap::Never,
-            Emphasis::default(),
-            &InlineSource::new(self.document, block, nodes),
-        ))
-    }
-
-    fn collect_inline_text(
-        &self,
-        block: &Block,
-        nodes: &[Inline],
-        wrap: ProseWrap,
-        context: Emphasis,
-        source: &InlineSource<'_>,
-    ) -> String {
-        let mut prose = Prose::new(source, wrap, ProseBuffers::default(), 0);
-        self.collect_inlines(block, nodes, wrap, context, &mut prose);
-        prose.finish();
-        if let [word] = prose.words.as_slice()
-            && word.start == 0
-            && word.prefix == LinePrefix::None
-        {
-            prose.buffer.truncate(word.end);
-            return prose.buffer;
-        }
-        let mut result = String::with_capacity(prose.buffer.len());
-        for part in prose.words {
-            match part.before {
-                Separation::None => {}
-                Separation::Space => result.push(' '),
-                _ => result.push('\n'),
-            }
-            result.push_str(&part.value(&prose.buffer));
-        }
-        result
+        let source = InlineSource::new(self.document, block, nodes);
+        let mut prose = Prose::new(&source, ProseWrap::Never, "", ProseBuffers::default(), 0);
+        let scope = EmphasisScope::new(self.document, nodes);
+        let context = scope.context();
+        self.collect_inlines(block, nodes, Separation::SourceLine, context, &mut prose);
+        Cow::Owned(prose.into_text())
     }
 
     fn collect_inlines(
         &self,
         block: &Block,
         nodes: &[Inline],
-        wrap: ProseWrap,
-        context: Emphasis,
+        soft_break: Separation,
+        context: Emphasis<'_>,
         prose: &mut Prose<'_>,
     ) {
-        let inline_end = prose.source.nodes.last().map_or(0, |node| node.span.end);
-        let emphasis = EmphasisScope::new(self.document, nodes, inline_end);
         for (index, node) in nodes.iter().enumerate() {
             match &node.kind {
                 InlineKind::Text => prose.text(self.text(node.span)),
                 InlineKind::Escape | InlineKind::Autolink => prose.atom(self.text(node.span)),
-                InlineKind::Html => prose.html(&self.inline_source(block, node.span)),
+                InlineKind::Html => {
+                    prose.append(&self.inline_source(block, node.span), Fragment::Html)
+                }
                 InlineKind::Raw | InlineKind::Extension(_) | InlineKind::Recovery(_) => {
                     self.raw_inline(block, node.span, prose);
                 }
                 InlineKind::SoftBreak | InlineKind::HardBreak => {
-                    if matches!(node.kind, InlineKind::SoftBreak) {
-                        prose.separate(Separation::SourceLine);
+                    let separation = if matches!(node.kind, InlineKind::SoftBreak) {
+                        soft_break
                     } else if self.text(node.span).starts_with('\\') {
                         prose.atom("\\");
-                        prose.separate(Separation::ExplicitLine);
+                        Separation::ExplicitLine
                     } else {
-                        prose.atom("  ");
-                        prose.separate(Separation::LiteralLine);
-                    }
-                    if prose.source.indent_protects_break(node.span.end) {
-                        prose.prefix = LinePrefix::Indent;
+                        Separation::SpaceHardBreak
+                    };
+                    prose.separate(separation);
+                    if let Some(prefix) = prose
+                        .source
+                        .paragraph_break_prefix(node.span.end, separation)
+                    {
+                        prose.current.prefix = prefix;
                     }
                 }
                 InlineKind::CodeSpan { width, value } => {
                     let raw = self.text(node.span);
-                    if wrap == ProseWrap::Preserve
+                    if prose.wrap == ProseWrap::Preserve
                         && memchr::memchr2(b'\r', b'\n', raw.as_bytes()).is_some()
                     {
                         self.raw_inline(block, node.span, prose);
@@ -605,8 +877,8 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
                 InlineKind::Emphasis(children) | InlineKind::Strong(children) => {
                     let children = self.document.inlines(*children);
-                    let (marker, context) = emphasis.pair(index, children, context);
-                    self.inline_container(block, children, wrap, marker, context, prose);
+                    let (marker, context) = context.pair(nodes, index, children);
+                    self.inline_container(block, children, soft_break, marker, context, prose);
                 }
                 InlineKind::Delete(children) => {
                     let children = self.document.inlines(*children);
@@ -616,11 +888,18 @@ impl<'a> Formatter<'a, '_, '_> {
                     } else {
                         "~"
                     };
-                    self.inline_container(block, children, wrap, marker, context, prose);
+                    self.inline_container(block, children, soft_break, marker, context, prose);
                 }
                 InlineKind::Link(link) | InlineKind::Image(link) => {
-                    let context = context.inside_link();
-                    self.link(block, node, self.document.link(*link), wrap, context, prose);
+                    let link = self.document.link(*link);
+                    let protect = prose.reference_suffix_can_reflow(block, node, link);
+                    self.link(block, node, link, soft_break, context, prose);
+                    if protect {
+                        prose.reference_suffixes.push(ReferenceSuffix {
+                            word: prose.words.len(),
+                            marker: prose.buffer.len(),
+                        });
+                    }
                 }
             }
         }
@@ -643,9 +922,9 @@ impl<'a> Formatter<'a, '_, '_> {
         &self,
         block: &Block,
         children: &[Inline],
-        wrap: ProseWrap,
+        soft_break: Separation,
         marker: &str,
-        context: Emphasis,
+        context: Emphasis<'_>,
         prose: &mut Prose<'_>,
     ) {
         prose.atom(marker);
@@ -658,7 +937,7 @@ impl<'a> Formatter<'a, '_, '_> {
         {
             prose.text(self.text(*span));
         } else {
-            self.collect_inlines(block, children, wrap, context, prose);
+            self.collect_inlines(block, children, soft_break, context, prose);
         }
         prose.atom(marker);
     }
@@ -668,116 +947,120 @@ impl<'a> Formatter<'a, '_, '_> {
         block: &Block,
         node: &Inline,
         link: &Link,
-        wrap: ProseWrap,
-        context: Emphasis,
+        soft_break: Separation,
+        context: Emphasis<'_>,
         prose: &mut Prose<'_>,
     ) {
         let children = self.document.inlines(link.children);
         let image = matches!(node.kind, InlineKind::Image(_));
-        let brackets = if image { "![" } else { "[" };
+        // Only wrapping needs to distinguish visible brackets from inline markup.
+        let wrap_unresolved =
+            (prose.wrap == ProseWrap::Always).then(|| unresolved_reference(self.document, link));
+        let bracket_fragment = if wrap_unresolved == Some(true) {
+            Fragment::Text
+        } else {
+            Fragment::Inline
+        };
+        let unresolved =
+            || wrap_unresolved.unwrap_or_else(|| unresolved_reference(self.document, link));
+        let wrap_label = !image
+            && prose.wrap == ProseWrap::Always
+            && matches!(link.target, LinkTarget::Reference { .. })
+            && children.iter().all(|child| {
+                matches!(
+                    child.kind,
+                    InlineKind::Text | InlineKind::SoftBreak | InlineKind::Escape
+                )
+            });
         if let LinkTarget::Reference {
             kind: kind @ (ReferenceKind::Collapsed | ReferenceKind::Shortcut),
-            ref identifier,
             ..
         } = link.target
         {
-            // The visible label supplies the definition lookup key. Keep its
-            // syntax and normalize only its whitespace when it is resolved.
-            let resolved = self.document.reference_definition(*identifier).is_some();
-            if resolved && self.reference_label_can_fold(children) {
-                let label = self.inline_source(block, link.label);
-                let preserve_break = !image
-                    && self.reference_label_would_form_wiki_link(
-                        &label,
-                        kind,
-                        node.span.end,
-                        &prose.buffer[prose.start..],
-                    );
-                let label = if preserve_break {
-                    label
-                } else {
-                    collapse_label(label)
-                };
-                prose.atom(brackets);
-                if !preserve_break
-                    && !image
-                    && wrap == ProseWrap::Always
-                    && children.iter().all(|child| {
-                        matches!(
-                            child.kind,
-                            InlineKind::Text | InlineKind::SoftBreak | InlineKind::Escape
-                        )
-                    })
-                {
+            // A shortcut or collapsed reference uses its visible label as the lookup key.
+            let label = self.inline_source(block, link.label);
+            let fold = wrap_label || !unresolved() && self.reference_label_can_fold(children);
+            let preserve_break = !image
+                && self.reference_label_would_form_wiki_link(
+                    &label,
+                    kind,
+                    node.span.end,
+                    &prose.buffer[prose.current.start..],
+                );
+            prose.append(if image { "![" } else { "[" }, bracket_fragment);
+            if fold && !preserve_break {
+                let label = collapse_label(label);
+                if wrap_label {
                     prose.text(&label);
                 } else {
                     prose.atom(&label);
                 }
-                prose.atom(if kind == ReferenceKind::Collapsed {
-                    "][]"
+            } else if !image && self.document.definitions.is_empty() && label.contains('\n') {
+                // Without definitions the brackets are prose. Keep the breaks
+                // that prevent them from becoming a wiki link.
+                let soft_break = if preserve_break {
+                    Separation::HardLine
                 } else {
-                    "]"
-                });
-            } else if !resolved
-                && !image
-                && self.document.definitions.is_empty()
-                && self.text(link.label).contains(['\r', '\n'])
-            {
-                // Unresolved brackets are prose. With no definitions, reflow
-                // and inline formatting cannot make them into a reference.
-                prose.atom(brackets);
-                self.collect_inlines(block, children, wrap, context, prose);
-                prose.atom(if kind == ReferenceKind::Collapsed {
-                    "][]"
-                } else {
-                    "]"
-                });
+                    soft_break
+                };
+                self.collect_inlines(
+                    block,
+                    children,
+                    soft_break,
+                    context.inside_unresolved_reference(),
+                    prose,
+                );
             } else {
-                self.raw_inline(block, node.span, prose);
+                prose.atom(&label);
             }
+            let closing = if kind == ReferenceKind::Collapsed {
+                "][]"
+            } else {
+                "]"
+            };
+            prose.append(closing, bracket_fragment);
             return;
         }
 
-        prose.atom(brackets);
-        if image {
-            self.raw_inline(block, link.label, prose);
+        if wrap_label {
+            prose.append("[", bracket_fragment);
+            self.collect_inlines(block, children, soft_break, context, prose);
+            prose.append("]", bracket_fragment);
+        } else if let Some(label) = self.source_link_label(block, node, link, children) {
+            prose.append(&label, bracket_fragment);
         } else {
-            let label_wrap = if wrap == ProseWrap::Preserve {
-                wrap
-            } else {
+            // The brackets bound the inline layout. They retain spaces and breaks
+            // at both edges, including a hard break immediately before the closer.
+            let label_wrap = if prose.wrap == ProseWrap::Always {
                 ProseWrap::Never
-            };
-            let label = match self.plain_inline_text(children) {
-                Some(text) => Cow::Borrowed(text),
-                None => Cow::Owned(self.collect_inline_text(
-                    block,
-                    children,
-                    label_wrap,
-                    context,
-                    prose.source,
-                )),
-            };
-            if matches!(link.target, LinkTarget::Reference { .. }) {
-                let raw = self.text(link.label).as_bytes();
-                if raw.first().is_some_and(u8::is_ascii_whitespace) {
-                    prose.atom(" ");
-                }
-                prose.atom(&label);
-                if raw.last().is_some_and(u8::is_ascii_whitespace) && !label.is_empty() {
-                    prose.atom(" ");
-                }
             } else {
-                prose.atom(&label);
-            }
+                prose.wrap
+            };
+            let mut label = Prose::new(
+                prose.source,
+                label_wrap,
+                prose.alignment,
+                ProseBuffers::default(),
+                0,
+            );
+            label.atom("[");
+            let scope = EmphasisScope::new(self.document, children);
+            let context = if unresolved() {
+                context.inside_unresolved_reference()
+            } else {
+                context.inside_resolved_link(&scope)
+            };
+            self.collect_inlines(block, children, soft_break, context, &mut label);
+            label.atom("]");
+            prose.append(&label.into_text(), bracket_fragment);
         }
-        prose.atom("]");
         match &link.target {
             LinkTarget::Reference {
                 label: Some(label), ..
             } => {
-                prose.atom("[");
+                prose.append("[", bracket_fragment);
                 prose.atom(&collapse_label(self.inline_source(block, *label)));
-                prose.atom("]");
+                prose.append("]", bracket_fragment);
             }
             LinkTarget::Reference { label: None, .. } => {}
             LinkTarget::Inline { destination, title } => {
@@ -793,6 +1076,37 @@ impl<'a> Formatter<'a, '_, '_> {
                 prose.atom(")");
             }
         }
+    }
+
+    fn source_link_label(
+        &self,
+        block: &Block,
+        node: &Inline,
+        link: &Link,
+        children: &[Inline],
+    ) -> Option<Cow<'a, str>> {
+        let span = Span::new(node.span.start, link.brackets[1].end);
+        if matches!(node.kind, InlineKind::Image(_)) {
+            return Some(self.inline_source(block, span));
+        }
+        if !matches!(
+            children,
+            [Inline {
+                kind: InlineKind::Text,
+                ..
+            }]
+        ) {
+            return None;
+        }
+        // A normalized span also proves that every label it contains is normalized.
+        if span.start <= link.label.start && link.label.end <= span.end {
+            let bracketed = self.text(span);
+            if normalized_spaces(bracketed) {
+                return Some(Cow::Borrowed(bracketed));
+            }
+        }
+        // An edited label may lie elsewhere, or its delimiters may need projection.
+        normalized_spaces(self.text(link.label)).then(|| self.inline_source(block, span))
     }
 
     fn reference_label_would_form_wiki_link(
@@ -852,6 +1166,7 @@ impl<'a> Formatter<'a, '_, '_> {
         &self,
         block: &Block,
         definition: &Definition,
+        alignment: &str,
         writer: &mut Writer<'a>,
     ) {
         let label = self.inline_source(block, definition.label);
@@ -865,7 +1180,7 @@ impl<'a> Formatter<'a, '_, '_> {
             writer.space();
             writer.text(destination);
             writer.space();
-            write_source_lines(writer, title);
+            write_inline_lines(writer, title, alignment);
             return;
         }
         let wrap = self.options.prose_wrap == ProseWrap::Always;
@@ -892,6 +1207,11 @@ impl<'a> Formatter<'a, '_, '_> {
     }
 }
 
+fn unresolved_reference(document: &Document<'_>, link: &Link) -> bool {
+    matches!(link.target, LinkTarget::Reference { identifier, .. }
+        if document.reference_definition(identifier).is_none())
+}
+
 fn is_markdown_punctuation(ch: char) -> bool {
     ch.is_ascii_punctuation() || (!ch.is_alphanumeric() && !ch.is_whitespace() && ch >= '\u{2000}')
 }
@@ -907,7 +1227,10 @@ fn write_separator(writer: &mut Writer<'_>, separation: Separation) {
         Separation::SourceLine | Separation::HardLine | Separation::ExplicitLine => {
             writer.hard_line()
         }
-        Separation::LiteralLine => writer.literal_line_with_indent(),
+        Separation::SoftLineAfterBackslash | Separation::SpaceHardBreak => {
+            writer.text(separation.trailing_spaces());
+            writer.literal_line_with_indent();
+        }
     }
 }
 
@@ -965,9 +1288,20 @@ fn write_code_span(
     prose.atom(&marker);
 }
 
+enum TextSpacing {
+    Unbroken,
+    Spaced,
+    Irregular,
+}
+
 fn normalized_spaces(text: &str) -> bool {
+    !matches!(text_spacing(text), TextSpacing::Irregular)
+}
+
+fn text_spacing(text: &str) -> TextSpacing {
     let (blocks, tail) = text.as_bytes().as_chunks::<16>();
     let mut previous_space = false;
+    let mut has_space = false;
     for block in blocks {
         let bytes = u8x16::from_array(*block);
         let line_or_tab = bytes.simd_eq(u8x16::splat(b'\t'))
@@ -975,17 +1309,23 @@ fn normalized_spaces(text: &str) -> bool {
             | bytes.simd_eq(u8x16::splat(b'\n'));
         let spaces = bytes.simd_eq(u8x16::splat(b' ')).to_bitmask();
         if line_or_tab.any() || spaces & ((spaces << 1) | u64::from(previous_space)) != 0 {
-            return false;
+            return TextSpacing::Irregular;
         }
+        has_space |= spaces != 0;
         previous_space = spaces & (1 << 15) != 0;
     }
     for &byte in tail {
         if matches!(byte, b'\t' | b'\r' | b'\n') || previous_space && byte == b' ' {
-            return false;
+            return TextSpacing::Irregular;
         }
         previous_space = byte == b' ';
+        has_space |= previous_space;
     }
-    true
+    if has_space {
+        TextSpacing::Spaced
+    } else {
+        TextSpacing::Unbroken
+    }
 }
 
 fn label_whitespace_is_normalized(label: &str) -> bool {
@@ -1012,51 +1352,119 @@ fn collapse_label(label: Cow<'_, str>) -> Cow<'_, str> {
     Cow::Owned(normalized)
 }
 
+// Return the number of following words that must stay on this line to keep it prose.
+fn protect_line_start(
+    text: &str,
+    following: &mut [Word],
+    buffer: &str,
+    wrap: ProseWrap,
+    paragraph_start: bool,
+) -> usize {
+    let Some(next) = following.first_mut() else {
+        return 0;
+    };
+    let fence = match text.as_bytes().first().copied() {
+        Some(b'+' | b'-' | b'*' | b'0'..=b'9')
+            if next.before == Separation::SourceLine
+                && list_marker_can_interrupt(text) == Some(true) =>
+        {
+            // Only a list item with content can interrupt a paragraph.
+            next.before = Separation::HardLine;
+            return 0;
+        }
+        Some(marker @ (b'*' | b'_' | b'-')) if text.bytes().all(|byte| byte == marker) => {
+            return protect_thematic_break(following, buffer, marker, text.len());
+        }
+        Some(b'$') if wrap == ProseWrap::Always && starts_display_math(text) => '$',
+        Some(b'`')
+            if wrap == ProseWrap::Always
+                && text.starts_with("```")
+                && !text.trim_start_matches('`').contains('`') =>
+        {
+            '`'
+        }
+        // A complete tag alone on the first line would start an HTML block.
+        Some(b'<')
+            if paragraph_start && wrap == ProseWrap::Always && is_standalone_html_tag(text) =>
+        {
+            return 1;
+        }
+        _ => return 0,
+    };
+    // Another delimiter on this line rules out a math block or a backtick fence.
+    following
+        .iter()
+        .take_while(|word| word.before == Separation::Space)
+        .position(|word| word.text(buffer).contains(fence))
+        .map_or(0, |offset| offset + 1)
+}
+
+fn protect_thematic_break(
+    following: &mut [Word],
+    buffer: &str,
+    marker: u8,
+    mut width: usize,
+) -> usize {
+    for (offset, next) in following.iter_mut().enumerate() {
+        let part = next.text(buffer).trim_end_matches([' ', '\t']);
+        let same_marker = part.bytes().all(|byte| byte == marker);
+        match (next.before, same_marker) {
+            (Separation::Space, true) => {
+                width += part.len();
+                continue;
+            }
+            // Include the first word that rules out a thematic break.
+            (Separation::Space, false) if width >= 3 => return offset + 1,
+            // Joining marker-only lines could make a thematic break.
+            (Separation::SourceLine, true) => next.before = Separation::HardLine,
+            _ => {}
+        }
+        break;
+    }
+    0
+}
+
 fn setext_marker(word: &str) -> bool {
     let first = word.as_bytes().first().copied();
     matches!(first, Some(b'-' | b'=')) && word.bytes().all(|byte| Some(byte) == first)
+}
+
+fn may_join_source_line(word: Word, text: &str) -> bool {
+    word.before == Separation::SourceLine
+        && (word.prefix == LinePrefix::Indent || text.starts_with('>'))
+}
+
+fn protect_trailing_backslash(word: &mut Word, previous: &str) {
+    if word.before == Separation::HardLine && ends_with_unescaped_backslash(previous) {
+        // A single trailing space keeps the source newline a soft break.
+        word.before = Separation::SoftLineAfterBackslash;
+    }
 }
 
 fn ends_with_unescaped_backslash(text: &str) -> bool {
     text.ends_with('\\') && text.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
 }
 
-fn html_can_start_line(fragment: &str) -> bool {
-    // Splitting two inline fragments is safe when the second one still
-    // parses as a paragraph at the start of a line.
-    matches!(
-        parse(fragment).blocks.as_slice(),
-        [Block {
-            kind: BlockKind::Paragraph(_),
-            ..
-        }]
-    )
+// Only an unordered marker or the number one can interrupt when it gains item text.
+fn list_marker_can_interrupt(word: &str) -> Option<bool> {
+    if matches!(word, "+" | "-" | "*") {
+        return Some(true);
+    }
+    ordered_marker(word).map(|digits| digits.trim_start_matches('0') == "1")
 }
 
-fn requires_prefix_word(word: &str) -> bool {
-    match word.as_bytes().first() {
-        Some(b'<' | b'>') => true,
-        Some(b'[') => starts_footnote_definition(word),
-        Some(b'$') => starts_display_math(word),
-        Some(b'{') => {
-            let first_line = word.split(['\r', '\n']).next().unwrap_or(word);
-            liquid_block_delimiter(first_line).is_some()
-        }
-        Some(b'#') => word.len() <= 6 && word.bytes().all(|byte| byte == b'#'),
-        Some(b'+') => word.len() == 1,
-        Some(b'`') => word.starts_with("```"),
-        Some(b'~') => word.starts_with("~~~"),
-        Some(b'=' | b'-' | b'*' | b'_') => word
-            .bytes()
-            .all(|byte| matches!(byte, b'=' | b'-' | b'*' | b'_')),
-        Some(b'0'..=b'9') => word.strip_suffix(['.', ')']).is_some_and(|digits| {
-            digits.len() <= 9 && digits.bytes().all(|byte| byte.is_ascii_digit())
-        }),
-        _ => false,
-    }
+fn ordered_marker(word: &str) -> Option<&str> {
+    word.strip_suffix(['.', ')']).filter(|digits| {
+        !digits.is_empty() && digits.len() <= 9 && digits.bytes().all(|byte| byte.is_ascii_digit())
+    })
 }
 
 fn has_ambiguous_cjk_boundary(previous: &str, next: &str) -> bool {
+    if previous.as_bytes().last().is_some_and(u8::is_ascii)
+        && next.as_bytes().first().is_some_and(u8::is_ascii)
+    {
+        return false;
+    }
     let (Some(previous), Some(next)) = (previous.chars().next_back(), next.chars().next()) else {
         return false;
     };

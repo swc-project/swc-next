@@ -62,7 +62,7 @@ impl InlineStore {
 
     pub(super) fn push_identifier(&mut self, label: &str) -> InlineText {
         let start = self.text.len();
-        crate::append_identifier(&mut self.text, label);
+        crate::link::append_identifier(&mut self.text, label);
         self.finish_value(start)
     }
 

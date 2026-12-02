@@ -7,13 +7,13 @@ use swc_next_simd::memchr::AsciiByteSet;
 
 pub(super) struct Decoded<'a> {
     pub value: Cow<'a, str>,
-    contains_encoded_line_break: bool,
+    pub requires_source_spelling: bool,
 }
 
 impl Decoded<'_> {
     // Block and table boundaries are recognized before inline character references.
     fn keep_source_spelling(&self, block: &BlockKind) -> bool {
-        self.contains_encoded_line_break
+        self.requires_source_spelling
             || matches!(block, BlockKind::Table(_)) && self.value.contains('|')
             // A literal spelling such as the text produced by `&amp;#10;`
             // must not turn into a line ending on the next parse.
@@ -29,7 +29,7 @@ pub(super) fn decoded(raw: &str) -> Decoded<'_> {
     let mut rest = raw;
     let mut written = 0;
     let mut output = String::new();
-    let mut contains_encoded_line_break = false;
+    let mut requires_source_spelling = false;
     while let Some(index) = rest.find(['\\', '&']) {
         let token = &rest[index..];
         let replacement = if token.starts_with('\\') {
@@ -42,7 +42,9 @@ pub(super) fn decoded(raw: &str) -> Decoded<'_> {
             character_reference(token)
         };
         if let Some((spelling, value)) = replacement {
-            contains_encoded_line_break |= matches!(&*value, "\r" | "\n");
+            // Line endings affect block syntax. Renderers also disagree on numeric
+            // controls and noncharacters that the decoder maps to U+FFFD.
+            requires_source_spelling |= matches!(&*value, "\r" | "\n" | "�");
             let offset = raw.len() - token.len();
             output.push_str(&raw[written..offset]);
             output.push_str(&value);
@@ -60,7 +62,7 @@ pub(super) fn decoded(raw: &str) -> Decoded<'_> {
     };
     Decoded {
         value,
-        contains_encoded_line_break,
+        requires_source_spelling,
     }
 }
 

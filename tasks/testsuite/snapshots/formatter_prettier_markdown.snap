@@ -3,11 +3,11 @@ formatter * prettier 3.10.1 * markdown
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
 Scope: physical Markdown files and snapshot snippets
 Embedded languages: SWC for nested Markdown, Prettier plugins for other languages
-Passed: 1478/1489 (99.26%)
-Snapshot matched: 1478/1489
+Passed: 1474/1489 (98.99%)
+Snapshot matched: 1474/1489
 Source and AST output parity: 1489/1489
-Mismatched: 11/1489
-Known mismatches: 11/1489
+Mismatched: 15/1489
+Known mismatches: 15/1489
 Unclassified mismatches: 0/1489
 Not idempotent: 0/1489
 Cases compared after fence alignment: 1489/1489
@@ -25,7 +25,7 @@ broken-plugins: 1/1 matched, 0 not idempotent, 0 unsupported
 code: 31/31 matched, 0 not idempotent, 0 unsupported
 code/angular: 8/8 matched, 0 not idempotent, 0 unsupported
 code/lwc: 4/4 matched, 0 not idempotent, 0 unsupported
-commonmark-test-suite: 640/650 matched, 0 not idempotent, 0 unsupported
+commonmark-test-suite: 636/650 matched, 0 not idempotent, 0 unsupported
 commonmark-test-suite-legacy: 66/67 matched, 0 not idempotent, 0 unsupported
 cursor: 0/0 matched, 0 not idempotent, 1 unsupported
 definition: 3/3 matched, 0 not idempotent, 0 unsupported
@@ -99,7 +99,11 @@ yaml: 6/6 matched, 0 not idempotent, 0 unsupported
 
 - markdown/commonmark-test-suite/snippet: example-112.md (Indented code blocks) - {"proseWrap":"always"}
 - markdown/commonmark-test-suite/snippet: example-118.md (Indented code blocks) - {"proseWrap":"always"}
+- markdown/commonmark-test-suite/snippet: example-126.md (Fenced code blocks) - {"proseWrap":"always"}
 - markdown/commonmark-test-suite/snippet: example-129.md (Fenced code blocks) - {"proseWrap":"always"}
+- markdown/commonmark-test-suite/snippet: example-130.md (Fenced code blocks) - {"proseWrap":"always"}
+- markdown/commonmark-test-suite/snippet: example-144.md (Fenced code blocks) - {"proseWrap":"always"}
+- markdown/commonmark-test-suite/snippet: example-237.md (Block quotes) - {"proseWrap":"always"}
 
 # Unsupported cases
 

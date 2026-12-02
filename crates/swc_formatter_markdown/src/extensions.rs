@@ -2,7 +2,10 @@ use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
 use swc_next_markdown_parser::{Block, BlockKind, Dialect, SourceLine, Span};
 
-use crate::{Formatter, ProseWrap, blocks::Container};
+use crate::{
+    Formatter, Prefix, ProseWrap,
+    blocks::{Container, InlinePlacement},
+};
 
 impl<'a> Formatter<'a, '_, '_> {
     pub(super) fn footnote(
@@ -22,13 +25,26 @@ impl<'a> Formatter<'a, '_, '_> {
         };
         writer.space();
         let wrap = self.options.prose_wrap;
-        self.aligned("    ", writer, |formatter, writer| {
+        self.aligned(Prefix::Footnote, writer, |formatter, writer| {
             if let BlockKind::Paragraph(nodes) = &first.kind
                 && children.next().is_none()
-                && (wrap == ProseWrap::Never
-                    || wrap == ProseWrap::Preserve && first.lines.len() == 1)
+                && wrap != ProseWrap::Always
             {
-                formatter.inlines(first, formatter.document.inlines(*nodes), wrap, writer);
+                let nodes = formatter.document.inlines(*nodes);
+                if wrap == ProseWrap::Preserve && first.lines.len() > 1 {
+                    // A folded link can leave a single printed line even when its
+                    // source spans several. Only a retained break moves the body.
+                    let (paragraph, ()) = writer.record_with_value(|writer| {
+                        formatter.inlines(first, nodes, wrap, InlinePlacement::Body, writer);
+                        Ok::<_, EmbeddedError>(())
+                    })?;
+                    if paragraph.has_intrinsic_lines() {
+                        writer.hard_line();
+                    }
+                    writer.write_fragment(paragraph);
+                } else {
+                    formatter.inlines(first, nodes, wrap, InlinePlacement::Body, writer);
+                }
             } else {
                 formatter.blocks(blocks, Container::Footnote, writer)?;
             }

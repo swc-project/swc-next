@@ -1,15 +1,19 @@
 mod container;
+mod html;
+mod table;
 
 use std::{borrow::Cow, cell::Cell, collections::HashMap};
 
 use self::container::ContainerCursor;
+use self::html::{HtmlEnd, complete_html_tag, html_mode};
+pub use self::html::{html_interrupts_paragraph, is_standalone_html_tag};
+pub use self::table::is_table_delimiter_row;
 use crate::ItemBlocks;
 use crate::{
-    Alignment, Block, BlockExtension, BlockKind, Code, Definition, DefinitionEntry, Description,
+    Block, BlockExtension, BlockKind, Code, Definition, DefinitionEntry, Description,
     DescriptionEntry, Dialect, Fence, FrontMatter, Heading, Ignore, ParseOptions, RecoveryReason,
-    SourceLine, SourceLines, Span, Table, TableCell, Task, identifier, inline,
+    SourceLine, SourceLines, Span, Task, inline, link,
 };
-use smallvec::SmallVec;
 use std::sync::Arc;
 
 pub(crate) struct Parser<'a> {
@@ -24,6 +28,14 @@ pub(crate) struct Parser<'a> {
     pub definitions: Vec<DefinitionEntry>,
     pub first_definitions: HashMap<String, usize>,
 }
+
+enum BlockScope<'a> {
+    Document,
+    Nested,
+    ListItem(&'a mut Option<Task>),
+    Footnote,
+}
+
 impl<'a> Parser<'a> {
     pub fn new(
         source: &'a str,
@@ -60,28 +72,41 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub fn blocks(&mut self, lines: SourceLines, depth: usize, root: bool) -> Vec<Block> {
-        self.blocks_in(lines, depth, root, None, None).into_vec()
+    pub fn blocks(&mut self, lines: SourceLines) -> Vec<Block> {
+        self.blocks_in(lines, 0, BlockScope::Document, None)
+            .1
+            .into_vec()
     }
 
     fn blocks_in(
         &mut self,
         lines: SourceLines,
         depth: usize,
-        root: bool,
+        scope: BlockScope<'_>,
         mut containers: Option<ContainerCursor<'_>>,
-        mut first_task: Option<&mut Option<Task>>,
-    ) -> ItemBlocks {
+    ) -> (usize, ItemBlocks) {
         let source = self.source;
+        // Final blank rows can separate items. Only an open fence, possibly
+        // inside another item or footnote, owns them as literal content.
+        let end = match scope {
+            BlockScope::ListItem(_) | BlockScope::Footnote => lines
+                .iter()
+                .rposition(|line| !line.blank(source))
+                .map_or(1, |i| i + 1),
+            _ => lines.len(),
+        };
+        let root = matches!(scope, BlockScope::Document);
+        let mut first_task = match scope {
+            BlockScope::ListItem(task) => Some(task),
+            _ => None,
+        };
         let mut result = ItemBlocks::new();
-        // Unclosed template tags may appear on many lines. Each delimiter search
-        // resumes only after advancing past its previous result.
-        let mut next_liquid_end = [None; 2];
+        let mut liquid = LiquidBlocks::default();
         let mut last_description = None;
         let mut p = 0;
         let mut definition_paragraph = false;
-        while p < lines.len() {
-            let rest = &lines[p..];
+        while p < end {
+            let rest = &lines[p..end];
             let line = lines[p];
             let first = line.first_content_byte(source);
             let (n, kind) = if depth >= self.options.max_nesting {
@@ -90,7 +115,7 @@ impl<'a> Parser<'a> {
                 // Leading definitions are removed from the open paragraph. Its
                 // remaining lines still follow paragraph continuation rules.
                 self.definition(rest)
-                    .unwrap_or_else(|| self.paragraph(rest))
+                    .unwrap_or_else(|| self.paragraph(rest, p, &mut liquid))
             } else if first.is_none() {
                 (
                     1 + rest[1..].iter().take_while(|l| l.blank(source)).count(),
@@ -126,34 +151,29 @@ impl<'a> Parser<'a> {
                 && let Some(marker) = list_marker(source, line)
             {
                 self.list(
-                    rest,
+                    &lines[p..],
                     depth,
                     marker,
                     containers.as_mut().map(|scan| scan.at(p)),
                 )
-            } else if matches!(first, Some(b'[' | b'$'))
-                && let Some(special) = self.extension(rest, depth)
+            } else if first == Some(b'[')
+                && let Some(special) = self.footnote_definition(&lines[p..], depth)
+            {
+                special
+            } else if first == Some(b'$')
+                && let Some(special) = self.display_math(rest)
             {
                 special
             } else if first == Some(b'[')
                 && let Some(definition) = self.definition(rest)
             {
                 definition
-            } else if matches!(first, Some(b'<' | b'{'))
-                && let Some(special) = opaque(source, rest, |delimiter| {
-                    let index = usize::from(delimiter == "}}");
-                    let at = next_liquid_end[index]
-                        .filter(|&i| i >= p)
-                        .unwrap_or_else(|| {
-                            let next = rest
-                                .iter()
-                                .position(|line| line.content.text(source).contains(delimiter))
-                                .map_or(usize::MAX, |i| p + i);
-                            next_liquid_end[index] = Some(next);
-                            next
-                        });
-                    (at != usize::MAX).then(|| at - p)
-                })
+            } else if first == Some(b'<')
+                && let Some(special) = html_block(source, rest)
+            {
+                special
+            } else if first == Some(b'{')
+                && let Some(special) = liquid.block(source, rest, p)
             {
                 special
             } else if self.options.dialect == Dialect::Extended
@@ -167,11 +187,14 @@ impl<'a> Parser<'a> {
             {
                 list
             } else {
-                self.paragraph(rest)
+                self.paragraph(rest, p, &mut liquid)
             };
             definition_paragraph = matches!(kind, BlockKind::Definition(_));
             if p == 0 && n == lines.len() {
-                return smallvec::smallvec![self.finish_block(lines, kind, first_task)];
+                return (
+                    n,
+                    smallvec::smallvec![self.finish_block(lines, kind, first_task)],
+                );
             }
             let block_lines = if n == 1 {
                 line.into()
@@ -181,7 +204,7 @@ impl<'a> Parser<'a> {
             result.push(self.finish_block(block_lines, kind, first_task.take()));
             p += n;
         }
-        result
+        (p, result)
     }
 
     #[inline(always)]
@@ -289,13 +312,25 @@ impl<'a> Parser<'a> {
         )
     }
 
-    fn paragraph(&mut self, lines: &[SourceLine]) -> (usize, BlockKind) {
+    fn paragraph(
+        &mut self,
+        lines: &[SourceLine],
+        start: usize,
+        liquid: &mut LiquidBlocks,
+    ) -> (usize, BlockKind) {
         let source = self.source;
         let mut n = 1;
         while let Some(&line) = lines.get(n) {
-            match paragraph_continuation(source, lines[n - 1].content, line) {
-                ParagraphContinuation::Text => n += 1,
-                ParagraphContinuation::End => break,
+            match paragraph_continuation(source, lines[n - 1], line) {
+                ParagraphContinuation::Text => {}
+                // Only these two openers need the remaining projected lines
+                // to distinguish a block from inline text.
+                ParagraphContinuation::End(Some(b'{'))
+                    if liquid.block(source, &lines[n..], start + n).is_none() => {}
+                ParagraphContinuation::End(Some(b'$'))
+                    if self.options.dialect == Dialect::Extended
+                        && self.math_delimiters(&lines[n..]).is_none() => {}
+                ParagraphContinuation::End(_) => break,
                 ParagraphContinuation::Heading(level, closing) => {
                     let children = paragraph_inline(source, &lines[..n], self.inline_options());
                     return (
@@ -308,48 +343,19 @@ impl<'a> Parser<'a> {
                         }),
                     );
                 }
-                ParagraphContinuation::Table(header, alignments) => {
+                ParagraphContinuation::Table(header) => {
                     if n == 1 {
-                        return self.table(lines, header, alignments);
+                        return self.table(lines, header);
                     }
                     // The last paragraph line is the header of the next block.
                     n -= 1;
                     break;
                 }
             }
+            n += 1;
         }
         // Parse the inlines after removing a task marker in the first paragraph of a list item.
         (n, BlockKind::Paragraph(crate::InlineNodes::default()))
-    }
-
-    fn table(
-        &mut self,
-        lines: &[SourceLine],
-        header: CellSpans,
-        alignments: Alignments,
-    ) -> (usize, BlockKind) {
-        let source = self.source;
-        let mut cells = |line, spans: CellSpans| {
-            spans
-                .into_iter()
-                .map(|span| table_cell(source, line, span, self.inline_options()))
-                .collect()
-        };
-        let rows: Vec<_> = lines[2..]
-            .iter()
-            .copied()
-            .take_while(|&line| table_row(source, line))
-            .map(|line| cells(line, cell_spans(source, line.content)))
-            .collect();
-        (
-            2 + rows.len(),
-            BlockKind::Table(Table {
-                header: cells(lines[0], header),
-                delimiter: lines[1].content,
-                alignments,
-                rows,
-            }),
-        )
     }
 }
 
@@ -505,18 +511,17 @@ fn fence_close(source: &str, line: SourceLine, byte: u8, width: usize) -> Option
 }
 
 #[inline]
+pub(crate) fn quote_marker(source: &str, line: SourceLine) -> Option<SourceLine> {
+    if line.lazy {
+        return None;
+    }
+    let start = visible(source, line)?;
+    (start.content.bytes(source).first() == Some(&b'>')).then_some(start)
+}
+
+#[inline]
 pub(crate) fn quote(source: &str, line: SourceLine) -> Option<SourceLine> {
-    let bytes = line.content.bytes(source);
-    let line = if line.virtual_spaces == 0 && bytes.first() == Some(&b'>') {
-        line
-    } else {
-        let visible = visible(source, line)?;
-        if visible.content.bytes(source).first() != Some(&b'>') {
-            return None;
-        }
-        visible
-    };
-    let after = line.marker(1);
+    let after = quote_marker(source, line)?.marker(1);
     match after.content.bytes(source).first() {
         Some(b' ') => Some(after.marker(1)),
         Some(b'\t') => Some(after.strip(source, 1)),
@@ -579,24 +584,28 @@ pub(crate) fn list_marker(source: &str, line: SourceLine) -> Option<Marker> {
 }
 enum ParagraphContinuation {
     Text,
-    End,
+    End(Option<u8>),
     Heading(u8, Span),
-    Table(CellSpans, Alignments),
+    Table(table::Header),
 }
 
-fn paragraph_continuation(source: &str, previous: Span, line: SourceLine) -> ParagraphContinuation {
+fn paragraph_continuation(
+    source: &str,
+    previous: SourceLine,
+    line: SourceLine,
+) -> ParagraphContinuation {
     let first = line.first_content_byte(source);
     if matches!(first, Some(b'-' | b'='))
         && let Some((level, marker)) = setext(source, line)
     {
         ParagraphContinuation::Heading(level, marker)
-    } else if !continues_paragraph(source, line) {
-        ParagraphContinuation::End
+    } else if first.is_none() || !continues_paragraph(source, line) {
+        ParagraphContinuation::End(first)
     } else if !line.lazy
-        && matches!(first, Some(b'-' | b':' | b'|'))
-        && let Some((header, alignments)) = table_head(source, previous, line)
+        && table::is_delimiter_start(first)
+        && let Some(header) = table::header(source, previous, line)
     {
-        ParagraphContinuation::Table(header, alignments)
+        ParagraphContinuation::Table(header)
     } else {
         ParagraphContinuation::Text
     }
@@ -615,9 +624,31 @@ impl SourceLine {
         let indent = self.indent(source);
         indent >= 4
             && !matches!(
-                paragraph_continuation(source, previous.content, self.strip(source, indent)),
+                paragraph_continuation(source, previous, self.strip(source, indent)),
                 ParagraphContinuation::Text
             )
+    }
+
+    /// Whether dedenting both lines and writing explicit container prefixes would
+    /// turn this paragraph continuation into a table delimiter.
+    pub fn normalization_opens_table(self, source: &str, previous: SourceLine) -> bool {
+        if !table::is_delimiter_start(self.first_content_byte(source)) {
+            return false;
+        }
+        let indent = self.indent(source);
+        let previous_indent = previous.indent(source);
+        if !self.lazy && indent < 4 && previous_indent < 4 {
+            return false;
+        }
+        let delimiter = Self {
+            lazy: false,
+            ..self.strip(source, indent)
+        };
+        let header = previous.strip(source, previous_indent);
+        matches!(
+            paragraph_continuation(source, header, delimiter),
+            ParagraphContinuation::Table(_)
+        )
     }
 }
 
@@ -657,7 +688,7 @@ fn interrupts(source: &str, line: SourceLine) -> bool {
                 || list_marker(source, line)
                     .is_some_and(|m| m.number.is_none_or(|n| n == 1) && !m.body.blank(source))
         }
-        b'<' => html_mode(s).is_some_and(|m| !matches!(m, HtmlEnd::CompleteTag)),
+        b'<' => html_interrupts_paragraph(s),
         _ => false,
     }
 }
@@ -668,25 +699,24 @@ pub fn is_front_matter_closing_line(line: &str, opening: &str, explicit_language
     line == opening || opening == "---" && matches!(explicit_language, "" | "yaml") && line == "..."
 }
 
-fn frontmatter(source: &str, lines: &[SourceLine], dialect: Dialect) -> Option<(usize, BlockKind)> {
-    let s = lines[0].content.text(source);
-    let mark = if s.starts_with("---") {
-        "---"
-    } else if s.starts_with("+++") {
-        "+++"
-    } else {
+/// The delimiter and trimmed language tag on a potential front matter opening line.
+pub fn front_matter_opener(line: &str, dialect: Dialect) -> Option<(&str, &str)> {
+    let (delimiter, remainder) = line.split_at_checked(3)?;
+    if !matches!(delimiter, "---" | "+++") {
         return None;
+    }
+    let language = remainder.trim();
+    let valid = match dialect {
+        Dialect::Markdown => language
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
+        Dialect::Extended => remainder.trim_matches([' ', '\t']).is_empty(),
     };
-    let language = s[3..].trim();
-    if dialect == Dialect::Extended && !s[3..].trim_matches([' ', '\t']).is_empty() {
-        return None;
-    }
-    if !language
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-    {
-        return None;
-    }
+    valid.then_some((delimiter, language))
+}
+
+fn frontmatter(source: &str, lines: &[SourceLine], dialect: Dialect) -> Option<(usize, BlockKind)> {
+    let (mark, language) = front_matter_opener(lines[0].content.text(source), dialect)?;
     let i = lines[1..]
         .iter()
         .position(|line| is_front_matter_closing_line(line.content.text(source), mark, language))?
@@ -702,15 +732,31 @@ fn frontmatter(source: &str, lines: &[SourceLine], dialect: Dialect) -> Option<(
     ))
 }
 
-fn definition_continuation(source: &str, line: SourceLine) -> bool {
-    continues_paragraph(source, line) && setext(source, line).is_none()
+fn definition_continuation(source: &str, line: SourceLine, following: Option<SourceLine>) -> bool {
+    continues_paragraph(source, line)
+        && setext(source, line).is_none()
+        && !following.is_some_and(|next| {
+            table::is_delimiter_start(next.first_content_byte(source))
+                && matches!(
+                    paragraph_continuation(source, line, next),
+                    ParagraphContinuation::Table(_)
+                )
+        })
+}
+
+/// Whether an unindented line can interrupt an open paragraph.
+pub fn interrupts_paragraph(text: &str) -> bool {
+    let line = SourceLine::new(Span::new(0, text.len()), Span::new(text.len(), text.len()));
+    interrupts(text, line)
 }
 
 /// Whether the contents of a single line can continue a link definition without opening a block.
 pub fn can_continue_link_definition(text: &str) -> bool {
     let line = SourceLine::new(Span::new(0, text.len()), Span::new(text.len(), text.len()));
-    definition_continuation(text, line)
+    definition_continuation(text, line, None)
 }
+
+const DEFINITION_LOOKAHEAD: usize = 32;
 
 fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Definition)> {
     let first_text = lines[0]
@@ -720,12 +766,18 @@ fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Defini
     if !first_text.starts_with('[') {
         return None;
     }
-    let continuation = |line| definition_continuation(source, line);
+    let continuation = |index| {
+        let line = *lines.get(index)?;
+        definition_continuation(source, line, lines.get(index + 1).copied()).then_some(line)
+    };
     let mut input = inline::Input::for_inlines(source, &lines[..1]);
     let start = input.text.len() - input.text.trim_start_matches([' ', '\t']).len();
     let mut close = start + 1;
     let mut n = 1;
-    while close - start <= 4000 {
+    loop {
+        if close - (start + 1) > link::MAX_LABEL_BYTES {
+            return None;
+        }
         let bytes = input.text.as_bytes();
         match bytes.get(close) {
             Some(b'\\') if close + 1 < bytes.len() => close += 2,
@@ -733,324 +785,94 @@ fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Defini
             Some(b']') => break,
             Some(_) => close += 1,
             None => {
-                let line = lines
-                    .get(n)
-                    .copied()
-                    .filter(|&line| n < 32 && continuation(line))?;
+                let line = continuation(n).filter(|_| n < DEFINITION_LOOKAHEAD)?;
                 input.push_line(source, lines[0], line);
                 n += 1;
             }
         }
     }
-    if close - start > 4000
-        || input.text.as_bytes().get(close + 1) != Some(&b':')
-        || !inline::link_label_has_text(&input.text[start + 1..close])
+    if input.text.as_bytes().get(close + 1) != Some(&b':')
+        || link::check_label(&input.text[start + 1..close]).is_err()
     {
         return None;
     }
 
     let after = close + 2;
-    loop {
-        let following = lines.get(n).copied().filter(|&line| continuation(line));
-        let candidate = inline::destination_and_title(&input.text, after, input.text.len(), false);
-        if let Ok((_, destination, title)) = candidate {
-            let mut definition = Definition {
-                brackets: [input.span(start, start + 1), input.span(close, close + 1)],
-                separator: input.span(close + 1, after),
-                label: input.span(start + 1, close),
-                identifier: identifier(&input.text[start + 1..close]),
-                destination: input.span(destination.start, destination.end),
-                title: title.map(|t| input.span(t.start, t.end)),
-            };
-            if title.is_none()
-                && following.is_some_and(|l| {
-                    l.content
-                        .text(source)
-                        .trim_start()
-                        .starts_with(['\'', '"', '('])
-                })
-            {
-                for (index, &line) in lines.iter().enumerate().skip(n).take(32) {
-                    if !continuation(line) {
-                        break;
-                    }
-                    input.push_line(source, lines[0], line);
-                    let title =
-                        inline::destination_and_title(&input.text, after, input.text.len(), false);
-                    if let Ok((_, _, Some(title))) = title {
-                        definition.title = Some(input.span(title.start, title.end));
-                        return Some((index + 1, definition));
-                    }
-                }
-            }
-            return Some((n, definition));
-        }
-        let following = following.filter(|_| n < 32)?;
-        let tail = input.text[after..].trim();
-        let may_continue = tail.is_empty()
-            || tail
-                .split_once(char::is_whitespace)
-                .is_some_and(|(_, title)| title.trim_start().starts_with(['\'', '"', '(']));
-        if !may_continue {
-            return None;
-        }
-        input.push_line(source, lines[0], following);
+    let mut begin = link::skip_space(input.text.as_bytes(), after);
+    if begin == input.text.len() {
+        let line = continuation(n).filter(|_| n < DEFINITION_LOOKAHEAD)?;
+        input.push_line(source, lines[0], line);
         n += 1;
+        begin = link::skip_space(input.text.as_bytes(), begin);
     }
-}
-
-type CellSpans = SmallVec<[Span; 4]>;
-type Alignments = SmallVec<[Alignment; 4]>;
-
-fn cell_spans(source: &str, span: Span) -> CellSpans {
-    let span = trim(source, span);
-    let bytes = span.text(source).as_bytes();
-    if bytes.is_empty() {
-        return CellSpans::new();
-    }
-    let mut cells = CellSpans::new();
-    let mut begin = usize::from(bytes[0] == b'|');
-    let mut p = begin;
-    while let Some(offset) = memchr::memchr2(b'\\', b'|', &bytes[p..]) {
-        p += offset;
-        match bytes[p] {
-            b'\\' if p + 1 < bytes.len() => {
-                p += 2;
-                continue;
-            }
-            b'|' => {
-                cells.push(trim(source, Span::new(span.start + begin, span.start + p)));
-                begin = p + 1;
-            }
-            _ => {}
-        }
-        p += 1;
-    }
-    if begin < bytes.len() || cells.is_empty() {
-        cells.push(trim(source, Span::new(span.start + begin, span.end)));
-    }
-    cells
-}
-
-fn table_alignments(delimiter: &str) -> impl Iterator<Item = Option<Alignment>> {
-    let cells = delimiter.trim_matches([' ', '\t']);
-    let cells = cells.strip_prefix('|').unwrap_or(cells);
-    let cells = cells.strip_suffix('|').unwrap_or(cells);
-    cells.split('|').map(|cell| {
-        let cell = cell.trim_matches([' ', '\t']);
-        let dashes = cell.strip_prefix(':').unwrap_or(cell);
-        let dashes = dashes.strip_suffix(':').unwrap_or(dashes);
-        if dashes.is_empty() || !dashes.bytes().all(|b| b == b'-') {
-            return None;
-        }
-        Some(match (cell.starts_with(':'), cell.ends_with(':')) {
-            (true, true) => Alignment::Center,
-            (true, false) => Alignment::Left,
-            (false, true) => Alignment::Right,
-            (false, false) => Alignment::None,
-        })
-    })
-}
-
-/// Whether a line has the cell structure of a GFM table delimiter row.
-/// A table also requires a matching header and a pipe in at least one of the two lines.
-pub fn is_table_delimiter_row(line: &str) -> bool {
-    table_alignments(line).all(|cell| cell.is_some())
-}
-
-fn table_head(
-    source: &str,
-    header: Span,
-    delimiter: SourceLine,
-) -> Option<(CellSpans, Alignments)> {
-    let delimiter = visible(source, delimiter)?.content;
-    let text = delimiter.text(source);
-    if !text.starts_with(['|', ':', '-'])
-        || !(text.contains('|') || header.text(source).contains('|'))
-    {
+    let destination = link::destination(input.text.as_bytes(), begin).ok()?;
+    if destination.is_empty() {
         return None;
     }
-    let alignments: Alignments = table_alignments(text).collect::<Option<_>>()?;
-    let header = cell_spans(source, header);
-    (!header.is_empty() && header.len() == alignments.len()).then_some((header, alignments))
-}
-fn table_row(source: &str, line: SourceLine) -> bool {
-    !line.lazy
-        && line.indent(source) < 4
-        && can_continue(source, line)
-        && list_marker(source, line).is_none()
-        && !complete_html_tag(source, line)
-}
-
-fn table_cell(
-    source: &str,
-    mut line: SourceLine,
-    span: Span,
-    options: inline::Options<'_>,
-) -> TableCell {
-    line.content = span;
-    line.virtual_spaces = 0;
-    TableCell {
-        span,
-        children: inline::parse(source, &[line], options),
-    }
+    let (used, title) =
+        definition_title(source, lines, &mut input, destination.end, n, continuation)?;
+    Some((
+        used,
+        Definition {
+            brackets: [input.span(start, start + 1), input.span(close, close + 1)],
+            separator: input.span(close + 1, after),
+            label: input.span(start + 1, close),
+            identifier: link::identifier(&input.text[start + 1..close]),
+            destination: input.span(destination.start, destination.end),
+            title,
+        },
+    ))
 }
 
-#[derive(Clone, Copy)]
-enum HtmlEnd {
-    Marker(&'static str),
-    RawTag(&'static str),
-    Blank,
-    CompleteTag,
-}
-impl HtmlEnd {
-    fn closes_on(self, source: &str, line: SourceLine) -> bool {
-        match self {
-            Self::Marker(end) => line.content.text(source).contains(end),
-            Self::RawTag(end) => line
-                .content
-                .text(source)
-                .as_bytes()
-                .windows(end.len())
-                .any(|bytes| bytes.eq_ignore_ascii_case(end.as_bytes())),
-            Self::Blank | Self::CompleteTag => line.blank(source),
-        }
-    }
-}
-
-fn complete_html_tag(source: &str, line: SourceLine) -> bool {
-    visible(source, line).is_some_and(|line| {
-        matches!(
-            html_mode(line.content.text(source)),
-            Some(HtmlEnd::CompleteTag)
-        )
-    })
-}
-
-fn html_mode(s: &str) -> Option<HtmlEnd> {
-    let rest = s.strip_prefix('<')?;
-    for (open, close) in [("!--", "-->"), ("?", "?>"), ("![CDATA[", "]]>")] {
-        if rest.starts_with(open) {
-            return Some(HtmlEnd::Marker(close));
-        }
-    }
-    if rest
-        .strip_prefix('!')
-        .and_then(|s| s.as_bytes().first())
-        .is_some_and(u8::is_ascii_alphabetic)
-    {
-        return Some(HtmlEnd::Marker(">"));
-    }
-    let name = rest.strip_prefix('/').unwrap_or(rest);
-    let end = name
-        .bytes()
-        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
-        .count();
-    if end == 0
-        || name
-            .as_bytes()
-            .get(end)
-            .is_some_and(|b| !matches!(b, b'>' | b' ' | b'\t' | b'/'))
-    {
-        return None;
-    }
-    let tag = &name[..end];
-    if !rest.starts_with('/') {
-        for (raw, closing) in [
-            ("pre", "</pre>"),
-            ("script", "</script>"),
-            ("style", "</style>"),
-            ("textarea", "</textarea>"),
-        ] {
-            if tag.eq_ignore_ascii_case(raw) {
-                return Some(HtmlEnd::RawTag(closing));
-            }
-        }
-    }
-    const BLOCK: &[&str] = &[
-        "address",
-        "article",
-        "aside",
-        "base",
-        "basefont",
-        "blockquote",
-        "body",
-        "caption",
-        "center",
-        "col",
-        "colgroup",
-        "dd",
-        "details",
-        "dialog",
-        "dir",
-        "div",
-        "dl",
-        "dt",
-        "fieldset",
-        "figcaption",
-        "figure",
-        "footer",
-        "form",
-        "frame",
-        "frameset",
-        "h1",
-        "h2",
-        "h3",
-        "h4",
-        "h5",
-        "h6",
-        "head",
-        "header",
-        "hgroup",
-        "hr",
-        "html",
-        "iframe",
-        "legend",
-        "li",
-        "link",
-        "main",
-        "menu",
-        "menuitem",
-        "nav",
-        "noframes",
-        "ol",
-        "optgroup",
-        "option",
-        "p",
-        "param",
-        "search",
-        "section",
-        "summary",
-        "table",
-        "tbody",
-        "td",
-        "tfoot",
-        "th",
-        "thead",
-        "title",
-        "tr",
-        "track",
-        "ul",
-    ];
-    if BLOCK.iter().any(|name| tag.eq_ignore_ascii_case(name)) {
-        return Some(HtmlEnd::Blank);
-    }
-    // A complete standalone tag can start its own block, but cannot interrupt a paragraph.
-    inline::html_tag(s.as_bytes())
-        .ok()
-        .filter(|&end| {
-            s.as_bytes()[end..]
-                .iter()
-                .all(|byte| matches!(byte, b' ' | b'\t'))
-        })
-        .map(|_| HtmlEnd::CompleteTag)
-}
-
-fn opaque(
-    source: &str,
+fn definition_title<'a>(
+    source: &'a str,
     lines: &[SourceLine],
-    liquid_end: impl FnOnce(&str) -> Option<usize>,
-) -> Option<(usize, BlockKind)> {
+    input: &mut inline::Input<'a>,
+    destination_end: usize,
+    mut used: usize,
+    continuation: impl Fn(usize) -> Option<SourceLine>,
+) -> Option<(usize, Option<Span>)> {
+    let mut start = link::skip_space(input.text.as_bytes(), destination_end);
+    // Only a title starting on a later line can fail without rejecting the definition.
+    let fallback = (start == input.text.len()).then_some((used, None));
+    let limit = if fallback.is_some() {
+        let Some(line) = lines.get(used).and_then(|line| {
+            link::title_closer(line.first_content_byte(source)?)?;
+            continuation(used)
+        }) else {
+            return fallback;
+        };
+        let limit = used + DEFINITION_LOOKAHEAD;
+        input.push_line(source, lines[0], line);
+        used += 1;
+        start = link::skip_space(input.text.as_bytes(), start);
+        limit
+    } else if start != destination_end {
+        DEFINITION_LOOKAHEAD
+    } else {
+        return None;
+    };
+    let close = link::title_closer(*input.text.as_bytes().get(start)?)?;
+    let mut following = (used..limit).map_while(continuation);
+    let mut pos = start + 1;
+    loop {
+        let bytes = input.text.as_bytes();
+        match link::delimited_end(bytes, pos, close) {
+            Ok(end) if link::skip_space(bytes, end) == bytes.len() => {
+                return Some((used, Some(input.span(start, end))));
+            }
+            Err(at) if at == bytes.len() => pos = at,
+            _ => return fallback,
+        }
+        let Some(line) = following.next() else {
+            return fallback;
+        };
+        input.push_line(source, lines[0], line);
+        used += 1;
+    }
+}
+
+fn html_block(source: &str, lines: &[SourceLine]) -> Option<(usize, BlockKind)> {
     let first = visible(source, lines[0])?;
     let s = first.content.text(source).trim_end_matches([' ', '\t']);
     if let Some(content) = s.strip_prefix("<!--").and_then(|s| s.strip_suffix("-->")) {
@@ -1064,30 +886,56 @@ fn opaque(
             return Some((1, BlockKind::Ignore(kind)));
         }
     }
-    if let Some(mode) = html_mode(s) {
-        let includes_closer = matches!(mode, HtmlEnd::Marker(_) | HtmlEnd::RawTag(_));
-        let n = lines
-            .iter()
-            .position(|&line| mode.closes_on(source, line))
-            .map_or(lines.len(), |i| i + usize::from(includes_closer));
-        return Some((n, BlockKind::Html));
+    let mode = html_mode(s)?;
+    let includes_closer = matches!(mode, HtmlEnd::Marker(_) | HtmlEnd::RawTag);
+    let n = lines
+        .iter()
+        .position(|&line| mode.closes_on(source, line))
+        .map_or(lines.len(), |i| i + usize::from(includes_closer));
+    Some((n, BlockKind::Html))
+}
+
+#[derive(Default)]
+struct LiquidBlocks {
+    // Every opener up to the next delimiter shares its row and closing span.
+    // A delimiter followed by more text keeps each of those openers inline.
+    next: [Option<(usize, Option<Span>)>; 2],
+}
+
+impl LiquidBlocks {
+    fn block(
+        &mut self,
+        source: &str,
+        lines: &[SourceLine],
+        row: usize,
+    ) -> Option<(usize, BlockKind)> {
+        let first = visible(source, lines[0])?;
+        let delimiter = liquid_block_delimiter(first.content.text(source))?;
+        let slot = &mut self.next[usize::from(delimiter == "}}")];
+        let (end, closing) = slot.filter(|&(end, _)| end >= row).unwrap_or_else(|| {
+            let next = lines
+                .iter()
+                .enumerate()
+                .find_map(|(i, line)| {
+                    let (prefix, tail) = line.content.text(source).split_once(delimiter)?;
+                    let start = line.content.start + prefix.len();
+                    let closing = tail
+                        .trim()
+                        .is_empty()
+                        .then(|| Span::new(start, start + delimiter.len()));
+                    Some((row + i, closing))
+                })
+                .unwrap_or((usize::MAX, None));
+            *slot = Some(next);
+            next
+        });
+        let closing = closing?;
+        let opening = Span::new(first.content.start, first.content.start + 2);
+        Some((
+            end - row + 1,
+            BlockKind::Extension(BlockExtension::Liquid { opening, closing }),
+        ))
     }
-    if let Some(delimiter) = liquid_block_delimiter(s) {
-        let i = liquid_end(delimiter)?;
-        let (prefix, tail) = lines[i].content.text(source).split_once(delimiter)?;
-        if tail.trim().is_empty() {
-            let open = first.content.start;
-            let close = lines[i].content.start + prefix.len();
-            return Some((
-                i + 1,
-                BlockKind::Extension(BlockExtension::Liquid {
-                    opening: Span::new(open, open + 2),
-                    closing: Span::new(close, close + delimiter.len()),
-                }),
-            ));
-        }
-    }
-    None
 }
 
 fn math_open(text: &str) -> Option<usize> {
@@ -1101,6 +949,17 @@ pub fn starts_display_math(text: &str) -> bool {
         && math_open(text.split(['\r', '\n']).next().unwrap_or_default()).is_some()
 }
 
+/// The label at the start of a line immediately after a block quote marker in Extended Markdown.
+pub fn alert_label(text: &str) -> Option<&str> {
+    let (name, tail) = text.strip_prefix("[!")?.split_once(']')?;
+    (matches!(name, "NOTE" | "TIP" | "CAUTION" | "WARNING" | "IMPORTANT")
+        && tail
+            .as_bytes()
+            .first()
+            .is_none_or(|b| matches!(b, b' ' | b'\t')))
+    .then_some(name)
+}
+
 /// Whether the line content begins with a footnote definition marker such as `[^label]:`.
 pub fn starts_footnote_definition(text: &str) -> bool {
     footnote_label(text).is_some()
@@ -1108,25 +967,8 @@ pub fn starts_footnote_definition(text: &str) -> bool {
 
 fn footnote_label(text: &str) -> Option<&str> {
     let rest = text.strip_prefix("[^")?;
-    let mut bytes = rest.bytes().enumerate();
-    while let Some((i, byte)) = bytes.next() {
-        match byte {
-            b'\\'
-                if rest
-                    .as_bytes()
-                    .get(i + 1)
-                    .is_some_and(|b| matches!(b, b'[' | b']' | b'\\')) =>
-            {
-                bytes.next();
-            }
-            b']' => {
-                return (i > 0 && rest.as_bytes().get(i + 1) == Some(&b':')).then(|| &rest[..i]);
-            }
-            b'[' | b' ' | b'\t' => return None,
-            _ => {}
-        }
-    }
-    None
+    let after = crate::footnote::scan_label(rest.as_bytes()).ok()?;
+    (rest.as_bytes().get(after) == Some(&b':')).then(|| &rest[..after - 1])
 }
 
 /// The closing delimiter for a potential Liquid block at the start of the text.
@@ -1145,21 +987,23 @@ pub fn liquid_block_delimiter(text: &str) -> Option<&'static str> {
 }
 
 impl Parser<'_> {
-    fn extension(&mut self, lines: &[SourceLine], depth: usize) -> Option<(usize, BlockKind)> {
+    fn footnote_definition(
+        &mut self,
+        lines: &[SourceLine],
+        depth: usize,
+    ) -> Option<(usize, BlockKind)> {
         let first = visible(self.source, lines[0])?;
-        let text = first.content.text(self.source);
-        if let Some(label) = footnote_label(text) {
-            let label = Span::new(
-                first.content.start + 2,
-                first.content.start + 2 + label.len(),
-            );
-            let after = first.marker(label.len() + 4);
-            return Some(self.footnote(lines, after, label, depth));
-        }
-        self.display_math(lines, first)
+        let label = footnote_label(first.content.text(self.source))?;
+        let label = Span::new(
+            first.content.start + 2,
+            first.content.start + 2 + label.len(),
+        );
+        let after = first.marker(label.len() + 4);
+        Some(self.footnote(lines, after, label, depth))
     }
 
-    fn display_math(&self, lines: &[SourceLine], first: SourceLine) -> Option<(usize, BlockKind)> {
+    fn math_delimiters(&self, lines: &[SourceLine]) -> Option<(Span, Option<(usize, Span)>)> {
+        let first = visible(self.source, lines[0])?;
         let text = first.content.text(self.source);
         let extended = self.options.dialect == Dialect::Extended;
         let width = math_open(text)?;
@@ -1167,7 +1011,6 @@ impl Parser<'_> {
             return None;
         }
         let opening = Span::new(first.content.start, first.content.start + width);
-        let meta = trim(self.source, Span::new(opening.end, first.content.end));
         let closing = lines[1..]
             .iter()
             .take_while(|l| !extended || !l.blank(self.source))
@@ -1183,6 +1026,12 @@ impl Parser<'_> {
         if extended && closing.is_none() {
             return None;
         }
+        Some((opening, closing))
+    }
+
+    fn display_math(&self, lines: &[SourceLine]) -> Option<(usize, BlockKind)> {
+        let (opening, closing) = self.math_delimiters(lines)?;
+        let meta = trim(self.source, Span::new(opening.end, lines[0].content.end));
         let body_end = closing.map_or(lines.len(), |(i, _)| i);
         let indent = lines[0].indent(self.source);
         let body = lines[1..body_end]
@@ -1288,7 +1137,10 @@ impl Parser<'_> {
                 descriptions.push(Description {
                     marker: colon,
                     span: extent(&lines[begin..count]),
-                    blocks: self.blocks(body.into(), depth + 1, false),
+                    blocks: self
+                        .blocks_in(body.into(), depth + 1, BlockScope::Nested, None)
+                        .1
+                        .into_vec(),
                 });
             }
             groups.push(DescriptionEntry {

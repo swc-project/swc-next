@@ -1,6 +1,8 @@
 use swc_next_formatter_core::{LabelId, LineEnding, PrintOptions, Writer};
 use swc_next_formatter_host::{EmbeddedError, EmbeddedOutcome, InputKind};
-use swc_next_markdown_parser::{Block, FrontMatter, is_front_matter_closing_line};
+use swc_next_markdown_parser::{
+    Block, BlockKind, FrontMatter, front_matter_opener, is_front_matter_closing_line,
+};
 
 use crate::{
     EmbeddedBlock, Formatter,
@@ -8,6 +10,51 @@ use crate::{
 };
 
 impl<'a> Formatter<'a, '_, '_> {
+    pub(super) fn preserve_prose_start(
+        &self,
+        block: &Block,
+        text: &str,
+        more_fragments: bool,
+        writer: &mut Writer<'a>,
+    ) {
+        if text.starts_with('\u{feff}') {
+            // At byte zero the parser would consume this literal character as a file BOM.
+            writer.literal_line_with_indent();
+            return;
+        }
+        if !text.starts_with(['-', '+']) {
+            return;
+        }
+        let line = text.split(['\r', '\n']).next().unwrap_or(text);
+        let Some((opening, language)) = front_matter_opener(line, self.document.dialect()) else {
+            return;
+        };
+        if line.bytes().all(|b| b == b'-') {
+            // A bare hyphen run would also become a thematic break after wrapping.
+            writer.text("\\");
+            return;
+        }
+
+        let heading_closes = matches!(&block.kind, BlockKind::Heading(heading)
+        if heading.closing.is_some_and(|span| {
+            is_front_matter_closing_line(self.text(span), opening, language)
+        }));
+        // An opener on the only printed line has nothing to close it.
+        if more_fragments
+            || line.len() != text.len()
+            || heading_closes
+            || self
+                .document
+                .blocks
+                .iter()
+                .rev()
+                .find(|block| !matches!(block.kind, BlockKind::Blank))
+                .is_some_and(|last| !std::ptr::eq(last, block))
+        {
+            writer.literal_line_with_indent();
+        }
+    }
+
     pub(super) fn front_matter(
         &mut self,
         block: &Block,
