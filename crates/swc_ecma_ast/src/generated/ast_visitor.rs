@@ -1465,7 +1465,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for Stmt {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::BlockStatement => {
                 let it = BlockStatement(self.0);
@@ -1587,7 +1587,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for Decl {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::VariableDeclaration => {
                 let it = VariableDeclaration(self.0);
@@ -1640,7 +1640,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for Expr {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 let it = IdentifierReference(self.0);
@@ -1813,7 +1813,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for BindingPattern {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::BindingIdentifier => {
                 let it = BindingIdentifier(self.0);
@@ -1855,7 +1855,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for AssignmentTarget {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::MemberExpression
@@ -1885,7 +1885,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for SimpleAssignmentTarget {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 let it = IdentifierReference(self.0);
@@ -1922,7 +1922,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for PropertyKey {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -1982,7 +1982,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for ModuleExportName {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -2003,7 +2003,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for Argument {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::ThisExpression
@@ -2063,7 +2063,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for ObjectPropertyKind {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::ObjectProperty => {
                 let it = ObjectProperty(self.0);
@@ -2084,7 +2084,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for ForStatementInit {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::VariableDeclaration => {
                 let it = VariableDeclaration(self.0);
@@ -2144,7 +2144,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for ForStatementLeft {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::VariableDeclaration => {
                 let it = VariableDeclaration(self.0);
@@ -2172,7 +2172,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for ArrowFunctionBody {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::FunctionBody => {
                 let it = FunctionBody(self.0);
@@ -2232,7 +2232,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for FormalParameterItem {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::FormalParameter => {
                 let it = FormalParameter(self.0);
@@ -2253,7 +2253,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for FormalParameterPattern {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::BindingIdentifier => {
                 let it = BindingIdentifier(self.0);
@@ -2278,7 +2278,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for ClassElement {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::MethodDefinition => {
                 let it = MethodDefinition(self.0);
@@ -2311,7 +2311,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for ImportDeclarationSpecifier 
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::ImportSpecifier => {
                 let it = ImportSpecifier(self.0);
@@ -2336,7 +2336,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for ExportDefaultDeclarationKin
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::Function => {
                 let concrete = Function(self.0);
@@ -3489,7 +3489,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for TsType {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::TsAnyKeyword => {
                 let it = TsAnyKeyword(self.0);
@@ -3654,7 +3654,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for TsTypeName {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 let it = IdentifierReference(self.0);
@@ -3675,7 +3675,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for TsQualifiedNameLeft {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 let it = IdentifierReference(self.0);
@@ -3708,7 +3708,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for TsImportTypeQualifier {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -3729,7 +3729,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for TsTypeQueryExprName {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
                 let it = TsTypeName(self.0);
@@ -3754,7 +3754,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for TsLiteral {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::StringLiteral => {
                 let it = StringLiteral(self.0);
@@ -3791,7 +3791,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for TsTupleElement {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::TsAnyKeyword
             | NodeKind::TsUnknownKeyword
@@ -3849,7 +3849,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for TsTypeElement {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::TsPropertySignature => {
                 let it = TsPropertySignature(self.0);
@@ -3882,7 +3882,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for TsTypePredicateName {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -3903,7 +3903,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for TsEnumMemberName {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -3928,7 +3928,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for TsModuleName {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::BindingIdentifier => {
                 let it = BindingIdentifier(self.0);
@@ -3953,7 +3953,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for TsModuleBody {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::TsModuleBlock => {
                 let it = TsModuleBlock(self.0);
@@ -3974,7 +3974,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for TsModuleReference {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
                 let it = TsTypeName(self.0);
@@ -4926,7 +4926,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for JsxElementName {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxIdentifier => {
                 let it = JsxIdentifier(self.0);
@@ -4951,7 +4951,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for JsxMemberExpressionObject {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxIdentifier => {
                 let it = JsxIdentifier(self.0);
@@ -4972,7 +4972,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for JsxAttributeName {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxIdentifier => {
                 let it = JsxIdentifier(self.0);
@@ -4993,7 +4993,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for JsxAttributeItem {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxAttribute => {
                 let it = JsxAttribute(self.0);
@@ -5014,7 +5014,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for JsxAttributeValue {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::StringLiteral => {
                 let it = StringLiteral(self.0);
@@ -5043,7 +5043,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for JsxExpression {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::ThisExpression
@@ -5103,7 +5103,7 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for JsxChild {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxText => {
                 let it = JsxText(self.0);
@@ -7513,7 +7513,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for Stmt {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::BlockStatement => {
                 let it = BlockStatement(self.0);
@@ -7659,7 +7659,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for Decl {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::VariableDeclaration => {
                 let it = VariableDeclaration(self.0);
@@ -7720,7 +7720,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for Expr {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 let it = IdentifierReference(self.0);
@@ -7930,7 +7930,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for BindingPattern {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::BindingIdentifier => {
                 let it = BindingIdentifier(self.0);
@@ -7978,7 +7978,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for AssignmentTarget {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::MemberExpression
@@ -8011,7 +8011,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for SimpleAssignmentTarge
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 let it = IdentifierReference(self.0);
@@ -8054,7 +8054,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for PropertyKey {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -8115,7 +8115,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for ModuleExportName {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -8138,7 +8138,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for Argument {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::ThisExpression
@@ -8199,7 +8199,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for ObjectPropertyKind {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::ObjectProperty => {
                 let it = ObjectProperty(self.0);
@@ -8222,7 +8222,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for ForStatementInit {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::VariableDeclaration => {
                 let it = VariableDeclaration(self.0);
@@ -8284,7 +8284,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for ForStatementLeft {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::VariableDeclaration => {
                 let it = VariableDeclaration(self.0);
@@ -8314,7 +8314,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for ArrowFunctionBody {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::FunctionBody => {
                 let it = FunctionBody(self.0);
@@ -8376,7 +8376,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for FormalParameterItem {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::FormalParameter => {
                 let it = FormalParameter(self.0);
@@ -8399,7 +8399,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for FormalParameterPatter
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::BindingIdentifier => {
                 let it = BindingIdentifier(self.0);
@@ -8427,7 +8427,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for ClassElement {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::MethodDefinition => {
                 let it = MethodDefinition(self.0);
@@ -8465,7 +8465,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for ImportDeclarationSpec
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::ImportSpecifier => {
                 let it = ImportSpecifier(self.0);
@@ -8493,7 +8493,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for ExportDefaultDeclarat
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::Function => {
                 let concrete = Function(self.0);
@@ -10894,7 +10894,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for TsType {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::TsAnyKeyword => {
                 let it = TsAnyKeyword(self.0);
@@ -11097,7 +11097,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for TsTypeName {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 let it = IdentifierReference(self.0);
@@ -11120,7 +11120,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for TsQualifiedNameLeft {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 let it = IdentifierReference(self.0);
@@ -11158,7 +11158,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for TsImportTypeQualifier
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -11181,7 +11181,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for TsTypeQueryExprName {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
                 let it = TsTypeName(self.0);
@@ -11209,7 +11209,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for TsLiteral {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::StringLiteral => {
                 let it = StringLiteral(self.0);
@@ -11252,7 +11252,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for TsTupleElement {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::TsAnyKeyword
             | NodeKind::TsUnknownKeyword
@@ -11312,7 +11312,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for TsTypeElement {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::TsPropertySignature => {
                 let it = TsPropertySignature(self.0);
@@ -11352,7 +11352,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for TsTypePredicateName {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -11375,7 +11375,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for TsEnumMemberName {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -11403,7 +11403,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for TsModuleName {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::BindingIdentifier => {
                 let it = BindingIdentifier(self.0);
@@ -11431,7 +11431,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for TsModuleBody {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::TsModuleBlock => {
                 let it = TsModuleBlock(self.0);
@@ -11454,7 +11454,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for TsModuleReference {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
                 let it = TsTypeName(self.0);
@@ -13234,7 +13234,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for JsxElementName {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxIdentifier => {
                 let it = JsxIdentifier(self.0);
@@ -13262,7 +13262,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for JsxMemberExpressionOb
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxIdentifier => {
                 let it = JsxIdentifier(self.0);
@@ -13285,7 +13285,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for JsxAttributeName {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxIdentifier => {
                 let it = JsxIdentifier(self.0);
@@ -13308,7 +13308,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for JsxAttributeItem {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxAttribute => {
                 let it = JsxAttribute(self.0);
@@ -13331,7 +13331,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for JsxAttributeValue {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::StringLiteral => {
                 let it = StringLiteral(self.0);
@@ -13364,7 +13364,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for JsxExpression {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::ThisExpression
@@ -13425,7 +13425,7 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for JsxChild {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxText => {
                 let it = JsxText(self.0);
@@ -21088,7 +21088,7 @@ fn walk_stmt<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::BlockStatement => {
             walk_block_statement(BlockStatement(node.0), traverser, ctx);
@@ -21189,7 +21189,7 @@ fn walk_decl<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::VariableDeclaration => {
             walk_variable_declaration(VariableDeclaration(node.0), traverser, ctx);
@@ -21230,7 +21230,7 @@ fn walk_expr<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference => {
             walk_identifier_reference(IdentifierReference(node.0), traverser, ctx);
@@ -21361,7 +21361,7 @@ fn walk_binding_pattern<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::BindingIdentifier => {
             walk_binding_identifier(BindingIdentifier(node.0), traverser, ctx);
@@ -21397,7 +21397,7 @@ fn walk_assignment_target<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference
         | NodeKind::MemberExpression
@@ -21424,7 +21424,7 @@ fn walk_simple_assignment_target<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference => {
             walk_identifier_reference(IdentifierReference(node.0), traverser, ctx);
@@ -21453,7 +21453,7 @@ fn walk_property_key<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierName => {
             walk_identifier_name(IdentifierName(node.0), traverser, ctx);
@@ -21511,7 +21511,7 @@ fn walk_module_export_name<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierName => {
             walk_identifier_name(IdentifierName(node.0), traverser, ctx);
@@ -21528,7 +21528,7 @@ fn walk_argument<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference
         | NodeKind::ThisExpression
@@ -21586,7 +21586,7 @@ fn walk_object_property_kind<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::ObjectProperty => {
             walk_object_property(ObjectProperty(node.0), traverser, ctx);
@@ -21603,7 +21603,7 @@ fn walk_for_statement_init<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::VariableDeclaration => {
             walk_variable_declaration(VariableDeclaration(node.0), traverser, ctx);
@@ -21661,7 +21661,7 @@ fn walk_for_statement_left<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::VariableDeclaration => {
             walk_variable_declaration(VariableDeclaration(node.0), traverser, ctx);
@@ -21687,7 +21687,7 @@ fn walk_arrow_function_body<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::FunctionBody => {
             walk_function_body(FunctionBody(node.0), traverser, ctx);
@@ -21745,7 +21745,7 @@ fn walk_formal_parameter_item<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::FormalParameter => {
             walk_formal_parameter(FormalParameter(node.0), traverser, ctx);
@@ -21762,7 +21762,7 @@ fn walk_formal_parameter_pattern<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::BindingIdentifier => {
             walk_binding_identifier(BindingIdentifier(node.0), traverser, ctx);
@@ -21782,7 +21782,7 @@ fn walk_class_element<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::MethodDefinition => {
             walk_method_definition(MethodDefinition(node.0), traverser, ctx);
@@ -21808,7 +21808,7 @@ fn walk_import_declaration_specifier<'a, State, T: ?Sized + Traverse<'a, State>>
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::ImportSpecifier => {
             walk_import_specifier(ImportSpecifier(node.0), traverser, ctx);
@@ -21828,7 +21828,7 @@ fn walk_export_default_declaration_kind<'a, State, T: ?Sized + Traverse<'a, Stat
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::Function => {
             let concrete = Function(node.0);
@@ -24054,7 +24054,7 @@ fn walk_ts_type<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::TsAnyKeyword => {
             walk_ts_any_keyword(TsAnyKeyword(node.0), traverser, ctx);
@@ -24179,7 +24179,7 @@ fn walk_ts_type_name<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference => {
             walk_identifier_reference(IdentifierReference(node.0), traverser, ctx);
@@ -24196,7 +24196,7 @@ fn walk_ts_qualified_name_left<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference => {
             walk_identifier_reference(IdentifierReference(node.0), traverser, ctx);
@@ -24222,7 +24222,7 @@ fn walk_ts_import_type_qualifier<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierName => {
             walk_identifier_name(IdentifierName(node.0), traverser, ctx);
@@ -24239,7 +24239,7 @@ fn walk_ts_type_query_expr_name<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
             traverser.enter_ts_type_name(TsTypeName(node.0), ctx);
@@ -24261,7 +24261,7 @@ fn walk_ts_literal<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::StringLiteral => {
             walk_string_literal(StringLiteral(node.0), traverser, ctx);
@@ -24290,7 +24290,7 @@ fn walk_ts_tuple_element<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::TsAnyKeyword
         | NodeKind::TsUnknownKeyword
@@ -24346,7 +24346,7 @@ fn walk_ts_type_element<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::TsPropertySignature => {
             walk_ts_property_signature(TsPropertySignature(node.0), traverser, ctx);
@@ -24376,7 +24376,7 @@ fn walk_ts_type_predicate_name<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierName => {
             walk_identifier_name(IdentifierName(node.0), traverser, ctx);
@@ -24393,7 +24393,7 @@ fn walk_ts_enum_member_name<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierName => {
             walk_identifier_name(IdentifierName(node.0), traverser, ctx);
@@ -24413,7 +24413,7 @@ fn walk_ts_module_name<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::BindingIdentifier => {
             walk_binding_identifier(BindingIdentifier(node.0), traverser, ctx);
@@ -24433,7 +24433,7 @@ fn walk_ts_module_body<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::TsModuleBlock => {
             walk_ts_module_block(TsModuleBlock(node.0), traverser, ctx);
@@ -24450,7 +24450,7 @@ fn walk_ts_module_reference<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
             traverser.enter_ts_type_name(TsTypeName(node.0), ctx);
@@ -26194,7 +26194,7 @@ fn walk_jsx_element_name<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::JsxIdentifier => {
             walk_jsx_identifier(JsxIdentifier(node.0), traverser, ctx);
@@ -26214,7 +26214,7 @@ fn walk_jsx_member_expression_object<'a, State, T: ?Sized + Traverse<'a, State>>
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::JsxIdentifier => {
             walk_jsx_identifier(JsxIdentifier(node.0), traverser, ctx);
@@ -26231,7 +26231,7 @@ fn walk_jsx_attribute_name<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::JsxIdentifier => {
             walk_jsx_identifier(JsxIdentifier(node.0), traverser, ctx);
@@ -26248,7 +26248,7 @@ fn walk_jsx_attribute_item<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::JsxAttribute => {
             walk_jsx_attribute(JsxAttribute(node.0), traverser, ctx);
@@ -26265,7 +26265,7 @@ fn walk_jsx_attribute_value<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::StringLiteral => {
             walk_string_literal(StringLiteral(node.0), traverser, ctx);
@@ -26288,7 +26288,7 @@ fn walk_jsx_expression<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference
         | NodeKind::ThisExpression
@@ -26346,7 +26346,7 @@ fn walk_jsx_child<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
-    let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::JsxText => {
             walk_jsx_text(JsxText(node.0), traverser, ctx);
@@ -35359,7 +35359,7 @@ fn walk_mut_stmt<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::BlockStatement => {
             walk_mut_block_statement(BlockStatement(node.0), traverser, ctx)
         }
@@ -35465,7 +35465,7 @@ fn walk_mut_decl<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::VariableDeclaration => {
             walk_mut_variable_declaration(VariableDeclaration(node.0), traverser, ctx)
         }
@@ -35519,7 +35519,7 @@ fn walk_mut_expr<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::IdentifierReference => {
             walk_mut_identifier_reference(IdentifierReference(node.0), traverser, ctx)
         }
@@ -35647,7 +35647,7 @@ fn walk_mut_binding_pattern<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::BindingIdentifier => {
             walk_mut_binding_identifier(BindingIdentifier(node.0), traverser, ctx)
         }
@@ -35696,7 +35696,7 @@ fn walk_mut_assignment_target<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::IdentifierReference
         | NodeKind::MemberExpression
         | NodeKind::TsAsExpression
@@ -35736,7 +35736,7 @@ fn walk_mut_simple_assignment_target<'a, State, T: ?Sized + TraverseMut<'a, Stat
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::IdentifierReference => {
             walk_mut_identifier_reference(IdentifierReference(node.0), traverser, ctx)
         }
@@ -35784,7 +35784,7 @@ fn walk_mut_property_key<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::IdentifierName => {
             walk_mut_identifier_name(IdentifierName(node.0), traverser, ctx)
         }
@@ -35857,7 +35857,7 @@ fn walk_mut_module_export_name<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::IdentifierName => {
             walk_mut_identifier_name(IdentifierName(node.0), traverser, ctx)
         }
@@ -35891,7 +35891,7 @@ fn walk_mut_argument<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::IdentifierReference
         | NodeKind::ThisExpression
         | NodeKind::Super
@@ -35962,7 +35962,7 @@ fn walk_mut_object_property_kind<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::ObjectProperty => {
             walk_mut_object_property(ObjectProperty(node.0), traverser, ctx)
         }
@@ -35996,7 +35996,7 @@ fn walk_mut_for_statement_init<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::VariableDeclaration => {
             walk_mut_variable_declaration(VariableDeclaration(node.0), traverser, ctx)
         }
@@ -36069,7 +36069,7 @@ fn walk_mut_for_statement_left<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::VariableDeclaration => {
             walk_mut_variable_declaration(VariableDeclaration(node.0), traverser, ctx)
         }
@@ -36112,7 +36112,7 @@ fn walk_mut_arrow_function_body<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::FunctionBody => walk_mut_function_body(FunctionBody(node.0), traverser, ctx),
         NodeKind::IdentifierReference
         | NodeKind::ThisExpression
@@ -36183,7 +36183,7 @@ fn walk_mut_formal_parameter_item<'a, State, T: ?Sized + TraverseMut<'a, State>>
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::FormalParameter => {
             walk_mut_formal_parameter(FormalParameter(node.0), traverser, ctx)
         }
@@ -36219,7 +36219,7 @@ fn walk_mut_formal_parameter_pattern<'a, State, T: ?Sized + TraverseMut<'a, Stat
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::BindingIdentifier => {
             walk_mut_binding_identifier(BindingIdentifier(node.0), traverser, ctx)
         }
@@ -36254,7 +36254,7 @@ fn walk_mut_class_element<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::MethodDefinition => {
             walk_mut_method_definition(MethodDefinition(node.0), traverser, ctx)
         }
@@ -36297,7 +36297,7 @@ fn walk_mut_import_declaration_specifier<'a, State, T: ?Sized + TraverseMut<'a, 
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::ImportSpecifier => {
             walk_mut_import_specifier(ImportSpecifier(node.0), traverser, ctx)
         }
@@ -36336,7 +36336,7 @@ fn walk_mut_export_default_declaration_kind<'a, State, T: ?Sized + TraverseMut<'
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::Function => {
             let concrete = Function(node.0);
             if concrete.function_type(ctx.ast) == FunctionType::FunctionDeclaration {
@@ -39528,7 +39528,7 @@ fn walk_mut_ts_type<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::TsAnyKeyword => walk_mut_ts_any_keyword(TsAnyKeyword(node.0), traverser, ctx),
         NodeKind::TsUnknownKeyword => {
             walk_mut_ts_unknown_keyword(TsUnknownKeyword(node.0), traverser, ctx)
@@ -39644,7 +39644,7 @@ fn walk_mut_ts_type_name<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::IdentifierReference => {
             walk_mut_identifier_reference(IdentifierReference(node.0), traverser, ctx)
         }
@@ -39680,7 +39680,7 @@ fn walk_mut_ts_qualified_name_left<'a, State, T: ?Sized + TraverseMut<'a, State>
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::IdentifierReference => {
             walk_mut_identifier_reference(IdentifierReference(node.0), traverser, ctx)
         }
@@ -39725,7 +39725,7 @@ fn walk_mut_ts_import_type_qualifier<'a, State, T: ?Sized + TraverseMut<'a, Stat
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::IdentifierName => {
             walk_mut_identifier_name(IdentifierName(node.0), traverser, ctx)
         }
@@ -39761,7 +39761,7 @@ fn walk_mut_ts_type_query_expr_name<'a, State, T: ?Sized + TraverseMut<'a, State
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
             walk_mut_ts_type_name(TsTypeName(node.0), traverser, ctx)
         }
@@ -39798,7 +39798,7 @@ fn walk_mut_ts_literal<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::StringLiteral => walk_mut_string_literal(StringLiteral(node.0), traverser, ctx),
         NodeKind::NumericLiteral => {
             walk_mut_numeric_literal(NumericLiteral(node.0), traverser, ctx)
@@ -39842,7 +39842,7 @@ fn walk_mut_ts_tuple_element<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::TsAnyKeyword
         | NodeKind::TsUnknownKeyword
         | NodeKind::TsNeverKeyword
@@ -39913,7 +39913,7 @@ fn walk_mut_ts_type_element<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::TsPropertySignature => {
             walk_mut_ts_property_signature(TsPropertySignature(node.0), traverser, ctx)
         }
@@ -39962,7 +39962,7 @@ fn walk_mut_ts_type_predicate_name<'a, State, T: ?Sized + TraverseMut<'a, State>
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::IdentifierName => {
             walk_mut_identifier_name(IdentifierName(node.0), traverser, ctx)
         }
@@ -39996,7 +39996,7 @@ fn walk_mut_ts_enum_member_name<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::IdentifierName => {
             walk_mut_identifier_name(IdentifierName(node.0), traverser, ctx)
         }
@@ -40033,7 +40033,7 @@ fn walk_mut_ts_module_name<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::BindingIdentifier => {
             walk_mut_binding_identifier(BindingIdentifier(node.0), traverser, ctx)
         }
@@ -40070,7 +40070,7 @@ fn walk_mut_ts_module_body<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::TsModuleBlock => walk_mut_ts_module_block(TsModuleBlock(node.0), traverser, ctx),
         NodeKind::TsModuleDeclaration => {
             walk_mut_ts_module_declaration(TsModuleDeclaration(node.0), traverser, ctx)
@@ -40104,7 +40104,7 @@ fn walk_mut_ts_module_reference<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
             walk_mut_ts_type_name(TsTypeName(node.0), traverser, ctx)
         }
@@ -42825,7 +42825,7 @@ fn walk_mut_jsx_element_name<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::JsxIdentifier => walk_mut_jsx_identifier(JsxIdentifier(node.0), traverser, ctx),
         NodeKind::JsxNamespacedName => {
             walk_mut_jsx_namespaced_name(JsxNamespacedName(node.0), traverser, ctx)
@@ -42862,7 +42862,7 @@ fn walk_mut_jsx_member_expression_object<'a, State, T: ?Sized + TraverseMut<'a, 
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::JsxIdentifier => walk_mut_jsx_identifier(JsxIdentifier(node.0), traverser, ctx),
         NodeKind::JsxMemberExpression => {
             walk_mut_jsx_member_expression(JsxMemberExpression(node.0), traverser, ctx)
@@ -42896,7 +42896,7 @@ fn walk_mut_jsx_attribute_name<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::JsxIdentifier => walk_mut_jsx_identifier(JsxIdentifier(node.0), traverser, ctx),
         NodeKind::JsxNamespacedName => {
             walk_mut_jsx_namespaced_name(JsxNamespacedName(node.0), traverser, ctx)
@@ -42930,7 +42930,7 @@ fn walk_mut_jsx_attribute_item<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::JsxAttribute => walk_mut_jsx_attribute(JsxAttribute(node.0), traverser, ctx),
         NodeKind::JsxSpreadAttribute => {
             walk_mut_jsx_spread_attribute(JsxSpreadAttribute(node.0), traverser, ctx)
@@ -42964,7 +42964,7 @@ fn walk_mut_jsx_attribute_value<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::StringLiteral => walk_mut_string_literal(StringLiteral(node.0), traverser, ctx),
         NodeKind::JsxExpressionContainer => {
             walk_mut_jsx_expression_container(JsxExpressionContainer(node.0), traverser, ctx)
@@ -43000,7 +43000,7 @@ fn walk_mut_jsx_expression<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::IdentifierReference
         | NodeKind::ThisExpression
         | NodeKind::Super
@@ -43073,7 +43073,7 @@ fn walk_mut_jsx_child<'a, State, T: ?Sized + TraverseMut<'a, State>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
         NodeKind::JsxText => walk_mut_jsx_text(JsxText(node.0), traverser, ctx),
         NodeKind::JsxExpressionContainer => {
             walk_mut_jsx_expression_container(JsxExpressionContainer(node.0), traverser, ctx)

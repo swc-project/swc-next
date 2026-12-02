@@ -216,7 +216,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_block_statement(self, ast: &Ast<'_>) -> Option<BlockStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BlockStatement) {
             Some(BlockStatement(self.0))
         } else {
@@ -225,7 +225,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_break_statement(self, ast: &Ast<'_>) -> Option<BreakStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BreakStatement) {
             Some(BreakStatement(self.0))
         } else {
@@ -234,7 +234,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_continue_statement(self, ast: &Ast<'_>) -> Option<ContinueStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ContinueStatement) {
             Some(ContinueStatement(self.0))
         } else {
@@ -243,7 +243,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_debugger_statement(self, ast: &Ast<'_>) -> Option<DebuggerStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::DebuggerStatement) {
             Some(DebuggerStatement(self.0))
         } else {
@@ -252,7 +252,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_do_while_statement(self, ast: &Ast<'_>) -> Option<DoWhileStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::DoWhileStatement) {
             Some(DoWhileStatement(self.0))
         } else {
@@ -261,7 +261,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_empty_statement(self, ast: &Ast<'_>) -> Option<EmptyStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::EmptyStatement) {
             Some(EmptyStatement(self.0))
         } else {
@@ -270,7 +270,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_expression_statement(self, ast: &Ast<'_>) -> Option<ExpressionStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ExpressionStatement) {
             Some(ExpressionStatement(self.0))
         } else {
@@ -279,7 +279,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_for_in_statement(self, ast: &Ast<'_>) -> Option<ForInStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ForInStatement) {
             Some(ForInStatement(self.0))
         } else {
@@ -288,7 +288,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_for_of_statement(self, ast: &Ast<'_>) -> Option<ForOfStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ForOfStatement) {
             Some(ForOfStatement(self.0))
         } else {
@@ -297,7 +297,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_for_statement(self, ast: &Ast<'_>) -> Option<ForStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ForStatement) {
             Some(ForStatement(self.0))
         } else {
@@ -306,7 +306,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_if_statement(self, ast: &Ast<'_>) -> Option<IfStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IfStatement) {
             Some(IfStatement(self.0))
         } else {
@@ -315,7 +315,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_labeled_statement(self, ast: &Ast<'_>) -> Option<LabeledStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::LabeledStatement) {
             Some(LabeledStatement(self.0))
         } else {
@@ -324,7 +324,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_return_statement(self, ast: &Ast<'_>) -> Option<ReturnStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ReturnStatement) {
             Some(ReturnStatement(self.0))
         } else {
@@ -333,7 +333,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_switch_statement(self, ast: &Ast<'_>) -> Option<SwitchStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::SwitchStatement) {
             Some(SwitchStatement(self.0))
         } else {
@@ -342,7 +342,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_throw_statement(self, ast: &Ast<'_>) -> Option<ThrowStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ThrowStatement) {
             Some(ThrowStatement(self.0))
         } else {
@@ -351,7 +351,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_try_statement(self, ast: &Ast<'_>) -> Option<TryStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TryStatement) {
             Some(TryStatement(self.0))
         } else {
@@ -360,7 +360,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_while_statement(self, ast: &Ast<'_>) -> Option<WhileStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::WhileStatement) {
             Some(WhileStatement(self.0))
         } else {
@@ -369,7 +369,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_with_statement(self, ast: &Ast<'_>) -> Option<WithStatement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::WithStatement) {
             Some(WithStatement(self.0))
         } else {
@@ -378,7 +378,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_declaration(self, ast: &Ast<'_>) -> Option<Decl> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::VariableDeclaration
@@ -399,7 +399,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_import_declaration(self, ast: &Ast<'_>) -> Option<ImportDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ImportDeclaration) {
             Some(ImportDeclaration(self.0))
         } else {
@@ -408,7 +408,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_export_named_declaration(self, ast: &Ast<'_>) -> Option<ExportNamedDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ExportNamedDeclaration) {
             Some(ExportNamedDeclaration(self.0))
         } else {
@@ -417,7 +417,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_export_default_declaration(self, ast: &Ast<'_>) -> Option<ExportDefaultDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ExportDefaultDeclaration) {
             Some(ExportDefaultDeclaration(self.0))
         } else {
@@ -426,7 +426,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_export_all_declaration(self, ast: &Ast<'_>) -> Option<ExportAllDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ExportAllDeclaration) {
             Some(ExportAllDeclaration(self.0))
         } else {
@@ -435,7 +435,7 @@ impl Stmt {
     }
     #[inline]
     pub fn as_ts_export_assignment(self, ast: &Ast<'_>) -> Option<TsExportAssignment> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsExportAssignment) {
             Some(TsExportAssignment(self.0))
         } else {
@@ -447,7 +447,7 @@ impl Stmt {
         self,
         ast: &Ast<'_>,
     ) -> Option<TsNamespaceExportDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsNamespaceExportDeclaration) {
             Some(TsNamespaceExportDeclaration(self.0))
         } else {
@@ -498,7 +498,7 @@ impl Decl {
     }
     #[inline]
     pub fn as_variable_declaration(self, ast: &Ast<'_>) -> Option<VariableDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::VariableDeclaration) {
             Some(VariableDeclaration(self.0))
         } else {
@@ -507,7 +507,7 @@ impl Decl {
     }
     #[inline]
     pub fn as_function(self, ast: &Ast<'_>) -> Option<Function> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::Function) {
             Some(Function(self.0))
         } else {
@@ -516,7 +516,7 @@ impl Decl {
     }
     #[inline]
     pub fn as_class(self, ast: &Ast<'_>) -> Option<Class> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::Class) {
             Some(Class(self.0))
         } else {
@@ -525,7 +525,7 @@ impl Decl {
     }
     #[inline]
     pub fn as_ts_function(self, ast: &Ast<'_>) -> Option<TsFunction> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsFunction) {
             Some(TsFunction(self.0))
         } else {
@@ -534,7 +534,7 @@ impl Decl {
     }
     #[inline]
     pub fn as_ts_type_alias_declaration(self, ast: &Ast<'_>) -> Option<TsTypeAliasDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTypeAliasDeclaration) {
             Some(TsTypeAliasDeclaration(self.0))
         } else {
@@ -543,7 +543,7 @@ impl Decl {
     }
     #[inline]
     pub fn as_ts_interface_declaration(self, ast: &Ast<'_>) -> Option<TsInterfaceDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsInterfaceDeclaration) {
             Some(TsInterfaceDeclaration(self.0))
         } else {
@@ -552,7 +552,7 @@ impl Decl {
     }
     #[inline]
     pub fn as_ts_enum_declaration(self, ast: &Ast<'_>) -> Option<TsEnumDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsEnumDeclaration) {
             Some(TsEnumDeclaration(self.0))
         } else {
@@ -561,7 +561,7 @@ impl Decl {
     }
     #[inline]
     pub fn as_ts_module_declaration(self, ast: &Ast<'_>) -> Option<TsModuleDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsModuleDeclaration) {
             Some(TsModuleDeclaration(self.0))
         } else {
@@ -570,7 +570,7 @@ impl Decl {
     }
     #[inline]
     pub fn as_ts_global_declaration(self, ast: &Ast<'_>) -> Option<TsGlobalDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsGlobalDeclaration) {
             Some(TsGlobalDeclaration(self.0))
         } else {
@@ -582,7 +582,7 @@ impl Decl {
         self,
         ast: &Ast<'_>,
     ) -> Option<TsImportEqualsDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsImportEqualsDeclaration) {
             Some(TsImportEqualsDeclaration(self.0))
         } else {
@@ -753,7 +753,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_identifier_reference(self, ast: &Ast<'_>) -> Option<IdentifierReference> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierReference) {
             Some(IdentifierReference(self.0))
         } else {
@@ -762,7 +762,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_this_expression(self, ast: &Ast<'_>) -> Option<ThisExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ThisExpression) {
             Some(ThisExpression(self.0))
         } else {
@@ -771,7 +771,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_super(self, ast: &Ast<'_>) -> Option<Super> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::Super) {
             Some(Super(self.0))
         } else {
@@ -780,7 +780,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_meta_property(self, ast: &Ast<'_>) -> Option<MetaProperty> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::MetaProperty) {
             Some(MetaProperty(self.0))
         } else {
@@ -789,7 +789,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_string_literal(self, ast: &Ast<'_>) -> Option<StringLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::StringLiteral) {
             Some(StringLiteral(self.0))
         } else {
@@ -798,7 +798,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_numeric_literal(self, ast: &Ast<'_>) -> Option<NumericLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::NumericLiteral) {
             Some(NumericLiteral(self.0))
         } else {
@@ -807,7 +807,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_big_int_literal(self, ast: &Ast<'_>) -> Option<BigIntLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BigIntLiteral) {
             Some(BigIntLiteral(self.0))
         } else {
@@ -816,7 +816,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_boolean_literal(self, ast: &Ast<'_>) -> Option<BooleanLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BooleanLiteral) {
             Some(BooleanLiteral(self.0))
         } else {
@@ -825,7 +825,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_null_literal(self, ast: &Ast<'_>) -> Option<NullLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::NullLiteral) {
             Some(NullLiteral(self.0))
         } else {
@@ -834,7 +834,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_reg_exp_literal(self, ast: &Ast<'_>) -> Option<RegExpLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::RegExpLiteral) {
             Some(RegExpLiteral(self.0))
         } else {
@@ -843,7 +843,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_template_literal(self, ast: &Ast<'_>) -> Option<TemplateLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TemplateLiteral) {
             Some(TemplateLiteral(self.0))
         } else {
@@ -852,7 +852,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_binary_expression(self, ast: &Ast<'_>) -> Option<BinaryExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BinaryExpression) {
             Some(BinaryExpression(self.0))
         } else {
@@ -861,7 +861,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_logical_expression(self, ast: &Ast<'_>) -> Option<LogicalExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::LogicalExpression) {
             Some(LogicalExpression(self.0))
         } else {
@@ -870,7 +870,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_unary_expression(self, ast: &Ast<'_>) -> Option<UnaryExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::UnaryExpression) {
             Some(UnaryExpression(self.0))
         } else {
@@ -879,7 +879,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_update_expression(self, ast: &Ast<'_>) -> Option<UpdateExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::UpdateExpression) {
             Some(UpdateExpression(self.0))
         } else {
@@ -888,7 +888,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_assignment_expression(self, ast: &Ast<'_>) -> Option<AssignmentExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::AssignmentExpression) {
             Some(AssignmentExpression(self.0))
         } else {
@@ -897,7 +897,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_conditional_expression(self, ast: &Ast<'_>) -> Option<ConditionalExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ConditionalExpression) {
             Some(ConditionalExpression(self.0))
         } else {
@@ -906,7 +906,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_sequence_expression(self, ast: &Ast<'_>) -> Option<SequenceExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::SequenceExpression) {
             Some(SequenceExpression(self.0))
         } else {
@@ -915,7 +915,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_member_expression(self, ast: &Ast<'_>) -> Option<MemberExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::MemberExpression) {
             Some(MemberExpression(self.0))
         } else {
@@ -924,7 +924,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_call_expression(self, ast: &Ast<'_>) -> Option<CallExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::CallExpression) {
             Some(CallExpression(self.0))
         } else {
@@ -933,7 +933,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_chain_expression(self, ast: &Ast<'_>) -> Option<ChainExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ChainExpression) {
             Some(ChainExpression(self.0))
         } else {
@@ -942,7 +942,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_new_expression(self, ast: &Ast<'_>) -> Option<NewExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::NewExpression) {
             Some(NewExpression(self.0))
         } else {
@@ -951,7 +951,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_tagged_template_expression(self, ast: &Ast<'_>) -> Option<TaggedTemplateExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TaggedTemplateExpression) {
             Some(TaggedTemplateExpression(self.0))
         } else {
@@ -960,7 +960,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_arrow_function_expression(self, ast: &Ast<'_>) -> Option<ArrowFunctionExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ArrowFunctionExpression) {
             Some(ArrowFunctionExpression(self.0))
         } else {
@@ -969,7 +969,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_array_expression(self, ast: &Ast<'_>) -> Option<ArrayExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ArrayExpression) {
             Some(ArrayExpression(self.0))
         } else {
@@ -978,7 +978,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_object_expression(self, ast: &Ast<'_>) -> Option<ObjectExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ObjectExpression) {
             Some(ObjectExpression(self.0))
         } else {
@@ -987,7 +987,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_parenthesized_expression(self, ast: &Ast<'_>) -> Option<ParenthesizedExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ParenthesizedExpression) {
             Some(ParenthesizedExpression(self.0))
         } else {
@@ -996,7 +996,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_function(self, ast: &Ast<'_>) -> Option<Function> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::Function) {
             Some(Function(self.0))
         } else {
@@ -1005,7 +1005,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_class(self, ast: &Ast<'_>) -> Option<Class> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::Class) {
             Some(Class(self.0))
         } else {
@@ -1014,7 +1014,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_import_expression(self, ast: &Ast<'_>) -> Option<ImportExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ImportExpression) {
             Some(ImportExpression(self.0))
         } else {
@@ -1023,7 +1023,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_await_expression(self, ast: &Ast<'_>) -> Option<AwaitExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::AwaitExpression) {
             Some(AwaitExpression(self.0))
         } else {
@@ -1032,7 +1032,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_yield_expression(self, ast: &Ast<'_>) -> Option<YieldExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::YieldExpression) {
             Some(YieldExpression(self.0))
         } else {
@@ -1041,7 +1041,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_private_identifier(self, ast: &Ast<'_>) -> Option<PrivateIdentifier> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::PrivateIdentifier) {
             Some(PrivateIdentifier(self.0))
         } else {
@@ -1050,7 +1050,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_ts_as_expression(self, ast: &Ast<'_>) -> Option<TsAsExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsAsExpression) {
             Some(TsAsExpression(self.0))
         } else {
@@ -1059,7 +1059,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_ts_satisfies_expression(self, ast: &Ast<'_>) -> Option<TsSatisfiesExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsSatisfiesExpression) {
             Some(TsSatisfiesExpression(self.0))
         } else {
@@ -1068,7 +1068,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_ts_type_assertion(self, ast: &Ast<'_>) -> Option<TsTypeAssertion> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTypeAssertion) {
             Some(TsTypeAssertion(self.0))
         } else {
@@ -1077,7 +1077,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_ts_non_null_expression(self, ast: &Ast<'_>) -> Option<TsNonNullExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsNonNullExpression) {
             Some(TsNonNullExpression(self.0))
         } else {
@@ -1089,7 +1089,7 @@ impl Expr {
         self,
         ast: &Ast<'_>,
     ) -> Option<TsInstantiationExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsInstantiationExpression) {
             Some(TsInstantiationExpression(self.0))
         } else {
@@ -1098,7 +1098,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_jsx_element(self, ast: &Ast<'_>) -> Option<JsxElement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxElement) {
             Some(JsxElement(self.0))
         } else {
@@ -1107,7 +1107,7 @@ impl Expr {
     }
     #[inline]
     pub fn as_jsx_fragment(self, ast: &Ast<'_>) -> Option<JsxFragment> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxFragment) {
             Some(JsxFragment(self.0))
         } else {
@@ -1150,7 +1150,7 @@ impl BindingPattern {
     }
     #[inline]
     pub fn as_binding_identifier(self, ast: &Ast<'_>) -> Option<BindingIdentifier> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BindingIdentifier) {
             Some(BindingIdentifier(self.0))
         } else {
@@ -1159,7 +1159,7 @@ impl BindingPattern {
     }
     #[inline]
     pub fn as_simple_assignment_target(self, ast: &Ast<'_>) -> Option<SimpleAssignmentTarget> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference
@@ -1176,7 +1176,7 @@ impl BindingPattern {
     }
     #[inline]
     pub fn as_assignment_pattern(self, ast: &Ast<'_>) -> Option<AssignmentPattern> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::AssignmentPattern) {
             Some(AssignmentPattern(self.0))
         } else {
@@ -1185,7 +1185,7 @@ impl BindingPattern {
     }
     #[inline]
     pub fn as_binding_rest_element(self, ast: &Ast<'_>) -> Option<BindingRestElement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BindingRestElement) {
             Some(BindingRestElement(self.0))
         } else {
@@ -1194,7 +1194,7 @@ impl BindingPattern {
     }
     #[inline]
     pub fn as_array_pattern(self, ast: &Ast<'_>) -> Option<ArrayPattern> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ArrayPattern) {
             Some(ArrayPattern(self.0))
         } else {
@@ -1203,7 +1203,7 @@ impl BindingPattern {
     }
     #[inline]
     pub fn as_object_pattern(self, ast: &Ast<'_>) -> Option<ObjectPattern> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ObjectPattern) {
             Some(ObjectPattern(self.0))
         } else {
@@ -1234,7 +1234,7 @@ impl AssignmentTarget {
     }
     #[inline]
     pub fn as_simple_assignment_target(self, ast: &Ast<'_>) -> Option<SimpleAssignmentTarget> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference
@@ -1251,7 +1251,7 @@ impl AssignmentTarget {
     }
     #[inline]
     pub fn as_array_assignment_target(self, ast: &Ast<'_>) -> Option<ArrayPattern> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ArrayPattern) {
             Some(ArrayPattern(self.0))
         } else {
@@ -1260,7 +1260,7 @@ impl AssignmentTarget {
     }
     #[inline]
     pub fn as_object_assignment_target(self, ast: &Ast<'_>) -> Option<ObjectPattern> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ObjectPattern) {
             Some(ObjectPattern(self.0))
         } else {
@@ -1295,7 +1295,7 @@ impl SimpleAssignmentTarget {
     }
     #[inline]
     pub fn as_identifier_reference(self, ast: &Ast<'_>) -> Option<IdentifierReference> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierReference) {
             Some(IdentifierReference(self.0))
         } else {
@@ -1304,7 +1304,7 @@ impl SimpleAssignmentTarget {
     }
     #[inline]
     pub fn as_member_expression(self, ast: &Ast<'_>) -> Option<MemberExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::MemberExpression) {
             Some(MemberExpression(self.0))
         } else {
@@ -1313,7 +1313,7 @@ impl SimpleAssignmentTarget {
     }
     #[inline]
     pub fn as_ts_as_expression(self, ast: &Ast<'_>) -> Option<TsAsExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsAsExpression) {
             Some(TsAsExpression(self.0))
         } else {
@@ -1322,7 +1322,7 @@ impl SimpleAssignmentTarget {
     }
     #[inline]
     pub fn as_ts_satisfies_expression(self, ast: &Ast<'_>) -> Option<TsSatisfiesExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsSatisfiesExpression) {
             Some(TsSatisfiesExpression(self.0))
         } else {
@@ -1331,7 +1331,7 @@ impl SimpleAssignmentTarget {
     }
     #[inline]
     pub fn as_ts_type_assertion(self, ast: &Ast<'_>) -> Option<TsTypeAssertion> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTypeAssertion) {
             Some(TsTypeAssertion(self.0))
         } else {
@@ -1340,7 +1340,7 @@ impl SimpleAssignmentTarget {
     }
     #[inline]
     pub fn as_ts_non_null_expression(self, ast: &Ast<'_>) -> Option<TsNonNullExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsNonNullExpression) {
             Some(TsNonNullExpression(self.0))
         } else {
@@ -1401,7 +1401,7 @@ impl PropertyKey {
     }
     #[inline]
     pub fn as_identifier_name(self, ast: &Ast<'_>) -> Option<IdentifierName> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierName) {
             Some(IdentifierName(self.0))
         } else {
@@ -1410,7 +1410,7 @@ impl PropertyKey {
     }
     #[inline]
     pub fn as_expr(self, ast: &Ast<'_>) -> Option<Expr> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference
@@ -1471,7 +1471,7 @@ impl ModuleExportName {
     }
     #[inline]
     pub fn as_identifier_name(self, ast: &Ast<'_>) -> Option<IdentifierName> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierName) {
             Some(IdentifierName(self.0))
         } else {
@@ -1480,7 +1480,7 @@ impl ModuleExportName {
     }
     #[inline]
     pub fn as_string_literal(self, ast: &Ast<'_>) -> Option<StringLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::StringLiteral) {
             Some(StringLiteral(self.0))
         } else {
@@ -1541,7 +1541,7 @@ impl Argument {
     }
     #[inline]
     pub fn as_expr(self, ast: &Ast<'_>) -> Option<Expr> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference
@@ -1592,7 +1592,7 @@ impl Argument {
     }
     #[inline]
     pub fn as_spread_element(self, ast: &Ast<'_>) -> Option<SpreadElement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::SpreadElement) {
             Some(SpreadElement(self.0))
         } else {
@@ -1611,7 +1611,7 @@ impl ObjectPropertyKind {
     }
     #[inline]
     pub fn as_object_property(self, ast: &Ast<'_>) -> Option<ObjectProperty> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ObjectProperty) {
             Some(ObjectProperty(self.0))
         } else {
@@ -1620,7 +1620,7 @@ impl ObjectPropertyKind {
     }
     #[inline]
     pub fn as_spread_element(self, ast: &Ast<'_>) -> Option<SpreadElement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::SpreadElement) {
             Some(SpreadElement(self.0))
         } else {
@@ -1681,7 +1681,7 @@ impl ForStatementInit {
     }
     #[inline]
     pub fn as_variable_declaration(self, ast: &Ast<'_>) -> Option<VariableDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::VariableDeclaration) {
             Some(VariableDeclaration(self.0))
         } else {
@@ -1690,7 +1690,7 @@ impl ForStatementInit {
     }
     #[inline]
     pub fn as_expr(self, ast: &Ast<'_>) -> Option<Expr> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference
@@ -1761,7 +1761,7 @@ impl ForStatementLeft {
     }
     #[inline]
     pub fn as_variable_declaration(self, ast: &Ast<'_>) -> Option<VariableDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::VariableDeclaration) {
             Some(VariableDeclaration(self.0))
         } else {
@@ -1770,7 +1770,7 @@ impl ForStatementLeft {
     }
     #[inline]
     pub fn as_assignment_target(self, ast: &Ast<'_>) -> Option<AssignmentTarget> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference
@@ -1841,7 +1841,7 @@ impl ArrowFunctionBody {
     }
     #[inline]
     pub fn as_function_body(self, ast: &Ast<'_>) -> Option<FunctionBody> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::FunctionBody) {
             Some(FunctionBody(self.0))
         } else {
@@ -1850,7 +1850,7 @@ impl ArrowFunctionBody {
     }
     #[inline]
     pub fn as_expr(self, ast: &Ast<'_>) -> Option<Expr> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference
@@ -1911,7 +1911,7 @@ impl FormalParameterItem {
     }
     #[inline]
     pub fn as_formal_parameter(self, ast: &Ast<'_>) -> Option<FormalParameter> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::FormalParameter) {
             Some(FormalParameter(self.0))
         } else {
@@ -1920,7 +1920,7 @@ impl FormalParameterItem {
     }
     #[inline]
     pub fn as_ts_parameter_property(self, ast: &Ast<'_>) -> Option<TsParameterProperty> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsParameterProperty) {
             Some(TsParameterProperty(self.0))
         } else {
@@ -1943,7 +1943,7 @@ impl FormalParameterPattern {
     }
     #[inline]
     pub fn as_binding_identifier(self, ast: &Ast<'_>) -> Option<BindingIdentifier> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BindingIdentifier) {
             Some(BindingIdentifier(self.0))
         } else {
@@ -1952,7 +1952,7 @@ impl FormalParameterPattern {
     }
     #[inline]
     pub fn as_array_pattern(self, ast: &Ast<'_>) -> Option<ArrayPattern> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ArrayPattern) {
             Some(ArrayPattern(self.0))
         } else {
@@ -1961,7 +1961,7 @@ impl FormalParameterPattern {
     }
     #[inline]
     pub fn as_object_pattern(self, ast: &Ast<'_>) -> Option<ObjectPattern> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ObjectPattern) {
             Some(ObjectPattern(self.0))
         } else {
@@ -1992,7 +1992,7 @@ impl ClassElement {
     }
     #[inline]
     pub fn as_method_definition(self, ast: &Ast<'_>) -> Option<MethodDefinition> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::MethodDefinition) {
             Some(MethodDefinition(self.0))
         } else {
@@ -2001,7 +2001,7 @@ impl ClassElement {
     }
     #[inline]
     pub fn as_property_definition(self, ast: &Ast<'_>) -> Option<PropertyDefinition> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::PropertyDefinition) {
             Some(PropertyDefinition(self.0))
         } else {
@@ -2010,7 +2010,7 @@ impl ClassElement {
     }
     #[inline]
     pub fn as_static_block(self, ast: &Ast<'_>) -> Option<StaticBlock> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::StaticBlock) {
             Some(StaticBlock(self.0))
         } else {
@@ -2019,7 +2019,7 @@ impl ClassElement {
     }
     #[inline]
     pub fn as_ts_method_definition(self, ast: &Ast<'_>) -> Option<TsMethodDefinition> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsMethodDefinition) {
             Some(TsMethodDefinition(self.0))
         } else {
@@ -2028,7 +2028,7 @@ impl ClassElement {
     }
     #[inline]
     pub fn as_ts_index_signature(self, ast: &Ast<'_>) -> Option<TsIndexSignature> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsIndexSignature) {
             Some(TsIndexSignature(self.0))
         } else {
@@ -2051,7 +2051,7 @@ impl ImportDeclarationSpecifier {
     }
     #[inline]
     pub fn as_import_specifier(self, ast: &Ast<'_>) -> Option<ImportSpecifier> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ImportSpecifier) {
             Some(ImportSpecifier(self.0))
         } else {
@@ -2060,7 +2060,7 @@ impl ImportDeclarationSpecifier {
     }
     #[inline]
     pub fn as_import_default_specifier(self, ast: &Ast<'_>) -> Option<ImportDefaultSpecifier> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ImportDefaultSpecifier) {
             Some(ImportDefaultSpecifier(self.0))
         } else {
@@ -2069,7 +2069,7 @@ impl ImportDeclarationSpecifier {
     }
     #[inline]
     pub fn as_import_namespace_specifier(self, ast: &Ast<'_>) -> Option<ImportNamespaceSpecifier> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ImportNamespaceSpecifier) {
             Some(ImportNamespaceSpecifier(self.0))
         } else {
@@ -2080,7 +2080,7 @@ impl ImportDeclarationSpecifier {
 impl ExportDefaultDeclarationKind {
     #[inline]
     pub fn is_expr(self, ast: &Ast<'_>) -> bool {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => true,
             NodeKind::ThisExpression => true,
@@ -2133,7 +2133,7 @@ impl ExportDefaultDeclarationKind {
     }
     #[inline]
     pub fn is_function(self, ast: &Ast<'_>) -> bool {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if kind == NodeKind::Function {
             let function = Function(self.0);
             function.function_type(ast) == FunctionType::FunctionDeclaration
@@ -2143,7 +2143,7 @@ impl ExportDefaultDeclarationKind {
     }
     #[inline]
     pub fn is_class(self, ast: &Ast<'_>) -> bool {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if kind == NodeKind::Class {
             let class = Class(self.0);
             class.class_type(ast) == ClassType::ClassDeclaration
@@ -2153,17 +2153,17 @@ impl ExportDefaultDeclarationKind {
     }
     #[inline]
     pub fn is_ts_function(self, ast: &Ast<'_>) -> bool {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         matches!(kind, NodeKind::TsFunction)
     }
     #[inline]
     pub fn is_ts_interface_declaration(self, ast: &Ast<'_>) -> bool {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         matches!(kind, NodeKind::TsInterfaceDeclaration)
     }
     #[inline]
     pub fn as_expr(self, ast: &Ast<'_>) -> Option<Expr> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if match kind {
             NodeKind::IdentifierReference => true,
             NodeKind::ThisExpression => true,
@@ -2220,7 +2220,7 @@ impl ExportDefaultDeclarationKind {
     }
     #[inline]
     pub fn as_function(self, ast: &Ast<'_>) -> Option<Function> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if if kind == NodeKind::Function {
             let function = Function(self.0);
             function.function_type(ast) == FunctionType::FunctionDeclaration
@@ -2234,7 +2234,7 @@ impl ExportDefaultDeclarationKind {
     }
     #[inline]
     pub fn as_class(self, ast: &Ast<'_>) -> Option<Class> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if if kind == NodeKind::Class {
             let class = Class(self.0);
             class.class_type(ast) == ClassType::ClassDeclaration
@@ -2248,7 +2248,7 @@ impl ExportDefaultDeclarationKind {
     }
     #[inline]
     pub fn as_ts_function(self, ast: &Ast<'_>) -> Option<TsFunction> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsFunction) {
             Some(TsFunction(self.0))
         } else {
@@ -2257,7 +2257,7 @@ impl ExportDefaultDeclarationKind {
     }
     #[inline]
     pub fn as_ts_interface_declaration(self, ast: &Ast<'_>) -> Option<TsInterfaceDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsInterfaceDeclaration) {
             Some(TsInterfaceDeclaration(self.0))
         } else {
@@ -2442,11 +2442,11 @@ impl BigIntLiteral {
 impl BooleanLiteral {
     #[inline]
     pub fn value<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn set_value<'a>(self, ast: &mut crate::Ast<'a>, value: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | value as u8;
     }
 }
@@ -2598,11 +2598,11 @@ impl TemplateLiteral {
 impl TemplateElement {
     #[inline]
     pub fn tail<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn is_cooked_undefined<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 1u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 1u8) != 0
     }
     #[inline]
     pub fn cooked<'a>(self, ast: &crate::Ast<'a>) -> AstWtf8 {
@@ -2634,12 +2634,12 @@ impl TemplateElement {
     }
     #[inline]
     pub fn set_tail<'a>(self, ast: &mut crate::Ast<'a>, tail: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | tail as u8;
     }
     #[inline]
     pub fn set_is_cooked_undefined<'a>(self, ast: &mut crate::Ast<'a>, is_cooked_undefined: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 253u8) | (is_cooked_undefined as u8) << 1u8;
     }
     #[inline]
@@ -2902,11 +2902,11 @@ impl ObjectPattern {
 impl BindingProperty {
     #[inline]
     pub fn shorthand<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn computed<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 1u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 1u8) != 0
     }
     #[inline]
     pub fn key<'a>(self, ast: &crate::Ast<'a>) -> PropertyKey {
@@ -2918,12 +2918,12 @@ impl BindingProperty {
     }
     #[inline]
     pub fn set_shorthand<'a>(self, ast: &mut crate::Ast<'a>, shorthand: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | shorthand as u8;
     }
     #[inline]
     pub fn set_computed<'a>(self, ast: &mut crate::Ast<'a>, computed: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 253u8) | (computed as u8) << 1u8;
     }
     #[inline]
@@ -2944,7 +2944,7 @@ impl BinaryExpression {
     pub fn operator<'a>(self, ast: &crate::Ast<'a>) -> BinaryOperator {
         unsafe {
             std::mem::transmute::<u8, BinaryOperator>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 31u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 31u8,
             )
         }
     }
@@ -2958,7 +2958,7 @@ impl BinaryExpression {
     }
     #[inline]
     pub fn set_operator<'a>(self, ast: &mut crate::Ast<'a>, operator: BinaryOperator) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 224u8) | operator as u8;
     }
     #[inline]
@@ -2979,7 +2979,7 @@ impl LogicalExpression {
     pub fn operator<'a>(self, ast: &crate::Ast<'a>) -> LogicalOperator {
         unsafe {
             std::mem::transmute::<u8, LogicalOperator>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 3u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 3u8,
             )
         }
     }
@@ -2993,7 +2993,7 @@ impl LogicalExpression {
     }
     #[inline]
     pub fn set_operator<'a>(self, ast: &mut crate::Ast<'a>, operator: LogicalOperator) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 252u8) | operator as u8;
     }
     #[inline]
@@ -3096,7 +3096,7 @@ impl UnaryExpression {
     pub fn operator<'a>(self, ast: &crate::Ast<'a>) -> UnaryOperator {
         unsafe {
             std::mem::transmute::<u8, UnaryOperator>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 7u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 7u8,
             )
         }
     }
@@ -3106,7 +3106,7 @@ impl UnaryExpression {
     }
     #[inline]
     pub fn set_operator<'a>(self, ast: &mut crate::Ast<'a>, operator: UnaryOperator) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 248u8) | operator as u8;
     }
     #[inline]
@@ -3124,13 +3124,13 @@ impl UpdateExpression {
     pub fn operator<'a>(self, ast: &crate::Ast<'a>) -> UpdateOperator {
         unsafe {
             std::mem::transmute::<u8, UpdateOperator>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8,
             )
         }
     }
     #[inline]
     pub fn prefix<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 1u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 1u8) != 0
     }
     #[inline]
     pub fn argument<'a>(self, ast: &crate::Ast<'a>) -> SimpleAssignmentTarget {
@@ -3138,12 +3138,12 @@ impl UpdateExpression {
     }
     #[inline]
     pub fn set_operator<'a>(self, ast: &mut crate::Ast<'a>, operator: UpdateOperator) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | operator as u8;
     }
     #[inline]
     pub fn set_prefix<'a>(self, ast: &mut crate::Ast<'a>, prefix: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 253u8) | (prefix as u8) << 1u8;
     }
     #[inline]
@@ -3161,7 +3161,7 @@ impl AssignmentExpression {
     pub fn operator<'a>(self, ast: &crate::Ast<'a>) -> AssignmentOperator {
         unsafe {
             std::mem::transmute::<u8, AssignmentOperator>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 15u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 15u8,
             )
         }
     }
@@ -3175,7 +3175,7 @@ impl AssignmentExpression {
     }
     #[inline]
     pub fn set_operator<'a>(self, ast: &mut crate::Ast<'a>, operator: AssignmentOperator) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 240u8) | operator as u8;
     }
     #[inline]
@@ -3202,13 +3202,13 @@ impl VariableDeclaration {
     pub fn kind<'a>(self, ast: &crate::Ast<'a>) -> VariableKind {
         unsafe {
             std::mem::transmute::<u8, VariableKind>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 7u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 7u8,
             )
         }
     }
     #[inline]
     pub fn declare<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 3u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 3u8) & 1u8) != 0
     }
     #[inline]
     pub fn declarators<'a>(self, ast: &crate::Ast<'a>) -> SubRange<VariableDeclarator> {
@@ -3221,12 +3221,12 @@ impl VariableDeclaration {
     }
     #[inline]
     pub fn set_kind<'a>(self, ast: &mut crate::Ast<'a>, kind: VariableKind) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 248u8) | kind as u8;
     }
     #[inline]
     pub fn set_declare<'a>(self, ast: &mut crate::Ast<'a>, declare: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 247u8) | (declare as u8) << 3u8;
     }
     #[inline]
@@ -3246,7 +3246,7 @@ impl VariableDeclaration {
 impl VariableDeclarator {
     #[inline]
     pub fn definite<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn id<'a>(self, ast: &crate::Ast<'a>) -> BindingPattern {
@@ -3292,7 +3292,7 @@ impl VariableDeclarator {
     }
     #[inline]
     pub fn set_definite<'a>(self, ast: &mut crate::Ast<'a>, definite: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | definite as u8;
     }
     #[inline]
@@ -3738,7 +3738,7 @@ impl ForInStatement {
 impl ForOfStatement {
     #[inline]
     pub fn r#await<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn left<'a>(self, ast: &crate::Ast<'a>) -> ForStatementLeft {
@@ -3774,7 +3774,7 @@ impl ForOfStatement {
     }
     #[inline]
     pub fn set_await<'a>(self, ast: &mut crate::Ast<'a>, r#await: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | r#await as u8;
     }
     #[inline]
@@ -4161,17 +4161,17 @@ impl Class {
     pub fn class_type<'a>(self, ast: &crate::Ast<'a>) -> ClassType {
         unsafe {
             std::mem::transmute::<u8, ClassType>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8,
             )
         }
     }
     #[inline]
     pub fn r#abstract<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 1u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 1u8) != 0
     }
     #[inline]
     pub fn declare<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 2u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 2u8) & 1u8) != 0
     }
     #[inline]
     pub fn id<'a>(self, ast: &crate::Ast<'a>) -> Option<BindingIdentifier> {
@@ -4294,17 +4294,17 @@ impl Class {
     }
     #[inline]
     pub fn set_class_type<'a>(self, ast: &mut crate::Ast<'a>, class_type: ClassType) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | class_type as u8;
     }
     #[inline]
     pub fn set_abstract<'a>(self, ast: &mut crate::Ast<'a>, r#abstract: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 253u8) | (r#abstract as u8) << 1u8;
     }
     #[inline]
     pub fn set_declare<'a>(self, ast: &mut crate::Ast<'a>, declare: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 251u8) | (declare as u8) << 2u8;
     }
     #[inline]
@@ -4461,29 +4461,29 @@ impl MethodDefinition {
     pub fn kind<'a>(self, ast: &crate::Ast<'a>) -> MethodDefinitionKind {
         unsafe {
             std::mem::transmute::<u8, MethodDefinitionKind>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 3u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 3u8,
             )
         }
     }
     #[inline]
     pub fn computed<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 2u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 2u8) & 1u8) != 0
     }
     #[inline]
     pub fn r#static<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 3u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 3u8) & 1u8) != 0
     }
     #[inline]
     pub fn r#override<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 4u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 4u8) & 1u8) != 0
     }
     #[inline]
     pub fn optional<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 5u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 5u8) & 1u8) != 0
     }
     #[inline]
     pub fn r#abstract<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 6u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 6u8) & 1u8) != 0
     }
     #[inline]
     pub fn accessibility<'a>(self, ast: &crate::Ast<'a>) -> Accessibility {
@@ -4543,32 +4543,32 @@ impl MethodDefinition {
     }
     #[inline]
     pub fn set_kind<'a>(self, ast: &mut crate::Ast<'a>, kind: MethodDefinitionKind) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 252u8) | kind as u8;
     }
     #[inline]
     pub fn set_computed<'a>(self, ast: &mut crate::Ast<'a>, computed: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 251u8) | (computed as u8) << 2u8;
     }
     #[inline]
     pub fn set_static<'a>(self, ast: &mut crate::Ast<'a>, r#static: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 247u8) | (r#static as u8) << 3u8;
     }
     #[inline]
     pub fn set_override<'a>(self, ast: &mut crate::Ast<'a>, r#override: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 239u8) | (r#override as u8) << 4u8;
     }
     #[inline]
     pub fn set_optional<'a>(self, ast: &mut crate::Ast<'a>, optional: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 223u8) | (optional as u8) << 5u8;
     }
     #[inline]
     pub fn set_abstract<'a>(self, ast: &mut crate::Ast<'a>, r#abstract: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 191u8) | (r#abstract as u8) << 6u8;
     }
     #[inline]
@@ -4641,35 +4641,35 @@ impl MethodDefinition {
 impl PropertyDefinition {
     #[inline]
     pub fn computed<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn r#static<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 1u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 1u8) != 0
     }
     #[inline]
     pub fn accessor<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 2u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 2u8) & 1u8) != 0
     }
     #[inline]
     pub fn declare<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 3u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 3u8) & 1u8) != 0
     }
     #[inline]
     pub fn r#override<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 4u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 4u8) & 1u8) != 0
     }
     #[inline]
     pub fn optional<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 5u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 5u8) & 1u8) != 0
     }
     #[inline]
     pub fn definite<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 6u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 6u8) & 1u8) != 0
     }
     #[inline]
     pub fn readonly<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 7u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 7u8) & 1u8) != 0
     }
     #[inline]
     pub fn r#abstract<'a>(self, ast: &crate::Ast<'a>) -> bool {
@@ -4762,42 +4762,42 @@ impl PropertyDefinition {
     }
     #[inline]
     pub fn set_computed<'a>(self, ast: &mut crate::Ast<'a>, computed: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | computed as u8;
     }
     #[inline]
     pub fn set_static<'a>(self, ast: &mut crate::Ast<'a>, r#static: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 253u8) | (r#static as u8) << 1u8;
     }
     #[inline]
     pub fn set_accessor<'a>(self, ast: &mut crate::Ast<'a>, accessor: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 251u8) | (accessor as u8) << 2u8;
     }
     #[inline]
     pub fn set_declare<'a>(self, ast: &mut crate::Ast<'a>, declare: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 247u8) | (declare as u8) << 3u8;
     }
     #[inline]
     pub fn set_override<'a>(self, ast: &mut crate::Ast<'a>, r#override: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 239u8) | (r#override as u8) << 4u8;
     }
     #[inline]
     pub fn set_optional<'a>(self, ast: &mut crate::Ast<'a>, optional: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 223u8) | (optional as u8) << 5u8;
     }
     #[inline]
     pub fn set_definite<'a>(self, ast: &mut crate::Ast<'a>, definite: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 191u8) | (definite as u8) << 6u8;
     }
     #[inline]
     pub fn set_readonly<'a>(self, ast: &mut crate::Ast<'a>, readonly: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 127u8) | (readonly as u8) << 7u8;
     }
     #[inline]
@@ -4916,17 +4916,17 @@ impl Function {
     pub fn function_type<'a>(self, ast: &crate::Ast<'a>) -> FunctionType {
         unsafe {
             std::mem::transmute::<u8, FunctionType>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8,
             )
         }
     }
     #[inline]
     pub fn generator<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 1u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 1u8) != 0
     }
     #[inline]
     pub fn r#async<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 2u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 2u8) & 1u8) != 0
     }
     #[inline]
     pub fn id<'a>(self, ast: &crate::Ast<'a>) -> Option<BindingIdentifier> {
@@ -5021,17 +5021,17 @@ impl Function {
     }
     #[inline]
     pub fn set_function_type<'a>(self, ast: &mut crate::Ast<'a>, function_type: FunctionType) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | function_type as u8;
     }
     #[inline]
     pub fn set_generator<'a>(self, ast: &mut crate::Ast<'a>, generator: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 253u8) | (generator as u8) << 1u8;
     }
     #[inline]
     pub fn set_async<'a>(self, ast: &mut crate::Ast<'a>, r#async: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 251u8) | (r#async as u8) << 2u8;
     }
     #[inline]
@@ -5308,7 +5308,7 @@ impl FormalParameters {
     pub fn kind<'a>(self, ast: &crate::Ast<'a>) -> FormalParameterKind {
         unsafe {
             std::mem::transmute::<u8, FormalParameterKind>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 3u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 3u8,
             )
         }
     }
@@ -5338,7 +5338,7 @@ impl FormalParameters {
     }
     #[inline]
     pub fn set_kind<'a>(self, ast: &mut crate::Ast<'a>, kind: FormalParameterKind) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 252u8) | kind as u8;
     }
     #[inline]
@@ -5373,7 +5373,7 @@ impl FormalParameters {
 impl FormalParameter {
     #[inline]
     pub fn optional<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn pattern<'a>(self, ast: &crate::Ast<'a>) -> FormalParameterPattern {
@@ -5438,7 +5438,7 @@ impl FormalParameter {
     }
     #[inline]
     pub fn set_optional<'a>(self, ast: &mut crate::Ast<'a>, optional: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | optional as u8;
     }
     #[inline]
@@ -5672,21 +5672,21 @@ impl ObjectProperty {
     pub fn kind<'a>(self, ast: &crate::Ast<'a>) -> PropertyKind {
         unsafe {
             std::mem::transmute::<u8, PropertyKind>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 3u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 3u8,
             )
         }
     }
     #[inline]
     pub fn method<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 2u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 2u8) & 1u8) != 0
     }
     #[inline]
     pub fn shorthand<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 3u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 3u8) & 1u8) != 0
     }
     #[inline]
     pub fn computed<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 4u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 4u8) & 1u8) != 0
     }
     #[inline]
     pub fn key<'a>(self, ast: &crate::Ast<'a>) -> PropertyKey {
@@ -5698,22 +5698,22 @@ impl ObjectProperty {
     }
     #[inline]
     pub fn set_kind<'a>(self, ast: &mut crate::Ast<'a>, kind: PropertyKind) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 252u8) | kind as u8;
     }
     #[inline]
     pub fn set_method<'a>(self, ast: &mut crate::Ast<'a>, method: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 251u8) | (method as u8) << 2u8;
     }
     #[inline]
     pub fn set_shorthand<'a>(self, ast: &mut crate::Ast<'a>, shorthand: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 247u8) | (shorthand as u8) << 3u8;
     }
     #[inline]
     pub fn set_computed<'a>(self, ast: &mut crate::Ast<'a>, computed: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 239u8) | (computed as u8) << 4u8;
     }
     #[inline]
@@ -5752,11 +5752,11 @@ impl ParenthesizedExpression {
 impl ArrowFunctionExpression {
     #[inline]
     pub fn expression<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn r#async<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 1u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 1u8) != 0
     }
     #[inline]
     pub fn type_parameters<'a>(self, ast: &crate::Ast<'a>) -> Option<TsTypeParameterDeclaration> {
@@ -5817,12 +5817,12 @@ impl ArrowFunctionExpression {
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut crate::Ast<'a>, expression: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | expression as u8;
     }
     #[inline]
     pub fn set_async<'a>(self, ast: &mut crate::Ast<'a>, r#async: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 253u8) | (r#async as u8) << 1u8;
     }
     #[inline]
@@ -5922,11 +5922,11 @@ impl SequenceExpression {
 impl MemberExpression {
     #[inline]
     pub fn computed<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn optional<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 1u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 1u8) != 0
     }
     #[inline]
     pub fn object<'a>(self, ast: &crate::Ast<'a>) -> Expr {
@@ -5938,12 +5938,12 @@ impl MemberExpression {
     }
     #[inline]
     pub fn set_computed<'a>(self, ast: &mut crate::Ast<'a>, computed: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | computed as u8;
     }
     #[inline]
     pub fn set_optional<'a>(self, ast: &mut crate::Ast<'a>, optional: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 253u8) | (optional as u8) << 1u8;
     }
     #[inline]
@@ -5968,11 +5968,11 @@ impl MemberExpression {
 impl CallExpression {
     #[inline]
     pub fn optional<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn pure<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 1u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 1u8) != 0
     }
     #[inline]
     pub fn callee<'a>(self, ast: &crate::Ast<'a>) -> Expr {
@@ -6019,12 +6019,12 @@ impl CallExpression {
     }
     #[inline]
     pub fn set_optional<'a>(self, ast: &mut crate::Ast<'a>, optional: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | optional as u8;
     }
     #[inline]
     pub fn set_pure<'a>(self, ast: &mut crate::Ast<'a>, pure: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 253u8) | (pure as u8) << 1u8;
     }
     #[inline]
@@ -6301,7 +6301,7 @@ impl AwaitExpression {
 impl YieldExpression {
     #[inline]
     pub fn delegate<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn argument<'a>(self, ast: &crate::Ast<'a>) -> Option<Expr> {
@@ -6310,7 +6310,7 @@ impl YieldExpression {
     }
     #[inline]
     pub fn set_delegate<'a>(self, ast: &mut crate::Ast<'a>, delegate: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | delegate as u8;
     }
     #[inline]
@@ -6349,7 +6349,7 @@ impl MetaProperty {
 impl ImportExpression {
     #[inline]
     pub fn sync<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn source<'a>(self, ast: &crate::Ast<'a>) -> Expr {
@@ -6395,7 +6395,7 @@ impl ImportExpression {
     }
     #[inline]
     pub fn set_sync<'a>(self, ast: &mut crate::Ast<'a>, sync: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | sync as u8;
     }
     #[inline]
@@ -6449,7 +6449,7 @@ impl ImportDeclaration {
     pub fn import_kind<'a>(self, ast: &crate::Ast<'a>) -> ImportOrExportKind {
         unsafe {
             std::mem::transmute::<u8, ImportOrExportKind>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8,
             )
         }
     }
@@ -6516,7 +6516,7 @@ impl ImportDeclaration {
     }
     #[inline]
     pub fn set_import_kind<'a>(self, ast: &mut crate::Ast<'a>, import_kind: ImportOrExportKind) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | import_kind as u8;
     }
     #[inline]
@@ -6602,7 +6602,7 @@ impl ImportSpecifier {
     pub fn import_kind<'a>(self, ast: &crate::Ast<'a>) -> ImportOrExportKind {
         unsafe {
             std::mem::transmute::<u8, ImportOrExportKind>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8,
             )
         }
     }
@@ -6616,7 +6616,7 @@ impl ImportSpecifier {
     }
     #[inline]
     pub fn set_import_kind<'a>(self, ast: &mut crate::Ast<'a>, import_kind: ImportOrExportKind) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | import_kind as u8;
     }
     #[inline]
@@ -6702,7 +6702,7 @@ impl ExportNamedDeclaration {
     pub fn export_kind<'a>(self, ast: &crate::Ast<'a>) -> ImportOrExportKind {
         unsafe {
             std::mem::transmute::<u8, ImportOrExportKind>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8,
             )
         }
     }
@@ -6775,7 +6775,7 @@ impl ExportNamedDeclaration {
     }
     #[inline]
     pub fn set_export_kind<'a>(self, ast: &mut crate::Ast<'a>, export_kind: ImportOrExportKind) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | export_kind as u8;
     }
     #[inline]
@@ -6886,7 +6886,7 @@ impl ExportAllDeclaration {
     pub fn export_kind<'a>(self, ast: &crate::Ast<'a>) -> ImportOrExportKind {
         unsafe {
             std::mem::transmute::<u8, ImportOrExportKind>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8,
             )
         }
     }
@@ -6935,7 +6935,7 @@ impl ExportAllDeclaration {
     }
     #[inline]
     pub fn set_export_kind<'a>(self, ast: &mut crate::Ast<'a>, export_kind: ImportOrExportKind) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | export_kind as u8;
     }
     #[inline]
@@ -6997,7 +6997,7 @@ impl ExportSpecifier {
     pub fn export_kind<'a>(self, ast: &crate::Ast<'a>) -> ImportOrExportKind {
         unsafe {
             std::mem::transmute::<u8, ImportOrExportKind>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8,
             )
         }
     }
@@ -7011,7 +7011,7 @@ impl ExportSpecifier {
     }
     #[inline]
     pub fn set_export_kind<'a>(self, ast: &mut crate::Ast<'a>, export_kind: ImportOrExportKind) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | export_kind as u8;
     }
     #[inline]
@@ -7197,7 +7197,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_any_keyword(self, ast: &Ast<'_>) -> Option<TsAnyKeyword> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsAnyKeyword) {
             Some(TsAnyKeyword(self.0))
         } else {
@@ -7206,7 +7206,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_unknown_keyword(self, ast: &Ast<'_>) -> Option<TsUnknownKeyword> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsUnknownKeyword) {
             Some(TsUnknownKeyword(self.0))
         } else {
@@ -7215,7 +7215,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_never_keyword(self, ast: &Ast<'_>) -> Option<TsNeverKeyword> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsNeverKeyword) {
             Some(TsNeverKeyword(self.0))
         } else {
@@ -7224,7 +7224,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_void_keyword(self, ast: &Ast<'_>) -> Option<TsVoidKeyword> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsVoidKeyword) {
             Some(TsVoidKeyword(self.0))
         } else {
@@ -7233,7 +7233,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_null_keyword(self, ast: &Ast<'_>) -> Option<TsNullKeyword> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsNullKeyword) {
             Some(TsNullKeyword(self.0))
         } else {
@@ -7242,7 +7242,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_undefined_keyword(self, ast: &Ast<'_>) -> Option<TsUndefinedKeyword> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsUndefinedKeyword) {
             Some(TsUndefinedKeyword(self.0))
         } else {
@@ -7251,7 +7251,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_string_keyword(self, ast: &Ast<'_>) -> Option<TsStringKeyword> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsStringKeyword) {
             Some(TsStringKeyword(self.0))
         } else {
@@ -7260,7 +7260,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_number_keyword(self, ast: &Ast<'_>) -> Option<TsNumberKeyword> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsNumberKeyword) {
             Some(TsNumberKeyword(self.0))
         } else {
@@ -7269,7 +7269,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_big_int_keyword(self, ast: &Ast<'_>) -> Option<TsBigIntKeyword> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsBigIntKeyword) {
             Some(TsBigIntKeyword(self.0))
         } else {
@@ -7278,7 +7278,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_boolean_keyword(self, ast: &Ast<'_>) -> Option<TsBooleanKeyword> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsBooleanKeyword) {
             Some(TsBooleanKeyword(self.0))
         } else {
@@ -7287,7 +7287,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_symbol_keyword(self, ast: &Ast<'_>) -> Option<TsSymbolKeyword> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsSymbolKeyword) {
             Some(TsSymbolKeyword(self.0))
         } else {
@@ -7296,7 +7296,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_object_keyword(self, ast: &Ast<'_>) -> Option<TsObjectKeyword> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsObjectKeyword) {
             Some(TsObjectKeyword(self.0))
         } else {
@@ -7305,7 +7305,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_intrinsic_keyword(self, ast: &Ast<'_>) -> Option<TsIntrinsicKeyword> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsIntrinsicKeyword) {
             Some(TsIntrinsicKeyword(self.0))
         } else {
@@ -7314,7 +7314,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_this_type(self, ast: &Ast<'_>) -> Option<TsThisType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsThisType) {
             Some(TsThisType(self.0))
         } else {
@@ -7323,7 +7323,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_type_reference(self, ast: &Ast<'_>) -> Option<TsTypeReference> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTypeReference) {
             Some(TsTypeReference(self.0))
         } else {
@@ -7332,7 +7332,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_type_query(self, ast: &Ast<'_>) -> Option<TsTypeQuery> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTypeQuery) {
             Some(TsTypeQuery(self.0))
         } else {
@@ -7341,7 +7341,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_import_type(self, ast: &Ast<'_>) -> Option<TsImportType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsImportType) {
             Some(TsImportType(self.0))
         } else {
@@ -7350,7 +7350,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_literal_type(self, ast: &Ast<'_>) -> Option<TsLiteralType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsLiteralType) {
             Some(TsLiteralType(self.0))
         } else {
@@ -7359,7 +7359,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_template_literal_type(self, ast: &Ast<'_>) -> Option<TsTemplateLiteralType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTemplateLiteralType) {
             Some(TsTemplateLiteralType(self.0))
         } else {
@@ -7368,7 +7368,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_array_type(self, ast: &Ast<'_>) -> Option<TsArrayType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsArrayType) {
             Some(TsArrayType(self.0))
         } else {
@@ -7377,7 +7377,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_indexed_access_type(self, ast: &Ast<'_>) -> Option<TsIndexedAccessType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsIndexedAccessType) {
             Some(TsIndexedAccessType(self.0))
         } else {
@@ -7386,7 +7386,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_tuple_type(self, ast: &Ast<'_>) -> Option<TsTupleType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTupleType) {
             Some(TsTupleType(self.0))
         } else {
@@ -7395,7 +7395,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_optional_type(self, ast: &Ast<'_>) -> Option<TsOptionalType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsOptionalType) {
             Some(TsOptionalType(self.0))
         } else {
@@ -7404,7 +7404,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_rest_type(self, ast: &Ast<'_>) -> Option<TsRestType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsRestType) {
             Some(TsRestType(self.0))
         } else {
@@ -7413,7 +7413,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_js_doc_nullable_type(self, ast: &Ast<'_>) -> Option<TsJsDocNullableType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsJsDocNullableType) {
             Some(TsJsDocNullableType(self.0))
         } else {
@@ -7422,7 +7422,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_js_doc_non_nullable_type(self, ast: &Ast<'_>) -> Option<TsJsDocNonNullableType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsJsDocNonNullableType) {
             Some(TsJsDocNonNullableType(self.0))
         } else {
@@ -7431,7 +7431,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_js_doc_unknown_type(self, ast: &Ast<'_>) -> Option<TsJsDocUnknownType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsJsDocUnknownType) {
             Some(TsJsDocUnknownType(self.0))
         } else {
@@ -7440,7 +7440,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_union_type(self, ast: &Ast<'_>) -> Option<TsUnionType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsUnionType) {
             Some(TsUnionType(self.0))
         } else {
@@ -7449,7 +7449,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_intersection_type(self, ast: &Ast<'_>) -> Option<TsIntersectionType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsIntersectionType) {
             Some(TsIntersectionType(self.0))
         } else {
@@ -7458,7 +7458,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_conditional_type(self, ast: &Ast<'_>) -> Option<TsConditionalType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsConditionalType) {
             Some(TsConditionalType(self.0))
         } else {
@@ -7467,7 +7467,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_infer_type(self, ast: &Ast<'_>) -> Option<TsInferType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsInferType) {
             Some(TsInferType(self.0))
         } else {
@@ -7476,7 +7476,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_type_operator(self, ast: &Ast<'_>) -> Option<TsTypeOperator> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTypeOperator) {
             Some(TsTypeOperator(self.0))
         } else {
@@ -7485,7 +7485,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_parenthesized_type(self, ast: &Ast<'_>) -> Option<TsParenthesizedType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsParenthesizedType) {
             Some(TsParenthesizedType(self.0))
         } else {
@@ -7494,7 +7494,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_function_type(self, ast: &Ast<'_>) -> Option<TsFunctionType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsFunctionType) {
             Some(TsFunctionType(self.0))
         } else {
@@ -7503,7 +7503,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_constructor_type(self, ast: &Ast<'_>) -> Option<TsConstructorType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsConstructorType) {
             Some(TsConstructorType(self.0))
         } else {
@@ -7512,7 +7512,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_type_predicate(self, ast: &Ast<'_>) -> Option<TsTypePredicate> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTypePredicate) {
             Some(TsTypePredicate(self.0))
         } else {
@@ -7521,7 +7521,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_type_literal(self, ast: &Ast<'_>) -> Option<TsTypeLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTypeLiteral) {
             Some(TsTypeLiteral(self.0))
         } else {
@@ -7530,7 +7530,7 @@ impl TsType {
     }
     #[inline]
     pub fn as_ts_mapped_type(self, ast: &Ast<'_>) -> Option<TsMappedType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsMappedType) {
             Some(TsMappedType(self.0))
         } else {
@@ -7549,7 +7549,7 @@ impl TsTypeName {
     }
     #[inline]
     pub fn as_identifier_reference(self, ast: &Ast<'_>) -> Option<IdentifierReference> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierReference) {
             Some(IdentifierReference(self.0))
         } else {
@@ -7558,7 +7558,7 @@ impl TsTypeName {
     }
     #[inline]
     pub fn as_ts_qualified_name(self, ast: &Ast<'_>) -> Option<TsQualifiedName> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsQualifiedName) {
             Some(TsQualifiedName(self.0))
         } else {
@@ -7589,7 +7589,7 @@ impl TsQualifiedNameLeft {
     }
     #[inline]
     pub fn as_identifier_reference(self, ast: &Ast<'_>) -> Option<IdentifierReference> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierReference) {
             Some(IdentifierReference(self.0))
         } else {
@@ -7598,7 +7598,7 @@ impl TsQualifiedNameLeft {
     }
     #[inline]
     pub fn as_identifier_name(self, ast: &Ast<'_>) -> Option<IdentifierName> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierName) {
             Some(IdentifierName(self.0))
         } else {
@@ -7607,7 +7607,7 @@ impl TsQualifiedNameLeft {
     }
     #[inline]
     pub fn as_binding_identifier(self, ast: &Ast<'_>) -> Option<BindingIdentifier> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BindingIdentifier) {
             Some(BindingIdentifier(self.0))
         } else {
@@ -7616,7 +7616,7 @@ impl TsQualifiedNameLeft {
     }
     #[inline]
     pub fn as_this_expression(self, ast: &Ast<'_>) -> Option<ThisExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ThisExpression) {
             Some(ThisExpression(self.0))
         } else {
@@ -7625,7 +7625,7 @@ impl TsQualifiedNameLeft {
     }
     #[inline]
     pub fn as_ts_qualified_name(self, ast: &Ast<'_>) -> Option<TsQualifiedName> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsQualifiedName) {
             Some(TsQualifiedName(self.0))
         } else {
@@ -7644,7 +7644,7 @@ impl TsImportTypeQualifier {
     }
     #[inline]
     pub fn as_identifier_name(self, ast: &Ast<'_>) -> Option<IdentifierName> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierName) {
             Some(IdentifierName(self.0))
         } else {
@@ -7653,7 +7653,7 @@ impl TsImportTypeQualifier {
     }
     #[inline]
     pub fn as_ts_qualified_name(self, ast: &Ast<'_>) -> Option<TsQualifiedName> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsQualifiedName) {
             Some(TsQualifiedName(self.0))
         } else {
@@ -7679,7 +7679,7 @@ impl TsTypeQueryExprName {
     }
     #[inline]
     pub fn as_ts_type_name(self, ast: &Ast<'_>) -> Option<TsTypeName> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference | NodeKind::TsQualifiedName
@@ -7691,7 +7691,7 @@ impl TsTypeQueryExprName {
     }
     #[inline]
     pub fn as_this_expression(self, ast: &Ast<'_>) -> Option<ThisExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ThisExpression) {
             Some(ThisExpression(self.0))
         } else {
@@ -7700,7 +7700,7 @@ impl TsTypeQueryExprName {
     }
     #[inline]
     pub fn as_ts_import_type(self, ast: &Ast<'_>) -> Option<TsImportType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsImportType) {
             Some(TsImportType(self.0))
         } else {
@@ -7735,7 +7735,7 @@ impl TsLiteral {
     }
     #[inline]
     pub fn as_string_literal(self, ast: &Ast<'_>) -> Option<StringLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::StringLiteral) {
             Some(StringLiteral(self.0))
         } else {
@@ -7744,7 +7744,7 @@ impl TsLiteral {
     }
     #[inline]
     pub fn as_numeric_literal(self, ast: &Ast<'_>) -> Option<NumericLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::NumericLiteral) {
             Some(NumericLiteral(self.0))
         } else {
@@ -7753,7 +7753,7 @@ impl TsLiteral {
     }
     #[inline]
     pub fn as_big_int_literal(self, ast: &Ast<'_>) -> Option<BigIntLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BigIntLiteral) {
             Some(BigIntLiteral(self.0))
         } else {
@@ -7762,7 +7762,7 @@ impl TsLiteral {
     }
     #[inline]
     pub fn as_boolean_literal(self, ast: &Ast<'_>) -> Option<BooleanLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BooleanLiteral) {
             Some(BooleanLiteral(self.0))
         } else {
@@ -7771,7 +7771,7 @@ impl TsLiteral {
     }
     #[inline]
     pub fn as_template_literal(self, ast: &Ast<'_>) -> Option<TemplateLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TemplateLiteral) {
             Some(TemplateLiteral(self.0))
         } else {
@@ -7780,7 +7780,7 @@ impl TsLiteral {
     }
     #[inline]
     pub fn as_unary_expression(self, ast: &Ast<'_>) -> Option<UnaryExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::UnaryExpression) {
             Some(UnaryExpression(self.0))
         } else {
@@ -7839,7 +7839,7 @@ impl TsTupleElement {
     }
     #[inline]
     pub fn as_ts_type(self, ast: &Ast<'_>) -> Option<TsType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::TsAnyKeyword
@@ -7888,7 +7888,7 @@ impl TsTupleElement {
     }
     #[inline]
     pub fn as_ts_named_tuple_member(self, ast: &Ast<'_>) -> Option<TsNamedTupleMember> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsNamedTupleMember) {
             Some(TsNamedTupleMember(self.0))
         } else {
@@ -7919,7 +7919,7 @@ impl TsTypeElement {
     }
     #[inline]
     pub fn as_ts_property_signature(self, ast: &Ast<'_>) -> Option<TsPropertySignature> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsPropertySignature) {
             Some(TsPropertySignature(self.0))
         } else {
@@ -7928,7 +7928,7 @@ impl TsTypeElement {
     }
     #[inline]
     pub fn as_ts_method_signature(self, ast: &Ast<'_>) -> Option<TsMethodSignature> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsMethodSignature) {
             Some(TsMethodSignature(self.0))
         } else {
@@ -7940,7 +7940,7 @@ impl TsTypeElement {
         self,
         ast: &Ast<'_>,
     ) -> Option<TsCallSignatureDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsCallSignatureDeclaration) {
             Some(TsCallSignatureDeclaration(self.0))
         } else {
@@ -7952,7 +7952,7 @@ impl TsTypeElement {
         self,
         ast: &Ast<'_>,
     ) -> Option<TsConstructSignatureDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsConstructSignatureDeclaration) {
             Some(TsConstructSignatureDeclaration(self.0))
         } else {
@@ -7961,7 +7961,7 @@ impl TsTypeElement {
     }
     #[inline]
     pub fn as_ts_index_signature(self, ast: &Ast<'_>) -> Option<TsIndexSignature> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsIndexSignature) {
             Some(TsIndexSignature(self.0))
         } else {
@@ -7980,7 +7980,7 @@ impl TsTypePredicateName {
     }
     #[inline]
     pub fn as_identifier_name(self, ast: &Ast<'_>) -> Option<IdentifierName> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierName) {
             Some(IdentifierName(self.0))
         } else {
@@ -7989,7 +7989,7 @@ impl TsTypePredicateName {
     }
     #[inline]
     pub fn as_ts_this_type(self, ast: &Ast<'_>) -> Option<TsThisType> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsThisType) {
             Some(TsThisType(self.0))
         } else {
@@ -8012,7 +8012,7 @@ impl TsEnumMemberName {
     }
     #[inline]
     pub fn as_identifier_name(self, ast: &Ast<'_>) -> Option<IdentifierName> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierName) {
             Some(IdentifierName(self.0))
         } else {
@@ -8021,7 +8021,7 @@ impl TsEnumMemberName {
     }
     #[inline]
     pub fn as_string_literal(self, ast: &Ast<'_>) -> Option<StringLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::StringLiteral) {
             Some(StringLiteral(self.0))
         } else {
@@ -8030,7 +8030,7 @@ impl TsEnumMemberName {
     }
     #[inline]
     pub fn as_template_literal(self, ast: &Ast<'_>) -> Option<TemplateLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TemplateLiteral) {
             Some(TemplateLiteral(self.0))
         } else {
@@ -8053,7 +8053,7 @@ impl TsModuleName {
     }
     #[inline]
     pub fn as_binding_identifier(self, ast: &Ast<'_>) -> Option<BindingIdentifier> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BindingIdentifier) {
             Some(BindingIdentifier(self.0))
         } else {
@@ -8062,7 +8062,7 @@ impl TsModuleName {
     }
     #[inline]
     pub fn as_string_literal(self, ast: &Ast<'_>) -> Option<StringLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::StringLiteral) {
             Some(StringLiteral(self.0))
         } else {
@@ -8071,7 +8071,7 @@ impl TsModuleName {
     }
     #[inline]
     pub fn as_ts_qualified_name(self, ast: &Ast<'_>) -> Option<TsQualifiedName> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsQualifiedName) {
             Some(TsQualifiedName(self.0))
         } else {
@@ -8090,7 +8090,7 @@ impl TsModuleBody {
     }
     #[inline]
     pub fn as_ts_module_block(self, ast: &Ast<'_>) -> Option<TsModuleBlock> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsModuleBlock) {
             Some(TsModuleBlock(self.0))
         } else {
@@ -8099,7 +8099,7 @@ impl TsModuleBody {
     }
     #[inline]
     pub fn as_ts_module_declaration(self, ast: &Ast<'_>) -> Option<TsModuleDeclaration> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsModuleDeclaration) {
             Some(TsModuleDeclaration(self.0))
         } else {
@@ -8121,7 +8121,7 @@ impl TsModuleReference {
     }
     #[inline]
     pub fn as_ts_type_name(self, ast: &Ast<'_>) -> Option<TsTypeName> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference | NodeKind::TsQualifiedName
@@ -8136,7 +8136,7 @@ impl TsModuleReference {
         self,
         ast: &Ast<'_>,
     ) -> Option<TsExternalModuleReference> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsExternalModuleReference) {
             Some(TsExternalModuleReference(self.0))
         } else {
@@ -8147,15 +8147,15 @@ impl TsModuleReference {
 impl TsFunction {
     #[inline]
     pub fn generator<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn r#async<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 1u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 1u8) != 0
     }
     #[inline]
     pub fn declare<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 2u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 2u8) & 1u8) != 0
     }
     #[inline]
     pub fn id<'a>(self, ast: &crate::Ast<'a>) -> Option<BindingIdentifier> {
@@ -8236,17 +8236,17 @@ impl TsFunction {
     }
     #[inline]
     pub fn set_generator<'a>(self, ast: &mut crate::Ast<'a>, generator: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | generator as u8;
     }
     #[inline]
     pub fn set_async<'a>(self, ast: &mut crate::Ast<'a>, r#async: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 253u8) | (r#async as u8) << 1u8;
     }
     #[inline]
     pub fn set_declare<'a>(self, ast: &mut crate::Ast<'a>, declare: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 251u8) | (declare as u8) << 2u8;
     }
     #[inline]
@@ -8345,29 +8345,29 @@ impl TsMethodDefinition {
     pub fn kind<'a>(self, ast: &crate::Ast<'a>) -> MethodDefinitionKind {
         unsafe {
             std::mem::transmute::<u8, MethodDefinitionKind>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 3u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 3u8,
             )
         }
     }
     #[inline]
     pub fn computed<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 2u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 2u8) & 1u8) != 0
     }
     #[inline]
     pub fn r#static<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 3u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 3u8) & 1u8) != 0
     }
     #[inline]
     pub fn r#override<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 4u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 4u8) & 1u8) != 0
     }
     #[inline]
     pub fn optional<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 5u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 5u8) & 1u8) != 0
     }
     #[inline]
     pub fn r#abstract<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 6u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 6u8) & 1u8) != 0
     }
     #[inline]
     pub fn accessibility<'a>(self, ast: &crate::Ast<'a>) -> Accessibility {
@@ -8427,32 +8427,32 @@ impl TsMethodDefinition {
     }
     #[inline]
     pub fn set_kind<'a>(self, ast: &mut crate::Ast<'a>, kind: MethodDefinitionKind) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 252u8) | kind as u8;
     }
     #[inline]
     pub fn set_computed<'a>(self, ast: &mut crate::Ast<'a>, computed: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 251u8) | (computed as u8) << 2u8;
     }
     #[inline]
     pub fn set_static<'a>(self, ast: &mut crate::Ast<'a>, r#static: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 247u8) | (r#static as u8) << 3u8;
     }
     #[inline]
     pub fn set_override<'a>(self, ast: &mut crate::Ast<'a>, r#override: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 239u8) | (r#override as u8) << 4u8;
     }
     #[inline]
     pub fn set_optional<'a>(self, ast: &mut crate::Ast<'a>, optional: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 223u8) | (optional as u8) << 5u8;
     }
     #[inline]
     pub fn set_abstract<'a>(self, ast: &mut crate::Ast<'a>, r#abstract: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 191u8) | (r#abstract as u8) << 6u8;
     }
     #[inline]
@@ -8790,15 +8790,15 @@ impl TsImportType {
 impl TsTypeParameter {
     #[inline]
     pub fn r#in<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn out<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 1u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 1u8) != 0
     }
     #[inline]
     pub fn r#const<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 2u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 2u8) & 1u8) != 0
     }
     #[inline]
     pub fn name<'a>(self, ast: &crate::Ast<'a>) -> BindingIdentifier {
@@ -8844,17 +8844,17 @@ impl TsTypeParameter {
     }
     #[inline]
     pub fn set_in<'a>(self, ast: &mut crate::Ast<'a>, r#in: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | r#in as u8;
     }
     #[inline]
     pub fn set_out<'a>(self, ast: &mut crate::Ast<'a>, out: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 253u8) | (out as u8) << 1u8;
     }
     #[inline]
     pub fn set_const<'a>(self, ast: &mut crate::Ast<'a>, r#const: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 251u8) | (r#const as u8) << 2u8;
     }
     #[inline]
@@ -9110,7 +9110,7 @@ impl TsTupleType {
 impl TsNamedTupleMember {
     #[inline]
     pub fn optional<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn label<'a>(self, ast: &crate::Ast<'a>) -> IdentifierName {
@@ -9127,7 +9127,7 @@ impl TsNamedTupleMember {
     }
     #[inline]
     pub fn set_optional<'a>(self, ast: &mut crate::Ast<'a>, optional: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | optional as u8;
     }
     #[inline]
@@ -9196,7 +9196,7 @@ impl TsRestType {
 impl TsJsDocNullableType {
     #[inline]
     pub fn postfix<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &crate::Ast<'a>) -> TsType {
@@ -9209,7 +9209,7 @@ impl TsJsDocNullableType {
     }
     #[inline]
     pub fn set_postfix<'a>(self, ast: &mut crate::Ast<'a>, postfix: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | postfix as u8;
     }
     #[inline]
@@ -9225,7 +9225,7 @@ impl TsJsDocNullableType {
 impl TsJsDocNonNullableType {
     #[inline]
     pub fn postfix<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &crate::Ast<'a>) -> TsType {
@@ -9238,7 +9238,7 @@ impl TsJsDocNonNullableType {
     }
     #[inline]
     pub fn set_postfix<'a>(self, ast: &mut crate::Ast<'a>, postfix: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | postfix as u8;
     }
     #[inline]
@@ -9420,7 +9420,7 @@ impl TsTypeOperator {
     pub fn operator<'a>(self, ast: &crate::Ast<'a>) -> TsTypeOperatorKind {
         unsafe {
             std::mem::transmute::<u8, TsTypeOperatorKind>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 3u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 3u8,
             )
         }
     }
@@ -9435,7 +9435,7 @@ impl TsTypeOperator {
     }
     #[inline]
     pub fn set_operator<'a>(self, ast: &mut crate::Ast<'a>, operator: TsTypeOperatorKind) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 252u8) | operator as u8;
     }
     #[inline]
@@ -9599,7 +9599,7 @@ impl TsFunctionType {
 impl TsConstructorType {
     #[inline]
     pub fn r#abstract<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn type_parameters<'a>(self, ast: &crate::Ast<'a>) -> Option<TsTypeParameterDeclaration> {
@@ -9641,7 +9641,7 @@ impl TsConstructorType {
     }
     #[inline]
     pub fn set_abstract<'a>(self, ast: &mut crate::Ast<'a>, r#abstract: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | r#abstract as u8;
     }
     #[inline]
@@ -9698,7 +9698,7 @@ impl TsConstructorType {
 impl TsTypePredicate {
     #[inline]
     pub fn asserts<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn parameter_name<'a>(self, ast: &crate::Ast<'a>) -> TsTypePredicateName {
@@ -9721,7 +9721,7 @@ impl TsTypePredicate {
     }
     #[inline]
     pub fn set_asserts<'a>(self, ast: &mut crate::Ast<'a>, asserts: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | asserts as u8;
     }
     #[inline]
@@ -9769,7 +9769,7 @@ impl TsMappedType {
     pub fn optional<'a>(self, ast: &crate::Ast<'a>) -> TsMappedTypeModifier {
         unsafe {
             std::mem::transmute::<u8, TsMappedTypeModifier>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 3u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 3u8,
             )
         }
     }
@@ -9777,7 +9777,7 @@ impl TsMappedType {
     pub fn readonly<'a>(self, ast: &crate::Ast<'a>) -> TsMappedTypeModifier {
         unsafe {
             std::mem::transmute::<u8, TsMappedTypeModifier>(
-                (unsafe { ast.nodes.header_unchecked(self.0).flags } >> 2u8) & 3u8,
+                (unsafe { *ast.nodes.flags_unchecked(self.0) } >> 2u8) & 3u8,
             )
         }
     }
@@ -9839,12 +9839,12 @@ impl TsMappedType {
     }
     #[inline]
     pub fn set_optional<'a>(self, ast: &mut crate::Ast<'a>, optional: TsMappedTypeModifier) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 252u8) | optional as u8;
     }
     #[inline]
     pub fn set_readonly<'a>(self, ast: &mut crate::Ast<'a>, readonly: TsMappedTypeModifier) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 243u8) | (readonly as u8) << 2u8;
     }
     #[inline]
@@ -9917,15 +9917,15 @@ impl TsMappedType {
 impl TsPropertySignature {
     #[inline]
     pub fn computed<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn optional<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 1u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 1u8) != 0
     }
     #[inline]
     pub fn readonly<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 2u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 2u8) & 1u8) != 0
     }
     #[inline]
     pub fn key<'a>(self, ast: &crate::Ast<'a>) -> PropertyKey {
@@ -9943,17 +9943,17 @@ impl TsPropertySignature {
     }
     #[inline]
     pub fn set_computed<'a>(self, ast: &mut crate::Ast<'a>, computed: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | computed as u8;
     }
     #[inline]
     pub fn set_optional<'a>(self, ast: &mut crate::Ast<'a>, optional: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 253u8) | (optional as u8) << 1u8;
     }
     #[inline]
     pub fn set_readonly<'a>(self, ast: &mut crate::Ast<'a>, readonly: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 251u8) | (readonly as u8) << 2u8;
     }
     #[inline]
@@ -9985,17 +9985,17 @@ impl TsMethodSignature {
     pub fn kind<'a>(self, ast: &crate::Ast<'a>) -> TsMethodSignatureKind {
         unsafe {
             std::mem::transmute::<u8, TsMethodSignatureKind>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 3u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 3u8,
             )
         }
     }
     #[inline]
     pub fn computed<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 2u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 2u8) & 1u8) != 0
     }
     #[inline]
     pub fn optional<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 3u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 3u8) & 1u8) != 0
     }
     #[inline]
     pub fn key<'a>(self, ast: &crate::Ast<'a>) -> PropertyKey {
@@ -10075,17 +10075,17 @@ impl TsMethodSignature {
     }
     #[inline]
     pub fn set_kind<'a>(self, ast: &mut crate::Ast<'a>, kind: TsMethodSignatureKind) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 252u8) | kind as u8;
     }
     #[inline]
     pub fn set_computed<'a>(self, ast: &mut crate::Ast<'a>, computed: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 251u8) | (computed as u8) << 2u8;
     }
     #[inline]
     pub fn set_optional<'a>(self, ast: &mut crate::Ast<'a>, optional: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 247u8) | (optional as u8) << 3u8;
     }
     #[inline]
@@ -10419,11 +10419,11 @@ impl TsConstructSignatureDeclaration {
 impl TsIndexSignature {
     #[inline]
     pub fn readonly<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn r#static<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 1u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 1u8) != 0
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &crate::Ast<'a>) -> TsTypeAnnotation {
@@ -10455,12 +10455,12 @@ impl TsIndexSignature {
     }
     #[inline]
     pub fn set_readonly<'a>(self, ast: &mut crate::Ast<'a>, readonly: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | readonly as u8;
     }
     #[inline]
     pub fn set_static<'a>(self, ast: &mut crate::Ast<'a>, r#static: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 253u8) | (r#static as u8) << 1u8;
     }
     #[inline]
@@ -10505,7 +10505,7 @@ impl TsIndexSignature {
 impl TsTypeAliasDeclaration {
     #[inline]
     pub fn declare<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn id<'a>(self, ast: &crate::Ast<'a>) -> BindingIdentifier {
@@ -10552,7 +10552,7 @@ impl TsTypeAliasDeclaration {
     }
     #[inline]
     pub fn set_declare<'a>(self, ast: &mut crate::Ast<'a>, declare: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | declare as u8;
     }
     #[inline]
@@ -10609,7 +10609,7 @@ impl TsTypeAliasDeclaration {
 impl TsInterfaceDeclaration {
     #[inline]
     pub fn declare<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn id<'a>(self, ast: &crate::Ast<'a>) -> BindingIdentifier {
@@ -10670,7 +10670,7 @@ impl TsInterfaceDeclaration {
     }
     #[inline]
     pub fn set_declare<'a>(self, ast: &mut crate::Ast<'a>, declare: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | declare as u8;
     }
     #[inline]
@@ -10848,11 +10848,11 @@ impl TsClassImplements {
 impl TsEnumDeclaration {
     #[inline]
     pub fn is_const<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn declare<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 1u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 1u8) != 0
     }
     #[inline]
     pub fn id<'a>(self, ast: &crate::Ast<'a>) -> BindingIdentifier {
@@ -10864,12 +10864,12 @@ impl TsEnumDeclaration {
     }
     #[inline]
     pub fn set_is_const<'a>(self, ast: &mut crate::Ast<'a>, is_const: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | is_const as u8;
     }
     #[inline]
     pub fn set_declare<'a>(self, ast: &mut crate::Ast<'a>, declare: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 253u8) | (declare as u8) << 1u8;
     }
     #[inline]
@@ -10903,7 +10903,7 @@ impl TsEnumBody {
 impl TsEnumMember {
     #[inline]
     pub fn computed<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn id<'a>(self, ast: &crate::Ast<'a>) -> TsEnumMemberName {
@@ -10916,7 +10916,7 @@ impl TsEnumMember {
     }
     #[inline]
     pub fn set_computed<'a>(self, ast: &mut crate::Ast<'a>, computed: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | computed as u8;
     }
     #[inline]
@@ -10941,13 +10941,13 @@ impl TsModuleDeclaration {
     pub fn kind<'a>(self, ast: &crate::Ast<'a>) -> TsModuleDeclarationKind {
         unsafe {
             std::mem::transmute::<u8, TsModuleDeclarationKind>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8,
             )
         }
     }
     #[inline]
     pub fn declare<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 1u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 1u8) != 0
     }
     #[inline]
     pub fn id<'a>(self, ast: &crate::Ast<'a>) -> TsModuleName {
@@ -10993,12 +10993,12 @@ impl TsModuleDeclaration {
     }
     #[inline]
     pub fn set_kind<'a>(self, ast: &mut crate::Ast<'a>, kind: TsModuleDeclarationKind) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | kind as u8;
     }
     #[inline]
     pub fn set_declare<'a>(self, ast: &mut crate::Ast<'a>, declare: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 253u8) | (declare as u8) << 1u8;
     }
     #[inline]
@@ -11133,7 +11133,7 @@ impl TsModuleBlock {
 impl TsGlobalDeclaration {
     #[inline]
     pub fn declare<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn id<'a>(self, ast: &crate::Ast<'a>) -> IdentifierName {
@@ -11145,7 +11145,7 @@ impl TsGlobalDeclaration {
     }
     #[inline]
     pub fn set_declare<'a>(self, ast: &mut crate::Ast<'a>, declare: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | declare as u8;
     }
     #[inline]
@@ -11170,17 +11170,17 @@ impl TsGlobalDeclaration {
 impl TsParameterProperty {
     #[inline]
     pub fn r#override<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn readonly<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        ((unsafe { ast.nodes.header_unchecked(self.0).flags } >> 1u8) & 1u8) != 0
+        ((unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 1u8) != 0
     }
     #[inline]
     pub fn accessibility<'a>(self, ast: &crate::Ast<'a>) -> Accessibility {
         unsafe {
             std::mem::transmute::<u8, Accessibility>(
-                (unsafe { ast.nodes.header_unchecked(self.0).flags } >> 2u8) & 3u8,
+                (unsafe { *ast.nodes.flags_unchecked(self.0) } >> 2u8) & 3u8,
             )
         }
     }
@@ -11214,17 +11214,17 @@ impl TsParameterProperty {
     }
     #[inline]
     pub fn set_override<'a>(self, ast: &mut crate::Ast<'a>, r#override: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | r#override as u8;
     }
     #[inline]
     pub fn set_readonly<'a>(self, ast: &mut crate::Ast<'a>, readonly: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 253u8) | (readonly as u8) << 1u8;
     }
     #[inline]
     pub fn set_accessibility<'a>(self, ast: &mut crate::Ast<'a>, accessibility: Accessibility) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 243u8) | (accessibility as u8) << 2u8;
     }
     #[inline]
@@ -11500,7 +11500,7 @@ impl TsImportEqualsDeclaration {
     pub fn import_kind<'a>(self, ast: &crate::Ast<'a>) -> ImportOrExportKind {
         unsafe {
             std::mem::transmute::<u8, ImportOrExportKind>(
-                unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8,
+                unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8,
             )
         }
     }
@@ -11524,7 +11524,7 @@ impl TsImportEqualsDeclaration {
     }
     #[inline]
     pub fn set_import_kind<'a>(self, ast: &mut crate::Ast<'a>, import_kind: ImportOrExportKind) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | import_kind as u8;
     }
     #[inline]
@@ -11627,7 +11627,7 @@ impl JsxElementName {
     }
     #[inline]
     pub fn as_jsx_identifier(self, ast: &Ast<'_>) -> Option<JsxIdentifier> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxIdentifier) {
             Some(JsxIdentifier(self.0))
         } else {
@@ -11636,7 +11636,7 @@ impl JsxElementName {
     }
     #[inline]
     pub fn as_jsx_namespaced_name(self, ast: &Ast<'_>) -> Option<JsxNamespacedName> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxNamespacedName) {
             Some(JsxNamespacedName(self.0))
         } else {
@@ -11645,7 +11645,7 @@ impl JsxElementName {
     }
     #[inline]
     pub fn as_jsx_member_expression(self, ast: &Ast<'_>) -> Option<JsxMemberExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxMemberExpression) {
             Some(JsxMemberExpression(self.0))
         } else {
@@ -11664,7 +11664,7 @@ impl JsxMemberExpressionObject {
     }
     #[inline]
     pub fn as_jsx_identifier(self, ast: &Ast<'_>) -> Option<JsxIdentifier> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxIdentifier) {
             Some(JsxIdentifier(self.0))
         } else {
@@ -11673,7 +11673,7 @@ impl JsxMemberExpressionObject {
     }
     #[inline]
     pub fn as_jsx_member_expression(self, ast: &Ast<'_>) -> Option<JsxMemberExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxMemberExpression) {
             Some(JsxMemberExpression(self.0))
         } else {
@@ -11692,7 +11692,7 @@ impl JsxAttributeName {
     }
     #[inline]
     pub fn as_jsx_identifier(self, ast: &Ast<'_>) -> Option<JsxIdentifier> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxIdentifier) {
             Some(JsxIdentifier(self.0))
         } else {
@@ -11701,7 +11701,7 @@ impl JsxAttributeName {
     }
     #[inline]
     pub fn as_jsx_namespaced_name(self, ast: &Ast<'_>) -> Option<JsxNamespacedName> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxNamespacedName) {
             Some(JsxNamespacedName(self.0))
         } else {
@@ -11720,7 +11720,7 @@ impl JsxAttributeItem {
     }
     #[inline]
     pub fn as_jsx_attribute(self, ast: &Ast<'_>) -> Option<JsxAttribute> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxAttribute) {
             Some(JsxAttribute(self.0))
         } else {
@@ -11729,7 +11729,7 @@ impl JsxAttributeItem {
     }
     #[inline]
     pub fn as_jsx_spread_attribute(self, ast: &Ast<'_>) -> Option<JsxSpreadAttribute> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxSpreadAttribute) {
             Some(JsxSpreadAttribute(self.0))
         } else {
@@ -11756,7 +11756,7 @@ impl JsxAttributeValue {
     }
     #[inline]
     pub fn as_string_literal(self, ast: &Ast<'_>) -> Option<StringLiteral> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::StringLiteral) {
             Some(StringLiteral(self.0))
         } else {
@@ -11765,7 +11765,7 @@ impl JsxAttributeValue {
     }
     #[inline]
     pub fn as_jsx_expression_container(self, ast: &Ast<'_>) -> Option<JsxExpressionContainer> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxExpressionContainer) {
             Some(JsxExpressionContainer(self.0))
         } else {
@@ -11774,7 +11774,7 @@ impl JsxAttributeValue {
     }
     #[inline]
     pub fn as_jsx_element(self, ast: &Ast<'_>) -> Option<JsxElement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxElement) {
             Some(JsxElement(self.0))
         } else {
@@ -11783,7 +11783,7 @@ impl JsxAttributeValue {
     }
     #[inline]
     pub fn as_jsx_fragment(self, ast: &Ast<'_>) -> Option<JsxFragment> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxFragment) {
             Some(JsxFragment(self.0))
         } else {
@@ -11844,7 +11844,7 @@ impl JsxExpression {
     }
     #[inline]
     pub fn as_expr(self, ast: &Ast<'_>) -> Option<Expr> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference
@@ -11895,7 +11895,7 @@ impl JsxExpression {
     }
     #[inline]
     pub fn as_jsx_empty_expression(self, ast: &Ast<'_>) -> Option<JsxEmptyExpression> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxEmptyExpression) {
             Some(JsxEmptyExpression(self.0))
         } else {
@@ -11926,7 +11926,7 @@ impl JsxChild {
     }
     #[inline]
     pub fn as_jsx_text(self, ast: &Ast<'_>) -> Option<JsxText> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxText) {
             Some(JsxText(self.0))
         } else {
@@ -11935,7 +11935,7 @@ impl JsxChild {
     }
     #[inline]
     pub fn as_jsx_expression_container(self, ast: &Ast<'_>) -> Option<JsxExpressionContainer> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxExpressionContainer) {
             Some(JsxExpressionContainer(self.0))
         } else {
@@ -11944,7 +11944,7 @@ impl JsxChild {
     }
     #[inline]
     pub fn as_jsx_spread_child(self, ast: &Ast<'_>) -> Option<JsxSpreadChild> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxSpreadChild) {
             Some(JsxSpreadChild(self.0))
         } else {
@@ -11953,7 +11953,7 @@ impl JsxChild {
     }
     #[inline]
     pub fn as_jsx_element(self, ast: &Ast<'_>) -> Option<JsxElement> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxElement) {
             Some(JsxElement(self.0))
         } else {
@@ -11962,7 +11962,7 @@ impl JsxChild {
     }
     #[inline]
     pub fn as_jsx_fragment(self, ast: &Ast<'_>) -> Option<JsxFragment> {
-        let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxFragment) {
             Some(JsxFragment(self.0))
         } else {
@@ -12074,7 +12074,7 @@ impl JsxElement {
 impl JsxOpeningElement {
     #[inline]
     pub fn self_closing<'a>(self, ast: &crate::Ast<'a>) -> bool {
-        (unsafe { ast.nodes.header_unchecked(self.0).flags } & 1u8) != 0
+        (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) != 0
     }
     #[inline]
     pub fn name<'a>(self, ast: &crate::Ast<'a>) -> JsxElementName {
@@ -12121,7 +12121,7 @@ impl JsxOpeningElement {
     }
     #[inline]
     pub fn set_self_closing<'a>(self, ast: &mut crate::Ast<'a>, self_closing: bool) {
-        let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
         *slot = (*slot & 254u8) | self_closing as u8;
     }
     #[inline]

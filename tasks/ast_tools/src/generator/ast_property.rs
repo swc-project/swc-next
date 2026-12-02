@@ -100,9 +100,9 @@ fn generate_flags_property_accessors(
             "flags fields do not support invalidations"
         );
         let raw_expr = if shift == 0 {
-            quote!(unsafe { ast.nodes.header_unchecked(self.0).flags } & #mask)
+            quote!(unsafe { *ast.nodes.flags_unchecked(self.0) } & #mask)
         } else {
-            quote!((unsafe { ast.nodes.header_unchecked(self.0).flags } >> #shift) & #mask)
+            quote!((unsafe { *ast.nodes.flags_unchecked(self.0) } >> #shift) & #mask)
         };
         let read_expr = match field_ty {
             AstType::Primitive(p) if p.name == "bool" => quote!((#raw_expr) != 0),
@@ -129,7 +129,7 @@ fn generate_flags_property_accessors(
         field_setters.extend(quote! {
             #[inline]
             pub fn #setter_name<'a>(self, ast: &mut crate::Ast<'a>, #field_name: #ret_ty) {
-                let slot = unsafe { &mut ast.nodes.header_mut_unchecked(self.0).flags };
+                let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
                 *slot = (*slot & #clear_mask) | #shifted_val;
             }
         });
@@ -457,7 +457,7 @@ fn generate_property_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
             }
         };
         let kind_load = has_contextual_variants
-            .then(|| quote!(let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };));
+            .then(|| quote!(let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };));
         is_variant.extend(quote! {
             #[inline]
             pub fn #is_fn_name(self, ast: &Ast<'_>) -> bool {
@@ -481,7 +481,7 @@ fn generate_property_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
         as_variant.extend(quote! {
             #[inline]
             pub fn #as_fn_name(self, ast: &Ast<'_>) -> Option<#variant_type> {
-                let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
+                let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
                 if #classified_check {
                     Some(#variant_type(self.0))
                 } else {

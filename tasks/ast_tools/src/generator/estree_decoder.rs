@@ -177,9 +177,9 @@ fn write_node_case(
                     continue;
                 }
                 let raw = if shift == 0 {
-                    format!("(bytes[kinds + index * 2 + 1] & {mask})")
+                    format!("(bytes[nodeFlags + index] & {mask})")
                 } else {
-                    format!("((bytes[kinds + index * 2 + 1] >> {shift}) & {mask})")
+                    format!("((bytes[nodeFlags + index] >> {shift}) & {mask})")
                 };
                 let expression = match field_ty {
                     AstType::Primitive(p) if p.name == "bool" => format!("{raw} !== 0"),
@@ -993,7 +993,8 @@ const DECODE_PREAMBLE: &str = r#"
 
   const spans = HEADER_SIZE;
   const kinds = spans + nodeCount * 8;
-  const payloads = (kinds + nodeCount * 2 + 7) & ~7;
+  const nodeFlags = kinds + nodeCount;
+  const payloads = (nodeFlags + nodeCount + 7) & ~7;
   const extra = payloads + nodeCount * 8;
   const strings = extra + extraCount * 4;
   const comments = strings + ((stringPoolLength + 3) & ~3);
@@ -1100,7 +1101,7 @@ const NODE_PREAMBLE: &str = r#"  function node(index) {
     const end = _i32[(span >> 2) + 1];
     const payload = payloads + index * 8;
     let result;
-    switch (bytes[kinds + index * 2]) {
+    switch (bytes[kinds + index]) {
 "#;
 
 const HOT_POSTAMBLE: &str = r#"      default:
@@ -1128,7 +1129,7 @@ const TS_DECODE_PROGRAM: &str = r#"  const decodeProgram = () => {
 "#;
 
 const NODE_POSTAMBLE: &str = r#"      default:
-        throw new RangeError(`Unknown AST node kind ${bytes[kinds + index * 2]}`);
+        throw new RangeError(`Unknown AST node kind ${bytes[kinds + index]}`);
     }
     return result;
 "#;

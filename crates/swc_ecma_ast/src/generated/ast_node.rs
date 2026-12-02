@@ -9254,7 +9254,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn stmt_data(&self, node: Stmt) -> StmtData {
-        match unsafe { self.nodes.header_unchecked(node.0).kind } {
+        match unsafe { *self.nodes.kind_unchecked(node.0) } {
             NodeKind::BlockStatement => StmtData::BlockStatement(BlockStatement(node.0)),
             NodeKind::BreakStatement => StmtData::BreakStatement(BreakStatement(node.0)),
             NodeKind::ContinueStatement => StmtData::ContinueStatement(ContinueStatement(node.0)),
@@ -9306,7 +9306,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn decl_data(&self, node: Decl) -> DeclData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_decl());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9317,7 +9317,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn expr_data(&self, node: Expr) -> ExprData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_expr());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9328,7 +9328,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn binding_pattern_data(&self, node: BindingPattern) -> BindingPatternData {
-        match unsafe { self.nodes.header_unchecked(node.0).kind } {
+        match unsafe { *self.nodes.kind_unchecked(node.0) } {
             NodeKind::BindingIdentifier => {
                 BindingPatternData::BindingIdentifier(BindingIdentifier(node.0))
             }
@@ -9363,7 +9363,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn assignment_target_data(&self, node: AssignmentTarget) -> AssignmentTargetData {
-        match unsafe { self.nodes.header_unchecked(node.0).kind } {
+        match unsafe { *self.nodes.kind_unchecked(node.0) } {
             NodeKind::IdentifierReference => {
                 AssignmentTargetData::SimpleAssignmentTarget(SimpleAssignmentTarget(node.0))
             }
@@ -9396,7 +9396,7 @@ impl<'a> Ast<'a> {
         &self,
         node: SimpleAssignmentTarget,
     ) -> SimpleAssignmentTargetData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_simple_assignment_target());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9407,7 +9407,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn property_key_data(&self, node: PropertyKey) -> PropertyKeyData {
-        match unsafe { self.nodes.header_unchecked(node.0).kind } {
+        match unsafe { *self.nodes.kind_unchecked(node.0) } {
             NodeKind::IdentifierName => PropertyKeyData::IdentifierName(IdentifierName(node.0)),
             NodeKind::IdentifierReference => PropertyKeyData::Expr(Expr(node.0)),
             NodeKind::ThisExpression => PropertyKeyData::Expr(Expr(node.0)),
@@ -9454,7 +9454,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn module_export_name_data(&self, node: ModuleExportName) -> ModuleExportNameData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_module_export_name());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9465,7 +9465,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn argument_data(&self, node: Argument) -> ArgumentData {
-        match unsafe { self.nodes.header_unchecked(node.0).kind } {
+        match unsafe { *self.nodes.kind_unchecked(node.0) } {
             NodeKind::IdentifierReference => ArgumentData::Expr(Expr(node.0)),
             NodeKind::ThisExpression => ArgumentData::Expr(Expr(node.0)),
             NodeKind::Super => ArgumentData::Expr(Expr(node.0)),
@@ -9512,7 +9512,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn object_property_kind_data(&self, node: ObjectPropertyKind) -> ObjectPropertyKindData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_object_property_kind());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9523,7 +9523,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn for_statement_init_data(&self, node: ForStatementInit) -> ForStatementInitData {
-        match unsafe { self.nodes.header_unchecked(node.0).kind } {
+        match unsafe { *self.nodes.kind_unchecked(node.0) } {
             NodeKind::VariableDeclaration => {
                 ForStatementInitData::VariableDeclaration(VariableDeclaration(node.0))
             }
@@ -9572,7 +9572,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn for_statement_left_data(&self, node: ForStatementLeft) -> ForStatementLeftData {
-        match unsafe { self.nodes.header_unchecked(node.0).kind } {
+        match unsafe { *self.nodes.kind_unchecked(node.0) } {
             NodeKind::VariableDeclaration => {
                 ForStatementLeftData::VariableDeclaration(VariableDeclaration(node.0))
             }
@@ -9605,7 +9605,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn arrow_function_body_data(&self, node: ArrowFunctionBody) -> ArrowFunctionBodyData {
-        match unsafe { self.nodes.header_unchecked(node.0).kind } {
+        match unsafe { *self.nodes.kind_unchecked(node.0) } {
             NodeKind::FunctionBody => ArrowFunctionBodyData::FunctionBody(FunctionBody(node.0)),
             NodeKind::IdentifierReference => ArrowFunctionBodyData::Expr(Expr(node.0)),
             NodeKind::ThisExpression => ArrowFunctionBodyData::Expr(Expr(node.0)),
@@ -9652,7 +9652,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn formal_parameter_item_data(&self, node: FormalParameterItem) -> FormalParameterItemData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_formal_parameter_item());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9666,7 +9666,7 @@ impl<'a> Ast<'a> {
         &self,
         node: FormalParameterPattern,
     ) -> FormalParameterPatternData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_formal_parameter_pattern());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9677,7 +9677,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn class_element_data(&self, node: ClassElement) -> ClassElementData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_class_element());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9691,7 +9691,7 @@ impl<'a> Ast<'a> {
         &self,
         node: ImportDeclarationSpecifier,
     ) -> ImportDeclarationSpecifierData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_import_declaration_specifier());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9705,7 +9705,7 @@ impl<'a> Ast<'a> {
         &self,
         node: ExportDefaultDeclarationKind,
     ) -> ExportDefaultDeclarationKindData {
-        match unsafe { self.nodes.header_unchecked(node.0).kind } {
+        match unsafe { *self.nodes.kind_unchecked(node.0) } {
             NodeKind::IdentifierReference => ExportDefaultDeclarationKindData::Expr(Expr(node.0)),
             NodeKind::ThisExpression => ExportDefaultDeclarationKindData::Expr(Expr(node.0)),
             NodeKind::Super => ExportDefaultDeclarationKindData::Expr(Expr(node.0)),
@@ -9781,7 +9781,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn ts_type_data(&self, node: TsType) -> TsTypeData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_type());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9792,7 +9792,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn ts_type_name_data(&self, node: TsTypeName) -> TsTypeNameData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_type_name());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9806,7 +9806,7 @@ impl<'a> Ast<'a> {
         &self,
         node: TsQualifiedNameLeft,
     ) -> TsQualifiedNameLeftData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_qualified_name_left());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9820,7 +9820,7 @@ impl<'a> Ast<'a> {
         &self,
         node: TsImportTypeQualifier,
     ) -> TsImportTypeQualifierData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_import_type_qualifier());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9834,7 +9834,7 @@ impl<'a> Ast<'a> {
         &self,
         node: TsTypeQueryExprName,
     ) -> TsTypeQueryExprNameData {
-        match unsafe { self.nodes.header_unchecked(node.0).kind } {
+        match unsafe { *self.nodes.kind_unchecked(node.0) } {
             NodeKind::IdentifierReference => {
                 TsTypeQueryExprNameData::TsTypeName(TsTypeName(node.0))
             }
@@ -9848,7 +9848,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn ts_literal_data(&self, node: TsLiteral) -> TsLiteralData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_literal());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9859,7 +9859,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn ts_tuple_element_data(&self, node: TsTupleElement) -> TsTupleElementData {
-        match unsafe { self.nodes.header_unchecked(node.0).kind } {
+        match unsafe { *self.nodes.kind_unchecked(node.0) } {
             NodeKind::TsAnyKeyword => TsTupleElementData::TsType(TsType(node.0)),
             NodeKind::TsUnknownKeyword => TsTupleElementData::TsType(TsType(node.0)),
             NodeKind::TsNeverKeyword => TsTupleElementData::TsType(TsType(node.0)),
@@ -9906,7 +9906,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn ts_type_element_data(&self, node: TsTypeElement) -> TsTypeElementData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_type_element());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9920,7 +9920,7 @@ impl<'a> Ast<'a> {
         &self,
         node: TsTypePredicateName,
     ) -> TsTypePredicateNameData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_type_predicate_name());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9931,7 +9931,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn ts_enum_member_name_data(&self, node: TsEnumMemberName) -> TsEnumMemberNameData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_enum_member_name());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9942,7 +9942,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn ts_module_name_data(&self, node: TsModuleName) -> TsModuleNameData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_module_name());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9953,7 +9953,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn ts_module_body_data(&self, node: TsModuleBody) -> TsModuleBodyData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_module_body());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9964,7 +9964,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn ts_module_reference_data(&self, node: TsModuleReference) -> TsModuleReferenceData {
-        match unsafe { self.nodes.header_unchecked(node.0).kind } {
+        match unsafe { *self.nodes.kind_unchecked(node.0) } {
             NodeKind::IdentifierReference => TsModuleReferenceData::TsTypeName(TsTypeName(node.0)),
             NodeKind::TsQualifiedName => TsModuleReferenceData::TsTypeName(TsTypeName(node.0)),
             NodeKind::TsExternalModuleReference => {
@@ -9975,7 +9975,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn jsx_element_name_data(&self, node: JsxElementName) -> JsxElementNameData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_jsx_element_name());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -9989,7 +9989,7 @@ impl<'a> Ast<'a> {
         &self,
         node: JsxMemberExpressionObject,
     ) -> JsxMemberExpressionObjectData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_jsx_member_expression_object());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -10000,7 +10000,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn jsx_attribute_name_data(&self, node: JsxAttributeName) -> JsxAttributeNameData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_jsx_attribute_name());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -10011,7 +10011,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn jsx_attribute_item_data(&self, node: JsxAttributeItem) -> JsxAttributeItemData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_jsx_attribute_item());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -10022,7 +10022,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn jsx_attribute_value_data(&self, node: JsxAttributeValue) -> JsxAttributeValueData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_jsx_attribute_value());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {
@@ -10033,7 +10033,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn jsx_expression_data(&self, node: JsxExpression) -> JsxExpressionData {
-        match unsafe { self.nodes.header_unchecked(node.0).kind } {
+        match unsafe { *self.nodes.kind_unchecked(node.0) } {
             NodeKind::IdentifierReference => JsxExpressionData::Expr(Expr(node.0)),
             NodeKind::ThisExpression => JsxExpressionData::Expr(Expr(node.0)),
             NodeKind::Super => JsxExpressionData::Expr(Expr(node.0)),
@@ -10082,7 +10082,7 @@ impl<'a> Ast<'a> {
     }
     #[inline]
     pub fn jsx_child_data(&self, node: JsxChild) -> JsxChildData {
-        let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
         debug_assert!(kind.is_jsx_child());
         unsafe {
             std::mem::transmute(AstEnumDataRepr {

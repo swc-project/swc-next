@@ -59,7 +59,7 @@ const ENUMS = Object.freeze([
 // Maximum combined capacity of the reusable data buffers.
 const MAX_ENCODER_CACHE_BYTES = 32 * 1024 * 1024;
 let reusableBuffers;
-let nodeCapacity, spans, kinds, payloadBuffer, payload;
+let nodeCapacity, spans, kinds, nodeFlags, payloadBuffer, payload;
 let extraCapacity, extraBuffer, extra, poolCapacity, pool;
 let nodeCount = 0, extraCount = 0, poolLength = 0;
 let hasWtf8 = false, firstNonAsciiPos = NULL, isTs = 0;
@@ -73,7 +73,8 @@ function createBuffers(sizeHint) {
   return {
     nodeCapacity, extraCapacity, poolCapacity,
     spans: new Uint32Array(nodeCapacity * 2),
-    kinds: new Uint8Array(nodeCapacity * 2),
+    kinds: new Uint8Array(nodeCapacity),
+    nodeFlags: new Uint8Array(nodeCapacity),
     payloadBuffer, payload: new DataView(payloadBuffer),
     extraBuffer, extra: new DataView(extraBuffer),
     pool: new Uint8Array(poolCapacity),
@@ -84,7 +85,7 @@ function createBuffers(sizeHint) {
 
 function clearState() {
   // Uncached buffers must not remain reachable through the module state.
-  spans = kinds = payloadBuffer = payload = extraBuffer = extra = pool = undefined;
+  spans = kinds = nodeFlags = payloadBuffer = payload = extraBuffer = extra = pool = undefined;
 }
 
 function enumValue(enumIndex, value) {
@@ -97,8 +98,10 @@ function ensureNodes() {
   nodeCapacity *= 2;
   const nextSpans = new Uint32Array(nodeCapacity * 2);
   nextSpans.set(spans); spans = nextSpans;
-  const nextKinds = new Uint8Array(nodeCapacity * 2);
+  const nextKinds = new Uint8Array(nodeCapacity);
   nextKinds.set(kinds); kinds = nextKinds;
+  const nextNodeFlags = new Uint8Array(nodeCapacity);
+  nextNodeFlags.set(nodeFlags); nodeFlags = nextNodeFlags;
   const nextPayload = new ArrayBuffer(nodeCapacity * 8);
   new Uint8Array(nextPayload).set(new Uint8Array(payloadBuffer));
   payloadBuffer = nextPayload; payload = new DataView(payloadBuffer);
@@ -108,8 +111,8 @@ function allocNode(kind, start, end) {
   const index = nodeCount++;
   spans[index * 2] = start >>> 0;
   spans[index * 2 + 1] = end >>> 0;
-  kinds[index * 2] = kind;
-  kinds[index * 2 + 1] = 0;
+  kinds[index] = kind;
+  nodeFlags[index] = 0;
   return index;
 }
 function allocExtra(count) {
@@ -501,7 +504,7 @@ function encBigIntLiteral(n) {
 function encBooleanLiteral(n) {
   const v_0 = n.value ? 1 : 0;
   const index = allocNode(6, n.start, n.end);
-  kinds[index * 2 + 1] |= (v_0) & 1;
+  nodeFlags[index] |= (v_0) & 1;
   return index;
 }
 
@@ -550,8 +553,8 @@ function encTemplateElement(n, delimited) {
   setPayloadU32(index, 4, extraId);
   encStr(v_0, extra, (extraId + 0) * 4, true);
   encStr(v_1, extra, (extraId + 2) * 4);
-  kinds[index * 2 + 1] |= (v_2) & 1;
-  kinds[index * 2 + 1] |= ((v_3) & 1) << 1;
+  nodeFlags[index] |= (v_2) & 1;
+  nodeFlags[index] |= ((v_3) & 1) << 1;
   return index;
 }
 
@@ -667,8 +670,8 @@ function encBindingProperty(n) {
   const index = allocNode(20, n.start, n.end);
   setPayloadU32(index, 0, v_0);
   setPayloadU32(index, 4, v_1);
-  kinds[index * 2 + 1] |= (v_2) & 1;
-  kinds[index * 2 + 1] |= ((v_3) & 1) << 1;
+  nodeFlags[index] |= (v_2) & 1;
+  nodeFlags[index] |= ((v_3) & 1) << 1;
   return index;
 }
 
@@ -679,7 +682,7 @@ function encBinaryExpression(n) {
   const index = allocNode(21, n.start, n.end);
   setPayloadU32(index, 0, v_0);
   setPayloadU32(index, 4, v_1);
-  kinds[index * 2 + 1] |= (v_2) & 31;
+  nodeFlags[index] |= (v_2) & 31;
   return index;
 }
 
@@ -690,7 +693,7 @@ function encLogicalExpression(n) {
   const index = allocNode(22, n.start, n.end);
   setPayloadU32(index, 0, v_0);
   setPayloadU32(index, 4, v_1);
-  kinds[index * 2 + 1] |= (v_2) & 3;
+  nodeFlags[index] |= (v_2) & 3;
   return index;
 }
 
@@ -712,7 +715,7 @@ function encUnaryExpression(n) {
   const v_1 = enumValue(6, n.operator);
   const index = allocNode(24, n.start, n.end);
   setPayloadU32(index, 0, v_0);
-  kinds[index * 2 + 1] |= (v_1) & 7;
+  nodeFlags[index] |= (v_1) & 7;
   return index;
 }
 
@@ -722,8 +725,8 @@ function encUpdateExpression(n) {
   const v_2 = n.prefix ? 1 : 0;
   const index = allocNode(25, n.start, n.end);
   setPayloadU32(index, 0, v_0);
-  kinds[index * 2 + 1] |= (v_1) & 1;
-  kinds[index * 2 + 1] |= ((v_2) & 1) << 1;
+  nodeFlags[index] |= (v_1) & 1;
+  nodeFlags[index] |= ((v_2) & 1) << 1;
   return index;
 }
 
@@ -734,7 +737,7 @@ function encAssignmentExpression(n) {
   const index = allocNode(26, n.start, n.end);
   setPayloadU32(index, 0, v_0);
   setPayloadU32(index, 4, v_1);
-  kinds[index * 2 + 1] |= (v_2) & 15;
+  nodeFlags[index] |= (v_2) & 15;
   return index;
 }
 
@@ -743,9 +746,9 @@ function encVariableDeclaration(n) {
   const v_1 = encArray(n.declarations, encVariableDeclarator, false);
   const v_2 = 0;
   const index = allocNode(27, n.start, n.end);
-  kinds[index * 2 + 1] |= (v_0) & 7;
+  nodeFlags[index] |= (v_0) & 7;
   writeArrayRange(v_1, n.declarations, payload, index * 8 + 0);
-  kinds[index * 2 + 1] |= ((v_2) & 1) << 3;
+  nodeFlags[index] |= ((v_2) & 1) << 3;
   return index;
 }
 
@@ -760,7 +763,7 @@ function encVariableDeclarator(n) {
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   setExtraU32(extraId + 1, 0, v_2);
-  kinds[index * 2 + 1] |= (v_3) & 1;
+  nodeFlags[index] |= (v_3) & 1;
   return index;
 }
 
@@ -838,7 +841,7 @@ function encForOfStatement(n) {
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   setExtraU32(extraId + 1, 0, v_2);
-  kinds[index * 2 + 1] |= (v_3) & 1;
+  nodeFlags[index] |= (v_3) & 1;
   return index;
 }
 
@@ -966,7 +969,7 @@ function encClass(n) {
   const extraId = allocExtra(8);
   const index = allocNode(47, n.start, n.end);
   setPayloadU32(index, 4, extraId);
-  kinds[index * 2 + 1] |= (v_0) & 1;
+  nodeFlags[index] |= (v_0) & 1;
   writeArrayRange(v_1, n.decorators, extra, (extraId + 0) * 4);
   setPayloadU32(index, 0, v_2);
   setExtraU32(extraId + 2, 0, v_3);
@@ -974,8 +977,8 @@ function encClass(n) {
   setExtraU32(extraId + 4, 0, v_5);
   writeArrayRange(v_6, null, extra, (extraId + 5) * 4);
   setExtraU32(extraId + 7, 0, v_7);
-  kinds[index * 2 + 1] |= ((v_8) & 1) << 1;
-  kinds[index * 2 + 1] |= ((v_9) & 1) << 2;
+  nodeFlags[index] |= ((v_8) & 1) << 1;
+  nodeFlags[index] |= ((v_9) & 1) << 2;
   return index;
 }
 
@@ -1003,12 +1006,12 @@ function encMethodDefinition(n) {
   writeArrayRange(v_0, n.decorators, extra, (extraId + 0) * 4);
   setExtraU32(extraId + 2, 0, v_1);
   setExtraU32(extraId + 3, 0, v_2);
-  kinds[index * 2 + 1] |= (v_3) & 3;
-  kinds[index * 2 + 1] |= ((v_4) & 1) << 2;
-  kinds[index * 2 + 1] |= ((v_5) & 1) << 3;
-  kinds[index * 2 + 1] |= ((v_6) & 1) << 4;
-  kinds[index * 2 + 1] |= ((v_7) & 1) << 5;
-  kinds[index * 2 + 1] |= ((v_8) & 1) << 6;
+  nodeFlags[index] |= (v_3) & 3;
+  nodeFlags[index] |= ((v_4) & 1) << 2;
+  nodeFlags[index] |= ((v_5) & 1) << 3;
+  nodeFlags[index] |= ((v_6) & 1) << 4;
+  nodeFlags[index] |= ((v_7) & 1) << 5;
+  nodeFlags[index] |= ((v_8) & 1) << 6;
   setPayloadU8(index, 0, v_9);
   return index;
 }
@@ -1035,14 +1038,14 @@ function encPropertyDefinition(n) {
   setExtraU32(extraId + 2, 0, v_1);
   setExtraU32(extraId + 3, 0, v_2);
   setExtraU32(extraId + 4, 0, v_3);
-  kinds[index * 2 + 1] |= (v_4) & 1;
-  kinds[index * 2 + 1] |= ((v_5) & 1) << 1;
-  kinds[index * 2 + 1] |= ((v_6) & 1) << 2;
-  kinds[index * 2 + 1] |= ((v_7) & 1) << 3;
-  kinds[index * 2 + 1] |= ((v_8) & 1) << 4;
-  kinds[index * 2 + 1] |= ((v_9) & 1) << 5;
-  kinds[index * 2 + 1] |= ((v_10) & 1) << 6;
-  kinds[index * 2 + 1] |= ((v_11) & 1) << 7;
+  nodeFlags[index] |= (v_4) & 1;
+  nodeFlags[index] |= ((v_5) & 1) << 1;
+  nodeFlags[index] |= ((v_6) & 1) << 2;
+  nodeFlags[index] |= ((v_7) & 1) << 3;
+  nodeFlags[index] |= ((v_8) & 1) << 4;
+  nodeFlags[index] |= ((v_9) & 1) << 5;
+  nodeFlags[index] |= ((v_10) & 1) << 6;
+  nodeFlags[index] |= ((v_11) & 1) << 7;
   setPayloadU8(index, 0, v_12);
   setPayloadU8(index, 1, v_13);
   return index;
@@ -1068,15 +1071,15 @@ function encFunction(n, parameterKind = "formal") {
   const extraId = allocExtra(5);
   const index = allocNode(52, n.start, n.end);
   setPayloadU32(index, 4, extraId);
-  kinds[index * 2 + 1] |= (v_0) & 1;
+  nodeFlags[index] |= (v_0) & 1;
   setPayloadU32(index, 0, v_1);
   setExtraU32(extraId + 0, 0, v_2);
   setExtraU32(extraId + 1, 0, v_3);
   setExtraU32(extraId + 2, 0, v_4);
   setExtraU32(extraId + 3, 0, v_5);
   setExtraU32(extraId + 4, 0, v_6);
-  kinds[index * 2 + 1] |= ((v_7) & 1) << 1;
-  kinds[index * 2 + 1] |= ((v_8) & 1) << 2;
+  nodeFlags[index] |= ((v_7) & 1) << 1;
+  nodeFlags[index] |= ((v_8) & 1) << 2;
   return index;
 }
 
@@ -1167,7 +1170,7 @@ function encFormalParameters(n, from = 0, kind = "formal") {
   setPayloadU32(index, 4, extraId);
   writeRange(v_0, _itemCount, extra, (extraId + 0) * 4);
   setPayloadU32(index, 0, v_1);
-  kinds[index * 2 + 1] |= (v_2) & 3;
+  nodeFlags[index] |= (v_2) & 3;
   return index;
 }
 
@@ -1187,7 +1190,7 @@ function encFormalParameter(n) {
   setPayloadU32(index, 0, v_1);
   setExtraU32(extraId + 2, 0, v_2);
   setExtraU32(extraId + 3, 0, v_3);
-  kinds[index * 2 + 1] |= (v_4) & 1;
+  nodeFlags[index] |= (v_4) & 1;
   return index;
 }
 
@@ -1235,10 +1238,10 @@ function encObjectProperty(n) {
   const index = allocNode(64, n.start, n.end);
   setPayloadU32(index, 0, v_0);
   setPayloadU32(index, 4, v_1);
-  kinds[index * 2 + 1] |= (v_2) & 3;
-  kinds[index * 2 + 1] |= ((v_3) & 1) << 2;
-  kinds[index * 2 + 1] |= ((v_4) & 1) << 3;
-  kinds[index * 2 + 1] |= ((v_5) & 1) << 4;
+  nodeFlags[index] |= (v_2) & 3;
+  nodeFlags[index] |= ((v_3) & 1) << 2;
+  nodeFlags[index] |= ((v_4) & 1) << 3;
+  nodeFlags[index] |= ((v_5) & 1) << 4;
   return index;
 }
 
@@ -1259,8 +1262,8 @@ function encArrowFunctionExpression(n) {
   const extraId = allocExtra(3);
   const index = allocNode(66, n.start, n.end);
   setPayloadU32(index, 4, extraId);
-  kinds[index * 2 + 1] |= (v_0) & 1;
-  kinds[index * 2 + 1] |= ((v_1) & 1) << 1;
+  nodeFlags[index] |= (v_0) & 1;
+  nodeFlags[index] |= ((v_1) & 1) << 1;
   setPayloadU32(index, 0, v_2);
   setExtraU32(extraId + 0, 0, v_3);
   setExtraU32(extraId + 1, 0, v_4);
@@ -1283,8 +1286,8 @@ function encMemberExpression(n) {
   const index = allocNode(68, n.start, n.end);
   setPayloadU32(index, 0, v_0);
   setPayloadU32(index, 4, v_1);
-  kinds[index * 2 + 1] |= (v_2) & 1;
-  kinds[index * 2 + 1] |= ((v_3) & 1) << 1;
+  nodeFlags[index] |= (v_2) & 1;
+  nodeFlags[index] |= ((v_3) & 1) << 1;
   return index;
 }
 
@@ -1300,8 +1303,8 @@ function encCallExpression(n) {
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   writeArrayRange(v_2, n.arguments, extra, (extraId + 1) * 4);
-  kinds[index * 2 + 1] |= (v_3) & 1;
-  kinds[index * 2 + 1] |= ((v_4) & 1) << 1;
+  nodeFlags[index] |= (v_3) & 1;
+  nodeFlags[index] |= ((v_4) & 1) << 1;
   return index;
 }
 
@@ -1350,7 +1353,7 @@ function encYieldExpression(n) {
   const v_1 = n.delegate ? 1 : 0;
   const index = allocNode(74, n.start, n.end);
   setPayloadU32(index, 0, v_0);
-  kinds[index * 2 + 1] |= (v_1) & 1;
+  nodeFlags[index] |= (v_1) & 1;
   return index;
 }
 
@@ -1374,7 +1377,7 @@ function encImportExpression(n) {
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   setExtraU8(extraId + 1, 0, v_2);
-  kinds[index * 2 + 1] |= (v_3) & 1;
+  nodeFlags[index] |= (v_3) & 1;
   return index;
 }
 
@@ -1391,7 +1394,7 @@ function encImportDeclaration(n) {
   setPayloadU32(index, 0, v_1);
   writeArrayRange(v_2, n.attributes, extra, (extraId + 2) * 4);
   setExtraU8(extraId + 4, 0, v_3);
-  kinds[index * 2 + 1] |= (v_4) & 1;
+  nodeFlags[index] |= (v_4) & 1;
   return index;
 }
 
@@ -1402,7 +1405,7 @@ function encImportSpecifier(n) {
   const index = allocNode(78, n.start, n.end);
   setPayloadU32(index, 0, v_0);
   setPayloadU32(index, 4, v_1);
-  kinds[index * 2 + 1] |= (v_2) & 1;
+  nodeFlags[index] |= (v_2) & 1;
   return index;
 }
 
@@ -1442,7 +1445,7 @@ function encExportNamedDeclaration(n) {
   writeArrayRange(v_1, n.specifiers, extra, (extraId + 0) * 4);
   setExtraU32(extraId + 2, 0, v_2);
   writeArrayRange(v_3, n.attributes, extra, (extraId + 3) * 4);
-  kinds[index * 2 + 1] |= (v_4) & 1;
+  nodeFlags[index] |= (v_4) & 1;
   return index;
 }
 
@@ -1464,7 +1467,7 @@ function encExportAllDeclaration(n) {
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   writeArrayRange(v_2, n.attributes, extra, (extraId + 1) * 4);
-  kinds[index * 2 + 1] |= (v_3) & 1;
+  nodeFlags[index] |= (v_3) & 1;
   return index;
 }
 
@@ -1475,7 +1478,7 @@ function encExportSpecifier(n) {
   const index = allocNode(85, n.start, n.end);
   setPayloadU32(index, 0, v_0);
   setPayloadU32(index, 4, v_1);
-  kinds[index * 2 + 1] |= (v_2) & 1;
+  nodeFlags[index] |= (v_2) & 1;
   return index;
 }
 
@@ -1510,7 +1513,7 @@ function encJsxOpeningElement(n) {
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   writeArrayRange(v_2, n.attributes, extra, (extraId + 1) * 4);
-  kinds[index * 2 + 1] |= (v_3) & 1;
+  nodeFlags[index] |= (v_3) & 1;
   return index;
 }
 
@@ -1997,7 +2000,7 @@ function _encodeJs(program) {
   const buffers = reusableBuffers ?? createBuffers(sizeHint);
   reusableBuffers = undefined;
   ({
-    nodeCapacity, spans, kinds, payloadBuffer, payload,
+    nodeCapacity, spans, kinds, nodeFlags, payloadBuffer, payload,
     extraCapacity, extraBuffer, extra, poolCapacity, pool,
   } = buffers);
   nodeCount = extraCount = poolLength = 0;
@@ -2037,16 +2040,17 @@ function _encodeJs(program) {
   const parts = [
     header,
     spanBytes,
-    kinds.subarray(0, nodeCount * 2),
+    kinds.subarray(0, nodeCount),
+    nodeFlags.subarray(0, nodeCount),
     new Uint8Array(payloadBuffer, 0, nodeCount * 8),
     new Uint8Array(extraBuffer, 0, extraCount * 4),
     pool.subarray(0, poolLength),
   ];
-  const bufferCapacityBytes = spans.byteLength + kinds.byteLength +
+  const bufferCapacityBytes = spans.byteLength + kinds.byteLength + nodeFlags.byteLength +
     payloadBuffer.byteLength + extraBuffer.byteLength + pool.byteLength;
   if (bufferCapacityBytes <= MAX_ENCODER_CACHE_BYTES) {
     Object.assign(buffers, {
-      nodeCapacity, spans, kinds, payloadBuffer, payload, nodeCount,
+      nodeCapacity, spans, kinds, nodeFlags, payloadBuffer, payload, nodeCount,
       extraCapacity, extraBuffer, extra, extraCount, poolCapacity, pool,
     });
     reusableBuffers = buffers;

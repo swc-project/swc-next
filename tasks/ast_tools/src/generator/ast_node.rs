@@ -202,7 +202,7 @@ fn generate_flat_data_accessor(ast: &AstEnum) -> TokenStream {
     quote! {
         #[inline]
         pub fn #fn_name(&self, node: #wrapper_ident) -> #data_ident {
-            let kind = unsafe { self.nodes.header_unchecked(node.0).kind };
+            let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
             debug_assert!(kind.#kind_check());
             // SAFETY: Flat `#[ast(repr)]` enums align every data variant discriminant with its
             // payload's `NodeKind`. Typed wrappers guarantee `kind` belongs to this enum.
@@ -273,7 +273,7 @@ fn generate_nested_data_accessor(ast: &AstEnum, schema: &Schema) -> TokenStream 
     quote! {
         #[inline]
         pub fn #fn_name(&self, node: #wrapper_ident) -> #data_ident {
-            match unsafe { self.nodes.header_unchecked(node.0).kind } {
+            match unsafe { *self.nodes.kind_unchecked(node.0) } {
                 #arms
                 // SAFETY: Typed wrappers can only be created by typed AST
                 // constructors, so their node kind belongs to this enum.

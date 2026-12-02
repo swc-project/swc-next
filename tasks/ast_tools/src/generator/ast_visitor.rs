@@ -304,7 +304,7 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
 
                         #[inline]
                         fn visit_children_with(self, visitor: &mut V) {
-                            let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+                            let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
                             match kind {
                                 #visit_children_arms
                                 _ => unsafe { std::hint::unreachable_unchecked() },
@@ -321,7 +321,7 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
 
                         #[inline]
                         fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-                            let kind = unsafe { visitor.ast().nodes.header_unchecked(self.0).kind };
+                            let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0) };
                             match kind {
                                 #visit_mut_children_arms
                                 _ => unsafe { std::hint::unreachable_unchecked() },
@@ -672,7 +672,7 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
                         traverser: &mut T,
                         ctx: &mut #ctx_ty<'_, 'a, State>,
                     ) {
-                        let kind = unsafe { ctx.ast.nodes.header_unchecked(node.0).kind };
+                        let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
                         match kind {
                             #arms
                             _ => unsafe { std::hint::unreachable_unchecked() },
@@ -1038,7 +1038,7 @@ fn generate_mut_enum_dispatch(node: &crate::schema::AstEnum, schema: &Schema) ->
     // this AST, so their node ID indexes initialized node data and its kind
     // belongs to this union. This matches the `Traverse` and `VisitMut` dispatch.
     quote! {
-        match unsafe { ctx.ast.nodes.header_unchecked(node.0).kind } {
+        match unsafe { *ctx.ast.nodes.kind_unchecked(node.0) } {
             #arms
             _ => unsafe { std::hint::unreachable_unchecked() },
         }

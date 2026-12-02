@@ -130,7 +130,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
 
   const spans = HEADER_SIZE;
   const kinds = spans + nodeCount * 8;
-  const payloads = (kinds + nodeCount * 2 + 7) & ~7;
+  const nodeFlags = kinds + nodeCount;
+  const payloads = (nodeFlags + nodeCount + 7) & ~7;
   const extra = payloads + nodeCount * 8;
   const strings = extra + extraCount * 4;
   const comments = strings + ((stringPoolLength + 3) & ~3);
@@ -235,7 +236,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
     const end = _i32[(span >> 2) + 1];
     const payload = payloads + index * 8;
     let result;
-    switch (bytes[kinds + index * 2]) {
+    switch (bytes[kinds + index]) {
       case 2: {
         result = { type: "ThisExpression", start, end,
         };
@@ -287,7 +288,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "BinaryExpression", start, end,
           left: node(_i32[(payload + 0) >> 2]),
           right: node(_i32[(payload + 4) >> 2]),
-          operator: enumValue(4, (bytes[kinds + index * 2 + 1] & 31)),
+          operator: enumValue(4, (bytes[nodeFlags + index] & 31)),
         };
         break;
       }
@@ -295,13 +296,13 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "LogicalExpression", start, end,
           left: node(_i32[(payload + 0) >> 2]),
           right: node(_i32[(payload + 4) >> 2]),
-          operator: enumValue(5, (bytes[kinds + index * 2 + 1] & 3)),
+          operator: enumValue(5, (bytes[nodeFlags + index] & 3)),
         };
         break;
       }
       case 24: {
         const f_argument = node(_i32[(payload + 0) >> 2]);
-        const f_operator = enumValue(6, (bytes[kinds + index * 2 + 1] & 7));
+        const f_operator = enumValue(6, (bytes[nodeFlags + index] & 7));
         result = {
           type: "UnaryExpression", start, end,
           operator: f_operator, prefix: true, argument: f_argument,
@@ -312,15 +313,15 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "AssignmentExpression", start, end,
           left: node(_i32[(payload + 0) >> 2]),
           right: node(_i32[(payload + 4) >> 2]),
-          operator: enumValue(8, (bytes[kinds + index * 2 + 1] & 15)),
+          operator: enumValue(8, (bytes[nodeFlags + index] & 15)),
         };
         break;
       }
       case 27: {
         result = { type: "VariableDeclaration", start, end,
-          kind: enumValue(9, (bytes[kinds + index * 2 + 1] & 7)),
+          kind: enumValue(9, (bytes[nodeFlags + index] & 7)),
           declarations: nodeArray(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2], false),
-          declare: ((bytes[kinds + index * 2 + 1] >> 3) & 1) !== 0,
+          declare: ((bytes[nodeFlags + index] >> 3) & 1) !== 0,
         };
         break;
       }
@@ -329,7 +330,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_id = node(_i32[(payload + 0) >> 2]);
         const f_typeAnnotation = optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]);
         const f_init = optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]);
-        const f_definite = (bytes[kinds + index * 2 + 1] & 1) !== 0;
+        const f_definite = (bytes[nodeFlags + index] & 1) !== 0;
         f_id.typeAnnotation = f_typeAnnotation;
         f_id.end = f_typeAnnotation?.end ?? f_id.end;
         result = { type: "VariableDeclarator", start, end, id: f_id, init: f_init, definite: f_definite };
@@ -392,10 +393,10 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "Property", start, end,
           key: node(_i32[(payload + 0) >> 2]),
           value: node(_i32[(payload + 4) >> 2]),
-          kind: enumValue(12, (bytes[kinds + index * 2 + 1] & 3)),
-          method: ((bytes[kinds + index * 2 + 1] >> 2) & 1) !== 0,
-          shorthand: ((bytes[kinds + index * 2 + 1] >> 3) & 1) !== 0,
-          computed: ((bytes[kinds + index * 2 + 1] >> 4) & 1) !== 0,
+          kind: enumValue(12, (bytes[nodeFlags + index] & 3)),
+          method: ((bytes[nodeFlags + index] >> 2) & 1) !== 0,
+          shorthand: ((bytes[nodeFlags + index] >> 3) & 1) !== 0,
+          computed: ((bytes[nodeFlags + index] >> 4) & 1) !== 0,
           optional: false,
         };
         break;
@@ -404,8 +405,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "MemberExpression", start, end,
           object: node(_i32[(payload + 0) >> 2]),
           property: node(_i32[(payload + 4) >> 2]),
-          computed: (bytes[kinds + index * 2 + 1] & 1) !== 0,
-          optional: ((bytes[kinds + index * 2 + 1] >> 1) & 1) !== 0,
+          computed: (bytes[nodeFlags + index] & 1) !== 0,
+          optional: ((bytes[nodeFlags + index] >> 1) & 1) !== 0,
         };
         break;
       }
@@ -415,7 +416,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           callee: node(_i32[(payload + 0) >> 2]),
           typeArguments: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
           arguments: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
-          optional: (bytes[kinds + index * 2 + 1] & 1) !== 0,
+          optional: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;
       }
@@ -423,7 +424,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "ImportSpecifier", start, end,
           imported: node(_i32[(payload + 0) >> 2]),
           local: node(_i32[(payload + 4) >> 2]),
-          import_kind: enumValue(15, (bytes[kinds + index * 2 + 1] & 1)),
+          import_kind: enumValue(15, (bytes[nodeFlags + index] & 1)),
         };
         break;
       }
@@ -458,7 +459,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
     const end = _i32[(span >> 2) + 1];
     const payload = payloads + index * 8;
     let result;
-    switch (bytes[kinds + index * 2]) {
+    switch (bytes[kinds + index]) {
       case 0: {
         const extraId = _i32[(payload + 4) >> 2];
         const f_hashbang = optionalNode(_i32[(payload + 0) >> 2]);
@@ -498,7 +499,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         break;
       }
       case 6: {
-        const f_value = (bytes[kinds + index * 2 + 1] & 1) !== 0;
+        const f_value = (bytes[nodeFlags + index] & 1) !== 0;
         result = {
           type: "Literal", start, end,
           value: f_value, raw: f_value ? "true" : "false",
@@ -536,7 +537,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const extraId = _i32[(payload + 4) >> 2];
         const f_cooked = _i32[(extra + (extraId + 0) * 4) >> 2] === _i32[(extra + (extraId + 0) * 4 + 4) >> 2] ? "" : _i32[(extra + (extraId + 0) * 4) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2]);
         const f_raw = source.slice(start, end);
-        const f_tail = (bytes[kinds + index * 2 + 1] & 1) !== 0;
+        const f_tail = (bytes[nodeFlags + index] & 1) !== 0;
         result = { type: "TemplateElement", start: start - 1, end: f_tail ? end + 1 : end + 2, value: { raw: f_raw, cooked: f_isCookedUndefined ? null : f_cooked }, tail: f_tail };
         break;
       }
@@ -621,8 +622,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       case 20: {
         const f_key = node(_i32[(payload + 0) >> 2]);
         const f_value = node(_i32[(payload + 4) >> 2]);
-        const f_shorthand = (bytes[kinds + index * 2 + 1] & 1) !== 0;
-        const f_computed = ((bytes[kinds + index * 2 + 1] >> 1) & 1) !== 0;
+        const f_shorthand = (bytes[nodeFlags + index] & 1) !== 0;
+        const f_computed = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
         result = {
           type: "Property", start, end, kind: "init",
           key: f_key, value: f_value,
@@ -635,7 +636,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "BinaryExpression", start, end,
           left: node(_i32[(payload + 0) >> 2]),
           right: node(_i32[(payload + 4) >> 2]),
-          operator: enumValue(4, (bytes[kinds + index * 2 + 1] & 31)),
+          operator: enumValue(4, (bytes[nodeFlags + index] & 31)),
         };
         break;
       }
@@ -643,7 +644,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "LogicalExpression", start, end,
           left: node(_i32[(payload + 0) >> 2]),
           right: node(_i32[(payload + 4) >> 2]),
-          operator: enumValue(5, (bytes[kinds + index * 2 + 1] & 3)),
+          operator: enumValue(5, (bytes[nodeFlags + index] & 3)),
         };
         break;
       }
@@ -658,7 +659,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 24: {
         const f_argument = node(_i32[(payload + 0) >> 2]);
-        const f_operator = enumValue(6, (bytes[kinds + index * 2 + 1] & 7));
+        const f_operator = enumValue(6, (bytes[nodeFlags + index] & 7));
         result = {
           type: "UnaryExpression", start, end,
           operator: f_operator, prefix: true, argument: f_argument,
@@ -668,8 +669,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       case 25: {
         result = { type: "UpdateExpression", start, end,
           argument: node(_i32[(payload + 0) >> 2]),
-          operator: enumValue(7, (bytes[kinds + index * 2 + 1] & 1)),
-          prefix: ((bytes[kinds + index * 2 + 1] >> 1) & 1) !== 0,
+          operator: enumValue(7, (bytes[nodeFlags + index] & 1)),
+          prefix: ((bytes[nodeFlags + index] >> 1) & 1) !== 0,
         };
         break;
       }
@@ -677,15 +678,15 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "AssignmentExpression", start, end,
           left: node(_i32[(payload + 0) >> 2]),
           right: node(_i32[(payload + 4) >> 2]),
-          operator: enumValue(8, (bytes[kinds + index * 2 + 1] & 15)),
+          operator: enumValue(8, (bytes[nodeFlags + index] & 15)),
         };
         break;
       }
       case 27: {
         result = { type: "VariableDeclaration", start, end,
-          kind: enumValue(9, (bytes[kinds + index * 2 + 1] & 7)),
+          kind: enumValue(9, (bytes[nodeFlags + index] & 7)),
           declarations: nodeArray(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2], false),
-          declare: ((bytes[kinds + index * 2 + 1] >> 3) & 1) !== 0,
+          declare: ((bytes[nodeFlags + index] >> 3) & 1) !== 0,
         };
         break;
       }
@@ -694,7 +695,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_id = node(_i32[(payload + 0) >> 2]);
         const f_typeAnnotation = optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]);
         const f_init = optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]);
-        const f_definite = (bytes[kinds + index * 2 + 1] & 1) !== 0;
+        const f_definite = (bytes[nodeFlags + index] & 1) !== 0;
         f_id.typeAnnotation = f_typeAnnotation;
         f_id.end = f_typeAnnotation?.end ?? f_id.end;
         result = { type: "VariableDeclarator", start, end, id: f_id, init: f_init, definite: f_definite };
@@ -750,7 +751,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           left: node(_i32[(payload + 0) >> 2]),
           right: node(_i32[(extra + (extraId + 0) * 4) >> 2]),
           body: node(_i32[(extra + (extraId + 1) * 4) >> 2]),
-          r#await: (bytes[kinds + index * 2 + 1] & 1) !== 0,
+          r#await: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;
       }
@@ -848,7 +849,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_superTypeArguments = optionalNode(_i32[(extra + (extraId + 4) * 4) >> 2]);
         const f_implements = nodeArray(_i32[(extra + (extraId + 5) * 4) >> 2], _i32[(extra + (extraId + 5) * 4 + 4) >> 2], false);
         const f_body = node(_i32[(extra + (extraId + 7) * 4) >> 2]);
-        const f_declare = ((bytes[kinds + index * 2 + 1] >> 2) & 1) !== 0;
+        const f_declare = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
         result = {
           type: f_classType, start, end,
           decorators: f_decorators,
@@ -874,9 +875,9 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_decorators = nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false);
         const f_key = node(_i32[(extra + (extraId + 2) * 4) >> 2]);
         const f_value = node(_i32[(extra + (extraId + 3) * 4) >> 2]);
-        const f_kind = enumValue(2, (bytes[kinds + index * 2 + 1] & 3));
-        const f_computed = ((bytes[kinds + index * 2 + 1] >> 2) & 1) !== 0;
-        const f_optional = ((bytes[kinds + index * 2 + 1] >> 5) & 1) !== 0;
+        const f_kind = enumValue(2, (bytes[nodeFlags + index] & 3));
+        const f_computed = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
+        const f_optional = ((bytes[nodeFlags + index] >> 5) & 1) !== 0;
         const f_accessibility = enumValue(14, _dv.getUint8(payload + 0));
         result = {
           type: f_abstract ? "TSAbstractMethodDefinition" : "MethodDefinition",
@@ -899,12 +900,12 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_key = node(_i32[(extra + (extraId + 2) * 4) >> 2]);
         const f_typeAnnotation = optionalNode(_i32[(extra + (extraId + 3) * 4) >> 2]);
         const f_value = optionalNode(_i32[(extra + (extraId + 4) * 4) >> 2]);
-        const f_computed = (bytes[kinds + index * 2 + 1] & 1) !== 0;
-        const f_accessor = ((bytes[kinds + index * 2 + 1] >> 2) & 1) !== 0;
-        const f_declare = ((bytes[kinds + index * 2 + 1] >> 3) & 1) !== 0;
-        const f_optional = ((bytes[kinds + index * 2 + 1] >> 5) & 1) !== 0;
-        const f_definite = ((bytes[kinds + index * 2 + 1] >> 6) & 1) !== 0;
-        const f_readonly = ((bytes[kinds + index * 2 + 1] >> 7) & 1) !== 0;
+        const f_computed = (bytes[nodeFlags + index] & 1) !== 0;
+        const f_accessor = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
+        const f_declare = ((bytes[nodeFlags + index] >> 3) & 1) !== 0;
+        const f_optional = ((bytes[nodeFlags + index] >> 5) & 1) !== 0;
+        const f_definite = ((bytes[nodeFlags + index] >> 6) & 1) !== 0;
+        const f_readonly = ((bytes[nodeFlags + index] >> 7) & 1) !== 0;
         const f_abstract = _dv.getUint8(payload + 0) !== 0;
         const f_accessibility = enumValue(14, _dv.getUint8(payload + 1));
         const accessor = f_accessor;
@@ -940,7 +941,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_params = node(_i32[(extra + (extraId + 2) * 4) >> 2]);
         const f_returnType = optionalNode(_i32[(extra + (extraId + 3) * 4) >> 2]);
         const f_body = node(_i32[(extra + (extraId + 4) * 4) >> 2]);
-        const f_generator = ((bytes[kinds + index * 2 + 1] >> 1) & 1) !== 0;
+        const f_generator = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
         if (f_thisParam !== null) f_params.params.unshift(f_thisParam);
         result = {
           type: f_functionType, start, end,
@@ -1002,7 +1003,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_pattern = node(_i32[(payload + 0) >> 2]);
         const f_typeAnnotation = optionalNode(_i32[(extra + (extraId + 2) * 4) >> 2]);
         const f_initializer = optionalNode(_i32[(extra + (extraId + 3) * 4) >> 2]);
-        const f_optional = (bytes[kinds + index * 2 + 1] & 1) !== 0;
+        const f_optional = (bytes[nodeFlags + index] & 1) !== 0;
         if (f_initializer === null) {
           f_pattern.optional = f_optional;
           f_pattern.typeAnnotation = f_typeAnnotation;
@@ -1052,10 +1053,10 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "Property", start, end,
           key: node(_i32[(payload + 0) >> 2]),
           value: node(_i32[(payload + 4) >> 2]),
-          kind: enumValue(12, (bytes[kinds + index * 2 + 1] & 3)),
-          method: ((bytes[kinds + index * 2 + 1] >> 2) & 1) !== 0,
-          shorthand: ((bytes[kinds + index * 2 + 1] >> 3) & 1) !== 0,
-          computed: ((bytes[kinds + index * 2 + 1] >> 4) & 1) !== 0,
+          kind: enumValue(12, (bytes[nodeFlags + index] & 3)),
+          method: ((bytes[nodeFlags + index] >> 2) & 1) !== 0,
+          shorthand: ((bytes[nodeFlags + index] >> 3) & 1) !== 0,
+          computed: ((bytes[nodeFlags + index] >> 4) & 1) !== 0,
           optional: false,
         };
         break;
@@ -1068,7 +1069,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 66: {
         const extraId = _i32[(payload + 4) >> 2];
-        const f_expression = (bytes[kinds + index * 2 + 1] & 1) !== 0;
+        const f_expression = (bytes[nodeFlags + index] & 1) !== 0;
         const f_typeParameters = optionalNode(_i32[(payload + 0) >> 2]);
         const f_params = node(_i32[(extra + (extraId + 0) * 4) >> 2]);
         const f_returnType = optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]);
@@ -1093,8 +1094,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "MemberExpression", start, end,
           object: node(_i32[(payload + 0) >> 2]),
           property: node(_i32[(payload + 4) >> 2]),
-          computed: (bytes[kinds + index * 2 + 1] & 1) !== 0,
-          optional: ((bytes[kinds + index * 2 + 1] >> 1) & 1) !== 0,
+          computed: (bytes[nodeFlags + index] & 1) !== 0,
+          optional: ((bytes[nodeFlags + index] >> 1) & 1) !== 0,
         };
         break;
       }
@@ -1104,7 +1105,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           callee: node(_i32[(payload + 0) >> 2]),
           typeArguments: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
           arguments: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
-          optional: (bytes[kinds + index * 2 + 1] & 1) !== 0,
+          optional: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;
       }
@@ -1141,7 +1142,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       case 74: {
         result = { type: "YieldExpression", start, end,
           argument: optionalNode(_i32[(payload + 0) >> 2]),
-          delegate: (bytes[kinds + index * 2 + 1] & 1) !== 0,
+          delegate: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;
       }
@@ -1168,7 +1169,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           source: node(_i32[(payload + 0) >> 2]),
           attributes: nodeArray(_i32[(extra + (extraId + 2) * 4) >> 2], _i32[(extra + (extraId + 2) * 4 + 4) >> 2], false),
           phase: optionalEnum(13, _dv.getUint8(extra + (extraId + 4) * 4)),
-          import_kind: enumValue(15, (bytes[kinds + index * 2 + 1] & 1)),
+          import_kind: enumValue(15, (bytes[nodeFlags + index] & 1)),
         };
         break;
       }
@@ -1176,7 +1177,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "ImportSpecifier", start, end,
           imported: node(_i32[(payload + 0) >> 2]),
           local: node(_i32[(payload + 4) >> 2]),
-          import_kind: enumValue(15, (bytes[kinds + index * 2 + 1] & 1)),
+          import_kind: enumValue(15, (bytes[nodeFlags + index] & 1)),
         };
         break;
       }
@@ -1206,7 +1207,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           specifiers: nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false),
           source: optionalNode(_i32[(extra + (extraId + 2) * 4) >> 2]),
           attributes: nodeArray(_i32[(extra + (extraId + 3) * 4) >> 2], _i32[(extra + (extraId + 3) * 4 + 4) >> 2], false),
-          export_kind: enumValue(15, (bytes[kinds + index * 2 + 1] & 1)),
+          export_kind: enumValue(15, (bytes[nodeFlags + index] & 1)),
         };
         break;
       }
@@ -1223,7 +1224,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           exported: optionalNode(_i32[(payload + 0) >> 2]),
           source: node(_i32[(extra + (extraId + 0) * 4) >> 2]),
           attributes: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
-          export_kind: enumValue(15, (bytes[kinds + index * 2 + 1] & 1)),
+          export_kind: enumValue(15, (bytes[nodeFlags + index] & 1)),
         };
         break;
       }
@@ -1231,7 +1232,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "ExportSpecifier", start, end,
           local: node(_i32[(payload + 0) >> 2]),
           exported: node(_i32[(payload + 4) >> 2]),
-          export_kind: enumValue(15, (bytes[kinds + index * 2 + 1] & 1)),
+          export_kind: enumValue(15, (bytes[nodeFlags + index] & 1)),
         };
         break;
       }
@@ -1248,8 +1249,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_thisParam = optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]);
         const f_params = node(_i32[(extra + (extraId + 2) * 4) >> 2]);
         const f_returnType = optionalNode(_i32[(extra + (extraId + 3) * 4) >> 2]);
-        const f_generator = (bytes[kinds + index * 2 + 1] & 1) !== 0;
-        const f_declare = ((bytes[kinds + index * 2 + 1] >> 2) & 1) !== 0;
+        const f_generator = (bytes[nodeFlags + index] & 1) !== 0;
+        const f_declare = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
         if (f_thisParam !== null) f_params.params.unshift(f_thisParam);
         result = {
           type: typeOverride ?? "TSDeclareFunction",
@@ -1271,9 +1272,9 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_decorators = nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false);
         const f_key = node(_i32[(extra + (extraId + 2) * 4) >> 2]);
         const f_value = node(_i32[(extra + (extraId + 3) * 4) >> 2], "TSEmptyBodyFunctionExpression");
-        const f_kind = enumValue(2, (bytes[kinds + index * 2 + 1] & 3));
-        const f_computed = ((bytes[kinds + index * 2 + 1] >> 2) & 1) !== 0;
-        const f_optional = ((bytes[kinds + index * 2 + 1] >> 5) & 1) !== 0;
+        const f_kind = enumValue(2, (bytes[nodeFlags + index] & 3));
+        const f_computed = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
+        const f_optional = ((bytes[nodeFlags + index] >> 5) & 1) !== 0;
         const f_accessibility = enumValue(14, _dv.getUint8(payload + 0));
         result = {
           type: f_abstract ? "TSAbstractMethodDefinition" : "MethodDefinition",
@@ -1403,9 +1404,9 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           name: node(_i32[(payload + 0) >> 2]),
           constraint: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
           default: optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]),
-          r#in: (bytes[kinds + index * 2 + 1] & 1) !== 0,
-          out: ((bytes[kinds + index * 2 + 1] >> 1) & 1) !== 0,
-          r#const: ((bytes[kinds + index * 2 + 1] >> 2) & 1) !== 0,
+          r#in: (bytes[nodeFlags + index] & 1) !== 0,
+          out: ((bytes[nodeFlags + index] >> 1) & 1) !== 0,
+          r#const: ((bytes[nodeFlags + index] >> 2) & 1) !== 0,
         };
         break;
       }
@@ -1458,7 +1459,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "TSNamedTupleMember", start, end,
           label: node(_i32[(payload + 0) >> 2]),
           elementType: node(_i32[(payload + 4) >> 2]),
-          optional: (bytes[kinds + index * 2 + 1] & 1) !== 0,
+          optional: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;
       }
@@ -1477,14 +1478,14 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       case 119: {
         result = { type: "TSJSDocNullableType", start, end,
           typeAnnotation: node(_i32[(payload + 0) >> 2]),
-          postfix: (bytes[kinds + index * 2 + 1] & 1) !== 0,
+          postfix: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;
       }
       case 120: {
         result = { type: "TSJSDocNonNullableType", start, end,
           typeAnnotation: node(_i32[(payload + 0) >> 2]),
-          postfix: (bytes[kinds + index * 2 + 1] & 1) !== 0,
+          postfix: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;
       }
@@ -1523,7 +1524,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 126: {
         result = { type: "TSTypeOperator", start, end,
-          operator: enumValue(16, (bytes[kinds + index * 2 + 1] & 3)),
+          operator: enumValue(16, (bytes[nodeFlags + index] & 3)),
           typeAnnotation: node(_i32[(payload + 0) >> 2]),
         };
         break;
@@ -1567,7 +1568,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "TSTypePredicate", start, end,
           parameterName: node(_i32[(payload + 0) >> 2]),
           typeAnnotation: optionalNode(_i32[(payload + 4) >> 2]),
-          asserts: (bytes[kinds + index * 2 + 1] & 1) !== 0,
+          asserts: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;
       }
@@ -1583,8 +1584,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_constraint = node(_i32[(extra + (extraId + 0) * 4) >> 2]);
         const f_nameType = optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]);
         const f_typeAnnotation = optionalNode(_i32[(extra + (extraId + 2) * 4) >> 2]);
-        const f_optional = enumValue(19, (bytes[kinds + index * 2 + 1] & 3));
-        const f_readonly = enumValue(19, ((bytes[kinds + index * 2 + 1] >> 2) & 3));
+        const f_optional = enumValue(19, (bytes[nodeFlags + index] & 3));
+        const f_readonly = enumValue(19, ((bytes[nodeFlags + index] >> 2) & 3));
         result = {
           type: "TSMappedType", start, end,
           key: f_key, constraint: f_constraint,
@@ -1598,9 +1599,9 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "TSPropertySignature", start, end,
           key: node(_i32[(payload + 0) >> 2]),
           typeAnnotation: optionalNode(_i32[(payload + 4) >> 2]),
-          computed: (bytes[kinds + index * 2 + 1] & 1) !== 0,
-          optional: ((bytes[kinds + index * 2 + 1] >> 1) & 1) !== 0,
-          readonly: ((bytes[kinds + index * 2 + 1] >> 2) & 1) !== 0,
+          computed: (bytes[nodeFlags + index] & 1) !== 0,
+          optional: ((bytes[nodeFlags + index] >> 1) & 1) !== 0,
+          readonly: ((bytes[nodeFlags + index] >> 2) & 1) !== 0,
           accessibility: null,
           static: false,
         };
@@ -1613,9 +1614,9 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_thisParam = optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]);
         const f_params = node(_i32[(extra + (extraId + 2) * 4) >> 2]);
         const f_returnType = optionalNode(_i32[(extra + (extraId + 3) * 4) >> 2]);
-        const f_kind = enumValue(17, (bytes[kinds + index * 2 + 1] & 3));
-        const f_computed = ((bytes[kinds + index * 2 + 1] >> 2) & 1) !== 0;
-        const f_optional = ((bytes[kinds + index * 2 + 1] >> 3) & 1) !== 0;
+        const f_kind = enumValue(17, (bytes[nodeFlags + index] & 3));
+        const f_computed = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
+        const f_optional = ((bytes[nodeFlags + index] >> 3) & 1) !== 0;
         if (f_thisParam !== null) f_params.params.unshift(f_thisParam);
         result = {
           type: "TSMethodSignature", start, end,
@@ -1665,8 +1666,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "TSIndexSignature", start, end,
           parameters: nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false),
           typeAnnotation: node(_i32[(payload + 0) >> 2]),
-          readonly: (bytes[kinds + index * 2 + 1] & 1) !== 0,
-          r#static: ((bytes[kinds + index * 2 + 1] >> 1) & 1) !== 0,
+          readonly: (bytes[nodeFlags + index] & 1) !== 0,
+          r#static: ((bytes[nodeFlags + index] >> 1) & 1) !== 0,
           accessibility: null,
         };
         break;
@@ -1677,7 +1678,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           id: node(_i32[(payload + 0) >> 2]),
           typeParameters: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
           typeAnnotation: node(_i32[(extra + (extraId + 1) * 4) >> 2]),
-          declare: (bytes[kinds + index * 2 + 1] & 1) !== 0,
+          declare: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;
       }
@@ -1688,7 +1689,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           typeParameters: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
           extends: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
           body: node(_i32[(extra + (extraId + 3) * 4) >> 2]),
-          declare: (bytes[kinds + index * 2 + 1] & 1) !== 0,
+          declare: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;
       }
@@ -1716,8 +1717,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "TSEnumDeclaration", start, end,
           id: node(_i32[(payload + 0) >> 2]),
           body: node(_i32[(payload + 4) >> 2]),
-          is_const: (bytes[kinds + index * 2 + 1] & 1) !== 0,
-          declare: ((bytes[kinds + index * 2 + 1] >> 1) & 1) !== 0,
+          is_const: (bytes[nodeFlags + index] & 1) !== 0,
+          declare: ((bytes[nodeFlags + index] >> 1) & 1) !== 0,
         };
         break;
       }
@@ -1731,7 +1732,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "TSEnumMember", start, end,
           id: node(_i32[(payload + 0) >> 2]),
           initializer: optionalNode(_i32[(payload + 4) >> 2]),
-          computed: (bytes[kinds + index * 2 + 1] & 1) !== 0,
+          computed: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;
       }
@@ -1740,8 +1741,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_id = node(_i32[(payload + 0) >> 2]);
         const f_attributes = optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]);
         const f_body = optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]);
-        const f_kind = enumValue(18, (bytes[kinds + index * 2 + 1] & 1));
-        const f_declare = ((bytes[kinds + index * 2 + 1] >> 1) & 1) !== 0;
+        const f_kind = enumValue(18, (bytes[nodeFlags + index] & 1));
+        const f_declare = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
         result = f_body === null
           ? { type: "TSModuleDeclaration", start, end, id: f_id, kind: f_kind, declare: f_declare, global: false }
           : { type: "TSModuleDeclaration", start, end, id: f_id, kind: f_kind, declare: f_declare, global: false, body: f_body };
@@ -1756,7 +1757,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       case 148: {
         const f_id = node(_i32[(payload + 0) >> 2]);
         const f_body = node(_i32[(payload + 4) >> 2]);
-        const f_declare = (bytes[kinds + index * 2 + 1] & 1) !== 0;
+        const f_declare = (bytes[nodeFlags + index] & 1) !== 0;
         result = {
           type: "TSModuleDeclaration", start, end,
           id: f_id, body: f_body, kind: "global",
@@ -1769,9 +1770,9 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "TSParameterProperty", start, end,
           decorators: nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false),
           parameter: node(_i32[(payload + 0) >> 2]),
-          r#override: (bytes[kinds + index * 2 + 1] & 1) !== 0,
-          readonly: ((bytes[kinds + index * 2 + 1] >> 1) & 1) !== 0,
-          accessibility: enumValue(14, ((bytes[kinds + index * 2 + 1] >> 2) & 3)),
+          r#override: (bytes[nodeFlags + index] & 1) !== 0,
+          readonly: ((bytes[nodeFlags + index] >> 1) & 1) !== 0,
+          accessibility: enumValue(14, ((bytes[nodeFlags + index] >> 2) & 3)),
           static: false,
         };
         break;
@@ -1835,7 +1836,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "TSImportEqualsDeclaration", start, end,
           id: node(_i32[(payload + 0) >> 2]),
           moduleReference: node(_i32[(payload + 4) >> 2]),
-          import_kind: enumValue(15, (bytes[kinds + index * 2 + 1] & 1)),
+          import_kind: enumValue(15, (bytes[nodeFlags + index] & 1)),
         };
         break;
       }
@@ -1869,7 +1870,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           name: node(_i32[(payload + 0) >> 2]),
           typeArguments: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
           attributes: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
-          self_closing: (bytes[kinds + index * 2 + 1] & 1) !== 0,
+          self_closing: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;
       }
@@ -1957,7 +1958,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         break;
       }
       default:
-        throw new RangeError(`Unknown AST node kind ${bytes[kinds + index * 2]}`);
+        throw new RangeError(`Unknown AST node kind ${bytes[kinds + index]}`);
     }
     return result;
   } /* @swc-next-pife-end */);
