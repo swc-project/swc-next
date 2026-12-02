@@ -316,24 +316,16 @@ impl From<JsDecoratorConfig> for DecoratorOptions {
 }
 
 /// Transform a source file using the v1 transformer pipeline.
-///
-/// Set `TRANSFORM` to `false` to skip native syntax transformations.
-pub fn transform_js<const TRANSFORM: bool>(
-    source: &str,
-    options: JsTransformApiOptions,
-) -> JsOutput {
-    transform_js_inner::<TRANSFORM, true>(source, options)
+pub fn transform_js(source: &str, options: JsTransformApiOptions) -> JsOutput {
+    transform_js_inner::<true>(source, options)
 }
 
 #[doc(hidden)]
-pub fn transform_js_recovering<const TRANSFORM: bool>(
-    source: &str,
-    options: JsTransformApiOptions,
-) -> JsOutput {
-    transform_js_inner::<TRANSFORM, false>(source, options)
+pub fn transform_js_recovering(source: &str, options: JsTransformApiOptions) -> JsOutput {
+    transform_js_inner::<false>(source, options)
 }
 
-fn transform_js_inner<const TRANSFORM: bool, const STOP_ON_ERRORS: bool>(
+fn transform_js_inner<const STOP_ON_ERRORS: bool>(
     source: &str,
     options: JsTransformApiOptions,
 ) -> JsOutput {
@@ -365,8 +357,7 @@ fn transform_js_inner<const TRANSFORM: bool, const STOP_ON_ERRORS: bool>(
             transform.module.map(JsModule::module_type),
             Some(JsModuleType::Amd)
         );
-        let collect_pragmas = TRANSFORM
-            && parser_options.comments.is_none()
+        let collect_pragmas = parser_options.comments.is_none()
             && (jsx_enabled || (typescript_enabled && lang.is_jsx()) || amd_enabled);
         let parser_comments = if collect_pragmas {
             CommentsOption::All
@@ -403,16 +394,14 @@ fn transform_js_inner<const TRANSFORM: bool, const STOP_ON_ERRORS: bool>(
             return output;
         }
     }
-    if TRANSFORM {
-        match to_options(transform, options.filename.clone()) {
-            Ok(transform_options) => {
-                let transformed = Transformer::transform(&mut ast, transform_options);
-                output.diagnostics.extend(transformed.diagnostics);
-            }
-            Err(diagnostic) => {
-                output.diagnostics.push(diagnostic);
-                return output;
-            }
+    match to_options(transform, options.filename.clone()) {
+        Ok(transform_options) => {
+            let transformed = Transformer::transform(&mut ast, transform_options);
+            output.diagnostics.extend(transformed.diagnostics);
+        }
+        Err(diagnostic) => {
+            output.diagnostics.push(diagnostic);
+            return output;
         }
     }
 

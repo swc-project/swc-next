@@ -520,7 +520,7 @@ pub unsafe fn transform_to_buffer(
     let options =
         decode_options(options).ok_or_else(|| "invalid bridge value for `options`".to_owned())?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
-    let output = transform_js::<true>(source, options.unwrap_or_default().into());
+    let output = transform_js(source, options.unwrap_or_default().into());
     let Ok(buffer) = {
         output_to_buffer(source, source_utf16_len, output, |size| {
             Ok::<_, std::convert::Infallible>(vec![0; size])
@@ -553,7 +553,7 @@ pub unsafe fn transform_to_node_output(
         )
     })?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
-    let output = transform_js::<true>(source, options.unwrap_or_default().into());
+    let output = transform_js(source, options.unwrap_or_default().into());
     if output.map.is_none() && output.diagnostics.is_empty() {
         return Ok(napi::bindgen_prelude::Either::A(
             <String as swc_next_bridge::NativeAbi>::into_native(output.code),
