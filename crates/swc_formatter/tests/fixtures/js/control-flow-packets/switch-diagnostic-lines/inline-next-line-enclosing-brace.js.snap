@@ -1,0 +1,45 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function run(kind) { switch (kind) { case 0: break; /* eslint-disable-next-line no-undef */ default: missingBody(); } }
+missingAfter();
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24}
+---------- Output ----------
+function run(kind) {
+  switch (kind) {
+    case 0:
+      break;
+    /* eslint-disable-next-line no-undef */ default: missingBody(); } }
+missingAfter();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+function run(kind) {
+  switch (kind) {
+    case 0:
+      break
+    /* eslint-disable-next-line no-undef */ default: missingBody() } }
+missingAfter()
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+function run(kind) {
+  switch (kind) {
+    case 0:
+      break;
+    /* eslint-disable-next-line no-undef */ default: missingBody(); } }
+missingAfter();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+function run(kind) {
+  switch (kind) {
+    case 0:
+      break
+    /* eslint-disable-next-line no-undef */ default: missingBody() } }
+missingAfter()

@@ -261,11 +261,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         });
         let mut remaining = object.properties(ast);
         let Some(first) = remaining.first().map(|id| ast.get_node_in_sub_range(id)) else {
-            let comments = self.comments.between(content)?;
-            if self.content_mode(comments) == ContentMode::Verbatim {
+            if self.source_content_mode(content) == ContentMode::Verbatim {
                 return Ok(SourceObject::Verbatim(span));
             }
-            let comments = self.comments.take(comments.len());
+            let comments = self.comments.claim_between(content)?;
             return Ok(SourceObject::Formatted(FormattedObject {
                 expand: false,
                 contents: ObjectContents::Empty { content, comments },
@@ -327,35 +326,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         match contents {
             ObjectContents::Empty { content, comments } => {
                 writer.text("{");
-                if !comments.is_empty() {
-                    writer.indent(|writer| {
-                        self.opening_line_constraint(content)
-                            .write_breakable(writer, FlatSeparator::Empty);
-                        let layout = if self.diagnostic_range_is_sensitive(content) {
-                            CommentRunLayout::Source
-                        } else {
-                            CommentRunLayout::Lines
-                        };
-                        self.format_comment_run(comments, layout, writer)
-                    })?;
-                    let end = comments
-                        .last()
-                        .map_or(content.start, |comment| comment.span.end);
-                    self.line_constraint(end, content.end)
-                        .write_breakable(writer, FlatSeparator::Empty);
-                    if comments
-                        .iter()
-                        .any(|comment| comment.kind == CommentKind::Line)
-                    {
-                        writer.break_parent();
-                    }
-                } else {
-                    self.opening_line_constraint(content).write(
-                        writer,
-                        FlatSeparator::Empty,
-                        |_| {},
-                    );
-                }
+                self.format_empty_list_comments(content, comments, writer)?;
                 writer.text("}");
                 Ok(())
             }

@@ -1,0 +1,39 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+import {
+  // prettier-ignore
+  a /* imported name */   as    A,
+  b   as   B,
+  c   as   C,
+} from "data";
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+import {
+  // prettier-ignore
+  a /* imported name */   as    A,
+  b as B,
+  c as C,
+} from "data";
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+import {
+  // prettier-ignore
+  a /* imported name */   as    A,
+  b as B,
+  c as C,
+} from "data";
+
+---------- Options ----------
+{"bracketSpacing":false,"indentStyle":"space","lineWidth":20,"quoteStyle":"single","semicolons":"as-needed"}
+---------- Output ----------
+import {
+  // prettier-ignore
+  a /* imported name */   as    A,
+  b as B,
+  c as C,
+} from 'data'

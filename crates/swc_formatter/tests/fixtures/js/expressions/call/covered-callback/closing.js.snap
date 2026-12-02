@@ -1,0 +1,35 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+useEffect(() => {
+    subscribe({topic:'ready'})
+    // eslint-disable-next-line no-undef
+}, [missing]);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+useEffect(() => {
+  subscribe({ topic: "ready" });
+  // eslint-disable-next-line no-undef
+}, [missing]);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+useEffect(() => {
+  subscribe({
+    topic: "ready",
+  });
+  // eslint-disable-next-line no-undef
+}, [missing]);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
+---------- Output ----------
+useEffect(() => {
+  subscribe({
+    topic: "ready",
+  })
+  // eslint-disable-next-line no-undef
+}, [missing])

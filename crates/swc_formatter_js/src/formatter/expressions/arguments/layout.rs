@@ -657,8 +657,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .following
                     .write_breakable(writer, FlatSeparator::Empty);
             } else {
-                self.opening_line_constraint(content)
-                    .write_breakable(writer, FlatSeparator::Empty);
+                self.write_list_opening(content, head.covered_opening, writer);
             }
             Ok::<_, FormatError>(())
         })?;

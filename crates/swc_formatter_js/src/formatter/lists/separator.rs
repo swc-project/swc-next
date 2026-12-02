@@ -2,7 +2,7 @@
 
 use super::{
     DelimitedClose, ElisionLayout, FollowingItem, ItemBoundary, ListLayout, PreparedItem,
-    Separator, SeparatorSpacing, TrailingCommaPolicy,
+    RuntimeItemProtection, Separator, SeparatorSpacing, TrailingCommaPolicy,
 };
 use crate::formatter::Formatter;
 use crate::formatter::comments::{
@@ -184,7 +184,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut separator = Separator::Line;
         if has_more || matches!(trailing_comma, TrailingCommaPolicy::Required) {
             writer.text(",");
-            if spacing.empty_line(|| {
+            if spacing.empty_line(false, || {
                 comma().is_some_and(|comma| self.next_line_is_empty(comma + 1, gap_end))
             }) {
                 separator = Separator::EmptyLine;
@@ -700,14 +700,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let boundary_end = comments[..boundary_count]
             .last()
             .map_or(content_end, |comment| comment.span.end);
+        let leading = &comments[boundary_count..];
         // The real list owner chooses spacing before this packet is claimed.
         // Calls inspect the original argument end; type lists use canonical spacing.
-        let pre_packet_empty = separator_spacing.empty_line(|| {
+        let pre_packet_empty = separator_spacing.empty_line(!leading.is_empty(), || {
             let before_packet_empty = transition.is_some()
                 && ordinary_attachment
                 && !canonical_run
-                && comments
-                    .get(boundary_count)
+                && leading
+                    .first()
                     .is_some_and(|first| self.next_line_is_empty(boundary_end, first.span.start));
             before_packet_empty
                 || comma.is_some_and(|comma| {
@@ -791,7 +792,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // The leading side of a real comma can occupy a separate line even
         // when the comma precedes its first Block on that line. Carry that
         // ownership into fill so its separator cannot flatten the packet.
-        let leading = &comments[boundary_count..];
         let own_line = leading.iter().any(|comment| {
             comment.kind == CommentKind::Line || self.layout_line_starts_line(comment.span.start)
         });
@@ -969,10 +969,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(in crate::formatter) fn protect_runtime_item(
         &self,
         item: &mut PreparedItem,
+        protection: RuntimeItemProtection,
     ) -> Option<Span> {
         let left = item.item_span.end;
         let covered_line = left.checked_sub(1).and_then(|end| self.lint_line_at(end));
-        if item.item_span.start < left
+        if protection != RuntimeItemProtection::Separator
+            && item.item_span.start < left
             && covered_line.is_some_and(|line| line.start <= item.item_span.start)
         {
             item.set_leading_mode(ContentMode::Verbatim);
@@ -990,16 +992,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Covered-line spans exclude terminators, so containment also proves
         // that this source gap has no semantic line break.
         let covered = covered_line.is_some_and(|line| right <= line.end);
-        let semantic_gap = !covered && self.has_line_directive_in(gap);
-        if covered || semantic_gap {
-            item.set_leading_mode(ContentMode::Verbatim);
-            item.source_following_mode = Some(ContentMode::Verbatim);
-        } else if self
+        if covered || self.has_line_directive_in(gap) {
+            if protection == RuntimeItemProtection::AdjacentOperands {
+                item.set_leading_mode(ContentMode::Verbatim);
+            }
+        } else if !self
             .lint_line_at(right)
             .is_some_and(|line| left <= line.start)
         {
-            // Keep an uncovered predecessor off the following covered line.
-            item.source_following_mode = Some(ContentMode::Verbatim);
+            return None;
+        }
+        match protection {
+            RuntimeItemProtection::AdjacentOperands => {
+                item.source_following_mode = Some(ContentMode::Verbatim)
+            }
+            // The argument list owns the separator. Each value retains its
+            // own content mode, including an ignore bound on either side.
+            RuntimeItemProtection::ContainedOperand | RuntimeItemProtection::Separator => {
+                item.retain_coverage_gap()
+            }
         }
         None
     }

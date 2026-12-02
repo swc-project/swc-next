@@ -158,18 +158,7 @@ impl RhsChainHead {
 }
 
 pub(super) fn atomic_chain_head(data: ExprData) -> bool {
-    matches!(
-        data,
-        ExprData::IdentifierReference(_)
-            | ExprData::ThisExpression(_)
-            | ExprData::MetaProperty(_)
-            | ExprData::StringLiteral(_)
-            | ExprData::NumericLiteral(_)
-            | ExprData::BigIntLiteral(_)
-            | ExprData::BooleanLiteral(_)
-            | ExprData::NullLiteral(_)
-            | ExprData::RegExpLiteral(_)
-    )
+    matches!(data, ExprData::MetaProperty(_)) || super::is_single_token_value(data)
 }
 
 struct ChainMember {

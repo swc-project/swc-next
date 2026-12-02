@@ -1,0 +1,35 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+export {
+  type first   as   First,
+  /* prettier-ignore */ type second   as   Second,
+  type third   as   Third,
+} from "data";
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+export {
+  type first as First,
+  /* prettier-ignore */ type second   as   Second,
+  type third as Third,
+} from "data";
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+export {
+  type first as First,
+  /* prettier-ignore */ type second   as   Second,
+  type third as Third,
+} from "data";
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
+---------- Output ----------
+export {
+  type first as First,
+  /* prettier-ignore */ type second   as   Second,
+  type third as Third,
+} from "data"
