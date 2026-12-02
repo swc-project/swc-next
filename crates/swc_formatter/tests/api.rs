@@ -995,6 +995,44 @@ fn export_default_expressions() {
 }
 
 #[test]
+fn lint_directive_layout() {
+    use swc_next_formatter_js::TrailingCommas;
+
+    let parser = ParserOptions {
+        comments: CommentMode::Flat,
+        ..ParserOptions::default()
+    };
+    let source = "load(\n  first,\n  // eslint-disable-next-line comma-dangle\n  last,);";
+    let renamed = source.replace("comma-dangle", "another-rule");
+    for trailing_commas in [TrailingCommas::All, TrailingCommas::None] {
+        let options = FormatOptions {
+            trailing_commas,
+            ..FormatOptions::prettier()
+        };
+        let output = format_checked(source, parser, options);
+        let control = format_checked(&renamed, parser, options);
+        assert_eq!(output.replace("comma-dangle", "another-rule"), control);
+        let tail = if trailing_commas == TrailingCommas::All {
+            "  last,\n);\n"
+        } else {
+            "  last\n);\n"
+        };
+        assert!(output.ends_with(tail));
+
+        let output = format_checked(
+            "load(value /* eslint-disable-next-line */\n);",
+            parser,
+            options,
+        );
+        let mut lines = output
+            .lines()
+            .skip_while(|line| !line.contains("eslint-disable-next-line"));
+        assert!(lines.next().is_some());
+        assert_eq!(lines.next(), Some(");"));
+    }
+}
+
+#[test]
 fn empty_call_diagnostic_coverage() {
     let check = format_ts_as_needed;
 

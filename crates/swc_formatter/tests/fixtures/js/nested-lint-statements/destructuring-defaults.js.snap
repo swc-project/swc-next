@@ -22,14 +22,14 @@ const [
   first,
   delta = -
   // eslint-disable-next-line comma-dangle
-  getDelta()
+  getDelta(),
 ] = offsets;
 
 const {
   retries,
   delay = -
   // eslint-disable-next-line comma-dangle
-  getDelay()
+  getDelay(),
 } = settings;
 
 ---------- Options ----------
@@ -39,14 +39,14 @@ const [
   first,
   delta = -
   // eslint-disable-next-line comma-dangle
-  getDelta()
+  getDelta(),
 ] = offsets
 
 const {
   retries,
   delay = -
   // eslint-disable-next-line comma-dangle
-  getDelay()
+  getDelay(),
 } = settings
 
 ---------- Options ----------
@@ -56,14 +56,14 @@ const [
   first,
   delta = -
   // eslint-disable-next-line comma-dangle
-  getDelta()
+  getDelta(),
 ] = offsets;
 
 const {
   retries,
   delay = -
   // eslint-disable-next-line comma-dangle
-  getDelay()
+  getDelay(),
 } = settings;
 
 ---------- Options ----------
@@ -73,12 +73,12 @@ const [
   first,
   delta = -
   // eslint-disable-next-line comma-dangle
-  getDelta()
+  getDelta(),
 ] = offsets
 
 const {
   retries,
   delay = -
   // eslint-disable-next-line comma-dangle
-  getDelay()
+  getDelay(),
 } = settings

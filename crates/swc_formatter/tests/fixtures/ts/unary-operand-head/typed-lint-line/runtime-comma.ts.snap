@@ -10,11 +10,13 @@ const values = [
 ---------- Output ----------
 const values = [
   -(/* eslint-disable-next-line array-bracket-newline, comma-dangle */
-    read(input) as number), /* suffix */]
+    read(input) as number) /* suffix */
+]
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always","trailingCommas":"all"}
 ---------- Output ----------
 const values = [
   -(/* eslint-disable-next-line array-bracket-newline, comma-dangle */
-    read(input) as number), /* suffix */];
+    read(input) as number) /* suffix */,
+];

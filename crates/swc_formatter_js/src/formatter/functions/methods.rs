@@ -249,7 +249,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut parameter_gap =
             if self.has_lint_line_directives() && !has_generics && signature.has_parameters() {
                 let gap = Span::new(prefix.end(ast), header_start);
-                self.parameter_prefix_owns_opening(gap).then_some(gap)
+                self.lint_gap_owns_next_line(gap).then_some(gap)
             } else {
                 None
             };

@@ -13,7 +13,7 @@ apply(
 apply(
   visible,
   missing /* more
-  explanation */ // eslint-disable-line
+  explanation */, // eslint-disable-line
 );
 
 ---------- Options ----------
@@ -22,7 +22,7 @@ apply(
 apply(
   visible,
   missing /* more
-  explanation */ // eslint-disable-line
+  explanation */, // eslint-disable-line
 )
 
 ---------- Options ----------
@@ -31,7 +31,7 @@ apply(
 apply(
   visible,
   missing /* more
-  explanation */ // eslint-disable-line
+  explanation */, // eslint-disable-line
 );
 
 ---------- Options ----------
@@ -40,5 +40,5 @@ apply(
 apply(
   visible,
   missing /* more
-  explanation */ // eslint-disable-line
+  explanation */, // eslint-disable-line
 )

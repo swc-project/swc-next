@@ -800,13 +800,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 (RecordedValue::Ordinary(value), output)
             };
             let (suffix, boundary) = writer.record_with_value(|writer| {
-                self.finish_runtime_argument(
-                    item,
-                    output,
-                    head.closing,
-                    protect_runtime_items,
-                    writer,
-                )
+                self.finish_delimited_item_with_closing(item, output.pending, head.closing, writer)
             })?;
             previous = Some(boundary);
             recorded.push(RecordedArgument {

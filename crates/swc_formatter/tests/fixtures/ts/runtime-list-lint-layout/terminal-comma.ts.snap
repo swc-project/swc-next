@@ -23,7 +23,7 @@ render(
   // @ts-expect-error legacy count
   "title", "1",
   80,
-  fallback,); // eslint-disable-line no-undef
+  fallback); // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
@@ -39,7 +39,7 @@ render(
   // @ts-expect-error legacy count
   "title", "1",
   80,
-  fallback,) // eslint-disable-line no-undef
+  fallback) // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
@@ -50,7 +50,7 @@ render(
   // @ts-expect-error legacy count
   "title", "1",
   80,
-  fallback,); // eslint-disable-line no-undef
+  fallback); // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -61,4 +61,4 @@ render(
   // @ts-expect-error legacy count
   "title", "1",
   80,
-  fallback,) // eslint-disable-line no-undef
+  fallback) // eslint-disable-line no-undef

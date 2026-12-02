@@ -1,0 +1,38 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+expect(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (value as any).thing).toBe(1);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always","trailingCommas":"all"}
+---------- Output ----------
+expect(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (value as any).thing,
+).toBe(1);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed","trailingCommas":"all"}
+---------- Output ----------
+expect(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (value as any).thing,
+).toBe(1)
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always","trailingCommas":"none"}
+---------- Output ----------
+expect(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (value as any).thing
+).toBe(1);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed","trailingCommas":"none"}
+---------- Output ----------
+expect(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (value as any).thing
+).toBe(1)

@@ -1351,18 +1351,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // An emitted empty separator expands the actual call group below.
         let expand =
             !fixed_frame && allow_composition && self.arguments_are_function_composition(arguments);
-        let closing = if protect_runtime_items
-            && !fixed_frame
-            && let Some(last) = arguments.iter().next_back()
-            && let Some(covered) = self
-                .covered_runtime_list_close(ast.get_node_in_sub_range(last).span(ast), content.end)
-        {
-            covered
-        } else if fixed_frame || source_opening.is_some() || callee_mode != ContentMode::Formatted {
-            DelimitedClose::Source
-        } else {
-            DelimitedClose::Terminal(closing)
-        };
+        let closing =
+            if fixed_frame || source_opening.is_some() || callee_mode != ContentMode::Formatted {
+                DelimitedClose::Source
+            } else {
+                DelimitedClose::Terminal(closing)
+            };
         let format_selected = |formatter: &mut Self,
                                selected: SelectedArgument,
                                chain_facts: Option<&mut ChainArgumentFacts>,
@@ -1502,13 +1496,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             )
                         }
                     })?;
-                    previous = Some(self.finish_runtime_argument(
-                        item,
-                        output,
-                        closing,
-                        protect_runtime_items,
-                        writer,
-                    )?);
+                    previous = Some(self.finish_delimited_item_with_closing(item, output.pending, closing, writer)?);
                 }
                 let end = previous.map_or(content.start, |boundary| boundary.end);
                 let end = self.format_argument_dangling(Span::new(end, content.end), writer)?;

@@ -11,7 +11,7 @@ use super::parentheses::{
 use super::targets::SourceTarget;
 use super::{
     CoveredItemEnd, EmittedHeadBinding, ExpressionContext, ExpressionOutput, ExpressionPosition,
-    ExpressionRightEdge, Formatter, OperandIndent, ParenthesesOwner, ResolvedExpressionHead,
+    Formatter, OperandIndent, ParenthesesOwner, ResolvedExpressionHead,
 };
 use crate::formatter::comments::{
     CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
@@ -619,7 +619,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .write(writer, separator, |_| {});
         }
         let context = plan.source.context.with_content_mode(mode);
-        let mut output = match self.ast.expr_data(argument) {
+        let output = match self.ast.expr_data(argument) {
             ExprData::ParenthesizedExpression(pair) => {
                 self.format_lint_operand_parentheses(pair, context, line, writer)?;
                 ExpressionOutput::closed(None)
@@ -654,9 +654,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         };
-        if matches!(output.right_edge, ExpressionRightEdge::Closed) {
-            output.right_edge = ExpressionRightEdge::CoveredClosing(span.end);
-        }
         Ok(output)
     }
 

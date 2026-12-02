@@ -12,43 +12,31 @@ load(
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
-load(
-  defaults,
-  {
-    retries: 3,
-    // eslint-disable-next-line comma-dangle
-  }
-);
+load(defaults, {
+  retries: 3,
+  // eslint-disable-next-line comma-dangle
+});
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-load(
-  defaults,
-  {
-    retries: 3,
-    // eslint-disable-next-line comma-dangle
-  }
-)
+load(defaults, {
+  retries: 3,
+  // eslint-disable-next-line comma-dangle
+})
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-load(
-  defaults,
-  {
-    retries: 3,
-    // eslint-disable-next-line comma-dangle
-  }
-);
+load(defaults, {
+  retries: 3,
+  // eslint-disable-next-line comma-dangle
+});
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-load(
-  defaults,
-  {
-    retries: 3,
-    // eslint-disable-next-line comma-dangle
-  }
-)
+load(defaults, {
+  retries: 3,
+  // eslint-disable-next-line comma-dangle
+})

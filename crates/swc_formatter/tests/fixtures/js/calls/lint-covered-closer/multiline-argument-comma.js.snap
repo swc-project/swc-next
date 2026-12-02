@@ -25,5 +25,5 @@ load(
   defaults,
   {
     retries: 3
-  }, // eslint-disable-line comma-dangle
+  } // eslint-disable-line comma-dangle
 )

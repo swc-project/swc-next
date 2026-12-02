@@ -762,18 +762,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         let source_closing = DelimitedClose::Terminal(
                             self.terminal_close_boundary(content, || Some((span, position.end))),
                         );
-                        let lint_closing = protect_runtime_items
-                            .then(|| self.runtime_lint_close(&item, tail.as_ref()))
-                            .flatten();
-                        closing = if let Some(
-                            close @ DelimitedClose::Lint {
-                                comma: Some(comma), ..
-                            },
-                        ) = lint_closing
-                            && self.lint_line_names_comma_dangle(comma)
+                        let gap = Span::new(span.end, content.end);
+                        closing = if protect_runtime_items
+                            && self.lint_gap_owns_next_line(gap)
+                            && let Some(last) = self.source_comments_in_range(gap).last()
                         {
-                            // The real comma owns its covered line independently of the closer.
-                            close
+                            // The marker after the parameter targets the closer's line.
+                            DelimitedClose::Fixed(
+                                self.source_line_constraint(last.span.end, content.end),
+                            )
                         } else if covered_line_start.is_some() {
                             let end = tail.as_ref().map_or(span.end, |tail| tail.source_end);
                             let end = self
@@ -785,8 +782,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             && source_closing.constraint(self, span.end, content.end)
                                 == LineConstraint::Unconstrained
                         {
-                            // Releasing an operand pair leaves its comment at the end of
-                            // the parameter. Its old closing token can be on another line.
+                            // The function body can share the final parameter's source line.
+                            // A released operand pair leaves its comment as the printed end.
                             let printed_end = tail.as_ref().map_or(span.end, |tail| {
                                 tail.comments
                                     .last()

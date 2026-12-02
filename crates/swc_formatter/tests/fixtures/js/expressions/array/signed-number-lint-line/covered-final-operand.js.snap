@@ -19,7 +19,7 @@ const offsets = [
 ---------- Output ----------
 const offsets = [
   - /* eslint-disable-next-line comma-dangle */
-  getOffset()
+  getOffset(),
 ];
 
 ---------- Options ----------
@@ -27,5 +27,5 @@ const offsets = [
 ---------- Output ----------
 const offsets = [
   - /* eslint-disable-next-line comma-dangle */
-  getOffset()
+  getOffset(),
 ];

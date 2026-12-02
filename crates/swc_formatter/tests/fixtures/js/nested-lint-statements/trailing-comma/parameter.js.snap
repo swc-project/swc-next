@@ -16,11 +16,11 @@ function read(
 ---------- Output ----------
 function read(
   value /* eslint-disable-next-line @stylistic/comma-dangle */
-  ,) { return value; }
+) { return value; }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
 function read(
   value /* eslint-disable-next-line @stylistic/comma-dangle */
-  ,) { return value }
+) { return value }

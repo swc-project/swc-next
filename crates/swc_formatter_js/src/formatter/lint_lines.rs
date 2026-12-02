@@ -51,20 +51,12 @@ impl SourceLine {
 #[derive(Clone, Copy)]
 struct LineOrigin {
     marker: Option<Span>,
-    comma_dangle: bool,
 }
 
 impl LineOrigin {
-    fn record(origin: &mut Option<Self>, marker: Option<Span>, comma_dangle: bool) {
-        *origin = Some(match *origin {
-            Some(previous) => Self {
-                marker: None,
-                comma_dangle: previous.comma_dangle || comma_dangle,
-            },
-            None => Self {
-                marker,
-                comma_dangle,
-            },
+    fn record(origin: &mut Option<Self>, marker: Option<Span>) {
+        *origin = Some(Self {
+            marker: if origin.is_some() { None } else { marker },
         });
     }
 }
@@ -75,7 +67,6 @@ struct CoveredLine {
     /// The sole trailing same-line marker or preceding next-line marker.
     marker: Option<Span>,
     from_next_line: bool,
-    comma_dangle: bool,
 }
 
 fn push_line(
@@ -92,13 +83,11 @@ fn push_line(
     if let Some(previous) = lines.last_mut().filter(|previous| previous.span == span) {
         previous.marker = None;
         previous.from_next_line |= from_next_line;
-        previous.comma_dangle |= origin.comma_dangle;
     } else {
         lines.push(CoveredLine {
             span,
             marker: origin.marker,
             from_next_line,
-            comma_dangle: origin.comma_dangle,
         });
     }
 }
@@ -159,31 +148,6 @@ fn eslint_directive(marker: &str) -> Option<CommentDirective> {
         .then_some(directive)
 }
 
-/// The rule list ends before ESLint's optional ` -- justification`.
-fn lint_directive_names_comma_dangle(value: &str) -> bool {
-    let Some((_, rules)) = value
-        .trim_start_matches(is_source_whitespace)
-        .split_once(is_source_whitespace)
-    else {
-        return false;
-    };
-    let end = rules.match_indices("--").find_map(|(start, _)| {
-        ((start == 0 || rules[..start].ends_with(is_source_whitespace))
-            && rules[start..]
-                .trim_start_matches('-')
-                .starts_with(is_source_whitespace))
-        .then_some(start)
-    });
-    rules[..end.unwrap_or(rules.len())].split(',').any(|rule| {
-        let rule = rule.trim_matches(is_source_whitespace);
-        let rule = match rule.as_bytes() {
-            [b'"', .., b'"'] | [b'\'', .., b'\''] => &rule[1..rule.len() - 1],
-            _ => rule,
-        };
-        rule.rsplit('/').next() == Some("comma-dangle")
-    })
-}
-
 fn is_coverage_directive(value: &str) -> bool {
     let (prefix, supports_next) = match value.as_bytes() {
         [b' ', b'c', ..] => (" c8 ignore ", true),
@@ -210,7 +174,6 @@ fn is_coverage_directive(value: &str) -> bool {
 struct DirectiveMarker {
     span: Span,
     kind: CommentDirective,
-    comma_dangle: bool,
 }
 
 struct EffectiveLineDirectives {
@@ -266,8 +229,6 @@ impl LintCommentMarkers {
         self.directives.push(DirectiveMarker {
             span: comment.span,
             kind,
-            comma_dangle: matches!(kind, CommentDirective::LintLine(_))
-                && lint_directive_names_comma_dangle(value),
         });
     }
 }
@@ -284,16 +245,8 @@ impl LintLineCoverage {
         let mut has_next_line = false;
         let mut same_line = None;
         let mut next_line = None;
-        for (
-            index,
-            &DirectiveMarker {
-                span,
-                kind: directive,
-                comma_dangle,
-            },
-        ) in directives.iter().enumerate()
-        {
-            let CommentDirective::LintLine(kind) = directive else {
+        for (index, &DirectiveMarker { span, kind }) in directives.iter().enumerate() {
+            let CommentDirective::LintLine(kind) = kind else {
                 continue;
             };
             // A same-line directive is invalid in a multiline block. A
@@ -326,11 +279,11 @@ impl LintLineCoverage {
                             .chars()
                             .all(super::source::is_source_horizontal_whitespace)
                     });
-                    LineOrigin::record(&mut same_line, is_suffix.then_some(span), comma_dangle);
+                    LineOrigin::record(&mut same_line, is_suffix.then_some(span));
                 }
                 LintLineDirective::NextLine => {
                     has_next_line = true;
-                    LineOrigin::record(&mut next_line, Some(span), comma_dangle);
+                    LineOrigin::record(&mut next_line, Some(span));
                 }
             }
         }
@@ -497,12 +450,6 @@ impl Formatter<'_, '_> {
             && lines.is_next_line_directive(span)
     }
 
-    pub(super) fn lint_line_names_comma_dangle(&self, offset: u32) -> bool {
-        self.lint_lines
-            .covered_line_at(offset)
-            .is_some_and(|line| line.comma_dangle)
-    }
-
     pub(super) fn lint_line_at(&self, offset: u32) -> Option<Span> {
         self.lint_lines.line_at(offset)
     }
@@ -583,13 +530,34 @@ impl Formatter<'_, '_> {
         NonZeroU32::new(line.span.end)
     }
 
-    /// The marker between a method key and its opening parenthesis belongs to
-    /// the parameter list when the list starts on its target line.
-    pub(super) fn parameter_prefix_owns_opening(&self, gap: Span) -> bool {
-        self.lint_lines
+    /// The following token is on the line targeted by a marker inside this gap.
+    pub(super) fn lint_gap_owns_next_line(&self, gap: Span) -> bool {
+        let lines = &self.lint_lines;
+        let Some(line) = lines
             .covered_line_at(gap.end)
-            .and_then(|line| line.marker.filter(|_| line.from_next_line))
-            .is_some_and(|marker| gap.start <= marker.start && marker.end <= gap.end)
+            .filter(|line| line.from_next_line)
+        else {
+            return false;
+        };
+        if let Some(marker) = line.marker {
+            return gap.start <= marker.start && marker.end <= gap.end;
+        }
+        // A multiply covered line has no sole marker. Since a next-line directive
+        // covers this line, the last such marker before it came from the previous line.
+        let end = lines
+            .line_markers
+            .partition_point(|&index| lines.directives[index as usize].span.end <= line.span.start);
+        lines.line_markers[..end]
+            .iter()
+            .rev()
+            .map(|&index| &lines.directives[index as usize])
+            .take_while(|marker| gap.start <= marker.span.start)
+            .any(|marker| {
+                matches!(
+                    marker.kind,
+                    CommentDirective::LintLine(LintLineDirective::NextLine)
+                )
+            })
     }
 
     /// A list owns its markers and can also start on the explicit target of a
@@ -725,6 +693,56 @@ impl Formatter<'_, '_> {
         self.lint_line_at(end - 1)
             .filter(|line| close < line.end)
             .map(|_| LineConstraint::SameLine)
+    }
+
+    /// A closer can be the first token after a directive. A marker owned by
+    /// the last item only constrains that item, even if the closer shares its line.
+    pub(super) fn enclosing_lint_close(&self, content: Span, end: u32) -> Option<LineConstraint> {
+        if !self.has_lint_line_directives() || end > content.end {
+            return None;
+        }
+        if matches!(
+            self.lint_adjacent_to_token(content.end),
+            Some(LintLineDirective::NextLine)
+        ) && self.source_line_breaks(end, content.end) != 0
+        {
+            return Some(LineConstraint::NewLine(1));
+        }
+        let line = self.lint_lines.covered_line_at(end.checked_sub(1)?)?;
+        if content.end >= line.span.end
+            || line
+                .marker
+                .is_some_and(|marker| content.start <= marker.end && marker.end <= content.end)
+        {
+            return None;
+        }
+        Some(LineConstraint::SameLine)
+    }
+
+    /// A comma on a later source line can itself be adjacent to the directive.
+    pub(super) fn lint_attaches_to_detached_comma(&self, item_end: u32, position: u32) -> bool {
+        item_end < position
+            && self.lint_adjacent_to_token(position).is_some()
+            && self.source_line_breaks(item_end, position) != 0
+    }
+
+    fn lint_adjacent_to_token(&self, position: u32) -> Option<LintLineDirective> {
+        let line = self.lint_lines.covered_line_at(position)?;
+        let marker = line.marker?;
+        if line.from_next_line {
+            return self
+                .source(Span::new(line.span.start, position))
+                .chars()
+                .all(super::source::is_source_horizontal_whitespace)
+                .then_some(LintLineDirective::NextLine);
+        }
+        (position < marker.start
+            && self
+                .source(Span::new(position, marker.start))
+                .chars()
+                .skip(1)
+                .all(super::source::is_source_horizontal_whitespace))
+        .then_some(LintLineDirective::SameLine)
     }
 
     pub(super) fn has_suppression_in(&self, span: Span) -> bool {

@@ -1681,18 +1681,6 @@
         "prettierNative": "config = {\n  // eslint-disable-next-line no-prototype-builtins\n  k: someObject.hasOwnProperty(\n    someKeyName,\n    anotherKeyName,\n    thirdArgument,\n    fourthArgument,\n    fifth\n  ),\n  z: 1\n}\n"
       }
     ],
-    "js/calls/lint-covered-closer/multiline-argument-comma.js": [
-      {
-        "options": {
-          "lineWidth": 40,
-          "indentStyle": "space",
-          "semicolons": "as-needed",
-          "trailingCommas": "none"
-        },
-        "swcPlugin": "load(\n  defaults,\n  {\n    retries: 3\n  }, // eslint-disable-line comma-dangle\n)\n",
-        "prettierNative": "load(\n  defaults,\n  {\n    retries: 3\n  } // eslint-disable-line comma-dangle\n)\n"
-      }
-    ],
     "js/calls/structural-frames/templates.js": [
       {
         "options": {
@@ -11054,7 +11042,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": "const values = [\n  -(90 /* eslint-disable-next-line */\n  )]\n",
+        "swcPlugin": "const values = [\n  -(90 /* eslint-disable-next-line */\n  )\n]\n",
         "prettierNative": "const values = [\n  -(\n    90 /* eslint-disable-next-line */\n  )\n]\n"
       },
       {
@@ -11064,7 +11052,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const values = [\n  -(90 /* eslint-disable-next-line */\n  )];\n",
+        "swcPlugin": "const values = [\n  -(90 /* eslint-disable-next-line */\n  ),\n];\n",
         "prettierNative": "const values = [\n  -(\n    90 /* eslint-disable-next-line */\n  ),\n];\n"
       },
       {
@@ -11074,7 +11062,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const values = [\n  -(90 /* eslint-disable-next-line */\n  )];\n",
+        "swcPlugin": "const values = [\n  -(90 /* eslint-disable-next-line */\n  ),\n];\n",
         "prettierNative": "const values = [\n  -(90 /* eslint-disable-next-line */),\n];\n"
       }
     ],
@@ -11096,7 +11084,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const offsets = [\n  - /* eslint-disable-next-line comma-dangle */\n  getOffset()\n];\n",
+        "swcPlugin": "const offsets = [\n  - /* eslint-disable-next-line comma-dangle */\n  getOffset(),\n];\n",
         "prettierNative": "const offsets = [\n  -(\n    /* eslint-disable-next-line comma-dangle */\n    getOffset()\n  ),\n];\n"
       },
       {
@@ -11106,7 +11094,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const offsets = [\n  - /* eslint-disable-next-line comma-dangle */\n  getOffset()\n];\n",
+        "swcPlugin": "const offsets = [\n  - /* eslint-disable-next-line comma-dangle */\n  getOffset(),\n];\n",
         "prettierNative": "const offsets = [\n  -(\n    /* eslint-disable-next-line comma-dangle */\n    getOffset()\n  ),\n];\n"
       }
     ],
@@ -11118,7 +11106,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */\n  (9007199254740993)]\n",
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */\n  (9007199254740993)\n]\n",
         "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */\n    9007199254740993\n  )\n]\n"
       },
       {
@@ -11128,7 +11116,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */\n  (9007199254740993)];\n",
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */\n  (9007199254740993),\n];\n",
         "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */\n    9007199254740993\n  ),\n];\n"
       },
       {
@@ -11138,7 +11126,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */\n  (9007199254740993)];\n",
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */\n  (9007199254740993),\n];\n",
         "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */\n    9007199254740993\n  ),\n];\n"
       }
     ],
@@ -11182,7 +11170,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision */\n  9007199254740993]\n",
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision */\n  9007199254740993\n]\n",
         "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line no-loss-of-precision */\n    9007199254740993\n  )\n]\n"
       },
       {
@@ -11192,7 +11180,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision */\n  9007199254740993];\n",
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision */\n  9007199254740993,\n];\n",
         "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line no-loss-of-precision */\n    9007199254740993\n  ),\n];\n"
       },
       {
@@ -11202,7 +11190,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision */\n  9007199254740993];\n",
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line no-loss-of-precision */\n  9007199254740993,\n];\n",
         "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line no-loss-of-precision */\n    9007199254740993\n  ),\n];\n"
       }
     ],
@@ -24652,44 +24640,6 @@
         "prettierNative": "const flags = [\n  !(\n    items.some((item) => {\n      return item.enabled\n    }) &&\n    // eslint-disable-next-line no-undef\n    missing\n  ),\n]\n"
       }
     ],
-    "js/expressions/unary/lint-operand-layout/covered-closer.js": [
-      {
-        "options": {
-          "indentStyle": "space",
-          "lineWidth": 40,
-          "semicolons": "always"
-        },
-        "swcPlugin": "const v = [\n  -(\n    function () {\n      foo();\n      bar();\n    } /* eslint-disable-next-line */\n  )];\n",
-        "prettierNative": "const v = [\n  -(\n    function () {\n      foo();\n      bar();\n    } /* eslint-disable-next-line */\n  ),\n];\n"
-      },
-      {
-        "options": {
-          "indentStyle": "space",
-          "lineWidth": 40,
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const v = [\n  -(\n    function () {\n      foo()\n      bar()\n    } /* eslint-disable-next-line */\n  )]\n",
-        "prettierNative": "const v = [\n  -(\n    function () {\n      foo()\n      bar()\n    } /* eslint-disable-next-line */\n  ),\n]\n"
-      },
-      {
-        "options": {
-          "indentStyle": "space",
-          "lineWidth": 80,
-          "semicolons": "always"
-        },
-        "swcPlugin": "const v = [\n  -(\n    function () {\n      foo();\n      bar();\n    } /* eslint-disable-next-line */\n  )];\n",
-        "prettierNative": "const v = [\n  -(\n    function () {\n      foo();\n      bar();\n    } /* eslint-disable-next-line */\n  ),\n];\n"
-      },
-      {
-        "options": {
-          "indentStyle": "space",
-          "lineWidth": 80,
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const v = [\n  -(\n    function () {\n      foo()\n      bar()\n    } /* eslint-disable-next-line */\n  )]\n",
-        "prettierNative": "const v = [\n  -(\n    function () {\n      foo()\n      bar()\n    } /* eslint-disable-next-line */\n  ),\n]\n"
-      }
-    ],
     "js/expressions/unary/lint-operand-layout/covered-member-continuation.js": [
       {
         "options": {
@@ -27011,7 +26961,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "function test(\n  x = enabled && available // eslint-disable-line no-undef\n) {}\n",
+        "swcPlugin": "function test(\n  x = enabled && available, // eslint-disable-line no-undef\n) {}\n",
         "prettierNative": "function test(\n  x = enabled &&\n    available, // eslint-disable-line no-undef\n) {}\n"
       },
       {
@@ -27020,26 +26970,8 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "function test(\n  x = enabled && available // eslint-disable-line no-undef\n) {}\n",
+        "swcPlugin": "function test(\n  x = enabled && available, // eslint-disable-line no-undef\n) {}\n",
         "prettierNative": "function test(\n  x = enabled &&\n    available, // eslint-disable-line no-undef\n) {}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "function test(\n  x = enabled && available // eslint-disable-line no-undef\n) {}\n",
-        "prettierNative": "function test(\n  x = enabled && available, // eslint-disable-line no-undef\n) {}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "function test(\n  x = enabled && available // eslint-disable-line no-undef\n) {}\n",
-        "prettierNative": "function test(\n  x = enabled && available, // eslint-disable-line no-undef\n) {}\n"
       }
     ],
     "js/nested-lint-parameters/next-line-block-tail.js": [
@@ -27203,7 +27135,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "function configure(\n  enabled,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta()\n) {}\n",
+        "swcPlugin": "function configure(\n  enabled,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta(),\n) {}\n",
         "prettierNative": "function configure(\n  enabled,\n  delta = -(\n    // eslint-disable-next-line comma-dangle\n    getDelta()\n  ),\n) {}\n"
       },
       {
@@ -27212,7 +27144,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "function configure(\n  enabled,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta()\n) {}\n",
+        "swcPlugin": "function configure(\n  enabled,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta(),\n) {}\n",
         "prettierNative": "function configure(\n  enabled,\n  delta = -(\n    // eslint-disable-next-line comma-dangle\n    getDelta()\n  ),\n) {}\n"
       },
       {
@@ -27221,7 +27153,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "function configure(\n  enabled,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta()\n) {}\n",
+        "swcPlugin": "function configure(\n  enabled,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta(),\n) {}\n",
         "prettierNative": "function configure(\n  enabled,\n  delta = -(\n    // eslint-disable-next-line comma-dangle\n    getDelta()\n  ),\n) {}\n"
       },
       {
@@ -27230,7 +27162,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "function configure(\n  enabled,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta()\n) {}\n",
+        "swcPlugin": "function configure(\n  enabled,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta(),\n) {}\n",
         "prettierNative": "function configure(\n  enabled,\n  delta = -(\n    // eslint-disable-next-line comma-dangle\n    getDelta()\n  ),\n) {}\n"
       }
     ],
@@ -27596,158 +27528,6 @@
         "prettierNative": "function f() {\n  const x = cond\n    ? // eslint-disable-next-line no-undef\n      first\n    : other\n}\n"
       }
     ],
-    "js/nested-lint-statements/covered-absent-array-comma.js": [
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "const values = [\n  visible,\n  // eslint-disable-next-line\n  missing\n];\n",
-        "prettierNative": "const values = [\n  visible,\n  // eslint-disable-next-line\n  missing,\n];\n"
-      },
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const values = [\n  visible,\n  // eslint-disable-next-line\n  missing\n]\n",
-        "prettierNative": "const values = [\n  visible,\n  // eslint-disable-next-line\n  missing,\n]\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "const values = [\n  visible,\n  // eslint-disable-next-line\n  missing\n];\n",
-        "prettierNative": "const values = [\n  visible,\n  // eslint-disable-next-line\n  missing,\n];\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const values = [\n  visible,\n  // eslint-disable-next-line\n  missing\n]\n",
-        "prettierNative": "const values = [\n  visible,\n  // eslint-disable-next-line\n  missing,\n]\n"
-      }
-    ],
-    "js/nested-lint-statements/covered-absent-comma-block-line.js": [
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "apply(\n  visible,\n  missing /* more\n  explanation */ // eslint-disable-line\n);\n",
-        "prettierNative": "apply(\n  visible,\n  missing /* more\n  explanation */, // eslint-disable-line\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "apply(\n  visible,\n  missing /* more\n  explanation */ // eslint-disable-line\n)\n",
-        "prettierNative": "apply(\n  visible,\n  missing /* more\n  explanation */, // eslint-disable-line\n)\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "apply(\n  visible,\n  missing /* more\n  explanation */ // eslint-disable-line\n);\n",
-        "prettierNative": "apply(\n  visible,\n  missing /* more\n  explanation */, // eslint-disable-line\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "apply(\n  visible,\n  missing /* more\n  explanation */ // eslint-disable-line\n)\n",
-        "prettierNative": "apply(\n  visible,\n  missing /* more\n  explanation */, // eslint-disable-line\n)\n"
-      }
-    ],
-    "js/nested-lint-statements/covered-absent-comma-block-tail.js": [
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "apply(\n  visible,\n  // eslint-disable-next-line\n  missing /* more\n  explanation */\n);\n",
-        "prettierNative": "apply(\n  visible,\n  // eslint-disable-next-line\n  missing /* more\n  explanation */,\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "apply(\n  visible,\n  // eslint-disable-next-line\n  missing /* more\n  explanation */\n)\n",
-        "prettierNative": "apply(\n  visible,\n  // eslint-disable-next-line\n  missing /* more\n  explanation */,\n)\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "apply(\n  visible,\n  // eslint-disable-next-line\n  missing /* more\n  explanation */\n);\n",
-        "prettierNative": "apply(\n  visible,\n  // eslint-disable-next-line\n  missing /* more\n  explanation */,\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "apply(\n  visible,\n  // eslint-disable-next-line\n  missing /* more\n  explanation */\n)\n",
-        "prettierNative": "apply(\n  visible,\n  // eslint-disable-next-line\n  missing /* more\n  explanation */,\n)\n"
-      }
-    ],
-    "js/nested-lint-statements/covered-absent-comma.js": [
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "apply(\n  visible,\n  // eslint-disable-next-line\n  missing\n);\n",
-        "prettierNative": "apply(\n  visible,\n  // eslint-disable-next-line\n  missing,\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "apply(\n  visible,\n  // eslint-disable-next-line\n  missing\n)\n",
-        "prettierNative": "apply(\n  visible,\n  // eslint-disable-next-line\n  missing,\n)\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "apply(\n  visible,\n  // eslint-disable-next-line\n  missing\n);\n",
-        "prettierNative": "apply(\n  visible,\n  // eslint-disable-next-line\n  missing,\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "apply(\n  visible,\n  // eslint-disable-next-line\n  missing\n)\n",
-        "prettierNative": "apply(\n  visible,\n  // eslint-disable-next-line\n  missing,\n)\n"
-      }
-    ],
     "js/nested-lint-statements/covered-call.js": [
       {
         "options": {
@@ -27824,82 +27604,6 @@
         "prettierNative": "// eslint-disable-next-line no-undef\nfor (\n  let i = 0;\n  i < limit; // 更新\n  i++\n) {}\n"
       }
     ],
-    "js/nested-lint-statements/covered-multiline-argument-close.js": [
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "load(\n  defaults,\n  {\n    retries: 3,\n    // eslint-disable-next-line comma-dangle\n  }\n);\n",
-        "prettierNative": "load(defaults, {\n  retries: 3,\n  // eslint-disable-next-line comma-dangle\n});\n"
-      },
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "load(\n  defaults,\n  {\n    retries: 3,\n    // eslint-disable-next-line comma-dangle\n  }\n)\n",
-        "prettierNative": "load(defaults, {\n  retries: 3,\n  // eslint-disable-next-line comma-dangle\n})\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "load(\n  defaults,\n  {\n    retries: 3,\n    // eslint-disable-next-line comma-dangle\n  }\n);\n",
-        "prettierNative": "load(defaults, {\n  retries: 3,\n  // eslint-disable-next-line comma-dangle\n});\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "load(\n  defaults,\n  {\n    retries: 3,\n    // eslint-disable-next-line comma-dangle\n  }\n)\n",
-        "prettierNative": "load(defaults, {\n  retries: 3,\n  // eslint-disable-next-line comma-dangle\n})\n"
-      }
-    ],
-    "js/nested-lint-statements/covered-multiline-array-item-comma.js": [
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "const routes = [\n  first,\n  makeRoute(last) // eslint-disable-line comma-dangle\n];\n",
-        "prettierNative": "const routes = [\n  first,\n  makeRoute(last), // eslint-disable-line comma-dangle\n];\n"
-      },
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const routes = [\n  first,\n  makeRoute(last) // eslint-disable-line comma-dangle\n]\n",
-        "prettierNative": "const routes = [\n  first,\n  makeRoute(last), // eslint-disable-line comma-dangle\n]\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "const routes = [\n  first,\n  makeRoute(last) // eslint-disable-line comma-dangle\n];\n",
-        "prettierNative": "const routes = [\n  first,\n  makeRoute(last), // eslint-disable-line comma-dangle\n];\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const routes = [\n  first,\n  makeRoute(last) // eslint-disable-line comma-dangle\n]\n",
-        "prettierNative": "const routes = [\n  first,\n  makeRoute(last), // eslint-disable-line comma-dangle\n]\n"
-      }
-    ],
     "js/nested-lint-statements/covered-multiline-final-operation.js": [
       {
         "options": {
@@ -27907,7 +27611,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "update(\n  first,\n  (delta =\n    offset +\n    - /* eslint-disable-next-line */\n    getDelta())\n);\n",
+        "swcPlugin": "update(\n  first,\n  (delta =\n    offset +\n    - /* eslint-disable-next-line */\n    getDelta()),\n);\n",
         "prettierNative": "update(\n  first,\n  (delta =\n    offset +\n    -(\n      /* eslint-disable-next-line */\n      getDelta()\n    )),\n);\n"
       },
       {
@@ -27916,7 +27620,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "update(\n  first,\n  (delta =\n    offset +\n    - /* eslint-disable-next-line */\n    getDelta())\n)\n",
+        "swcPlugin": "update(\n  first,\n  (delta =\n    offset +\n    - /* eslint-disable-next-line */\n    getDelta()),\n)\n",
         "prettierNative": "update(\n  first,\n  (delta =\n    offset +\n    -(\n      /* eslint-disable-next-line */\n      getDelta()\n    )),\n)\n"
       },
       {
@@ -27925,7 +27629,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "update(\n  first,\n  (delta =\n    offset +\n    - /* eslint-disable-next-line */\n    getDelta())\n);\n",
+        "swcPlugin": "update(\n  first,\n  (delta =\n    offset +\n    - /* eslint-disable-next-line */\n    getDelta()),\n);\n",
         "prettierNative": "update(first, (delta = offset + -(/* eslint-disable-next-line */ getDelta())));\n"
       },
       {
@@ -27934,7 +27638,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "update(\n  first,\n  (delta =\n    offset +\n    - /* eslint-disable-next-line */\n    getDelta())\n)\n",
+        "swcPlugin": "update(\n  first,\n  (delta =\n    offset +\n    - /* eslint-disable-next-line */\n    getDelta()),\n)\n",
         "prettierNative": "update(first, (delta = offset + -(/* eslint-disable-next-line */ getDelta())))\n"
       }
     ],
@@ -28005,44 +27709,6 @@
         "prettierNative": "function f() {\n  // eslint-disable-next-line no-undef\n  dispatch({\n    type: ACTION_TYPES.UPDATE_SETTINGS,\n    payload: { theme, language },\n  });\n}\n"
       }
     ],
-    "js/nested-lint-statements/covered-runtime-comma.js": [
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,);\n",
-        "prettierNative": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,)\n",
-        "prettierNative": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,\n)\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,);\n",
-        "prettierNative": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,)\n",
-        "prettierNative": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,\n)\n"
-      }
-    ],
     "js/nested-lint-statements/destructuring-defaults.js": [
       {
         "options": {
@@ -28050,7 +27716,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "const [\n  first,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta()\n] = offsets;\n\nconst {\n  retries,\n  delay = -\n  // eslint-disable-next-line comma-dangle\n  getDelay()\n} = settings;\n",
+        "swcPlugin": "const [\n  first,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta(),\n] = offsets;\n\nconst {\n  retries,\n  delay = -\n  // eslint-disable-next-line comma-dangle\n  getDelay(),\n} = settings;\n",
         "prettierNative": "const [\n  first,\n  delta = -(\n    // eslint-disable-next-line comma-dangle\n    getDelta()\n  ),\n] = offsets;\n\nconst {\n  retries,\n  delay = -(\n    // eslint-disable-next-line comma-dangle\n    getDelay()\n  ),\n} = settings;\n"
       },
       {
@@ -28059,7 +27725,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const [\n  first,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta()\n] = offsets\n\nconst {\n  retries,\n  delay = -\n  // eslint-disable-next-line comma-dangle\n  getDelay()\n} = settings\n",
+        "swcPlugin": "const [\n  first,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta(),\n] = offsets\n\nconst {\n  retries,\n  delay = -\n  // eslint-disable-next-line comma-dangle\n  getDelay(),\n} = settings\n",
         "prettierNative": "const [\n  first,\n  delta = -(\n    // eslint-disable-next-line comma-dangle\n    getDelta()\n  ),\n] = offsets\n\nconst {\n  retries,\n  delay = -(\n    // eslint-disable-next-line comma-dangle\n    getDelay()\n  ),\n} = settings\n"
       },
       {
@@ -28068,7 +27734,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "const [\n  first,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta()\n] = offsets;\n\nconst {\n  retries,\n  delay = -\n  // eslint-disable-next-line comma-dangle\n  getDelay()\n} = settings;\n",
+        "swcPlugin": "const [\n  first,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta(),\n] = offsets;\n\nconst {\n  retries,\n  delay = -\n  // eslint-disable-next-line comma-dangle\n  getDelay(),\n} = settings;\n",
         "prettierNative": "const [\n  first,\n  delta = -(\n    // eslint-disable-next-line comma-dangle\n    getDelta()\n  ),\n] = offsets;\n\nconst {\n  retries,\n  delay = -(\n    // eslint-disable-next-line comma-dangle\n    getDelay()\n  ),\n} = settings;\n"
       },
       {
@@ -28077,7 +27743,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const [\n  first,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta()\n] = offsets\n\nconst {\n  retries,\n  delay = -\n  // eslint-disable-next-line comma-dangle\n  getDelay()\n} = settings\n",
+        "swcPlugin": "const [\n  first,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta(),\n] = offsets\n\nconst {\n  retries,\n  delay = -\n  // eslint-disable-next-line comma-dangle\n  getDelay(),\n} = settings\n",
         "prettierNative": "const [\n  first,\n  delta = -(\n    // eslint-disable-next-line comma-dangle\n    getDelta()\n  ),\n] = offsets\n\nconst {\n  retries,\n  delay = -(\n    // eslint-disable-next-line comma-dangle\n    getDelay()\n  ),\n} = settings\n"
       }
     ],
@@ -28696,7 +28362,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "register(\n  defaults,\n  (request) =>\n    // eslint-disable-next-line comma-dangle\n    request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings()\n);\n\ntest(\"reads settings\", () =>\n  -\n  // eslint-disable-next-line comma-dangle\n  readSettings()\n);\n",
+        "swcPlugin": "register(\n  defaults,\n  (request) =>\n    // eslint-disable-next-line comma-dangle\n    request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings(),\n);\n\ntest(\"reads settings\", () =>\n  -\n  // eslint-disable-next-line comma-dangle\n  readSettings());\n",
         "prettierNative": "register(\n  defaults,\n  (request) =>\n    // eslint-disable-next-line comma-dangle\n    request\n      .getApplicationContext()\n      .getCurrentConfiguration()\n      .getEffectiveAccountSettings(),\n);\n\ntest(\"reads settings\", () =>\n  -(\n    // eslint-disable-next-line comma-dangle\n    readSettings()\n  ));\n"
       },
       {
@@ -28705,7 +28371,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "register(\n  defaults,\n  (request) =>\n    // eslint-disable-next-line comma-dangle\n    request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings()\n)\n\ntest(\"reads settings\", () =>\n  -\n  // eslint-disable-next-line comma-dangle\n  readSettings()\n)\n",
+        "swcPlugin": "register(\n  defaults,\n  (request) =>\n    // eslint-disable-next-line comma-dangle\n    request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings(),\n)\n\ntest(\"reads settings\", () =>\n  -\n  // eslint-disable-next-line comma-dangle\n  readSettings())\n",
         "prettierNative": "register(\n  defaults,\n  (request) =>\n    // eslint-disable-next-line comma-dangle\n    request\n      .getApplicationContext()\n      .getCurrentConfiguration()\n      .getEffectiveAccountSettings(),\n)\n\ntest(\"reads settings\", () =>\n  -(\n    // eslint-disable-next-line comma-dangle\n    readSettings()\n  ))\n"
       },
       {
@@ -28714,7 +28380,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "register(defaults, (request) =>\n  // eslint-disable-next-line comma-dangle\n  request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings()\n);\n\ntest(\"reads settings\", () =>\n  -\n  // eslint-disable-next-line comma-dangle\n  readSettings()\n);\n",
+        "swcPlugin": "register(defaults, (request) =>\n  // eslint-disable-next-line comma-dangle\n  request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings(),\n);\n\ntest(\"reads settings\", () =>\n  -\n  // eslint-disable-next-line comma-dangle\n  readSettings());\n",
         "prettierNative": "register(defaults, (request) =>\n  // eslint-disable-next-line comma-dangle\n  request\n    .getApplicationContext()\n    .getCurrentConfiguration()\n    .getEffectiveAccountSettings(),\n);\n\ntest(\"reads settings\", () =>\n  -(\n    // eslint-disable-next-line comma-dangle\n    readSettings()\n  ));\n"
       },
       {
@@ -28723,7 +28389,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "register(defaults, (request) =>\n  // eslint-disable-next-line comma-dangle\n  request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings()\n)\n\ntest(\"reads settings\", () =>\n  -\n  // eslint-disable-next-line comma-dangle\n  readSettings()\n)\n",
+        "swcPlugin": "register(defaults, (request) =>\n  // eslint-disable-next-line comma-dangle\n  request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings(),\n)\n\ntest(\"reads settings\", () =>\n  -\n  // eslint-disable-next-line comma-dangle\n  readSettings())\n",
         "prettierNative": "register(defaults, (request) =>\n  // eslint-disable-next-line comma-dangle\n  request\n    .getApplicationContext()\n    .getCurrentConfiguration()\n    .getEffectiveAccountSettings(),\n)\n\ntest(\"reads settings\", () =>\n  -(\n    // eslint-disable-next-line comma-dangle\n    readSettings()\n  ))\n"
       }
     ],
@@ -28742,7 +28408,7 @@
           "indentStyle": "space",
           "trailingCommas": "es5"
         },
-        "swcPlugin": "function read(\n  value /* eslint-disable-next-line @stylistic/comma-dangle */\n  ,) { return value; }\n",
+        "swcPlugin": "function read(\n  value /* eslint-disable-next-line @stylistic/comma-dangle */\n) { return value; }\n",
         "prettierNative": "function read(value /* eslint-disable-next-line @stylistic/comma-dangle */) {\n  return value;\n}\n"
       },
       {
@@ -28752,7 +28418,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": "function read(\n  value /* eslint-disable-next-line @stylistic/comma-dangle */\n  ,) { return value }\n",
+        "swcPlugin": "function read(\n  value /* eslint-disable-next-line @stylistic/comma-dangle */\n) { return value }\n",
         "prettierNative": "function read(value /* eslint-disable-next-line @stylistic/comma-dangle */) {\n  return value\n}\n"
       }
     ],
@@ -31073,7 +30739,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "call(\n  /* eslint-disable-next-line no-undef */\n  first(), second()\n);\n",
+        "swcPlugin": "call(\n  /* eslint-disable-next-line no-undef */\n  first(), second(),\n);\n",
         "prettierNative": "call(\n  /* eslint-disable-next-line no-undef */\n  first(),\n  second(),\n);\n"
       }
     ],
@@ -31192,7 +30858,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "function f(\n  /* eslint-disable-next-line\n no-undef\n*/\n  value = missing, other = absent\n) {\n  return (\n    value + other\n  );\n}\n",
+        "swcPlugin": "function f(\n  /* eslint-disable-next-line\n no-undef\n*/\n  value = missing, other = absent,\n) {\n  return (\n    value + other\n  );\n}\n",
         "prettierNative": "function f(\n  /* eslint-disable-next-line\n no-undef\n*/\n  value = missing,\n  other = absent,\n) {\n  return (\n    value + other\n  );\n}\n"
       }
     ],
@@ -50424,7 +50090,7 @@
           "lineWidth": 24,
           "indentStyle": "space"
         },
-        "swcPlugin": "const n = [\n  ...get(item . name) // eslint-disable-line no-undef\n];\n",
+        "swcPlugin": "const n = [\n  ...get(item . name), // eslint-disable-line no-undef\n];\n",
         "prettierNative": "const n = [\n  ...get(item.name), // eslint-disable-line no-undef\n];\n"
       },
       {
@@ -50433,7 +50099,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const n = [\n  ...get(item . name) // eslint-disable-line no-undef\n]\n",
+        "swcPlugin": "const n = [\n  ...get(item . name), // eslint-disable-line no-undef\n]\n",
         "prettierNative": "const n = [\n  ...get(item.name), // eslint-disable-line no-undef\n]\n"
       },
       {
@@ -50441,7 +50107,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "const n = [\n  ...get(item . name) // eslint-disable-line no-undef\n];\n",
+        "swcPlugin": "const n = [\n  ...get(item . name), // eslint-disable-line no-undef\n];\n",
         "prettierNative": "const n = [\n  ...get(item.name), // eslint-disable-line no-undef\n];\n"
       },
       {
@@ -50450,7 +50116,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const n = [\n  ...get(item . name) // eslint-disable-line no-undef\n]\n",
+        "swcPlugin": "const n = [\n  ...get(item . name), // eslint-disable-line no-undef\n]\n",
         "prettierNative": "const n = [\n  ...get(item.name), // eslint-disable-line no-undef\n]\n"
       }
     ],
@@ -50676,7 +50342,7 @@
           "lineWidth": 24,
           "indentStyle": "space"
         },
-        "swcPlugin": "const n = max(...get(a . b) // eslint-disable-line no-undef\n);\n",
+        "swcPlugin": "const n = max(...get(a . b), // eslint-disable-line no-undef\n);\n",
         "prettierNative": "const n = max(\n  ...get(a.b), // eslint-disable-line no-undef\n);\n"
       },
       {
@@ -50685,7 +50351,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const n = max(...get(a . b) // eslint-disable-line no-undef\n)\n",
+        "swcPlugin": "const n = max(...get(a . b), // eslint-disable-line no-undef\n)\n",
         "prettierNative": "const n = max(\n  ...get(a.b), // eslint-disable-line no-undef\n)\n"
       },
       {
@@ -50693,7 +50359,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "const n = max(...get(a . b) // eslint-disable-line no-undef\n);\n",
+        "swcPlugin": "const n = max(...get(a . b), // eslint-disable-line no-undef\n);\n",
         "prettierNative": "const n = max(\n  ...get(a.b), // eslint-disable-line no-undef\n);\n"
       },
       {
@@ -50702,7 +50368,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const n = max(...get(a . b) // eslint-disable-line no-undef\n)\n",
+        "swcPlugin": "const n = max(...get(a . b), // eslint-disable-line no-undef\n)\n",
         "prettierNative": "const n = max(\n  ...get(a.b), // eslint-disable-line no-undef\n)\n"
       }
     ],
@@ -50712,7 +50378,7 @@
           "lineWidth": 24,
           "indentStyle": "space"
         },
-        "swcPlugin": "declare function render(\n  t: string,\n  n: number,\n  w: number,\n  f: unknown,\n): void;\ndeclare const fallback: unknown;\nrender(\n  // @ts-expect-error legacy count\n  \"title\", \"1\",\n  80,\n  fallback,); // eslint-disable-line no-undef\n",
+        "swcPlugin": "declare function render(\n  t: string,\n  n: number,\n  w: number,\n  f: unknown,\n): void;\ndeclare const fallback: unknown;\nrender(\n  // @ts-expect-error legacy count\n  \"title\", \"1\",\n  80,\n  fallback); // eslint-disable-line no-undef\n",
         "prettierNative": "declare function render(\n  t: string,\n  n: number,\n  w: number,\n  f: unknown,\n): void;\ndeclare const fallback: unknown;\nrender(\n  // @ts-expect-error legacy count\n  \"title\",\n  \"1\",\n  80,\n  fallback,\n); // eslint-disable-line no-undef\n"
       },
       {
@@ -50721,7 +50387,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "declare function render(\n  t: string,\n  n: number,\n  w: number,\n  f: unknown,\n): void\ndeclare const fallback: unknown\nrender(\n  // @ts-expect-error legacy count\n  \"title\", \"1\",\n  80,\n  fallback,) // eslint-disable-line no-undef\n",
+        "swcPlugin": "declare function render(\n  t: string,\n  n: number,\n  w: number,\n  f: unknown,\n): void\ndeclare const fallback: unknown\nrender(\n  // @ts-expect-error legacy count\n  \"title\", \"1\",\n  80,\n  fallback) // eslint-disable-line no-undef\n",
         "prettierNative": "declare function render(\n  t: string,\n  n: number,\n  w: number,\n  f: unknown,\n): void\ndeclare const fallback: unknown\nrender(\n  // @ts-expect-error legacy count\n  \"title\",\n  \"1\",\n  80,\n  fallback,\n) // eslint-disable-line no-undef\n"
       },
       {
@@ -50729,7 +50395,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "declare function render(t: string, n: number, w: number, f: unknown): void;\ndeclare const fallback: unknown;\nrender(\n  // @ts-expect-error legacy count\n  \"title\", \"1\",\n  80,\n  fallback,); // eslint-disable-line no-undef\n",
+        "swcPlugin": "declare function render(t: string, n: number, w: number, f: unknown): void;\ndeclare const fallback: unknown;\nrender(\n  // @ts-expect-error legacy count\n  \"title\", \"1\",\n  80,\n  fallback); // eslint-disable-line no-undef\n",
         "prettierNative": "declare function render(t: string, n: number, w: number, f: unknown): void;\ndeclare const fallback: unknown;\nrender(\n  // @ts-expect-error legacy count\n  \"title\",\n  \"1\",\n  80,\n  fallback,\n); // eslint-disable-line no-undef\n"
       },
       {
@@ -50738,7 +50404,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "declare function render(t: string, n: number, w: number, f: unknown): void\ndeclare const fallback: unknown\nrender(\n  // @ts-expect-error legacy count\n  \"title\", \"1\",\n  80,\n  fallback,) // eslint-disable-line no-undef\n",
+        "swcPlugin": "declare function render(t: string, n: number, w: number, f: unknown): void\ndeclare const fallback: unknown\nrender(\n  // @ts-expect-error legacy count\n  \"title\", \"1\",\n  80,\n  fallback) // eslint-disable-line no-undef\n",
         "prettierNative": "declare function render(t: string, n: number, w: number, f: unknown): void\ndeclare const fallback: unknown\nrender(\n  // @ts-expect-error legacy count\n  \"title\",\n  \"1\",\n  80,\n  fallback,\n) // eslint-disable-line no-undef\n"
       }
     ],
@@ -57742,7 +57408,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  (9007199254740993 as number)]\n",
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  (9007199254740993 as number)\n]\n",
         "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n    9007199254740993 as number\n  )\n]\n"
       },
       {
@@ -57752,7 +57418,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  (9007199254740993 as number)];\n",
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  (9007199254740993 as number),\n];\n",
         "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n    9007199254740993 as number\n  ),\n];\n"
       }
     ],
@@ -57764,7 +57430,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  9007199254740993)!]\n",
+        "swcPlugin": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  9007199254740993)!\n]\n",
         "prettierNative": "const values = [\n  -/* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  9007199254740993!\n]\n"
       },
       {
@@ -57774,7 +57440,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  9007199254740993)!];\n",
+        "swcPlugin": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  9007199254740993)!,\n];\n",
         "prettierNative": "const values = [\n  -/* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  9007199254740993!,\n];\n"
       }
     ],
@@ -57786,7 +57452,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": "const values = [\n  -(90 /* eslint-disable-next-line array-bracket-newline */\n  )!]\n",
+        "swcPlugin": "const values = [\n  -(90 /* eslint-disable-next-line array-bracket-newline */\n  )!\n]\n",
         "prettierNative": "const values = [-90 /* eslint-disable-next-line array-bracket-newline */!]\n"
       },
       {
@@ -57796,7 +57462,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const values = [\n  -(90 /* eslint-disable-next-line array-bracket-newline */\n  )!];\n",
+        "swcPlugin": "const values = [\n  -(90 /* eslint-disable-next-line array-bracket-newline */\n  )!,\n];\n",
         "prettierNative": "const values = [-90 /* eslint-disable-next-line array-bracket-newline */!];\n"
       }
     ],
@@ -57808,7 +57474,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline */\n  (read(input) as number)]\n",
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline */\n  (read(input) as number)\n]\n",
         "prettierNative": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline */ read(input) as number)\n]\n"
       },
       {
@@ -57818,7 +57484,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline */\n  (read(input) as number)];\n",
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline */\n  (read(input) as number),\n];\n",
         "prettierNative": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline */ read(input) as number),\n];\n"
       }
     ],
@@ -57830,7 +57496,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline, comma-dangle */\n    read(input) as number), /* suffix */]\n",
+        "swcPlugin": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline, comma-dangle */\n    read(input) as number) /* suffix */\n]\n",
         "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line array-bracket-newline, comma-dangle */\n    read(input) as number\n  ) /* suffix */\n]\n"
       },
       {
@@ -57840,7 +57506,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline, comma-dangle */\n    read(input) as number), /* suffix */];\n",
+        "swcPlugin": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline, comma-dangle */\n    read(input) as number) /* suffix */,\n];\n",
         "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line array-bracket-newline, comma-dangle */\n    read(input) as number\n  ) /* suffix */,\n];\n"
       }
     ],
@@ -57852,7 +57518,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": "const values = [\n  -(read(input) // eslint-disable-next-line array-bracket-newline\n  )!]\n",
+        "swcPlugin": "const values = [\n  -(read(input) // eslint-disable-next-line array-bracket-newline\n  )!\n]\n",
         "prettierNative": "const values = [\n  -read(input)! // eslint-disable-next-line array-bracket-newline\n]\n"
       },
       {
@@ -57862,7 +57528,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const values = [\n  -(read(input) // eslint-disable-next-line array-bracket-newline\n  )!];\n",
+        "swcPlugin": "const values = [\n  -(read(input) // eslint-disable-next-line array-bracket-newline\n  )!,\n];\n",
         "prettierNative": "const values = [\n  -read(input)!, // eslint-disable-next-line array-bracket-newline\n];\n"
       }
     ],
@@ -57874,7 +57540,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": "const values = [\n  + /* eslint-disable-next-line array-bracket-newline */\n  (read(input) satisfies number) /* suffix */]\n",
+        "swcPlugin": "const values = [\n  + /* eslint-disable-next-line array-bracket-newline */\n  (read(input) satisfies number) /* suffix */\n]\n",
         "prettierNative": "const values = [\n  +(\n    /* eslint-disable-next-line array-bracket-newline */\n    read(input) satisfies number\n  ) /* suffix */\n]\n"
       },
       {
@@ -57884,7 +57550,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const values = [\n  + /* eslint-disable-next-line array-bracket-newline */\n  (read(input) satisfies number) /* suffix */];\n",
+        "swcPlugin": "const values = [\n  + /* eslint-disable-next-line array-bracket-newline */\n  (read(input) satisfies number) /* suffix */,\n];\n",
         "prettierNative": "const values = [\n  +(\n    /* eslint-disable-next-line array-bracket-newline */\n    read(input) satisfies number\n  ) /* suffix */,\n];\n"
       }
     ],
@@ -57906,7 +57572,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline */\n  (read(input) as number) /* suffix\n  continues */\n];\n",
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline */\n  (read(input) as number) /* suffix\n  continues */,\n];\n",
         "prettierNative": "const values = [\n  -(\n    /* eslint-disable-next-line array-bracket-newline */\n    read(input) as number\n  ) /* suffix\n  continues */,\n];\n"
       }
     ],
@@ -57918,7 +57584,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline */\n  read(input)]\n",
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline */\n  read(input)\n]\n",
         "prettierNative": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline */ read(input))\n]\n"
       },
       {
@@ -57928,7 +57594,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline */\n  read(input)];\n",
+        "swcPlugin": "const values = [\n  - /* eslint-disable-next-line array-bracket-newline */\n  read(input),\n];\n",
         "prettierNative": "const values = [\n  -(/* eslint-disable-next-line array-bracket-newline */ read(input)),\n];\n"
       }
     ],
@@ -57940,7 +57606,7 @@
           "semicolons": "as-needed",
           "trailingCommas": "none"
         },
-        "swcPlugin": "const values = [\n  +(/* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  9007199254740993 satisfies number)]\n",
+        "swcPlugin": "const values = [\n  +(/* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  9007199254740993 satisfies number)\n]\n",
         "prettierNative": "const values = [\n  +(\n    /* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n    9007199254740993 satisfies number\n  )\n]\n"
       },
       {
@@ -57950,7 +57616,7 @@
           "semicolons": "always",
           "trailingCommas": "all"
         },
-        "swcPlugin": "const values = [\n  +(/* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  9007199254740993 satisfies number)];\n",
+        "swcPlugin": "const values = [\n  +(/* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n  9007199254740993 satisfies number),\n];\n",
         "prettierNative": "const values = [\n  +(\n    /* eslint-disable-next-line array-bracket-newline, no-loss-of-precision */\n    9007199254740993 satisfies number\n  ),\n];\n"
       }
     ],

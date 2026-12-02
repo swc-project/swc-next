@@ -742,8 +742,6 @@ pub(super) struct CoveredItemEnd {
 pub(super) enum ExpressionRightEdge {
     Closed,
     SourceFenceCandidate(CopiedRawOwner),
-    /// The real terminal token ends here on the caller's requested source line.
-    CoveredClosing(u32),
 }
 
 /// Comment ownership and the independently reported expression right edge.

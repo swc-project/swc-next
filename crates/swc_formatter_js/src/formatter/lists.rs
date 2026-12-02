@@ -86,17 +86,13 @@ pub(super) enum DelimitedClose {
     Terminal(TerminalCloseBoundary),
     SourceComma(TerminalCloseBoundary),
     Fixed(LineConstraint),
-    Lint {
-        closing: LineConstraint,
-        comma: Option<u32>,
-    },
 }
 
 impl DelimitedClose {
     fn terminal(self) -> Option<TerminalCloseBoundary> {
         match self {
             Self::Terminal(boundary) | Self::SourceComma(boundary) => Some(boundary),
-            Self::Source | Self::Fixed(_) | Self::Lint { .. } => None,
+            Self::Source | Self::Fixed(_) => None,
         }
     }
 
@@ -111,11 +107,7 @@ impl DelimitedClose {
             Self::Terminal(boundary) | Self::SourceComma(boundary) => {
                 formatter.terminal_close_constraint(boundary, end)
             }
-            Self::Fixed(constraint)
-            | Self::Lint {
-                closing: constraint,
-                ..
-            } => constraint,
+            Self::Fixed(constraint) => constraint,
         }
     }
 }

@@ -10,18 +10,21 @@ const values = [
 ---------- Output ----------
 const values = [
   -(90 /* eslint-disable-next-line */
-  )]
+  )
+]
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always","trailingCommas":"all"}
 ---------- Output ----------
 const values = [
   -(90 /* eslint-disable-next-line */
-  )];
+  ),
+];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"always","trailingCommas":"all"}
 ---------- Output ----------
 const values = [
   -(90 /* eslint-disable-next-line */
-  )];
+  ),
+];

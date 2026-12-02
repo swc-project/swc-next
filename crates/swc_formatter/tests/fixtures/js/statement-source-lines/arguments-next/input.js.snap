@@ -11,5 +11,5 @@ first(), second()
 ---------- Output ----------
 call(
   /* eslint-disable-next-line no-undef */
-  first(), second()
+  first(), second(),
 );

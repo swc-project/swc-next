@@ -13,7 +13,7 @@ const values = [
 const values = [
   visible,
   // eslint-disable-next-line
-  missing
+  missing,
 ];
 
 ---------- Options ----------
@@ -22,7 +22,7 @@ const values = [
 const values = [
   visible,
   // eslint-disable-next-line
-  missing
+  missing,
 ]
 
 ---------- Options ----------
@@ -31,7 +31,7 @@ const values = [
 const values = [
   visible,
   // eslint-disable-next-line
-  missing
+  missing,
 ];
 
 ---------- Options ----------
@@ -40,5 +40,5 @@ const values = [
 const values = [
   visible,
   // eslint-disable-next-line
-  missing
+  missing,
 ]

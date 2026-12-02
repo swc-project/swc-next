@@ -20,14 +20,13 @@ register(
   defaults,
   (request) =>
     // eslint-disable-next-line comma-dangle
-    request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings()
+    request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings(),
 );
 
 test("reads settings", () =>
   -
   // eslint-disable-next-line comma-dangle
-  readSettings()
-);
+  readSettings());
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
@@ -36,39 +35,36 @@ register(
   defaults,
   (request) =>
     // eslint-disable-next-line comma-dangle
-    request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings()
+    request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings(),
 )
 
 test("reads settings", () =>
   -
   // eslint-disable-next-line comma-dangle
-  readSettings()
-)
+  readSettings())
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 register(defaults, (request) =>
   // eslint-disable-next-line comma-dangle
-  request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings()
+  request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings(),
 );
 
 test("reads settings", () =>
   -
   // eslint-disable-next-line comma-dangle
-  readSettings()
-);
+  readSettings());
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 register(defaults, (request) =>
   // eslint-disable-next-line comma-dangle
-  request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings()
+  request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings(),
 )
 
 test("reads settings", () =>
   -
   // eslint-disable-next-line comma-dangle
-  readSettings()
-)
+  readSettings())

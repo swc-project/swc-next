@@ -227,7 +227,7 @@ fn copied_tail(source: &str) -> Option<String> {
             .format_expression_output(expression, context, &mut writer)
             .unwrap();
         match output.right_edge {
-            ExpressionRightEdge::Closed | ExpressionRightEdge::CoveredClosing(_) => None,
+            ExpressionRightEdge::Closed => None,
             ExpressionRightEdge::SourceFenceCandidate(raw) => {
                 Some(formatter.source(raw.span(formatter.ast)).to_owned())
             }
