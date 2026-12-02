@@ -49,6 +49,7 @@ impl CallCallee {
             curried_call: self.curried_call,
         })
         .with_parent_head(context)
+        .with_array_layout(context.array_layout)
         .with_tail_owner(TailOwner::ParentOperation)
         .with_content_mode(self.mode);
         callee.member_chain_layout = context.member_chain_layout;

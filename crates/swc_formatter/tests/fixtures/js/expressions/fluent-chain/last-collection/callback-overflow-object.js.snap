@@ -1,0 +1,16 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const x = items.map((item) => item.id).join({aaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbb: 2, cccccccccccccccccccccccccccc: 3, d: 4});
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
+---------- Output ----------
+const x = items
+  .map((item) => item.id)
+  .join({
+    aaaaaaaaaaaaaaaaaaaa: 1,
+    bbbbbbbbbbbbbbbbbbbbbbbbb: 2,
+    cccccccccccccccccccccccccccc: 3,
+    d: 4,
+  });

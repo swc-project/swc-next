@@ -167,6 +167,39 @@ struct GroupedArgument<'a> {
     suffix: FlatFragment<'a>,
 }
 
+#[derive(Clone, Copy)]
+enum GroupedClosing<'a> {
+    CallbackBody(Fragment<'a>),
+    Flat(FlatFragment<'a>),
+}
+
+impl<'a> GroupedClosing<'a> {
+    fn prepare(
+        items: &[GroupedArgument<'a>],
+        closing: Fragment<'a>,
+        policy: GroupingPolicy,
+    ) -> Option<Self> {
+        if matches!(
+            items.last()?.value,
+            GroupedValue::Callback {
+                body: CallbackBody::Terminal(_),
+                ..
+            }
+        ) {
+            Some(Self::CallbackBody(closing))
+        } else {
+            grouping_view(closing, policy).map(Self::Flat)
+        }
+    }
+
+    fn write(self, writer: &mut Writer<'a>) {
+        match self {
+            Self::CallbackBody(closing) => writer.write_fragment(closing),
+            Self::Flat(closing) => writer.write_flat_fragment(closing),
+        }
+    }
+}
+
 impl<'a> RecordedArgument<'a> {
     fn try_group(&self, policy: GroupingPolicy) -> Option<GroupedArgument<'a>> {
         let prefix = grouping_view(self.prefix, policy)?;
@@ -1321,7 +1354,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .map(|item| item.try_group(policy))
                 .collect::<Option<Vec<_>>>()
             && let Some(opening) = grouping_view(opening, policy)
-            && let Some(flat_closing) = grouping_view(closing, policy)
+            && let Some(closing) = GroupedClosing::prepare(&grouped_items, closing, policy)
         {
             // Expanding a selected argument also expands its surrounding syntax.
             // Conditional groups isolate candidate-local requests, so the call
@@ -1330,14 +1363,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.break_parent();
             }
             let (grouped, ()) = writer.record_with_value(|writer| {
-                write_grouped_arguments(
-                    opening,
-                    &grouped_items,
-                    closing,
-                    flat_closing,
-                    false,
-                    writer,
-                );
+                write_grouped_arguments(opening, &grouped_items, closing, false, writer);
                 Ok::<_, FormatError>(())
             })?;
             let expanded = if matches!(
@@ -1351,14 +1377,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .any(|item| matches!(item.value, GroupedValue::Callback { .. }))
             {
                 let (expanded, ()) = writer.record_with_value(|writer| {
-                    write_grouped_arguments(
-                        opening,
-                        &grouped_items,
-                        closing,
-                        flat_closing,
-                        true,
-                        writer,
-                    );
+                    write_grouped_arguments(opening, &grouped_items, closing, true, writer);
                     Ok::<_, FormatError>(())
                 })?;
                 Some(expanded)
@@ -1392,8 +1411,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 fn write_grouped_arguments<'a>(
     opening: FlatFragment<'a>,
     items: &[GroupedArgument<'a>],
-    closing: Fragment<'a>,
-    flat_closing: FlatFragment<'a>,
+    closing: GroupedClosing<'a>,
     expand_body: bool,
     writer: &mut Writer<'a>,
 ) {
@@ -1440,7 +1458,7 @@ fn write_grouped_arguments<'a>(
                 writer.group(expand_body, |writer| {
                     writer.write_fragment(body);
                     writer.write_fragment(suffix);
-                    writer.write_fragment(closing);
+                    closing.write(writer);
                 });
                 writer.text(")");
                 return;
@@ -1468,7 +1486,7 @@ fn write_grouped_arguments<'a>(
         }
         writer.write_flat_fragment(item.suffix);
     }
-    writer.write_flat_fragment(flat_closing);
+    closing.write(writer);
     writer.text(")");
 }
 

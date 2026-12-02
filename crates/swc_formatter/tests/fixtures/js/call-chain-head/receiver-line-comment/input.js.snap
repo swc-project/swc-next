@@ -1,0 +1,35 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+a //
+  .bla()
+
+abc //
+  .bla()
+
+this //
+  .bla()
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+a //
+  .bla();
+
+abc //
+  .bla();
+
+this //
+  .bla();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+a //
+  .bla()
+
+abc //
+  .bla()
+
+this //
+  .bla()
