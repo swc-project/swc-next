@@ -162,6 +162,10 @@ impl DiagnosticLines {
         self.lines.is_empty()
     }
 
+    pub(super) fn covered_lines(&self) -> impl Iterator<Item = &DiagnosticLine> {
+        self.lines.iter().filter(|line| line.is_covered())
+    }
+
     pub(super) fn document_close(&self, source: &str) -> Option<u32> {
         if self.is_empty() {
             return None;
@@ -522,8 +526,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         head: u32,
     ) -> Option<DiagnosticCoverage> {
         let first = comments.first()?;
+        if first.span.start <= opening {
+            return None;
+        }
+        self.diagnostic_head_coverage(comments, head)
+    }
+
+    pub(super) fn diagnostic_head_coverage(
+        &self,
+        comments: &[Comment],
+        head: u32,
+    ) -> Option<DiagnosticCoverage> {
+        let first = comments.first()?;
         let last = comments.last().unwrap_or(first);
-        if first.span.start <= opening || last.span.end > head {
+        if last.span.end > head {
             return None;
         }
         let ends = &self.diagnostic_lines.directive_ends;

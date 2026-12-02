@@ -3302,6 +3302,44 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let content = prepared.get_or_insert_with(|| self.expression_content(expression));
         context = self.with_head_scope(context, content);
+        if let Some(comments) =
+            self.prepare_diagnostic_jsx_initializer_head(content, resolved.head.comments, context)
+        {
+            let core = content.expression;
+            let span = core.span(self.ast);
+            let remaining = self.comments.claim_pending(comments)?;
+            let comments = resolved.head.comments.first().map_or(remaining, |first| {
+                let start =
+                    comments.partition_point(|comment| comment.span.start < first.span.start);
+                &comments[start..]
+            });
+            return self
+                .format_optional_jsx_head_frame(
+                    OptionalJsxHeadFrame {
+                        span: Span::new(
+                            comments
+                                .first()
+                                .map_or(span.start, |comment| comment.span.start),
+                            span.end,
+                        ),
+                        expression: core,
+                        content: Some(ExpressionContent::bare(core, content.data)),
+                        head: ResolvedExpressionHead {
+                            head: NodeHead {
+                                comments,
+                                content_start: span.start,
+                                layout: CommentRunLayout::RetainedLeading(span.start),
+                                gap_end: None,
+                            },
+                            binding: resolved.binding,
+                        },
+                    },
+                    context,
+                    writer,
+                    |_, _| Ok(()),
+                )
+                .map(ExpressionOutput::closed);
+        }
         let frame = prepared.as_ref().and_then(|content| {
             let frame = self.prepare_diagnostic_head_frame(content, context)?;
             Some(self.prepare_diagnostic_head_placement(frame, &resolved.head))
@@ -3370,7 +3408,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             head: ResolvedExpressionHead { head, binding },
         } = frame;
         let head = NodeHead {
-            layout: CommentRunLayout::GroupedLeading(head.gap_end.unwrap_or(head.content_start)),
+            layout: match head.layout {
+                layout @ CommentRunLayout::RetainedLeading(_) => layout,
+                _ => CommentRunLayout::GroupedLeading(head.gap_end.unwrap_or(head.content_start)),
+            },
             gap_end: None,
             ..head
         };

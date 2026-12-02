@@ -1,6 +1,7 @@
 //! JSX names, attributes and brace containers retain their actual source owners.
 
 mod children;
+mod diagnostics;
 
 use std::borrow::Cow;
 
@@ -48,7 +49,7 @@ impl JsxBraceEnd {
         let constraint = if self.position == gap.start {
             constraint
         } else {
-            formatter.line_constraint(self.position, gap.end)
+            formatter.jsx_closer_constraint(self.position, gap.end)
         };
         constraint.write(writer, FlatSeparator::Empty, |writer| {
             if self.line_comment {
@@ -222,7 +223,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let closing_constraint = layout
             .source
             .map_or(LineConstraint::Unconstrained, |source| {
-                self.line_constraint(source.end, closing.start)
+                self.jsx_closer_constraint(source.end, closing.start)
             });
         if layout.template_only {
             writer.write_fragment(opening_doc);
@@ -379,19 +380,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .as_ref()
             .map_or(name_span.end, |(arguments, _)| arguments.span(ast).end);
         let attributes = node.attributes(ast);
-        let greater_than = node.span(ast).end - 1;
-        let closing = if !node.self_closing(ast) {
-            greater_than
-        } else if ast.source().as_bytes()[greater_than as usize - 1] == b'/' {
-            greater_than - 1
-        } else {
-            let start = attributes
-                .last()
-                .map_or(head_end, |id| ast.get_node_in_sub_range(id).span(ast).end);
-            let gap = Span::new(start, greater_than);
-            self.find_source_token(gap, "/")
-                .ok_or_else(|| self.unsupported("JSX self-closing slash", node))?
-        };
+        let closing_delimiter = self.jsx_opening_delimiter(node)?;
+        let greater_than = closing_delimiter.end - 1;
+        let closing = closing_delimiter.start;
         let mut attribute_nodes = attributes.iter().map(|id| {
             let attribute = ast.get_node_in_sub_range(id);
             let data = ast.jsx_attribute_item_data(attribute);
@@ -571,7 +562,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let comments = self.source_comments_in_range(Span::new(end, closing));
             let boundary = self.prepare_comment_boundary(comments, end, closing);
             self.format_comment_boundary(&boundary.pending(&self.comments), writer)?;
-            Ok::<_, FormatError>(boundary.gap())
+            Ok::<_, FormatError>(
+                self.release_jsx_closer(boundary.end(), boundary.line_constraint()),
+            )
         };
         let closing_gap = if single_string {
             format_attributes(writer)
@@ -583,20 +576,42 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             FlatSeparator::Empty
         };
-        closing_gap
-            .constraint()
-            .write(writer, closing_flat, |writer| {
-                if single_string {
-                    if node.self_closing(ast) {
-                        writer.space();
-                    }
-                } else if node.self_closing(ast) {
-                    writer.line();
-                } else if !self.options.bracket_same_line {
-                    writer.soft_line();
+        closing_gap.write(writer, closing_flat, |writer| {
+            if single_string {
+                if node.self_closing(ast) {
+                    writer.space();
                 }
-            });
+            } else if node.self_closing(ast) {
+                writer.line();
+            } else if !self.options.bracket_same_line {
+                writer.soft_line();
+            }
+        });
         self.format_jsx_opening_end(closing, greater_than, writer)
+    }
+
+    fn jsx_opening_delimiter(&self, node: JsxOpeningElement) -> Result<Span, FormatError> {
+        let ast = self.ast;
+        let end = node.span(ast).end;
+        let greater_than = end - 1;
+        if !node.self_closing(ast) {
+            return Ok(Span::new(greater_than, end));
+        }
+        if ast.source().as_bytes()[greater_than as usize - 1] == b'/' {
+            return Ok(Span::new(greater_than - 1, end));
+        }
+        let start = node.attributes(ast).last().map_or_else(
+            || {
+                node.type_arguments(ast)
+                    .map_or_else(|| node.name(ast).span(ast).end, |args| args.span(ast).end)
+            },
+            |id| ast.get_node_in_sub_range(id).span(ast).end,
+        );
+        let gap = Span::new(start, greater_than);
+        let slash = self
+            .find_source_token(gap, "/")
+            .ok_or_else(|| self.unsupported("JSX self-closing slash", node))?;
+        Ok(Span::new(slash, end))
     }
 
     fn format_jsx_opening_end(
@@ -895,7 +910,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let leading = self.source_comments_in_range(Span::new(opening, expression_span.start));
         let mode = self.jsx_braced_operand_mode(leading, Span::new(expression_span.end, closing));
-        let closing_constraint = self.line_constraint(expression_span.end, closing);
+        let closing_constraint = self.jsx_closer_constraint(expression_span.end, closing);
         let mut content = content;
         let (hug, hug_arrow, callback) = if mode == ContentMode::Formatted {
             let data = content
@@ -1039,7 +1054,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .is_empty();
         let first = prefix.first().map_or(marker, |comment| comment.span.start);
         let opening_constraint = self.line_constraint(opening, first);
-        let closing_constraint = self.line_constraint(span.end, closing);
+        let closing_constraint = self.jsx_closer_constraint(span.end, closing);
         let hug = !has_comments;
         let inspect_tail = hug && !self.source_comments_in_range(body_span).is_empty();
         writer.group(false, |writer| {

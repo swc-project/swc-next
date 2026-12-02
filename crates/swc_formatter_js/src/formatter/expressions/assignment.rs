@@ -216,6 +216,13 @@ enum CastLeadingLayout {
     Break,
 }
 
+/// The operator uses its own line layout unless an operand enclosure owns it.
+enum AssignmentHeadEnclosure {
+    None,
+    Operand,
+    Moved,
+}
+
 pub(in crate::formatter) struct AssignmentBoundary<'ast> {
     pub(in crate::formatter) before: &'ast [Comment],
     pub(in crate::formatter) moved: &'ast [Comment],
@@ -236,7 +243,7 @@ pub(in crate::formatter) struct AssignmentBoundary<'ast> {
     released_head: &'ast [Comment],
     binding_head_end: u32,
     head_placement: HeadPlacement<'ast>,
-    enclose_moved_head: bool,
+    head_enclosure: AssignmentHeadEnclosure,
     value_tail_operator_prefix: bool,
     punctuation_destination: PunctuationDestination,
     prepared_unary_operand: Option<&'ast super::unary::PreparedUnaryOperand<'ast>>,
@@ -244,6 +251,16 @@ pub(in crate::formatter) struct AssignmentBoundary<'ast> {
 }
 
 impl<'ast> AssignmentBoundary<'ast> {
+    fn set_enclosed_head(&mut self, binding: Option<CommentBinding>, diagnostic: bool) {
+        self.enclosed_head_binding =
+            binding.or_else(|| diagnostic.then_some(CommentBinding::SourceBound));
+        self.head_enclosure = if diagnostic || matches!(binding, Some(CommentBinding::Unbound)) {
+            AssignmentHeadEnclosure::Operand
+        } else {
+            AssignmentHeadEnclosure::None
+        };
+    }
+
     /// The initializer's layout and operand modes were chosen from the whole packet.
     pub(in crate::formatter) fn retain_pending_comments(&mut self, cursor: &CommentCursor<'ast>) {
         if cursor.has_claimed_after(self.left_end) {
@@ -296,9 +313,11 @@ impl<'ast> AssignmentBoundary<'ast> {
     fn rhs_starts_on_own_line(&self) -> bool {
         self.own_line
             && !(self.mode == ContentMode::Formatted
-                && (self.enclose_moved_head
-                    || self.moved.is_empty()
-                        && matches!(self.enclosed_head_binding, Some(CommentBinding::Unbound))))
+                && match self.head_enclosure {
+                    AssignmentHeadEnclosure::None => false,
+                    AssignmentHeadEnclosure::Operand => self.moved.is_empty(),
+                    AssignmentHeadEnclosure::Moved => true,
+                })
     }
 
     pub(in crate::formatter) fn resolved_right_head(&self) -> Option<ResolvedExpressionHead<'ast>> {
@@ -910,7 +929,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             Ok(())
         };
-        if boundary.enclose_moved_head && context.content_mode == ContentMode::Formatted {
+        if matches!(boundary.head_enclosure, AssignmentHeadEnclosure::Moved)
+            && context.content_mode == ContentMode::Formatted
+        {
             return self
                 .format_optional_jsx_head_frame(
                     super::parentheses::OptionalJsxHeadFrame {
@@ -1731,7 +1752,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     content.expression.span(self.ast).start
                 },
                 head_placement: HeadPlacement::in_scope(context.head_placement.scope),
-                enclose_moved_head: false,
+                head_enclosure: AssignmentHeadEnclosure::None,
                 value_tail_operator_prefix: false,
                 punctuation_destination: context.punctuation_destination,
                 prepared_unary_operand: None,
@@ -2048,8 +2069,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             removed.source.outer.end
                         })
             {
-                boundary.enclosed_head_binding = moved_head_binding
-                    .or_else(|| self.enclosed_expression_head_binding(content, leading));
+                let diagnostic_jsx_head = jsx_head
+                    && !promoted
+                    && self
+                        .prepare_diagnostic_jsx_initializer_head(
+                            content,
+                            leading,
+                            head_context.with_content_mode(right_mode),
+                        )
+                        .is_some();
+                boundary.set_enclosed_head(
+                    moved_head_binding
+                        .or_else(|| self.enclosed_expression_head_binding(content, leading)),
+                    diagnostic_jsx_head,
+                );
             }
             if !leading.is_empty()
                 && matches!(
@@ -2196,7 +2229,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     boundary.before_operator = LineConstraint::NewLine(1);
                 }
             }
-            boundary.enclose_moved_head = !boundary.moved.is_empty()
+            if !boundary.moved.is_empty()
                 && boundary.operator_line.is_empty()
                 && boundary.trailing.is_empty()
                 && self.expression_head_has_optional_jsx_frame(
@@ -2206,7 +2239,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .enclosed_head_binding
                         .unwrap_or(CommentBinding::Unbound),
                     head_context.with_content_mode(boundary.mode),
-                );
+                )
+            {
+                // A frame for the moved packet takes over the operand's line layout.
+                boundary.head_enclosure = AssignmentHeadEnclosure::Moved;
+            }
             let heads = AssignmentPreparedHeads {
                 leading: leading_packet,
                 released,

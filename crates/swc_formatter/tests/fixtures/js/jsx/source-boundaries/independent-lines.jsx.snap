@@ -10,32 +10,47 @@ coveredSecond}</MissingPanel>;
 ---------- Output ----------
 // @ts-expect-error
 const value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error
-      coveredSecond}</MissingPanel>);
+      coveredSecond
+    }
+  </MissingPanel>
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 // @ts-expect-error
 const value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error
-      coveredSecond}</MissingPanel>);
+      coveredSecond
+    }
+  </MissingPanel>
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-expect-error
 const value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error
-      coveredSecond}</MissingPanel>);
+      coveredSecond
+    }
+  </MissingPanel>
+);
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":3,"lineWidth":12,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
 const value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error
-			coveredSecond}</MissingPanel>)
+			coveredSecond
+		}
+	</MissingPanel>
+)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":100,"trailingCommas":"none"}
 ---------- Output ----------
 // @ts-expect-error
 const value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error
-      coveredSecond}</MissingPanel>);
+      coveredSecond
+    }
+  </MissingPanel>
+);

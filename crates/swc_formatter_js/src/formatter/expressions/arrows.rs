@@ -781,7 +781,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let head_binding =
             self.comment_binding(leading, Span::new(operator + 2, content_span.start), None);
-        if !matches!(head_binding, CommentBinding::Unbound) {
+        let diagnostic_head = !matches!(head_binding, CommentBinding::Unbound);
+        if diagnostic_head
+            && self
+                .prepare_diagnostic_jsx_initializer_head(
+                    content,
+                    leading,
+                    ExpressionContext::at(ExpressionPosition::ArrowBody),
+                )
+                .is_none()
+        {
             return None;
         }
         let tail_binding = self.comment_binding(trailing, tail_span, None);
@@ -818,7 +827,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             0
         };
         let (prefix, leading) = leading.split_at(prefix_len);
-        let head_layout = if joined_blocks {
+        let head_layout = if diagnostic_head {
+            CommentRunLayout::RetainedLeading(content_span.start)
+        } else if joined_blocks {
             CommentRunLayout::SourceLeading {
                 next: content_span.start,
                 placement: HeadGapPlacement::Inline,
@@ -1017,7 +1028,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .record_with_value(|writer| self.format_arrow_head(source, context, writer))?;
             let body_layout = source_body.layout();
             let (body, output) = writer.record_group_with_value(|writer| {
-                self.format_arrow_body_content(source_body, body_group, writer)
+                self.format_arrow_body_content(source_body, body_group, writer, |_, _, output| {
+                    Ok(output)
+                })
             })?;
             let (normal, ()) = writer.record_with_value(|writer| {
                 writer.group(false, |writer| {
@@ -1147,32 +1160,38 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             .as_ref()
                             .is_none_or(|tail| tail.owner == ArrowLinkTailOwner::Body)
                     });
+                source_body.parent_layout = context.arrow_layout;
                 self.retain_curried_body_tail_pair(&mut source_body);
                 let (body, tail) = writer.record_group_with_value(|writer| {
-                    let mut output = self.format_arrow_body_content(
+                    self.format_arrow_body_content(
                         source_body,
                         ArrowBodyGroup::Independent,
                         writer,
-                    )?;
-                    // The enclosing operation owns any released body tail
-                    // together with the suffixes of removed link pairs.
-                    let inline_tails = inline_tails && output.pending.is_none();
-                    for link in links.iter().rev().chain(std::iter::once(&first)) {
-                        if let Some(trailing) = &link.trailing {
-                            if inline_tails {
-                                let pending = self.comments.claim_between(trailing.span)?;
-                                self.format_comment_run(
-                                    pending,
-                                    CommentRunLayout::SourceAfter(trailing.span.start),
-                                    writer,
-                                )?;
-                            } else {
-                                output.pending =
-                                    self.capture_expression_tail(trailing.span, output.pending)?;
+                        |formatter, writer, mut output| {
+                            // The enclosing operation owns any released body tail
+                            // together with the suffixes of removed link pairs.
+                            let inline_tails = inline_tails && output.pending.is_none();
+                            for link in links.iter().rev().chain(std::iter::once(&first)) {
+                                if let Some(trailing) = &link.trailing {
+                                    if inline_tails {
+                                        let pending =
+                                            formatter.comments.claim_between(trailing.span)?;
+                                        formatter.format_comment_run(
+                                            pending,
+                                            CommentRunLayout::SourceAfter(trailing.span.start),
+                                            writer,
+                                        )?;
+                                    } else {
+                                        output.pending = formatter.capture_expression_tail(
+                                            trailing.span,
+                                            output.pending,
+                                        )?;
+                                    }
+                                }
                             }
-                        }
-                    }
-                    Ok(output)
+                            Ok(output)
+                        },
+                    )
                 })?;
                 break (body, tail, body_layout);
             }
@@ -1478,12 +1497,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         source: SourceArrowBody<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        if source.hug_body {
-            self.format_arrow_body_content(source, ArrowBodyGroup::Independent, writer)
+        let hug_body = source.hug_body;
+        let write = |writer: &mut Writer<'ast>| {
+            self.format_arrow_body_content(
+                source,
+                ArrowBodyGroup::Independent,
+                writer,
+                |_, _, output| Ok(output),
+            )
+        };
+        if hug_body {
+            write(writer)
         } else {
-            writer.group(false, |writer| {
-                self.format_arrow_body_content(source, ArrowBodyGroup::Independent, writer)
-            })
+            writer.group(false, write)
         }
     }
 
@@ -1568,6 +1594,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         source: SourceArrowBody<'ast>,
         body_group: ArrowBodyGroup,
         writer: &mut Writer<'ast>,
+        finish: impl FnOnce(
+            &mut Self,
+            &mut Writer<'ast>,
+            ExpressionOutput<'ast>,
+        ) -> Result<ExpressionOutput<'ast>, FormatError>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let SourceArrowBody {
             body,
@@ -1615,7 +1646,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 Ok(leading)
             };
-        let write_body = |writer: &mut Writer<'ast>| match body {
+        let write_body = |formatter: &mut Self, writer: &mut Writer<'ast>| match body {
             PreparedArrowBody::Expression {
                 expression,
                 content,
@@ -1626,12 +1657,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .with_jsx_callback(jsx_callback)
                     .with_tail_owner(TailOwner::ParentOperation);
                 if let Some(comments) = jsx_comments {
-                    return self
+                    return formatter
                         .format_arrow_jsx_comments(content, comments, context, writer)
                         .map(ExpressionOutput::closed);
                 }
-                let leading = write_exterior_head(self, writer)?;
-                self.format_prepared_expression_with_leading_comments_and_raw_end(
+                let leading = write_exterior_head(formatter, writer)?;
+                formatter.format_prepared_expression_with_leading_comments_and_raw_end(
                     expression,
                     content,
                     NodeHead {
@@ -1645,18 +1676,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )
             }
             PreparedArrowBody::FunctionBody(body) => {
-                let leading = write_exterior_head(self, writer)?;
+                let leading = write_exterior_head(formatter, writer)?;
                 if mode == ContentMode::Verbatim || first_statement.is_some() {
-                    self.format_comment_run(
+                    formatter.format_comment_run(
                         leading,
                         CommentRunLayout::SourceAfter(operator + 2),
                         writer,
                     )?;
                     trailing_constraint.write(writer, FlatSeparator::Space, Writer::space);
                 } else {
-                    self.format_comment_run(leading, leading_layout, writer)?;
+                    formatter.format_comment_run(leading, leading_layout, writer)?;
                 }
-                self.format_function_body(
+                formatter.format_function_body(
                     body,
                     mode,
                     first_statement,
@@ -1667,27 +1698,37 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Ok(ExpressionOutput::closed(None))
             }
         };
+        let close_jsx = parent_layout == ArrowLayout::JsxExpression && !hug_body;
         let tail = if flat_conditional_pair {
             writer.space();
-            let write_pair = |writer: &mut Writer<'ast>| {
+            let write_pair = |formatter: &mut Self, writer: &mut Writer<'ast>| {
                 writer.if_flat("(");
                 let tail = writer.indent(|writer| {
                     if let Some(constraint) = leading_constraint {
                         constraint.write_breakable(writer, FlatSeparator::Empty);
                     }
-                    write_body(writer)
+                    write_body(formatter, writer)
                 })?;
                 writer.if_flat(")");
                 Ok::<_, FormatError>(tail)
             };
+            if close_jsx {
+                // Fit the conditional and the container's closing brace together.
+                return writer.group(false, |writer| {
+                    let output = write_pair(self, writer)?;
+                    let output = finish(self, writer, output)?;
+                    writer.soft_line();
+                    Ok(output)
+                });
+            }
             if matches!(body_group, ArrowBodyGroup::TerminalArgument)
                 && leading_constraint == Some(LineConstraint::Unconstrained)
             {
                 // The selected callback's body and the call's closing lines
                 // use the same group. The conditional still owns its branches.
-                write_pair(writer)
+                write_pair(self, writer)
             } else {
-                writer.group(false, write_pair)
+                writer.group(false, |writer| write_pair(self, writer))
             }
         } else {
             let write = |writer: &mut Writer<'ast>| {
@@ -1702,7 +1743,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }
                     });
                 }
-                write_body(writer)
+                write_body(self, writer)
             };
             if hug_body {
                 write(writer)
@@ -1710,10 +1751,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.indent(write)
             }
         }?;
-        if parent_layout == ArrowLayout::JsxExpression && !hug_body {
+        let output = finish(self, writer, tail)?;
+        if close_jsx {
             writer.soft_line();
         }
-        Ok(tail)
+        Ok(output)
     }
 }
 
@@ -1779,8 +1821,6 @@ impl<'a> RecordedArrowChain<'a> {
             }
             if callee {
                 writer.soft_line_if_break(group);
-            } else if layout == ArrowLayout::JsxExpression && !hug_body {
-                writer.soft_line();
             }
         });
     }
