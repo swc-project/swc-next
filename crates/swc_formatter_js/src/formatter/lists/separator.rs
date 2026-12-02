@@ -173,20 +173,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn format_empty_delimited_separator(
-        &self,
         has_more: bool,
         trailing_comma: TrailingCommaPolicy,
         spacing: SeparatorSpacing,
-        comma: impl FnOnce() -> Option<u32>,
-        gap_end: u32,
+        suppressed: bool,
+        source_empty: impl FnOnce() -> bool,
         writer: &mut Writer<'ast>,
     ) -> Separator {
         let mut separator = Separator::Line;
         if has_more || matches!(trailing_comma, TrailingCommaPolicy::Required) {
             writer.text(",");
-            if spacing.empty_line(false, || {
-                comma().is_some_and(|comma| self.next_line_is_empty(comma + 1, gap_end))
-            }) {
+            if spacing.empty_line(false, || suppressed, source_empty) {
                 separator = Separator::EmptyLine;
             }
         } else if let TrailingCommaPolicy::IfBreak(target) = trailing_comma {
@@ -360,13 +357,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ) => TrailingCommaPolicy::Forbidden,
                 _ => trailing_comma,
             };
-            let spacing = separator_spacing.for_attachment(true, || suppression.is_some());
-            let separator = self.format_empty_delimited_separator(
+            let separator = Self::format_empty_delimited_separator(
                 has_more,
                 trailing_comma,
-                spacing,
-                || self.find_comma(gap, comments),
-                gap.end,
+                separator_spacing,
+                suppression.is_some(),
+                || {
+                    self.find_comma(gap, comments)
+                        .is_some_and(|comma| self.next_line_is_empty(comma + 1, gap.end))
+                },
                 writer,
             );
             return Ok(ItemBoundary {
@@ -570,16 +569,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ordinary_attachment = mode == ContentMode::Formatted
             && !constrained
             && (!matches!(following, FollowingItem::Elision { .. }) || elision.is_some());
-        let separator_spacing = separator_spacing.for_attachment(ordinary_attachment, || {
-            suppression.is_some() || self.content_mode(comments) == ContentMode::Verbatim
-        });
         if comments.is_empty() && ordinary_attachment {
-            let separator = self.format_empty_delimited_separator(
+            let separator = Self::format_empty_delimited_separator(
                 has_more,
                 trailing_comma,
                 separator_spacing,
-                || comma,
-                gap.end,
+                suppression.is_some(),
+                || comma.is_some_and(|comma| self.next_line_is_empty(comma + 1, gap.end)),
                 writer,
             );
             return Ok(ItemBoundary {
@@ -703,7 +699,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let leading = &comments[boundary_count..];
         // The real list owner chooses spacing before this packet is claimed.
         // Calls inspect the original argument end; type lists use canonical spacing.
-        let pre_packet_empty = separator_spacing.empty_line(!leading.is_empty(), || {
+        let source_empty = || {
             let before_packet_empty = transition.is_some()
                 && ordinary_attachment
                 && !canonical_run
@@ -720,7 +716,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let start = (comma + 1).max(boundary_end);
                     start < next && self.next_line_is_empty(start, next)
                 })
-        });
+        };
+        let pre_packet_empty = if ordinary_attachment {
+            separator_spacing.empty_line(
+                !leading.is_empty(),
+                || suppression.is_some() || self.content_mode(comments) == ContentMode::Verbatim,
+                source_empty,
+            )
+        } else {
+            source_empty()
+        };
         let required_comma = has_more
             || protected_comma.is_some()
             || matches!(trailing_comma, TrailingCommaPolicy::Required);

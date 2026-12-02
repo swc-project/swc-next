@@ -135,27 +135,25 @@ pub(super) struct ItemOpening {
 #[derive(Clone, Copy)]
 enum SeparatorSpacing {
     SourcePacket,
-    Canonical,
-    BeforeLeadingComment,
+    Canonical { keep_before_leading_comment: bool },
     ItemEnd { empty_line: bool },
 }
 
 impl SeparatorSpacing {
-    fn for_attachment(self, ordinary: bool, source_packet: impl FnOnce() -> bool) -> Self {
-        if !ordinary
-            || matches!(self, Self::Canonical | Self::BeforeLeadingComment) && source_packet()
-        {
-            Self::SourcePacket
-        } else {
-            self
-        }
-    }
-
-    fn empty_line(self, has_leading_comment: bool, source_packet: impl FnOnce() -> bool) -> bool {
+    fn empty_line(
+        self,
+        has_leading_comment: bool,
+        source_owned: impl FnOnce() -> bool,
+        source_empty: impl FnOnce() -> bool,
+    ) -> bool {
         match self {
-            Self::SourcePacket => source_packet(),
-            Self::Canonical => false,
-            Self::BeforeLeadingComment => has_leading_comment && source_packet(),
+            Self::SourcePacket => source_empty(),
+            Self::Canonical {
+                keep_before_leading_comment,
+            } => {
+                (keep_before_leading_comment && has_leading_comment || source_owned())
+                    && source_empty()
+            }
             Self::ItemEnd { empty_line } => empty_line,
         }
     }
@@ -232,11 +230,15 @@ impl PreparedItem {
     }
 
     pub(super) fn set_canonical_separator_spacing(&mut self) {
-        self.separator_spacing = SeparatorSpacing::Canonical;
+        self.separator_spacing = SeparatorSpacing::Canonical {
+            keep_before_leading_comment: false,
+        };
     }
 
     pub(super) fn retain_spacing_before_leading_comments(&mut self) {
-        self.separator_spacing = SeparatorSpacing::BeforeLeadingComment;
+        self.separator_spacing = SeparatorSpacing::Canonical {
+            keep_before_leading_comment: true,
+        };
     }
 
     pub(super) fn set_trailing_comma(&mut self, policy: TrailingCommaPolicy) {
