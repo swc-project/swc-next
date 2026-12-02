@@ -11,6 +11,7 @@ use crate::{
 pub(crate) mod derive;
 pub(crate) mod estree;
 pub(crate) mod generator;
+#[allow(dead_code, unused_imports)]
 pub(crate) mod generator_ffi2;
 pub(crate) mod output;
 pub(crate) mod parse;

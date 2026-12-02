@@ -42,6 +42,7 @@ macro_rules! define_ast_string {
 define_ast_string!(AstUtf8);
 define_ast_string!(AstWtf8);
 
+#[allow(dead_code)]
 impl AstUtf8 {
     #[inline]
     pub(crate) const fn from_raw(raw: u64) -> Self {

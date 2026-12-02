@@ -106,7 +106,9 @@ fn generate_flags_property_accessors(
         };
         let read_expr = match field_ty {
             AstType::Primitive(p) if p.name == "bool" => quote!((#raw_expr) != 0),
-            AstType::Primitive(_) => quote!(unsafe { std::mem::transmute::<u8, #ret_ty>(#raw_expr) }),
+            AstType::Primitive(_) => {
+                quote!(unsafe { std::mem::transmute::<u8, #ret_ty>(#raw_expr) })
+            }
             _ => unreachable!("unexpected flags field type"),
         };
 
