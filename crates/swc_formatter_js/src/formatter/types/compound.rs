@@ -295,7 +295,7 @@ impl SingleCompoundHead<'_> {
     }
 }
 
-/// A resolved first transferable packet on the actual leading spine.
+/// The first transferable source packet on the actual leading spine.
 #[derive(Clone, Copy)]
 pub(super) struct MovableTypeHead<'ast> {
     owner: TsTypeData,
@@ -492,11 +492,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let span = parentheses.span(ast);
                     let child_span = child.span(ast);
                     let leading = Span::new(span.start + 1, child_span.start);
-                    let before = self.comments.in_range(leading);
-                    if !self
-                        .comments
-                        .in_range(Span::new(child_span.end, span.end - 1))
-                        .is_empty()
+                    let before = self.source_comments_in_range(leading);
+                    if self.source_has_comment_in_range(Span::new(child_span.end, span.end - 1))
                         || self.diagnostic_range_is_sensitive(span)
                         || !matches!(
                             self.comment_binding(before, span, Some(child_span)),
@@ -548,7 +545,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ) {
                 return None;
             }
-            let comments = self.comments.pending_suffix(comments);
             if !comments.is_empty() {
                 return Some(MovableTypeHead {
                     owner: data,
@@ -635,7 +631,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             boundary,
             member_start,
         } = &intersection.leading
-            && let comments = self.comments.pending_suffix(boundary.comments())
+            && let comments = boundary.comments()
             && !comments.is_empty()
         {
             return Some(MovableTypeHead {
@@ -810,6 +806,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 next.node.span(self.ast).start,
             );
             let mut boundary = self.prepare_intersection_boundary(gap, &mut current, &mut next)?;
+            if current_object != next_object
+                && let IntersectionBoundary::Formatted {
+                    after,
+                    leading_own_line,
+                    ..
+                } = &mut boundary
+                && after.is_empty()
+                && !*leading_own_line
+            {
+                // A removable type frame can expose the same head that the
+                // separator will see directly after reparsing the output.
+                *leading_own_line = self
+                    .type_movable_head(next, TypeContext::CompoundMember)
+                    .is_some_and(|head| {
+                        let first = head.comments[0];
+                        let last = head.comments.last().unwrap();
+                        self.layout_line_starts_line(first.span.start)
+                            && self.line_breaks(last.span.end, head.next_start) != 0
+                    });
+            }
             let own_line = matches!(
                 &boundary,
                 IntersectionBoundary::Source {
@@ -2873,7 +2889,41 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::types::tests::with_asserted_type;
+    use crate::formatter::types::tests::{check_each_claim, with_asserted_type};
+
+    fn movable_head_comments(source: &str) -> usize {
+        with_asserted_type(source, |formatter, node| {
+            check_each_claim(formatter, |formatter| {
+                let node = formatter.prepare_type(node, ContentMode::Formatted);
+                formatter
+                    .type_movable_head(node, TypeContext::Root)
+                    .map_or(0, |head| head.comments.len())
+            })
+        })
+    }
+
+    #[test]
+    fn compound_head_ownership() {
+        assert_eq!(movable_head_comments("value as (/* note */ A) & B;"), 1);
+        assert_eq!(movable_head_comments("value as (/* note */ A)[];"), 1);
+        assert_eq!(
+            movable_head_comments("value as (/* note */ A) extends B ? C : D;"),
+            1
+        );
+
+        with_asserted_type("value as & /* note */ A & B;", |formatter, node| {
+            assert!(check_each_claim(formatter, |formatter| {
+                let node = formatter.prepare_type(node, ContentMode::Formatted);
+                let TsTypeData::TsIntersectionType(intersection) = node.data else {
+                    panic!("expected an intersection");
+                };
+                let plan = formatter
+                    .prepare_intersection(node, intersection.types(formatter.ast))
+                    .unwrap();
+                formatter.intersection_movable_head(&plan).is_some()
+            }));
+        });
+    }
 
     fn operands<'a>(
         f: &Formatter<'a, '_>,

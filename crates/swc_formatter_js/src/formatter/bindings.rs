@@ -813,15 +813,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let source_clear_left = source_comments
                 .get(first)
                 .is_none_or(|comment| comment.span.start >= left.end);
-            let comments = self
-                .comments
-                .in_range(Span::new(left.end, boundary.binding_head_end()));
             let head_comments = if placement == DefaultCommentPlacement::BindingHead
                 && source_clear_left
-                && !comments.is_empty()
                 && boundary.before.is_empty()
                 && boundary.operator_line.is_empty()
                 && boundary.trailing.is_empty()
+                && let comments @ [first, ..] =
+                    self.source_comments_in_range(Span::new(left.end, boundary.binding_head_end()))
                 && matches!(
                     self.expression_head_binding(comments, right),
                     CommentBinding::Unbound
@@ -830,10 +828,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.comment_binding(comments, gap, None),
                     CommentBinding::Unbound
                 )
-                && boundary.take_binding_head(
-                    comments,
-                    self.layout_position_starts_line(comments[0].span.start),
-                ) {
+                && boundary
+                    .take_binding_head(comments, self.layout_position_starts_line(first.span.start))
+            {
                 Some(comments)
             } else {
                 None
@@ -850,6 +847,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         };
         Ok(owner)
+    }
+
+    pub(super) fn format_binding_default_head(
+        &mut self,
+        head: &NodeHead<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        writer.break_parent();
+        let pending = self.comments.claim_pending(head.comments)?;
+        self.format_comment_run(pending, head.layout, writer)
     }
 
     pub(super) fn format_binding_default(
@@ -899,9 +906,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         };
         if let Some(head) = head {
-            writer.break_parent();
-            self.comments.claim(head.comments)?;
-            self.format_comment_run(head.comments, head.layout, writer)?;
+            self.format_binding_default_head(&head, writer)?;
         }
         let context = ExpressionContext::binding_initializer();
         let context = match &layout {
@@ -1603,8 +1608,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use super::Span;
-    use crate::formatter::{assert_output_after_claims, with_first_statement};
+    use super::{DefaultCommentPlacement, DefaultOwner, Span};
+    use crate::formatter::{
+        assert_output_after_claims, with_first_expression, with_first_statement,
+    };
+    use swc_next_ecma_ast::{ExprData, FormalParameterItemData, GetSpan};
 
     #[test]
     fn binding_defaults() {
@@ -1615,6 +1623,41 @@ mod tests {
         assert_output_after_claims(
             "const [item\n/* prettier-ignore */\n= N  .  value] = list;",
             "N  .  value",
+        );
+    }
+
+    #[test]
+    fn binding_default_head() {
+        with_first_expression(
+            "(item =\n/* owner */\nvalue) => item;",
+            |formatter, expression| {
+                let ast = formatter.ast;
+                let ExprData::ArrowFunctionExpression(arrow) = ast.expr_data(expression) else {
+                    panic!("expected an arrow function");
+                };
+                let item = ast.get_node_in_sub_range(arrow.params(ast).items(ast).first().unwrap());
+                let FormalParameterItemData::FormalParameter(parameter) =
+                    ast.formal_parameter_item_data(item)
+                else {
+                    panic!("expected a formal parameter");
+                };
+                let check = |formatter: &super::Formatter<'_, '_>| {
+                    let owner = formatter
+                        .prepare_default_boundary(
+                            parameter.pattern(ast).span(ast),
+                            parameter.initializer(ast).unwrap(),
+                            DefaultCommentPlacement::BindingHead,
+                        )
+                        .unwrap();
+                    let DefaultOwner::Formatted { head_comments, .. } = owner else {
+                        panic!("expected a formatted default");
+                    };
+                    assert_eq!(head_comments, Some(ast.comments()));
+                };
+                check(formatter);
+                formatter.comments.claim(ast.comments()).unwrap();
+                check(formatter);
+            },
         );
     }
 

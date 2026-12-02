@@ -4827,24 +4827,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Some(self.prepare_annotation_parentheses_body(parenthesized, context))
     }
 
-    fn retained_parentheses_hug(
-        &self,
-        data: ExprData,
-        span: Span,
-        leading: &[Comment],
-        trailing: &[Comment],
-    ) -> bool {
-        if !leading.is_empty() || !trailing.is_empty() {
-            return false;
-        }
-        match data {
-            ExprData::ArrayExpression(array) => {
-                !array.elements(self.ast).is_empty() || self.comments.in_range(span).is_empty()
-            }
-            ExprData::ObjectExpression(object) => {
-                !object.properties(self.ast).is_empty() || self.comments.in_range(span).is_empty()
-            }
-            _ => false,
+    fn retained_parentheses_hug(&self, data: ExprData, boundary: SourceParentheses) -> bool {
+        let empty = match data {
+            ExprData::ArrayExpression(array) => array.elements(self.ast).is_empty(),
+            ExprData::ObjectExpression(object) => object.properties(self.ast).is_empty(),
+            _ => return false,
+        };
+        if empty {
+            !self.source_has_comment_in_range(boundary.outer)
+        } else {
+            !self.source_has_comment_in_range(Span::new(boundary.outer.start, boundary.inner.start))
+                && !self
+                    .source_has_comment_in_range(Span::new(boundary.inner.end, boundary.outer.end))
         }
     }
 
@@ -4857,16 +4851,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let content = self.expression_content(parenthesized.expression(self.ast));
         let inner = content.expression;
         let inner_span = inner.span(self.ast);
-        let leading = self
-            .comments
-            .in_range(Span::new(span.start, inner_span.start));
-        let trailing = self.comments.in_range(Span::new(inner_span.end, span.end));
-        let hug = self.retained_parentheses_hug(content.data, inner_span, leading, trailing);
         let boundary = SourceParentheses {
             outer: span,
             inner: inner_span,
             inner_target: ParenthesisInner::Expression(inner),
         };
+        let hug = self.retained_parentheses_hug(content.data, boundary);
         PreparedAnnotationParentheses {
             parenthesized,
             context: HeadDestinationContext::new(context, self.for_initializer_span),
@@ -4945,22 +4935,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let content = self.expression_content(child);
             (content.expression, content.data)
         };
-        let inner_span = inner.span(self.ast);
-        let leading = self
-            .comments
-            .between(Span::new(span.start, inner_span.start))?;
-        let trailing = self.comments.in_range(Span::new(inner_span.end, span.end));
-        let hug = self.retained_parentheses_hug(data, inner_span, leading, trailing);
+        let boundary = SourceParentheses {
+            outer: span,
+            inner: inner.span(self.ast),
+            inner_target: ParenthesisInner::Expression(inner),
+        };
         self.format_retained_source_parentheses(
             RetainedSourceParentheses {
                 prepared_head: None,
-                boundary: SourceParentheses {
-                    outer: span,
-                    inner: inner_span,
-                    inner_target: ParenthesisInner::Expression(inner),
-                },
+                boundary,
                 kind,
-                hug,
+                hug: self.retained_parentheses_hug(data, boundary),
                 leading_mode: None,
             },
             context,
@@ -6599,5 +6584,45 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .is_none_or(|child| !operator.flattens(child.operator)),
             _ => position.is_operation_head_operand(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatter::with_first_expression;
+
+    fn check_retained_layout(source: &str, hug: bool) {
+        with_first_expression(source, |formatter, expression| {
+            let ExprData::ParenthesizedExpression(pair) = formatter.ast.expr_data(expression)
+            else {
+                panic!("expected a source pair");
+            };
+            let context = ExpressionContext::at(ExpressionPosition::Nested);
+            assert_eq!(
+                formatter
+                    .prepare_annotation_parentheses_body(pair, context)
+                    .hug,
+                hug
+            );
+            formatter.comments.claim(formatter.ast.comments()).unwrap();
+            assert_eq!(
+                formatter
+                    .prepare_annotation_parentheses_body(pair, context)
+                    .hug,
+                hug
+            );
+        });
+    }
+
+    #[test]
+    fn retained_collection_layout() {
+        check_retained_layout("(/* before */ {});", false);
+
+        check_retained_layout("({/* inside */});", false);
+
+        check_retained_layout("([] /* after */);", false);
+
+        check_retained_layout("([/* value */ item]);", true);
     }
 }

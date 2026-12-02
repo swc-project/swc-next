@@ -141,8 +141,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map_or(content.start, |modifier| modifier.keyword.span.end);
         let opening = self.prepare_mapped_token(Span::new(opening_start, key_span.start), "[")?;
         let after_open = self.prepare_comment_boundary(
-            self.comments
-                .in_range(Span::new(opening.span.end, key_span.start)),
+            self.source_comments_in_range(Span::new(opening.span.end, key_span.start)),
             opening.span.end,
             key_span.start,
         );
@@ -214,7 +213,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     if let Some(readonly) = readonly {
                         self.format_mapped_modifier(readonly, true, writer)?;
                     }
-                    self.format_comment_boundary(&opening.leading, writer)?;
+                    self.format_comment_boundary(&opening.leading.pending(&self.comments), writer)?;
                     opening
                         .leading
                         .gap()
@@ -232,12 +231,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         if matches!(key_head_binding, CommentBinding::Unbound) {
                             writer.soft_line();
                             self.format_comment_boundary_with_layout(
-                                &after_open,
+                                &after_open.pending(&self.comments),
                                 CommentRunLayout::FlatLeading(key_span.start),
                                 writer,
                             )?;
                         } else {
-                            self.format_comment_boundary(&after_open, writer)?;
+                            self.format_comment_boundary(
+                                &after_open.pending(&self.comments),
+                                writer,
+                            )?;
                             after_open
                                 .gap()
                                 .write(writer, FlatSeparator::Empty, Writer::soft_line);
@@ -270,7 +272,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             self.format_expression_tail(tail, writer)?;
                         }
                         if let MappedClosing::Formatted(closing) = &suffix.closing {
-                            self.format_comment_boundary(&closing.leading, writer)?;
+                            self.format_comment_boundary(
+                                &closing.leading.pending(&self.comments),
+                                writer,
+                            )?;
                         }
                         Ok::<_, FormatError>(())
                     })?;
@@ -378,7 +383,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let span = Span::new(start, start + text.len() as u32);
         let leading = self.prepare_comment_boundary(
-            self.comments.in_range(Span::new(gap.start, start)),
+            self.source_comments_in_range(Span::new(gap.start, start)),
             gap.start,
             start,
         );
@@ -396,7 +401,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         opening: Span,
     ) -> Option<MappedHead<'ast>> {
         let span = Span::new(span.start, opening.start);
-        let comments = self.comments.in_range(span);
+        let comments = self.source_comments_in_range(span);
         if !matches!(
             self.comment_binding(comments, span, None),
             CommentBinding::Unbound
@@ -428,8 +433,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         head: MappedHead<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.comments.claim(head.comments)?;
-        let Some((last, rest)) = head.comments.split_last() else {
+        let comments = self.comments.claim_pending(head.comments)?;
+        let Some((last, rest)) = comments.split_last() else {
             return Ok(());
         };
         self.format_comment_run(rest, CommentRunLayout::Lines, writer)?;
@@ -515,16 +520,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         } else {
             MappedBoundaryLayout::Formatted {
-                before: self.prepare_comment_boundary(
-                    self.comments.pending_suffix(before),
-                    gap.start,
-                    operator.start,
-                ),
-                after: self.prepare_comment_boundary(
-                    self.comments.pending_suffix(after),
-                    operator.end,
-                    gap.end,
-                ),
+                before: self.prepare_comment_boundary(before, gap.start, operator.start),
+                after: self.prepare_comment_boundary(after, operator.end, gap.end),
             }
         };
         Ok(MappedBoundary { left_mode, layout })
@@ -694,8 +691,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             span: closing_span,
             text: "]",
             leading: self.prepare_comment_boundary(
-                self.comments
-                    .in_range(Span::new(header_end, closing_span.start)),
+                self.source_comments_in_range(Span::new(header_end, closing_span.start)),
                 header_end,
                 closing_span.start,
             ),
@@ -710,7 +706,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .as_ref()
             .map_or(closing_span.end, |optional| optional.keyword.span.end);
         let key_tail_span = Span::new(header_end, modifier_end);
-        let key_tail_comments = self.comments.in_range(key_tail_span);
+        let key_tail_comments = self.source_comments_in_range(key_tail_span);
         let relocate_key_tail = matches!(
             self.comment_binding(key_tail_comments, key_tail_span, None),
             CommentBinding::Unbound
@@ -819,7 +815,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let terminator = self
             .find_token(span, comments, ";")
             .or_else(|| self.find_token(span, comments, ","));
-        let comments = self.comments.pending_suffix(comments);
         let Some(start) = terminator else {
             return MappedTail::Formatted {
                 before: self.prepare_comment_boundary(comments, span.start, span.end),
@@ -879,9 +874,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 spacing.write(writer, |writer| self.format_source_gap(*span, writer))
             }
             MappedBoundaryLayout::Formatted { before, after } => {
-                self.format_type_comment_gap(before, FlatSeparator::Space, writer)?;
+                self.format_type_comment_gap(
+                    &before.pending(&self.comments),
+                    FlatSeparator::Space,
+                    writer,
+                )?;
                 writer.text(separator.text());
-                self.format_type_comment_gap(after, FlatSeparator::Space, writer)
+                self.format_type_comment_gap(
+                    &after.pending(&self.comments),
+                    FlatSeparator::Space,
+                    writer,
+                )
             }
         }?;
         let span = node.node.span(self.ast);
@@ -898,7 +901,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         separator: FlatSeparator,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.format_type_comment_gap(&token.leading, separator, writer)?;
+        self.format_type_comment_gap(&token.leading.pending(&self.comments), separator, writer)?;
         writer.text(token.text);
         Ok(())
     }
@@ -913,7 +916,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .sign
             .as_ref()
             .map_or(&modifier.keyword, |sign| sign);
-        self.format_comment_boundary(&first.leading, writer)?;
+        self.format_comment_boundary(&first.leading.pending(&self.comments), writer)?;
         first
             .leading
             .gap()
@@ -956,11 +959,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if after.is_none() {
             separator.write(writer);
         }
-        self.format_comment_boundary(&before, writer)?;
+        self.format_comment_boundary(&before.pending(&self.comments), writer)?;
         if let Some(after) = after {
             before.gap().write(writer, FlatSeparator::Empty, |_| {});
             separator.write(writer);
-            self.format_comment_boundary(&after, writer)?;
+            self.format_comment_boundary(&after.pending(&self.comments), writer)?;
         }
         Ok(Some(closing))
     }
@@ -992,7 +995,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
 #[cfg(test)]
 mod tests {
-    use super::Span;
+    use super::super::tests::{check_each_claim, with_asserted_type};
+    use super::{
+        ContentMode, GetSpan, MappedBoundaryLayout, MappedClosing, MappedSeparator, Span,
+        TsTypeData,
+    };
     use crate::formatter::{assert_output_after_claims, with_first_statement};
 
     #[test]
@@ -1047,7 +1054,112 @@ mod tests {
             formatter.comments.claim(formatter.ast.comments()).unwrap();
             let token = formatter.prepare_mapped_token(gap, "[").unwrap();
             assert_eq!(token.span.start, opening);
-            assert!(token.leading.is_empty());
+            assert_eq!(token.leading.comments(), formatter.ast.comments());
+            assert!(token.leading.pending(&formatter.comments).is_empty());
         });
+    }
+
+    fn mapped_prefix_after_claims(source: &str) -> Option<bool> {
+        with_first_statement(source, |formatter, _| {
+            let start = source.find('{').unwrap() as u32 + 1;
+            let opening = source.find('[').unwrap() as u32;
+            let prefix = Span::new(start, opening + 1);
+            check_each_claim(formatter, |formatter| {
+                formatter
+                    .prepare_mapped_head(prefix, None, Span::new(opening, opening + 1))
+                    .map(|head| head.breaks_after_last)
+            })
+        })
+    }
+
+    #[test]
+    fn mapped_prefix_layout() {
+        assert_eq!(
+            mapped_prefix_after_claims("value as { /* note */\n[K in Keys]: Value };"),
+            Some(true)
+        );
+        assert_eq!(
+            mapped_prefix_after_claims("value as { /* @__PURE__ */ [K in Keys]: Value };"),
+            None
+        );
+    }
+
+    #[test]
+    fn mapped_key_suffix_layout() {
+        with_asserted_type(
+            "value as { [K in Keys] // note\n?: Value };",
+            |formatter, node| {
+                let ast = formatter.ast;
+                let TsTypeData::TsMappedType(mapped) = ast.ts_type_data(node) else {
+                    panic!("expected a mapped type");
+                };
+                let content_end = mapped.span(ast).end - 1;
+                assert!(check_each_claim(formatter, |formatter| {
+                    let mut constraint =
+                        formatter.prepare_type(mapped.constraint(ast), ContentMode::Formatted);
+                    let mut value = mapped
+                        .type_annotation(ast)
+                        .map(|node| formatter.prepare_type(node, ContentMode::Formatted));
+                    let (plan, _) = formatter
+                        .prepare_mapped_suffix(mapped, &mut constraint, &mut value, content_end)
+                        .unwrap();
+                    let MappedClosing::Formatted(closing) = plan.closing else {
+                        panic!("expected a formatted bracket");
+                    };
+                    closing.leading.gap().requires_line()
+                }));
+            },
+        );
+    }
+
+    #[test]
+    fn mapped_operator_layout() {
+        with_asserted_type(
+            "value as { [K in // note\nKeys]: Value };",
+            |formatter, node| {
+                let ast = formatter.ast;
+                let TsTypeData::TsMappedType(mapped) = ast.ts_type_data(node) else {
+                    panic!("expected a mapped type");
+                };
+                let key = mapped.key(ast).span(ast);
+                let constraint = mapped.constraint(ast);
+                let gap = Span::new(key.end, constraint.span(ast).start);
+                assert!(check_each_claim(formatter, |formatter| {
+                    let mut right = formatter.prepare_type(constraint, ContentMode::Formatted);
+                    let plan = formatter
+                        .prepare_mapped_boundary(gap, MappedSeparator::In, Some(key), &mut right)
+                        .unwrap();
+                    let MappedBoundaryLayout::Formatted { after, .. } = plan.layout else {
+                        panic!("expected a formatted operator");
+                    };
+                    after.gap().requires_line()
+                }));
+            },
+        );
+    }
+
+    #[test]
+    fn mapped_terminator_layout() {
+        with_asserted_type(
+            "value as { [K in Keys]: Value; // tail\n };",
+            |formatter, node| {
+                let ast = formatter.ast;
+                let TsTypeData::TsMappedType(mapped) = ast.ts_type_data(node) else {
+                    panic!("expected a mapped type");
+                };
+                let value = mapped.type_annotation(ast).unwrap();
+                let gap = Span::new(value.span(ast).end, mapped.span(ast).end - 1);
+                assert!(check_each_claim(formatter, |formatter| {
+                    let mut value = formatter.prepare_type(value, ContentMode::Formatted);
+                    let super::MappedTail::Formatted {
+                        after: Some(after), ..
+                    } = formatter.prepare_mapped_tail(gap, &mut value)
+                    else {
+                        panic!("expected a formatted terminator");
+                    };
+                    after.gap().requires_line()
+                }));
+            },
+        );
     }
 }

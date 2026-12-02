@@ -873,7 +873,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if source {
             return TypeGap::Source(gap);
         }
-        let comments = self.comments.in_range(gap);
+        let comments = self.source_comments_in_range(gap);
         TypeGap::Formatted(self.prepare_comment_boundary(comments, gap.start, gap.end))
     }
 
@@ -3863,7 +3863,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !matches!(layout, TypeLayout::Root | TypeLayout::SignatureParameter) {
             return layout;
         }
-        let Some((last, preceding)) = self.comments.in_range(span).split_last() else {
+        let Some((last, preceding)) = self.source_comments_in_range(span).split_last() else {
             return layout;
         };
         let tail_trivia = |character| character == ')' || is_source_whitespace(character);
@@ -5449,10 +5449,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 let owns_head = first.is_some_and(|first| {
                     let first: TsType = self.ast.get_node_in_sub_range(first);
-                    !self
-                        .comments
-                        .in_range(Span::new(target.start, first.span(self.ast).start))
-                        .is_empty()
+                    self.source_has_comment_in_range(Span::new(
+                        target.start,
+                        first.span(self.ast).start,
+                    ))
                 });
                 return BinaryTypeHead(if owns_head {
                     BinaryTypeHeadLayout::Caller {
@@ -5957,6 +5957,33 @@ mod tests {
     use crate::formatter::with_first_expression;
 
     #[test]
+    fn type_gap_comments() {
+        let source = "value as { readonly // note\n[key: string]: number };";
+        with_asserted_type(source, |formatter, _| {
+            let start = source.find("readonly").unwrap() + "readonly".len();
+            let end = source.find("[key").unwrap();
+            let gap = Span::new(start as u32, end as u32);
+            for expected_comments in [1, 0] {
+                let TypeGap::Formatted(boundary) = formatter.prepare_type_gap(gap, false) else {
+                    panic!("expected a formatted gap");
+                };
+                assert_eq!(boundary.comments().len(), 1);
+                assert!(matches!(boundary.gap(), CommentGap::LineComment));
+                let mut writer = Writer::new(formatter.allocator);
+                formatter
+                    .format_type_gap(
+                        TypeGap::Formatted(boundary),
+                        FlatSeparator::Space,
+                        &mut writer,
+                    )
+                    .unwrap();
+                let output = writer.finish().print(formatter.options.into());
+                assert_eq!(output.matches("// note").count(), expected_comments);
+            }
+        });
+    }
+
+    #[test]
     fn member_annotations() {
         use crate::formatter::assert_output_after_claims;
         assert_output_after_claims(
@@ -6082,6 +6109,17 @@ mod tests {
             panic!("expected a parenthesized type");
         };
         formatter.prepare_type_parentheses(pair, None, None, TypeContext::Root)
+    }
+
+    #[test]
+    fn type_continuation_layout() {
+        with_asserted_type("value as (T /* tail\ncontinues */);", |formatter, node| {
+            let span = node.span(formatter.ast);
+            assert!(check_each_claim(formatter, |formatter| {
+                formatter.continuation_type_layout(span, TypeLayout::Root)
+                    == TypeLayout::ContinuationRoot
+            }));
+        });
     }
 
     pub(super) fn check_each_claim<T: PartialEq + std::fmt::Debug>(

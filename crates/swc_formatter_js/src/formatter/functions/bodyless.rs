@@ -127,13 +127,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             prefix = None;
         } else {
             let gap = Span::new(prefix_start, signature_start);
-            let comments = self.comments.in_range(gap);
-            let source =
-                self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim;
+            let source = self.source_content_mode(gap) == ContentMode::Verbatim;
             if source {
                 if generic.is_some() {
                     generic_mode = ContentMode::Verbatim;
                 } else {
+                    let comments = self.source_comments_in_range(gap);
                     for (_, position) in self.suppressed_comment_runs(comments, gap.end) {
                         let owner =
                             self.signature_incoming(&parameters, annotation, &mut incoming)?;
@@ -173,10 +172,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut generics = generic
             .map(|generic| {
                 let gap = Span::new(generic.span(ast).end, parameter_span.start);
-                let comments = self.comments.in_range(gap);
-                let source =
-                    self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim;
+                let source = self.source_content_mode(gap) == ContentMode::Verbatim;
                 if source {
+                    let comments = self.source_comments_in_range(gap);
                     for (_, position) in self.suppressed_comment_runs(comments, gap.end) {
                         let owner =
                             self.signature_incoming(&parameters, annotation, &mut incoming)?;
@@ -288,5 +286,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )
             .map(|output| output.pending)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::formatter::assert_output_after_claims;
+
+    #[test]
+    fn bodyless_signature_comments() {
+        let source = "declare function load /* prettier-ignore */ (value :  number): void;";
+        assert_output_after_claims(source, "value :  number");
+
+        let source = "declare function load<T> /* prettier-ignore */ (value :  T): void;";
+        assert_output_after_claims(source, "value :  T");
+
+        let source = "declare function load<T>\n/* prettier-ignore */\n():   number;";
+        assert_output_after_claims(source, ":   number");
     }
 }
