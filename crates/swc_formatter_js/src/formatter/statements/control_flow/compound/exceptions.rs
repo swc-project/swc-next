@@ -126,7 +126,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.prepare_finally(Span::new(start, finalizer.node.span(ast).start))
             })
             .transpose()?;
+        // The next clause can share a directive line with the last statement
+        // of this block, even when the directive belongs to a nested statement.
+        if let Some(following) = handler
+            .map(|handler| handler.span(ast).start + 5)
+            .or_else(|| finally_head.as_ref().map(|head| head.keyword.end))
+        {
+            body.control_header = Some(Span::new(span.start, following));
+        }
         if let (Some(boundary), Some(finalizer)) = (finally_head.as_ref(), finalizer.as_mut()) {
+            finalizer.control_header =
+                Some(Span::new(boundary.keyword.start, boundary.keyword.end));
             if boundary.before.has_suppression() {
                 for position in
                     self.suppression_positions(boundary.before.comments, boundary.before.span.end)
@@ -149,7 +159,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let handler = handler
             .map(|handler| {
-                self.prepare_catch(handler, handler_mode, handler_first, finalizer.is_some())
+                self.prepare_catch(
+                    handler,
+                    handler_mode,
+                    handler_first,
+                    finally_head.as_ref().map(|head| head.keyword.end),
+                )
             })
             .transpose()?;
         writer.text("try");
@@ -203,7 +218,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         node: CatchClause,
         mode: ContentMode,
         incoming_first: ContentMode,
-        has_finalizer: bool,
+        following_keyword_end: Option<u32>,
     ) -> Result<PreparedCatch<'ast>, FormatError> {
         if mode == ContentMode::Verbatim {
             return Ok(PreparedCatch { node, head: None });
@@ -212,13 +227,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let keyword_end = node.span(ast).start + 5;
         let mut body = CompoundBlock::new(
             node.body(ast),
-            if has_finalizer {
+            if following_keyword_end.is_some() {
                 EmptyBlock::Expanded
             } else {
                 EmptyBlock::Compact
             },
         );
         let body_start = body.node.span(ast).start;
+        body.control_header = Some(Span::new(
+            node.span(ast).start,
+            following_keyword_end.unwrap_or(keyword_end),
+        ));
         let binding = if let Some(pattern) = node.param(ast) {
             if let Some(annotation) = node.type_annotation(ast) {
                 Some(CatchBinding::Annotated(
@@ -644,7 +663,7 @@ mod tests {
                     node.handler(f.ast).unwrap(),
                     ContentMode::Formatted,
                     ContentMode::Formatted,
-                    false,
+                    None,
                 )
                 .unwrap()
                 .head

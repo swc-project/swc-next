@@ -11,6 +11,7 @@ use super::parentheses::NumericContentView;
 use crate::formatter::array_slots::{ArrayListLayout, array_slots};
 use crate::formatter::comments::{ArrayCommentOwner, CommentRunLayout};
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint, TerminalCloseBoundary};
+use crate::formatter::lint_lines::RuntimeListLint;
 use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError, TrailingCommas,
@@ -262,12 +263,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let argument: Option<Argument> = self.ast.get_node_in_sub_range(id);
             argument
         });
-        let protect_runtime_items =
-            first.is_some() && self.runtime_list_has_line_directive(source.array.span(self.ast));
+        let lint = first.map_or_else(Default::default, |_| {
+            self.runtime_list_lint(source.array.span(self.ast), source.content)
+        });
         let opening = first
-            .filter(|_| protect_runtime_items)
+            .filter(|_| lint.owns_marker)
             .and_then(|argument| {
-                self.lint_opening_constraint(source.content.start, argument.span(self.ast).start)
+                self.lint_list_opening_constraint(Span::new(
+                    source.content.start,
+                    argument.span(self.ast).start,
+                ))
             })
             .unwrap_or_else(|| self.opening_line_constraint(source.content));
         let mut numeric_comments = source.numeric_comments.take();
@@ -275,21 +280,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let closing = writer.indent(|writer| {
             opening.write(writer, FlatSeparator::Empty, Writer::soft_line);
             match source.layout {
-                ArgumentLayout::Lines => self.format_array_items(
-                    &source,
-                    group,
-                    protect_runtime_items,
-                    numeric_comments.as_mut(),
-                    writer,
-                ),
+                ArgumentLayout::Lines => {
+                    self.format_array_items(&source, group, lint, numeric_comments.as_mut(), writer)
+                }
                 ArgumentLayout::Fill => writer.fill(|writer| {
-                    self.format_array_items(
-                        &source,
-                        group,
-                        protect_runtime_items,
-                        numeric_comments.as_mut(),
-                        writer,
-                    )
+                    self.format_array_items(&source, group, lint, numeric_comments.as_mut(), writer)
                 }),
             }
         })?;
@@ -489,7 +484,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         source: &PreparedArray<'ast>,
         group: Option<GroupId>,
-        protect_runtime_items: bool,
+        lint: RuntimeListLint,
         mut numeric_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<LineConstraint, FormatError> {
@@ -519,7 +514,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     item,
                     source.closing,
                     trailing_comma,
-                    protect_runtime_items,
+                    lint,
                     numeric_comments.as_deref_mut(),
                     writer,
                 )

@@ -1,0 +1,58 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function f(tag, run) {
+    if (tag`a
+        raw` &&
+        missingTail) { // eslint-disable-line no-undef
+        run();
+    }
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"always"}
+---------- Output ----------
+function f(tag, run) {
+  if (
+    tag`a
+        raw` &&
+    missingTail) { // eslint-disable-line no-undef
+    run();
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+function f(tag, run) {
+  if (
+    tag`a
+        raw` &&
+    missingTail) { // eslint-disable-line no-undef
+    run()
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+function f(tag, run) {
+  if (
+    tag`a
+        raw` &&
+    missingTail) { // eslint-disable-line no-undef
+    run();
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+function f(tag, run) {
+  if (
+    tag`a
+        raw` &&
+    missingTail) { // eslint-disable-line no-undef
+    run()
+  }
+}

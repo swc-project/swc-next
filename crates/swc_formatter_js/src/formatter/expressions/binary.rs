@@ -15,6 +15,7 @@ use super::{
 };
 use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::source::is_source_horizontal_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
     FormatError,
@@ -1509,6 +1510,65 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.indent(write_argument)
         } else {
             write_argument(writer)
+        }
+    }
+
+    /// Collect the visual continuation gaps owned by the enclosing binary layout.
+    /// Keep the source lines unless the covered tail can use that same layout.
+    pub(in crate::formatter) fn covered_binary_continuations(
+        &self,
+        expression: Expr,
+        covered_start: u32,
+    ) -> Vec<Span> {
+        let Some(mut binary) = BinaryLike::from_data(self.ast.expr_data(expression), self.ast)
+        else {
+            return Vec::new();
+        };
+        let mut spans = Vec::new();
+        let mut covers_tail = false;
+        loop {
+            let left = binary.left;
+            let gap = Span::new(left.span(self.ast).end, binary.right.span(self.ast).start);
+            let source = self.source(gap);
+            let mut end = source.len();
+            let mut comments = self.source_comments_in_range(gap).iter().rev().peekable();
+            while let Some(ending) = source[..end].rfind(['\r', '\n']) {
+                let after = ending + 1;
+                let line_start = gap.start + after as u32;
+                let start = ending - usize::from(source[..after].ends_with("\r\n"));
+                let line = &source[after..end];
+                let trimmed = line.trim_start_matches(is_source_horizontal_whitespace);
+                if end == source.len() || !trimmed.is_empty() {
+                    let indent = (line.len() - trimmed.len()) as u32;
+                    let continuation = Span::new(gap.start + start as u32, line_start + indent);
+                    while comments
+                        .peek()
+                        .is_some_and(|comment| continuation.end <= comment.span.start)
+                    {
+                        comments.next();
+                    }
+                    if comments
+                        .peek()
+                        .is_none_or(|comment| comment.span.end <= continuation.start)
+                    {
+                        spans.push(continuation);
+                        covers_tail |= line_start == covered_start;
+                    }
+                }
+                end = start;
+            }
+            let Some(next) =
+                self.flattenable_binary_left(binary.operator, left, self.ast.expr_data(left))
+            else {
+                break;
+            };
+            binary = next;
+        }
+        if covers_tail {
+            spans.reverse();
+            spans
+        } else {
+            Vec::new()
         }
     }
 

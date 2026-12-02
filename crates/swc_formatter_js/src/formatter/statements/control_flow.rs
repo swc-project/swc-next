@@ -95,7 +95,7 @@ impl ControlledBodyEnd {
 struct ControlledBody<'ast> {
     statement: Stmt,
     span: Span,
-    head_end: u32,
+    head: Span,
     leading: &'ast [Comment],
     shape: ControlledBodyShape,
     role: ControlledBodyRole,
@@ -180,6 +180,8 @@ struct Condition<'ast> {
     expression: Expr,
     position: ExpressionPosition,
     closing: u32,
+    covered_close: Option<LineConstraint>,
+    covered_continuation: Option<u32>,
     leading: &'ast [Comment],
     mode: ContentMode,
     inline: bool,
@@ -231,7 +233,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )?;
         let body = self.prepare_controlled_body(
             consequent,
-            condition.closing + 1,
+            Span::new(span.start, condition.closing + 1),
             boundary
                 .as_ref()
                 .map_or(ControlledBodyEnd::Enclosing(span.end), |boundary| {
@@ -262,7 +264,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let body = self
             .prepare_controlled_body(
                 alternate,
-                keyword.span.end,
+                keyword.span,
                 ControlledBodyEnd::Enclosing(span.end),
                 ControlledBodyRole::Alternate,
                 ControlledBodyContent::Formatted,
@@ -377,13 +379,31 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             self.trailing_content_mode(Span::new(span.end, closing), true)
         };
+        let covered_close = self
+            .lint_line_at(closing)
+            .filter(|line| line.start < span.end && body_start < line.end);
+        let wrapped = covered_close.filter(|line| opening < line.start);
+        let covered_continuation = wrapped
+            .filter(|_| {
+                mode == ContentMode::Formatted
+                    && leading.is_empty()
+                    && !self.has_suppression_in(span)
+            })
+            .map(|line| line.start);
         Ok(Condition {
             header,
             expression,
             position: ExpressionPosition::ControlCondition(ControlCondition::Test),
             closing,
+            covered_close: covered_close.map(|_| LineConstraint::SameLine),
+            covered_continuation,
             leading,
-            mode,
+            mode: if wrapped.is_some() {
+                // A break inside the wrapped test can move the body off its covered line.
+                ContentMode::Verbatim
+            } else {
+                mode
+            },
             inline,
         })
     }
@@ -476,6 +496,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(())
     }
 
+    fn format_covered_condition_test(
+        &mut self,
+        expression: Expr,
+        covered_start: u32,
+        writer: &mut Writer<'ast>,
+    ) -> Result<bool, FormatError> {
+        let continuations = self.covered_binary_continuations(expression, covered_start);
+        if continuations.is_empty() {
+            return Ok(false);
+        }
+        let span = expression.span(self.ast);
+        let mut start = span.start;
+        for continuation in continuations {
+            // The condition owns indentation between operands. Retain the
+            // spelling of the operands and the lines that carry their diagnostics.
+            self.format_remaining_verbatim(Span::new(start, continuation.start), writer)?;
+            writer.literal_line_with_indent();
+            start = continuation.end;
+        }
+        self.format_remaining_verbatim(Span::new(start, span.end), writer)?;
+        Ok(true)
+    }
+
     fn format_condition_with_suffix(
         &mut self,
         condition: Condition<'ast>,
@@ -487,19 +530,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             expression,
             position,
             closing,
+            covered_close,
+            covered_continuation,
             leading,
             mode,
             inline,
         } = condition;
         let span = expression.span(self.ast);
-        let opening_constraint = match header {
+        let (opening_constraint, covered_contents) = match header {
             ConditionHeader::Source(source) => {
-                self.format_delimited_source_gap(
-                    source,
-                    crate::formatter::suppression::DelimitedFollowing::Node,
-                    writer,
-                )?
-                .following
+                let opening = self
+                    .format_delimited_source_gap(
+                        source,
+                        crate::formatter::suppression::DelimitedFollowing::Node,
+                        writer,
+                    )?
+                    .following;
+                (opening, None)
             }
             ConditionHeader::Canonical {
                 keyword_end,
@@ -511,19 +558,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let first = leading
                     .first()
                     .map_or(span.start, |comment| comment.span.start.max(opening + 1));
-                self.line_constraint(opening + 1, first)
+                let covered_line = self.lint_line_at(opening);
+                let constraint = if covered_line.is_some() {
+                    self.source_line_constraint(opening + 1, first)
+                } else {
+                    self.line_constraint(opening + 1, first)
+                };
+                let covered = covered_line
+                    .filter(|line| closing < line.end)
+                    .map(|_| Span::new(opening + 1, closing));
+                (constraint, covered)
             }
         };
-        if let Some(suffix) = suffix {
-            self.format_condition_line_suffix(suffix, writer)?;
-        }
-        writer.group(suffix.is_some(), |writer| {
-            let mut write_contents = |writer: &mut Writer<'ast>| {
-                if !inline {
-                    opening_constraint.write(writer, FlatSeparator::Empty, Writer::soft_line);
-                }
-                let leading = self.comments.claim_pending(leading)?;
-                let tail = self.format_expression_with_leading_comments(
+        let write_operand = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+            let leading = formatter.comments.claim_pending(leading)?;
+            let tail = if matches!(
+                position,
+                ExpressionPosition::ControlCondition(ControlCondition::Test)
+            ) && suffix.is_none()
+                && let Some(line) = covered_continuation
+                && formatter.format_covered_condition_test(expression, line, writer)?
+            {
+                None
+            } else {
+                formatter.format_expression_with_leading_comments(
                     expression,
                     NodeHead {
                         comments: leading,
@@ -536,15 +594,42 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .with_tail_owner(TailOwner::ParentOperation),
                     None,
                     writer,
-                )?;
-                let tail = self.capture_expression_tail(Span::new(span.end, closing), tail)?;
-                let last = tail.as_ref().and_then(|tail| tail.comments.last());
-                let end = last.map_or(span.end, |comment| comment.span.end);
-                self.format_expression_tail(tail, writer)?;
-                Ok::<_, FormatError>((
-                    end,
-                    last.is_some_and(|comment| comment.kind == CommentKind::Line),
-                ))
+                )?
+            };
+            let tail = formatter.capture_expression_tail(Span::new(span.end, closing), tail)?;
+            let last = tail.as_ref().and_then(|tail| tail.comments.last());
+            let end = last.map_or(span.end, |comment| comment.span.end);
+            formatter.format_expression_tail(tail, writer)?;
+            Ok::<_, FormatError>((
+                end,
+                last.is_some_and(|comment| comment.kind == CommentKind::Line),
+            ))
+        };
+        if let Some(contents) = covered_contents.filter(|_| suffix.is_none()) {
+            // A line directive covers the complete test. Its optional breaks
+            // cannot change which tokens share the source line.
+            let checkpoint = self.comments.clone();
+            let generation = self.source_object_layout.generation;
+            let (operand, _) = writer.record_with_value(|writer| write_operand(self, writer))?;
+            if let Some(flat) = operand.try_flat() {
+                writer.write_flat_fragment(flat);
+            } else {
+                self.comments = checkpoint;
+                self.source_object_layout.generation = generation;
+                self.format_remaining_verbatim(contents, writer)?;
+            }
+            writer.text(")");
+            return Ok(());
+        }
+        if let Some(suffix) = suffix {
+            self.format_condition_line_suffix(suffix, writer)?;
+        }
+        writer.group(suffix.is_some(), |writer| {
+            let mut write_contents = |writer: &mut Writer<'ast>| {
+                if !inline {
+                    opening_constraint.write(writer, FlatSeparator::Empty, Writer::soft_line);
+                }
+                write_operand(self, writer)
             };
             let (end, line_comment) = if inline {
                 write_contents(writer)?
@@ -552,14 +637,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.indent(write_contents)?
             };
             if !inline {
-                self.line_constraint(end, closing)
-                    .write(writer, FlatSeparator::Empty, |writer| {
-                        if line_comment {
-                            writer.hard_line();
-                        } else {
-                            writer.soft_line();
-                        }
-                    });
+                let closing_gap =
+                    covered_close.unwrap_or_else(|| self.line_constraint(end, closing));
+                closing_gap.write(writer, FlatSeparator::Empty, |writer| {
+                    if line_comment {
+                        writer.hard_line();
+                    } else {
+                        writer.soft_line();
+                    }
+                });
             }
             writer.text(")");
             Ok(())
@@ -569,13 +655,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn prepare_controlled_body(
         &self,
         statement: Stmt,
-        head_end: u32,
+        head: Span,
         end: ControlledBodyEnd,
         role: ControlledBodyRole,
         trailing_mode: ControlledBodyContent,
     ) -> ControlledBody<'ast> {
         let span = statement.span(self.ast);
-        let leading = self.source_comments_in_range(Span::new(head_end, span.start));
+        let leading = self.source_comments_in_range(Span::new(head.end, span.start));
         let data = self.ast.stmt_data(statement);
         let shape = match data {
             StmtData::EmptyStatement(_) => ControlledBodyShape::Empty,
@@ -611,7 +697,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut body = ControlledBody {
             statement,
             span,
-            head_end,
+            head,
             leading,
             shape,
             role,
@@ -798,7 +884,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ControlledBody {
             statement,
             span,
-            head_end,
+            head,
             leading,
             shape,
             role,
@@ -811,6 +897,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             operator_tail,
             ..
         } = body;
+        let head_end = head.end;
         let trailing_limit = body
             .keyword
             .and_then(|keyword| keyword.detached)
@@ -912,6 +999,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 start: ExpressionStart::StatementBody,
                 string_statement: StringStatement::Bare,
                 empty_block,
+                control_header: Some(match end {
+                    ControlledBodyEnd::LoopCondition(keyword) => Span::new(head.start, keyword.end),
+                    _ => head,
+                }),
                 source_candidate: if matches!(
                     punctuation,
                     StatementPunctuation::Canonical(Semicolons::AsNeeded)
@@ -1247,7 +1338,7 @@ mod tests {
             };
             let body = f.prepare_controlled_body(
                 node.consequent(f.ast),
-                source.find(')').unwrap() as u32 + 1,
+                Span::new(0, source.find(')').unwrap() as u32 + 1),
                 ControlledBodyEnd::Enclosing(node.span(f.ast).end),
                 ControlledBodyRole::Body,
                 ControlledBodyContent::Formatted,
@@ -1287,7 +1378,7 @@ mod tests {
                 .keyword;
             let body = f.prepare_controlled_body(
                 node.consequent(f.ast),
-                source.find(')').unwrap() as u32 + 1,
+                Span::new(0, source.find(')').unwrap() as u32 + 1),
                 ControlledBodyEnd::Alternate(keyword),
                 ControlledBodyRole::Body,
                 ControlledBodyContent::Formatted,

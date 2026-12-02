@@ -40,7 +40,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let body = self
             .prepare_controlled_body(
                 statement,
-                condition.closing + 1,
+                Span::new(span.start, condition.closing + 1),
                 ControlledBodyEnd::Enclosing(span.end),
                 ControlledBodyRole::Body,
                 ControlledBodyContent::Formatted,
@@ -101,7 +101,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut body = self
             .prepare_controlled_body(
                 statement,
-                span.start + "do".len() as u32,
+                Span::new(span.start, span.start + "do".len() as u32),
                 end,
                 ControlledBodyRole::Body,
                 boundary.preceding,

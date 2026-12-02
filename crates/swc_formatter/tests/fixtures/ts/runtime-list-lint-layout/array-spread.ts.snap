@@ -1,0 +1,33 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const n = [...(get(  item . name ) // eslint-disable-line no-undef
+)];
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24}
+---------- Output ----------
+const n = [
+  ...get(item . name), // eslint-disable-line no-undef
+];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+const n = [
+  ...get(item . name), // eslint-disable-line no-undef
+]
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const n = [
+  ...get(item . name), // eslint-disable-line no-undef
+];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const n = [
+  ...get(item . name), // eslint-disable-line no-undef
+]

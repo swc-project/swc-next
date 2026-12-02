@@ -1930,14 +1930,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     /// A next-line command owns semantic source lines, including separators
-    /// which ordinary layout treats as visual whitespace.
+    /// which ordinary layout treats as visual whitespace. A block comment
+    /// can otherwise collapse its newline and join the operand it governs.
     fn next_line_tool_gap(&self, comment: Comment, end: u32) -> Option<LineConstraint> {
         if !self.is_next_line_directive(comment.span) {
             return None;
         }
         let start = comment.span.end;
         let breaks = self.source_line_breaks(start, end);
-        (breaks > self.line_breaks(start, end)).then_some(LineConstraint::NewLine(breaks))
+        (breaks != 0
+            && (comment.kind == CommentKind::Block || breaks > self.line_breaks(start, end)))
+        .then_some(LineConstraint::NewLine(breaks))
     }
 
     fn comment_gap_with_opening(

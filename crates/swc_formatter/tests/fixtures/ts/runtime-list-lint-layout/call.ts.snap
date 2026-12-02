@@ -1,0 +1,33 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+for (const name of (values(  key  ) // eslint-disable-line no-undef
+)) consume(name);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24}
+---------- Output ----------
+for (const name of values(key) // eslint-disable-line no-undef
+)
+  consume(name);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+for (const name of values(key) // eslint-disable-line no-undef
+)
+  consume(name)
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+for (const name of values(key) // eslint-disable-line no-undef
+)
+  consume(name);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+for (const name of values(key) // eslint-disable-line no-undef
+)
+  consume(name)

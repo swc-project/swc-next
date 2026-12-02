@@ -305,7 +305,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut body = self
             .prepare_controlled_body(
                 statement,
-                colon + 1,
+                Span::new(node.span(ast).start, colon + 1),
                 ControlledBodyEnd::Enclosing(node.span(ast).end),
                 ControlledBodyRole::Label,
                 body_mode.into(),

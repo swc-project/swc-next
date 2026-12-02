@@ -158,6 +158,7 @@ struct StatementLayout {
     start: ExpressionStart,
     string_statement: StringStatement,
     empty_block: EmptyBlock,
+    control_header: Option<Span>,
     source_candidate: ContinuationBoundary,
     operator_tail_destination: OperatorTailDestination,
 }
@@ -188,6 +189,7 @@ enum BodySource<'ast> {
         incoming: Option<IncomingStatement>,
         leading: StatementBodyLeading<'ast>,
         empty: EmptyBlock,
+        control_header: Option<Span>,
     },
     Function(
         FunctionBody,
@@ -1013,6 +1015,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     StatementBodyLeading::empty(),
                                 ),
                                 empty: EmptyBlock::Expanded,
+                                control_header: None,
                             },
                             mode,
                             writer,
@@ -1041,6 +1044,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             start: expression_start,
                             string_statement,
                             empty_block: EmptyBlock::Expanded,
+                            control_header: None,
                             source_candidate,
                             operator_tail_destination: if source_packet.is_none()
                                 && annotation_tail.is_none()
@@ -1954,12 +1958,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Ok(self.format_try_statement(node, writer)?.into())
             }
             StmtData::BlockStatement(block) => {
-                self.format_compound_block(
-                    block,
+                self.format_braced_body(
+                    BodySource::Block {
+                        node: block,
+                        incoming: None,
+                        leading: StatementBodyLeading::empty(),
+                        empty: layout.empty_block,
+                        control_header: layout.control_header,
+                    },
                     mode,
-                    None,
-                    StatementBodyLeading::empty(),
-                    layout.empty_block,
                     writer,
                 )?;
                 Ok(StatementBoundary::SourceEnd {
@@ -2173,27 +2180,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(printed.boundary.with_end(end))
     }
 
-    fn format_compound_block(
-        &mut self,
-        node: BlockStatement,
-        mode: ContentMode,
-        incoming: Option<IncomingStatement>,
-        leading: StatementBodyLeading<'ast>,
-        empty: EmptyBlock,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        self.format_braced_body(
-            BodySource::Block {
-                node,
-                incoming,
-                leading,
-                empty,
-            },
-            mode,
-            writer,
-        )
-    }
-
     pub(in crate::formatter) fn function_body_requires_break(&self, body: FunctionBody) -> bool {
         statement_body_has_items(
             self.ast,
@@ -2284,6 +2270,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let ast = self.ast;
+        let control_header = match source {
+            BodySource::Block { control_header, .. } => control_header,
+            _ => None,
+        };
         let (span, directives, body, kind, empty_layout, leading, layout) = match source {
             BodySource::Static {
                 body,
@@ -2303,6 +2293,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 incoming,
                 leading,
                 empty,
+                ..
             } => (
                 node.span(ast),
                 None,
@@ -2351,16 +2342,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .into_iter()
                 .flat_map(|directives| directives.iter())
                 .map(|id| StatementItem::Directive(ast.get_node_in_sub_range(id)));
-            let body = body
+            let statements = body
                 .iter()
                 .map(|id| StatementItem::Statement(ast.get_node_in_sub_range(id)));
-            let mut items = directives.chain(body).peekable();
+            let mut items = directives.chain(statements).peekable();
             // Share the body's coverage with its statement frontier and brace gaps.
             let has_lint_lines = self.lint_line_intersects(content);
             let opening = if opening == LineConstraint::Unconstrained
                 && has_lint_lines
-                && self.lint_line_at(content.start - 1).is_some()
-            {
+                && self.lint_brace_owns_line(content.start - 1, span, control_header, || {
+                    items.peek().map(|item| item.span(ast))
+                }) {
                 let first = items.peek().map_or(content.end, |item| match *item {
                     StatementItem::Statement(node) => self
                         .statement_decorators(node)
@@ -2387,6 +2379,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let closing = self.line_constraint(sequence.end, content.end);
                 if closing == LineConstraint::Unconstrained && has_lint_lines {
                     self.lint_closing_constraint(sequence.end, content.end)
+                        .filter(|_| {
+                            self.lint_brace_owns_line(content.end, span, control_header, || {
+                                body.last()
+                                    .map(|id| ast.get_node_in_sub_range(id).span(ast))
+                            })
+                        })
                         .unwrap_or(closing)
                 } else {
                     closing

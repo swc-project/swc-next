@@ -1,0 +1,44 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function setup() {
+  if (process.env.NODE_ENV !== "production" && !window.__REDUX_DEVTOOLS_EXTENSION__) { // eslint-disable-line no-undef
+    enable();
+  }
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"always"}
+---------- Output ----------
+function setup() {
+  if (process.env.NODE_ENV !== "production" && !window.__REDUX_DEVTOOLS_EXTENSION__) { // eslint-disable-line no-undef
+    enable();
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+function setup() {
+  if (process.env.NODE_ENV !== "production" && !window.__REDUX_DEVTOOLS_EXTENSION__) { // eslint-disable-line no-undef
+    enable()
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+function setup() {
+  if (process.env.NODE_ENV !== "production" && !window.__REDUX_DEVTOOLS_EXTENSION__) { // eslint-disable-line no-undef
+    enable();
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+function setup() {
+  if (process.env.NODE_ENV !== "production" && !window.__REDUX_DEVTOOLS_EXTENSION__) { // eslint-disable-line no-undef
+    enable()
+  }
+}

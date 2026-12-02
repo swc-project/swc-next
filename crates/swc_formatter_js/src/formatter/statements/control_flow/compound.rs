@@ -7,7 +7,7 @@ use super::{ControlledBodyContent, ControlledBodyEnd, ControlledBodyRole};
 use crate::formatter::comments::CommentRunLayout;
 use crate::formatter::diagnostics::FlatSeparator;
 use crate::formatter::statements::{
-    EmptyBlock, Formatter, IncomingStatement, PrintedStatement, StatementBodyLeading,
+    BodySource, EmptyBlock, Formatter, IncomingStatement, PrintedStatement, StatementBodyLeading,
     StatementItem, StatementPunctuation,
 };
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
@@ -43,6 +43,7 @@ struct CompoundBlock<'ast> {
     mode: ContentMode,
     incoming: Option<IncomingStatement>,
     empty: EmptyBlock,
+    control_header: Option<Span>,
     leading: StatementBodyLeading<'ast>,
 }
 
@@ -53,6 +54,7 @@ impl CompoundBlock<'_> {
             mode: ContentMode::Formatted,
             incoming: None,
             empty,
+            control_header: None,
             leading: StatementBodyLeading::empty(),
         }
     }
@@ -77,7 +79,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let body = self
             .prepare_controlled_body(
                 body,
-                condition.closing + 1,
+                Span::new(span.start, condition.closing + 1),
                 ControlledBodyEnd::Enclosing(span.end),
                 ControlledBodyRole::Body,
                 ControlledBodyContent::Formatted,
@@ -241,12 +243,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         body: CompoundBlock<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.format_compound_block(
-            body.node,
+        self.format_braced_body(
+            BodySource::Block {
+                node: body.node,
+                incoming: body.incoming,
+                leading: body.leading,
+                empty: body.empty,
+                control_header: body.control_header,
+            },
             body.mode,
-            body.incoming,
-            body.leading,
-            body.empty,
             writer,
         )
     }
