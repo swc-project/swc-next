@@ -316,7 +316,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<DelimitedSourceGap, FormatError> {
         self.format_prepared_delimited_source_gap_with_comments(
             gap,
-            SourceCommentText::Literal,
+            SourceCommentText::ReindentOwnLine,
             writer,
         )
     }

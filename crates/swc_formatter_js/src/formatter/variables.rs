@@ -13,7 +13,7 @@ use super::bindings::{
     BindingGroup, BindingInitializerOwner, InitializerLayout, PreparedBindingInitializer,
 };
 use super::comments::{CommentBinding, CommentRoles, ExpressionTail};
-use super::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
+use super::comments::{PunctuationDestination, PunctuationTail};
 use super::expressions::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, ForInitializerGrammar, TailBoundary,
 };
@@ -35,13 +35,13 @@ pub(super) struct VariableDeclarationOutput<'ast> {
     pub(super) end: u32,
     pub(super) tail: Option<ExpressionTail<'ast>>,
     pub(super) source_tail: Option<(Span, StatementSourceTail)>,
-    pub(super) operator_tail: Option<&'ast DeferredOperatorTail<'ast>>,
+    pub(super) punctuation_tail: Option<&'ast PunctuationTail<'ast>>,
 }
 
 struct VariableDeclaratorOutput<'ast> {
     tail: Option<ExpressionTail<'ast>>,
     source_tail: Option<StatementSourceTail>,
-    operator_tail: Option<&'ast DeferredOperatorTail<'ast>>,
+    punctuation_tail: Option<&'ast PunctuationTail<'ast>>,
 }
 
 struct PreparedVariableDeclarator<'item> {
@@ -55,7 +55,7 @@ impl<'ast> VariableDeclaratorOutput<'ast> {
         Self {
             tail,
             source_tail: None,
-            operator_tail: None,
+            punctuation_tail: None,
         }
     }
 
@@ -63,7 +63,7 @@ impl<'ast> VariableDeclaratorOutput<'ast> {
         Self {
             tail: output.pending,
             source_tail: StatementSourceTail::expression(&output.right_edge),
-            operator_tail: output.operator_tail,
+            punctuation_tail: output.punctuation_tail,
         }
     }
 }
@@ -92,14 +92,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         declaration: VariableDeclaration,
         keyword: Option<DeclarationKeyword>,
         tail_boundary: TailBoundary,
-        operator_tail_destination: OperatorTailDestination,
+        punctuation_destination: PunctuationDestination,
         writer: &mut Writer<'ast>,
     ) -> Result<VariableDeclarationOutput<'ast>, FormatError> {
         self.format_variable_declaration_parts(
             declaration,
             VariableContext::Statement(tail_boundary),
             keyword,
-            operator_tail_destination,
+            punctuation_destination,
             writer,
         )
     }
@@ -109,7 +109,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         declaration: VariableDeclaration,
         context: VariableContext,
         keyword: Option<DeclarationKeyword>,
-        operator_tail_destination: OperatorTailDestination,
+        punctuation_destination: PunctuationDestination,
         writer: &mut Writer<'ast>,
     ) -> Result<VariableDeclarationOutput<'ast>, FormatError> {
         let ast = self.ast;
@@ -260,9 +260,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         context,
                         definition_owner,
                         if matches!(following, FollowingItem::End) {
-                            operator_tail_destination
+                            punctuation_destination
                         } else {
-                            OperatorTailDestination::Local
+                            PunctuationDestination::Local
                         },
                         writer,
                     )?;
@@ -284,7 +284,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             end,
                             tail: output.tail,
                             source_tail: output.source_tail.map(|tail| (span, tail)),
-                            operator_tail: output.operator_tail,
+                            punctuation_tail: output.punctuation_tail,
                         });
                     }
                     ControlFlow::Continue(boundary) => boundary,
@@ -299,7 +299,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 end,
                 tail: None,
                 source_tail: None,
-                operator_tail: None,
+                punctuation_tail: None,
             })
         })
     }
@@ -309,7 +309,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         prepared: PreparedVariableDeclarator<'_>,
         context: VariableContext,
         definition_owner: Option<VariableDeclarator>,
-        operator_tail_destination: OperatorTailDestination,
+        punctuation_destination: PunctuationDestination,
         writer: &mut Writer<'ast>,
     ) -> Result<VariableDeclaratorOutput<'ast>, FormatError> {
         let PreparedVariableDeclarator {
@@ -324,7 +324,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(VariableDeclaratorOutput {
                 tail: None,
                 source_tail: Some(StatementSourceTail::Declarator(declarator)),
-                operator_tail: None,
+                punctuation_tail: None,
             });
         }
         let annotation = declarator.type_annotation(ast);
@@ -334,7 +334,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 annotation,
                 context,
                 definition_owner,
-                operator_tail_destination,
+                punctuation_destination,
                 writer,
             );
         }
@@ -368,7 +368,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let initializer_context = self
             .variable_initializer_context(right, context)
-            .with_operator_tail_destination(operator_tail_destination)
+            .with_punctuation_destination(punctuation_destination)
             .with_decorated_function_call(decorated_function);
         let rhs = self.assignment_rhs(right, &content).in_list_item(item);
         let left_mode = equals.left_mode;

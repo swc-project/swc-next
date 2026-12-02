@@ -9,7 +9,8 @@ use crate::formatter::Formatter;
 use crate::formatter::bindings::{
     BindingGroup, BindingInitializerOwner, DefiniteMarker, InitializerGap, InitializerLayout,
 };
-use crate::formatter::expressions::assignment::{InitializerSource, OperatorTailDestination};
+use crate::formatter::comments::PunctuationDestination;
+use crate::formatter::expressions::assignment::InitializerSource;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::types::generics::TypeArgumentOwner;
 use crate::{FormatError, document::Writer};
@@ -21,7 +22,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         annotation: Option<TsTypeAnnotation>,
         context: VariableContext,
         definition_owner: Option<VariableDeclarator>,
-        operator_tail_destination: OperatorTailDestination,
+        punctuation_destination: PunctuationDestination,
         writer: &mut Writer<'ast>,
     ) -> Result<VariableDeclaratorOutput<'ast>, FormatError> {
         let ast = self.ast;
@@ -58,7 +59,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let (left_mode, right_mode) = self.typed_initializer_modes(&equals);
         let mut context = self
             .variable_initializer_context(right, context)
-            .with_operator_tail_destination(operator_tail_destination);
+            .with_punctuation_destination(punctuation_destination);
         let is_identifier_annotation = annotation.is_some()
             && matches!(
                 ast.binding_pattern_data(pattern),

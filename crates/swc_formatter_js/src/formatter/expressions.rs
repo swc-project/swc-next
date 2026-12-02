@@ -49,6 +49,7 @@ use super::comments::{
     CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, PreparedHeadGaps,
 };
 use super::suppression::ContentMode;
+use crate::formatter::comments::{PunctuationDestination, PunctuationTail};
 use crate::{
     FormatError,
     document::{BodyOpening, Writer},
@@ -378,7 +379,7 @@ pub(super) struct ExpressionContext<'ast> {
     source_parentheses_tail: Option<parentheses::SourceParenthesesTail>,
     source_tail_owner: SourceTailOwner,
     tail_boundary: TailBoundary,
-    operator_tail_destination: assignment::OperatorTailDestination,
+    punctuation_destination: PunctuationDestination,
 }
 
 impl<'ast> ExpressionContext<'ast> {
@@ -549,7 +550,7 @@ impl<'ast> ExpressionContext<'ast> {
             jsx_field_initializer: false,
             call_argument_owner: CallArgumentOwner::Ordinary,
             tail_boundary: TailBoundary::Separated,
-            operator_tail_destination: assignment::OperatorTailDestination::Local,
+            punctuation_destination: PunctuationDestination::Local,
             body_opening: BodyOpening::Plain,
         }
     }
@@ -609,7 +610,7 @@ impl<'ast> ExpressionContext<'ast> {
         self.expression_start = ExpressionStart::None;
         self.protected_head_start = None;
         self.emitted_head_binding = EmittedHeadBinding::Pending;
-        self.operator_tail_destination = assignment::OperatorTailDestination::Local;
+        self.punctuation_destination = PunctuationDestination::Local;
         self
     }
 
@@ -633,16 +634,16 @@ impl<'ast> ExpressionContext<'ast> {
         self
     }
 
-    pub(super) fn with_operator_tail_destination(
+    pub(super) fn with_punctuation_destination(
         mut self,
-        destination: assignment::OperatorTailDestination,
+        destination: PunctuationDestination,
     ) -> Self {
-        self.operator_tail_destination = destination;
+        self.punctuation_destination = destination;
         self
     }
 
-    pub(super) fn operator_tail_destination(self) -> assignment::OperatorTailDestination {
-        self.operator_tail_destination
+    pub(super) fn punctuation_destination(self) -> PunctuationDestination {
+        self.punctuation_destination
     }
 
     pub(super) fn is_formatted_conditional_rhs(&self, data: ExprData) -> bool {
@@ -761,7 +762,7 @@ pub(super) enum ExpressionRightEdge {
 pub(super) struct ExpressionOutput<'ast> {
     pub(super) pending: Option<ExpressionTail<'ast>>,
     pub(super) right_edge: ExpressionRightEdge,
-    pub(super) operator_tail: Option<&'ast assignment::DeferredOperatorTail<'ast>>,
+    pub(super) punctuation_tail: Option<&'ast PunctuationTail<'ast>>,
 }
 
 impl<'ast> ExpressionOutput<'ast> {
@@ -774,7 +775,7 @@ impl<'ast> ExpressionOutput<'ast> {
             right_edge: raw.map_or(ExpressionRightEdge::Closed, |raw| {
                 ExpressionRightEdge::SourceFenceCandidate(CopiedRawOwner::Expression(raw))
             }),
-            operator_tail: None,
+            punctuation_tail: None,
         }
     }
 
@@ -782,7 +783,7 @@ impl<'ast> ExpressionOutput<'ast> {
         Self {
             pending,
             right_edge: ExpressionRightEdge::Closed,
-            operator_tail: None,
+            punctuation_tail: None,
         }
     }
 }
@@ -2045,7 +2046,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     data,
                     context.position,
                     writer,
-                    |fmt, writer| fmt.format_yield_output(node, writer),
+                    |fmt, writer| {
+                        fmt.format_yield_output(node, context.punctuation_destination(), writer)
+                    },
                 );
             }
             ExprData::ImportExpression(import) => {

@@ -17,10 +17,9 @@ use super::comments::{
     CommentBinding, CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail,
     HeadGapPlacement, NodeHead, PreparedHeadGap, PreparedHeadGaps,
 };
+use super::comments::{PunctuationDestination, PunctuationTail};
 use super::decorators::{DecoratorLayout, DecoratorPrefix, RemovedDecoratorHead};
-use super::expressions::assignment::{
-    DeferredOperatorTail, InitializerSource, OperatorTailDestination, RhsLayout,
-};
+use super::expressions::assignment::{InitializerSource, RhsLayout};
 use super::expressions::{
     ExpressionContext, ExpressionPosition, ExpressionRightEdge, ExpressionStart,
     ExpressionTypeArguments, OperandIndent, TailOwner,
@@ -231,12 +230,12 @@ enum ClassMemberEnd {
 struct ClassMemberOutput<'ast> {
     end: ClassMemberEnd,
     pending: Option<ExpressionTail<'ast>>,
-    operator_tail: Option<ClassOperatorTail<'ast>>,
+    punctuation_tail: Option<ClassOperatorTail<'ast>>,
 }
 
 struct ClassOperatorTail<'ast> {
     source_end: u32,
-    packet: &'ast DeferredOperatorTail<'ast>,
+    packet: &'ast PunctuationTail<'ast>,
 }
 
 impl From<ClassMemberEnd> for ClassMemberOutput<'_> {
@@ -244,7 +243,7 @@ impl From<ClassMemberEnd> for ClassMemberOutput<'_> {
         Self {
             end,
             pending: None,
-            operator_tail: None,
+            punctuation_tail: None,
         }
     }
 }
@@ -1435,17 +1434,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ClassMemberOutput {
             end: terminal,
             pending,
-            operator_tail,
+            punctuation_tail,
         } = output;
         match boundary.layout {
             ClassMemberBoundaryLayout::Formatted(gap) => {
-                if let Some(operator) = operator_tail {
+                if let Some(operator) = punctuation_tail {
                     let pending = self.capture_expression_tail(
                         Span::new(operator.source_end, gap.trailing.end()),
                         pending,
                     )?;
-                    let adjacency =
-                        self.format_operator_tail_with_pending(operator.packet, pending, writer)?;
+                    let adjacency = self.format_punctuation_tail_with_pending(
+                        operator.packet,
+                        pending,
+                        writer,
+                    )?;
                     let terminal = if adjacency.ends_in_line_comment() {
                         ClassMemberEnd::LineComment
                     } else {
@@ -1510,7 +1512,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Ok((end, ClassMemberEnd::Token))
             }
             ClassMemberBoundaryLayout::Source(mut gap) => {
-                debug_assert!(pending.is_none() && operator_tail.is_none());
+                debug_assert!(pending.is_none() && punctuation_tail.is_none());
                 let has_content = gap.source.start != gap.source.end;
                 let supplied = terminal == ClassMemberEnd::LineComment
                     && (following || has_content)
@@ -1809,14 +1811,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         terminal: ClassMemberTerminal,
         tail: Option<ExpressionTail<'ast>>,
-        operator_tail: Option<&'ast DeferredOperatorTail<'ast>>,
+        punctuation_tail: Option<&'ast PunctuationTail<'ast>>,
         following: Option<&PreparedClassMember<'ast>>,
         boundary: &ClassMemberBoundary<'_>,
         writer: &mut Writer<'ast>,
     ) -> Result<ClassMemberOutput<'ast>, FormatError> {
         match terminal {
             ClassMemberTerminal::Canonical { span, separator } => {
-                let (tail, end) = if operator_tail.is_some() {
+                let (tail, end) = if punctuation_tail.is_some() {
                     (tail, ClassMemberEnd::LineComment)
                 } else {
                     let tail = self.capture_expression_tail(span, tail)?;
@@ -1841,11 +1843,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     )
                 };
                 separator.write(writer);
-                if let Some(operator) = operator_tail {
+                if let Some(operator) = punctuation_tail {
                     return Ok(ClassMemberOutput {
                         end,
                         pending: tail,
-                        operator_tail: Some(ClassOperatorTail {
+                        punctuation_tail: Some(ClassOperatorTail {
                             source_end: span.start,
                             packet: operator,
                         }),
@@ -1855,7 +1857,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Ok(end.into())
             }
             ClassMemberTerminal::Source(span) => {
-                debug_assert!(operator_tail.is_none());
+                debug_assert!(punctuation_tail.is_none());
                 self.format_source_class_member_terminal(span, tail, writer)
                     .map(Into::into)
             }
@@ -2322,7 +2324,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source_terminal,
         } = field;
         let mut tail = None;
-        let mut operator_tail = None;
+        let mut punctuation_tail = None;
         let clean_width = writer.write_with_clean_text_width(|writer| {
             self.format_class_member_prefix(&prefix, writer)?;
             let prefix_end = if let Some(ClassFieldAccessor::Token(accessor)) = accessor {
@@ -2412,13 +2414,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 layout,
                 ExpressionContext::class_field_initializer()
                     .with_tail_owner(TailOwner::ParentOperation)
-                    .with_operator_tail_destination(
+                    .with_punctuation_destination(
                         if matches!(terminal, ClassMemberTerminal::Canonical { .. })
                             && boundary.has_formatted_tail_owner()
                         {
-                            OperatorTailDestination::Terminator
+                            PunctuationDestination::Terminator
                         } else {
-                            OperatorTailDestination::Local
+                            PunctuationDestination::Local
                         },
                     )
                     .with_operand_indent(if accessor.is_some() {
@@ -2428,7 +2430,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }),
                 writer,
             )?;
-            operator_tail = output.operator_tail;
+            punctuation_tail = output.punctuation_tail;
             if boundary.following
                 && let (
                     ClassMemberTerminal::Canonical {
@@ -2459,7 +2461,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_class_member_terminal(
             terminal,
             tail,
-            operator_tail,
+            punctuation_tail,
             following,
             boundary,
             writer,

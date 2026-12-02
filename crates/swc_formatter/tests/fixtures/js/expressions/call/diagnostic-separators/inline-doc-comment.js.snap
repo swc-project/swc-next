@@ -1,0 +1,35 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+call(
+    first
+    , /**
+     * Argument description.
+     */
+    // eslint-disable-next-line no-undef
+    second,
+);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":10,"semicolons":"as-needed"}
+---------- Output ----------
+call(
+  first
+    , /**
+     * Argument description.
+     */
+  // eslint-disable-next-line no-undef
+  second,
+)
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":10,"semicolons":"always"}
+---------- Output ----------
+call(
+  first
+    , /**
+     * Argument description.
+     */
+  // eslint-disable-next-line no-undef
+  second,
+);

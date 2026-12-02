@@ -1,0 +1,10 @@
+[
+  {
+    "indentStyle": "space",
+    "semicolons": "always"
+  },
+  {
+    "indentStyle": "space",
+    "semicolons": "as-needed"
+  }
+]

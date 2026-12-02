@@ -3,10 +3,12 @@
 mod annotations;
 mod array;
 mod cursor;
+mod punctuation;
 
 pub(super) use annotations::{CommentRoles, FileCommentAnalysis};
 pub(super) use array::ArrayCommentOwner;
 pub(super) use cursor::{CommentCursor, comments_in_range};
+pub(super) use punctuation::{PunctuationDestination, PunctuationTail};
 
 use swc_next_ecma_ast::{Comment, CommentKind, Span};
 
@@ -104,6 +106,7 @@ impl CommentRunLayout {
 pub(super) enum SourceCommentText {
     Literal,
     Alignable,
+    ReindentOwnLine,
 }
 
 /// A caller's separator covers only the first horizontal comment gap.
@@ -506,15 +509,14 @@ impl<'ast> PreparedTrailingRun<'ast> {
 
 enum CommentText<'ast> {
     Inline(&'ast str),
-    Literal {
-        first: &'ast str,
-        rest: &'ast str,
-    },
-    Aligned {
-        first: &'ast str,
-        rest: &'ast str,
-        jsdoc: bool,
-    },
+    Literal { first: &'ast str, rest: &'ast str },
+    Aligned(StarredBlock<'ast>),
+}
+
+struct StarredBlock<'ast> {
+    first: &'ast str,
+    rest: &'ast str,
+    jsdoc: bool,
 }
 
 struct PreparedComment<'ast> {
@@ -525,7 +527,7 @@ struct PreparedComment<'ast> {
 
 impl PreparedComment<'_> {
     fn is_alignable(&self) -> bool {
-        matches!(self.text, CommentText::Aligned { .. })
+        matches!(self.text, CommentText::Aligned(_))
     }
 }
 
@@ -541,26 +543,60 @@ impl<'ast> CommentText<'ast> {
                     writer.text(line);
                 }
             }
-            Self::Aligned { first, rest, jsdoc } => {
-                writer.line_suffix_boundary();
-                writer.text(first.trim_end());
-                let mut preserve_trailing = false;
-                for line in lines(rest) {
-                    if preserve_trailing {
-                        writer.literal_line_with_indent();
-                    } else {
-                        writer.hard_line();
-                    }
-                    writer.space();
-                    let trimmed = line.trim();
-                    writer.text(trimmed);
-                    preserve_trailing = jsdoc && trimmed != "*" && line.ends_with("  ");
-                    if preserve_trailing {
-                        // Markdown uses two trailing spaces as a hard line break.
-                        writer.text("  ");
-                    }
-                }
+            Self::Aligned(ref block) => block.write(writer),
+        }
+    }
+}
+
+impl<'ast> StarredBlock<'ast> {
+    fn from_lines(first: &'ast str, rest: &'ast str) -> Option<Self> {
+        lines(rest)
+            .all(|line| Self::content(line).starts_with('*'))
+            .then_some(Self {
+                first,
+                rest,
+                jsdoc: first.starts_with("/**") && !first.starts_with("/***"),
+            })
+    }
+
+    fn content(line: &str) -> &str {
+        for (index, &byte) in line.as_bytes().iter().enumerate() {
+            match byte {
+                b' ' | b'\t' | b'\x0b' | b'\x0c' => {}
+                0..=0x7f => return &line[index..],
+                _ => return line[index..].trim_start_matches(is_source_horizontal_whitespace),
             }
+        }
+        ""
+    }
+
+    fn write(&self, writer: &mut Writer<'ast>) {
+        writer.line_suffix_boundary();
+        writer.text(self.first.trim_end());
+        let mut preserve_trailing = false;
+        for line in lines(self.rest) {
+            if preserve_trailing {
+                writer.literal_line_with_indent();
+            } else {
+                writer.hard_line();
+            }
+            writer.space();
+            let trimmed = Self::content(line).trim_end();
+            writer.text(trimmed);
+            preserve_trailing = self.jsdoc && trimmed != "*" && line.ends_with("  ");
+            if preserve_trailing {
+                // Markdown uses two trailing spaces as a hard line break.
+                writer.text("  ");
+            }
+        }
+    }
+
+    fn write_reindented(&self, writer: &mut Writer<'ast>) {
+        writer.text(self.first);
+        for line in lines(self.rest) {
+            writer.literal_line_with_indent();
+            writer.space();
+            writer.text(Self::content(line));
         }
     }
 }
@@ -591,13 +627,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         let (mut start, comments) = self.claim_source_gap(span, writer)?;
         for &comment in comments {
-            let Some(text) =
-                self.prepare_source_comment_text(comment, SourceCommentText::Alignable)?
-            else {
+            let Some(block) = self.source_starred_block(comment) else {
                 continue;
             };
             writer.literal_text(self.source(Span::new(start, comment.span.start)));
-            text.write(writer);
+            block.write(writer);
             start = comment.span.end;
         }
         writer.literal_text(self.source(Span::new(start, span.end)));
@@ -618,6 +652,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let before_line = trimmed
                 .strip_suffix("\r\n")
                 .or_else(|| trimmed.strip_suffix(['\r', '\n', '\u{2028}', '\u{2029}']));
+            let uses_enclosing_indent = before_line.is_some()
+                || trimmed.is_empty() && self.source_position_starts_line(start);
             if let Some(before_line) = before_line {
                 // The gap retains its physical lines and punctuation, while
                 // an own-line comment belongs to the enclosing syntax indent.
@@ -625,43 +661,48 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 // Exclude it from the group's width on the first pass as well.
                 writer.literal_text(before_line.trim_end_matches([' ', '\t']));
                 writer.hard_line();
-            } else if !trimmed.is_empty() || !self.source_position_starts_line(start) {
+            } else if !uses_enclosing_indent {
                 writer.literal_text(prefix);
             }
-            self.format_source_comment_text(comment, policy, writer)?;
+            // A copied prefix can leave an inline comment in its original line frame.
+            let text = match policy {
+                SourceCommentText::ReindentOwnLine if !uses_enclosing_indent => {
+                    SourceCommentText::Literal
+                }
+                _ => policy,
+            };
+            self.format_source_comment_text(comment, text, writer);
             start = comment.span.end;
         }
         writer.literal_text(self.source(Span::new(start, span.end)));
         Ok(())
     }
 
-    fn prepare_source_comment_text(
-        &self,
-        comment: Comment,
-        policy: SourceCommentText,
-    ) -> Result<Option<CommentText<'ast>>, FormatError> {
-        match policy {
-            SourceCommentText::Literal => Ok(None),
-            SourceCommentText::Alignable => {
-                let prepared = self.prepare_comment(comment)?;
-                Ok(prepared.is_alignable().then_some(prepared.text))
-            }
+    fn source_starred_block(&self, comment: Comment) -> Option<StarredBlock<'ast>> {
+        if comment.kind != CommentKind::Block {
+            return None;
         }
+        let (first, rest) = split_line(self.source(comment.span));
+        StarredBlock::from_lines(first, rest?)
     }
 
     /// Write one already-owned comment without changing its surrounding gap.
-    pub(super) fn format_source_comment_text(
+    fn format_source_comment_text(
         &self,
         comment: Comment,
         policy: SourceCommentText,
         writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        if let Some(text) = self.prepare_source_comment_text(comment, policy)? {
-            text.write(writer);
+    ) {
+        if !matches!(policy, SourceCommentText::Literal)
+            && let Some(block) = self.source_starred_block(comment)
+        {
+            match policy {
+                SourceCommentText::ReindentOwnLine => block.write_reindented(writer),
+                _ => block.write(writer),
+            }
         } else {
             writer.literal_text(self.source(comment.span));
         }
-        Ok(())
     }
 
     fn comment_requires_line_start(&self, comment: Comment) -> bool {
@@ -1131,14 +1172,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let text = match rest {
             None => CommentText::Inline(source.trim_end()),
-            Some(rest) if lines(rest).all(|line| line.trim_start().starts_with('*')) => {
-                CommentText::Aligned {
-                    first,
-                    rest,
-                    jsdoc: source.starts_with("/**") && !source.starts_with("/***"),
-                }
-            }
-            Some(rest) => CommentText::Literal { first, rest },
+            Some(rest) => StarredBlock::from_lines(first, rest)
+                .map_or(CommentText::Literal { first, rest }, CommentText::Aligned),
         };
         Ok(PreparedComment {
             span: comment.span,

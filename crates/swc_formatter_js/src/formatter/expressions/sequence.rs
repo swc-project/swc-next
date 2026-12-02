@@ -4,7 +4,6 @@ use swc_next_ecma_ast::{
     Argument, Comment, CommentKind, Expr, ExprData, GetSpan, SequenceExpression, Span,
 };
 
-use super::assignment::OperatorTailDestination;
 use super::parentheses::{
     ExpressionContent, PreparedGeneratedEnclosure, ResolvedExpressionHead, SourceParentheses,
 };
@@ -12,6 +11,7 @@ use super::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, Formatter, HeadComments,
     IterationSourceKind, TailOwner,
 };
+use crate::formatter::comments::PunctuationDestination;
 use crate::formatter::comments::{
     CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
 };
@@ -419,7 +419,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if parenthesize {
             writer.text("(");
             context.head_placement.scope = None;
-            context = context.with_operator_tail_destination(OperatorTailDestination::Local);
+            context = context.with_punctuation_destination(PunctuationDestination::Local);
             context = self.with_head_scope(context, &sequence_content(sequence));
         }
         let enclosed = parenthesize && Self::sequence_grammar_pair_is_enclosed(context.position);
@@ -496,10 +496,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         following.as_ref(),
                         ExpressionContext::at(item_position)
                             .with_tail_owner(context.tail_owner)
-                            .with_operator_tail_destination(if following.is_none() {
-                                context.operator_tail_destination()
+                            .with_punctuation_destination(if following.is_none() {
+                                context.punctuation_destination()
                             } else {
-                                OperatorTailDestination::Local
+                                PunctuationDestination::Local
                             }),
                         writer,
                     )?;

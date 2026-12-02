@@ -13,7 +13,7 @@ use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
     PreparedCommentAdjacency, comments_in_range,
 };
-use crate::formatter::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
+use crate::formatter::comments::{PunctuationDestination, PunctuationTail};
 use crate::formatter::expressions::targets::SourceTarget;
 use crate::formatter::expressions::{
     ExpressionContext, ExpressionPosition, ForInitializerGrammar, IterationSourceKind, TailOwner,
@@ -39,14 +39,14 @@ struct HeaderNode<'ast> {
 #[derive(Default)]
 struct HeaderItemTail<'ast> {
     pending: Option<ExpressionTail<'ast>>,
-    operator_tail: Option<&'ast DeferredOperatorTail<'ast>>,
+    punctuation_tail: Option<&'ast PunctuationTail<'ast>>,
 }
 
 impl<'ast> HeaderItemTail<'ast> {
     fn comments(pending: Option<ExpressionTail<'ast>>) -> Self {
         Self {
             pending,
-            operator_tail: None,
+            punctuation_tail: None,
         }
     }
 }
@@ -175,7 +175,7 @@ struct PreparedHeaderItem<'ast, 'header> {
     node: &'header HeaderNode<'ast>,
     before: HeaderGap<'ast>,
     mode: ContentMode,
-    operator_tail_destination: OperatorTailDestination,
+    punctuation_destination: PunctuationDestination,
 }
 
 // Prepared owners stay borrowed while printing consumes only the comment cursor.
@@ -675,21 +675,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 ContentMode::Formatted
             };
-            let operator_tail_destination = if syntax.classic
+            let punctuation_destination = if syntax.classic
                 && index != 1
                 && mode == ContentMode::Formatted
                 && !after.source
                 && after.following == ContentMode::Formatted
             {
-                OperatorTailDestination::ForHeader
+                PunctuationDestination::ForHeader
             } else {
-                OperatorTailDestination::Local
+                PunctuationDestination::Local
             };
             items[index] = Some(PreparedHeaderItem {
                 node,
                 before,
                 mode,
-                operator_tail_destination,
+                punctuation_destination,
             });
             before = after;
         }
@@ -843,26 +843,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 EmptyBlock::Expanded
             })
             .with_enclosing_boundary(punctuation, source_candidate);
-        let operator_tail_destination = self.iteration_operator_tail_destination(header, &body);
+        let punctuation_destination = self.iteration_punctuation_destination(header, &body);
         writer.group(false, |writer| {
-            let operator_tail = if header.classic {
+            let punctuation_tail = if header.classic {
                 writer.group(false, |writer| {
-                    self.format_for_header(header, operator_tail_destination, writer)
+                    self.format_for_header(header, punctuation_destination, writer)
                 })?
             } else {
-                self.format_for_header(header, operator_tail_destination, writer)?
+                self.format_for_header(header, punctuation_destination, writer)?
             };
-            self.format_controlled_body(body.with_operator_tail(operator_tail), writer)
+            self.format_controlled_body(body.with_operator_tail(punctuation_tail), writer)
         })
     }
 
-    fn iteration_operator_tail_destination(
+    fn iteration_punctuation_destination(
         &self,
         header: &PreparedHeader<'ast, '_>,
         body: &super::ControlledBody<'ast>,
-    ) -> OperatorTailDestination {
+    ) -> PunctuationDestination {
         let Some(first) = header.items[0].as_ref() else {
-            return OperatorTailDestination::Local;
+            return PunctuationDestination::Local;
         };
         if header.classic
             || !matches!(
@@ -889,18 +889,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )
                 .allows_relocation(Some(body.span))
         {
-            OperatorTailDestination::Local
+            PunctuationDestination::Local
         } else {
-            OperatorTailDestination::ControlledBody
+            PunctuationDestination::ControlledBody
         }
     }
 
     fn format_for_header(
         &mut self,
         header: &PreparedHeader<'ast, '_>,
-        iteration_destination: OperatorTailDestination,
+        iteration_destination: PunctuationDestination,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<&'ast DeferredOperatorTail<'ast>>, FormatError> {
+    ) -> Result<Option<&'ast PunctuationTail<'ast>>, FormatError> {
         let classic = header.classic;
         let empty = header.empty;
         let closing = header.closing;
@@ -917,7 +917,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut body_operator_tail = None;
         let mut write = |writer: &mut Writer<'ast>| {
             let mut pending = None;
-            let mut operator_tail = None;
+            let mut punctuation_tail = None;
             for (index, item) in header.items.iter().enumerate() {
                 let Some(item) = item else {
                     continue;
@@ -937,7 +937,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         &item.before,
                         &header.tokens,
                         pending,
-                        operator_tail,
+                        punctuation_tail,
                         writer,
                     )?
                 };
@@ -997,7 +997,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         if index == 0 && !classic {
                             iteration_destination
                         } else {
-                            item.operator_tail_destination
+                            item.punctuation_destination
                         },
                         writer,
                     )
@@ -1008,15 +1008,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     write_item(writer)
                 }?;
                 pending = output.pending;
-                operator_tail = output.operator_tail;
-                if operator_tail.is_some_and(|tail| {
-                    tail.destination() == OperatorTailDestination::ControlledBody
+                punctuation_tail = output.punctuation_tail;
+                if punctuation_tail.is_some_and(|tail| {
+                    tail.destination() == PunctuationDestination::ControlledBody
                 }) {
                     debug_assert!(body_operator_tail.is_none());
-                    body_operator_tail = operator_tail.take();
+                    body_operator_tail = punctuation_tail.take();
                 }
             }
-            match self.format_for_final_gap(header, pending, operator_tail, writer)? {
+            match self.format_for_final_gap(header, pending, punctuation_tail, writer)? {
                 HeaderGapOutput::Source(source) => {
                     source.format(self, writer).map(CommentGap::Source)
                 }
@@ -1061,11 +1061,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         header: &PreparedHeader<'ast, '_>,
         pending: Option<ExpressionTail<'ast>>,
-        operator_tail: Option<&'ast DeferredOperatorTail<'ast>>,
+        punctuation_tail: Option<&'ast PunctuationTail<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<HeaderGapOutput<'ast>, FormatError> {
         let gap = &header.trailing;
-        if let Some(operator) = operator_tail {
+        if let Some(operator) = punctuation_tail {
             if header.tokens[gap.tokens.start..gap.tokens.end]
                 .iter()
                 .flatten()
@@ -1173,10 +1173,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         gap: &HeaderGap<'ast>,
         tokens: &[Option<PreparedHeaderToken<'ast, '_>>; 4],
         pending: Option<ExpressionTail<'ast>>,
-        mut operator_tail: Option<&'ast DeferredOperatorTail<'ast>>,
+        mut punctuation_tail: Option<&'ast PunctuationTail<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<HeaderGapOutput<'ast>, FormatError> {
-        debug_assert!(!gap.source || operator_tail.is_none());
+        debug_assert!(!gap.source || punctuation_tail.is_none());
         if gap.source {
             let adjacency = self.format_expression_tail_adjacency(pending, writer)?;
             let mut source = self.prepare_delimited_source_gap(gap.span, DelimitedFollowing::Node);
@@ -1210,7 +1210,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 following: after,
             } = prepared;
             let before = &before[before.partition_point(|comment| comment.span.end <= start)..];
-            let completion = if token.ends_node && operator_tail.is_some() {
+            let completion = if token.ends_node && punctuation_tail.is_some() {
                 let tail = self
                     .capture_expression_tail(Span::new(start, token.span.start), pending.take())?;
                 let completion = self.prepare_operator_tail_completion(tail);
@@ -1225,7 +1225,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 None
             };
-            let before = if token.ends_node && operator_tail.is_some() {
+            let before = if token.ends_node && punctuation_tail.is_some() {
                 &before[..0]
             } else {
                 before
@@ -1294,9 +1294,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             writer.text(token.text);
             let operator_adjacency = if token.ends_node
-                && let Some(operator) = operator_tail.take()
+                && let Some(operator) = punctuation_tail.take()
             {
-                self.format_operator_tail_with_pending(operator, completion, writer)?
+                self.format_punctuation_tail_with_pending(operator, completion, writer)?
             } else {
                 PreparedCommentAdjacency::default()
             };
@@ -1331,7 +1331,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 *after
             });
         }
-        debug_assert!(operator_tail.is_none());
+        debug_assert!(punctuation_tail.is_none());
         let leading = if following.is_some() {
             gap.leading
         } else {
@@ -1366,7 +1366,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         node: &HeaderNode<'ast>,
         mode: ContentMode,
         head: NodeHead<'ast>,
-        operator_tail_destination: OperatorTailDestination,
+        punctuation_destination: PunctuationDestination,
         writer: &mut Writer<'ast>,
     ) -> Result<HeaderItemTail<'ast>, FormatError> {
         let initializer = match &node.data {
@@ -1383,12 +1383,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     node,
                     mode,
                     head,
-                    operator_tail_destination,
+                    punctuation_destination,
                     writer,
                 )
             });
         }
-        self.format_for_header_content(node, mode, head, operator_tail_destination, writer)
+        self.format_for_header_content(node, mode, head, punctuation_destination, writer)
     }
 
     fn format_for_header_content(
@@ -1396,7 +1396,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         node: &HeaderNode<'ast>,
         mode: ContentMode,
         head: NodeHead<'ast>,
-        operator_tail_destination: OperatorTailDestination,
+        punctuation_destination: PunctuationDestination,
         writer: &mut Writer<'ast>,
     ) -> Result<HeaderItemTail<'ast>, FormatError> {
         let head = NodeHead {
@@ -1416,12 +1416,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     context
                         .with_content_mode(mode)
                         .with_tail_owner(TailOwner::ParentOperation)
-                        .with_operator_tail_destination(operator_tail_destination),
+                        .with_punctuation_destination(punctuation_destination),
                     writer,
                 )
                 .map(|output| HeaderItemTail {
                     pending: output.pending,
-                    operator_tail: output.operator_tail,
+                    punctuation_tail: output.punctuation_tail,
                 }),
             HeaderData::SourceEnclosure { span, leading } => {
                 self.format_comment_run(head.comments, head.layout, writer)?;
@@ -1467,12 +1467,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     *declaration,
                     *context,
                     None,
-                    operator_tail_destination,
+                    punctuation_destination,
                     writer,
                 )?;
                 Ok(HeaderItemTail {
                     pending: output.tail,
-                    operator_tail: output.operator_tail,
+                    punctuation_tail: output.punctuation_tail,
                 })
             }
             HeaderData::Target {

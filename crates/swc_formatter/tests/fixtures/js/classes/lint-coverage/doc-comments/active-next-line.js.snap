@@ -1,0 +1,44 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+class Handler {
+	state = 0;
+
+	/**
+	 * Stub handler.
+	 *
+	 *   handler.run()
+	 */
+	// eslint-disable-next-line no-empty-function
+	run() {}
+}
+---------- Options ----------
+{"indentStyle":"space","semicolons":"always"}
+---------- Output ----------
+class Handler {
+  state = 0;
+
+  /**
+   * Stub handler.
+   *
+   *   handler.run()
+   */
+  // eslint-disable-next-line no-empty-function
+  run() {}
+}
+
+---------- Options ----------
+{"indentStyle":"space","semicolons":"as-needed"}
+---------- Output ----------
+class Handler {
+  state = 0
+
+  /**
+   * Stub handler.
+   *
+   *   handler.run()
+   */
+  // eslint-disable-next-line no-empty-function
+  run() {}
+}

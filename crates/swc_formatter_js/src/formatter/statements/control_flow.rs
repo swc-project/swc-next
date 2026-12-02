@@ -105,7 +105,7 @@ struct ControlledBody<'ast> {
     end: ControlledBodyEnd,
     keyword: Option<BodyKeyword>,
     annotation_tail: Option<ControlledBodyTail<'ast>>,
-    operator_tail: Option<&'ast super::DeferredOperatorTail<'ast>>,
+    punctuation_tail: Option<&'ast super::PunctuationTail<'ast>>,
 }
 
 /// The statement may consume a prefix while preserving an ignored source terminator.
@@ -115,8 +115,8 @@ struct ControlledBodyTail<'ast> {
 }
 
 impl<'ast> ControlledBody<'ast> {
-    fn with_operator_tail(mut self, tail: Option<&'ast super::DeferredOperatorTail<'ast>>) -> Self {
-        self.operator_tail = tail;
+    fn with_operator_tail(mut self, tail: Option<&'ast super::PunctuationTail<'ast>>) -> Self {
+        self.punctuation_tail = tail;
         self
     }
 
@@ -747,7 +747,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             end,
             keyword: None,
             annotation_tail,
-            operator_tail: None,
+            punctuation_tail: None,
         };
         if let Some(span) = end.keyword() {
             let detached = self.detach_alternate_comment_run(&mut body);
@@ -933,7 +933,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source_candidate,
             end,
             ref annotation_tail,
-            operator_tail,
+            punctuation_tail,
             ..
         } = body;
         let head_end = head.end;
@@ -956,7 +956,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         );
         let empty = matches!(shape, ControlledBodyShape::Empty);
         let formatted = mode == ControlledBodyContent::Formatted;
-        let compact_head = operator_tail.is_none()
+        let compact_head = punctuation_tail.is_none()
             && matches!(
                 (shape, empty_block),
                 (ControlledBodyShape::Block, EmptyBlock::Compact)
@@ -1004,8 +1004,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             });
         };
         let mut write_body = |writer: &mut Writer<'ast>| {
-            if let Some(tail) = operator_tail {
-                debug_assert!(tail.destination() == super::OperatorTailDestination::ControlledBody);
+            if let Some(tail) = punctuation_tail {
+                debug_assert!(tail.destination() == super::PunctuationDestination::ControlledBody);
                 let (headed, ()) = writer.record_with_value(|writer| {
                     write_gap(LineConstraint::Unconstrained, false, true, writer);
                     self.format_deferred_operator_head(tail, first, writer);
@@ -1025,7 +1025,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             let leading = self.comments.claim_pending(leading)?;
             let layout = StatementLayout {
-                operator_tail_destination: super::OperatorTailDestination::Local,
+                punctuation_destination: super::PunctuationDestination::Local,
                 start: ExpressionStart::StatementBody,
                 string_statement: StringStatement::Bare,
                 empty_block,

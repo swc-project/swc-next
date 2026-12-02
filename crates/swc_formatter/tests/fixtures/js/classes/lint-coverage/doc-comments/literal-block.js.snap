@@ -1,0 +1,32 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+class Handler {
+    state = 0;
+    // prettier-ignore
+    /* Stub handler.
+      Retain this indentation. */
+    run(     ) {}
+}
+---------- Options ----------
+{"indentStyle":"space","semicolons":"always"}
+---------- Output ----------
+class Handler {
+  state = 0;
+  // prettier-ignore
+  /* Stub handler.
+      Retain this indentation. */
+  run(     ) {}
+}
+
+---------- Options ----------
+{"indentStyle":"space","semicolons":"as-needed"}
+---------- Output ----------
+class Handler {
+  state = 0;
+  // prettier-ignore
+  /* Stub handler.
+      Retain this indentation. */
+  run(     ) {}
+}

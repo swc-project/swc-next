@@ -220,7 +220,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mode: ContentMode,
         punctuation: StatementPunctuation,
         declaration_source: super::ContinuationBoundary,
-        operator_tail_destination: super::OperatorTailDestination,
+        punctuation_destination: super::PunctuationDestination,
         writer: &mut Writer<'ast>,
     ) -> Result<PrintedStatement<'ast>, FormatError> {
         let declaration = owner.declaration();
@@ -300,16 +300,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     variable,
                     keyword,
                     punctuation.tail_boundary(),
-                    operator_tail_destination,
+                    punctuation_destination,
                     writer,
                 )?;
                 let punctuation =
                     declaration_source
                         .after_source_tail(punctuation, self.ast, || output.source_tail);
-                self.finish_statement_with_operator_tail(
+                self.finish_statement_with_punctuation_tail(
                     output.end,
                     output.tail,
-                    output.operator_tail,
+                    output.punctuation_tail,
                     punctuation,
                     writer,
                 )
@@ -568,7 +568,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         node: ExportNamedDeclaration,
         punctuation: StatementPunctuation,
         declaration_source: super::ContinuationBoundary,
-        operator_tail_destination: super::OperatorTailDestination,
+        punctuation_destination: super::PunctuationDestination,
         writer: &mut Writer<'ast>,
     ) -> Result<PrintedStatement<'ast>, FormatError> {
         let ast = self.ast;
@@ -584,7 +584,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 mode,
                 punctuation,
                 declaration_source,
-                operator_tail_destination,
+                punctuation_destination,
                 writer,
             );
         }
@@ -892,7 +892,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     mode,
                     punctuation,
                     super::ContinuationBoundary::End,
-                    super::OperatorTailDestination::Local,
+                    super::PunctuationDestination::Local,
                     writer,
                 )
             }

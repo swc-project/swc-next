@@ -355,17 +355,34 @@ impl<'ast> StatementGap<'_, 'ast> {
 
     #[inline]
     fn retains_terminal_separator(&self, formatter: &Formatter<'ast, '_>) -> bool {
-        (self.next.is_none()
-            && matches!(
-                self.kind,
-                StatementSequenceKind::Case {
-                    retain_last_terminator: true,
-                    ..
-                }
-            ))
-            || formatter
-                .diagnostic_lines
-                .owns_statement_terminator(self.current.span.end)
+        if formatter
+            .diagnostic_lines
+            .owns_statement_terminator(self.current.span.end)
+        {
+            return true;
+        }
+        if self.next.is_some() {
+            return false;
+        }
+        match self.kind {
+            StatementSequenceKind::Case {
+                retain_last_terminator,
+                ..
+            } => retain_last_terminator,
+            StatementSequenceKind::Program { .. } => false,
+            StatementSequenceKind::Block { .. }
+            | StatementSequenceKind::Function { .. }
+            | StatementSequenceKind::Module
+            | StatementSequenceKind::Static { .. } => {
+                // The closing brace copies its covered gap from the statement's reported end.
+                // Consume the source separator here so that gap begins after the semicolon.
+                !formatter.coverage_lines.is_empty()
+                    && formatter.coverage_lines.intersects(Span::new(
+                        formatter.statement_content_end(self.current.item),
+                        self.sequence_end + 1,
+                    ))
+            }
+        }
     }
 
     #[inline(always)]

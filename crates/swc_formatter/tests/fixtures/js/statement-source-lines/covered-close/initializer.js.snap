@@ -1,0 +1,26 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function settings() {
+  const current = (
+    cachedSettings ||
+    readCurrentSettings() /* c8 ignore next */);
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":30}
+---------- Output ----------
+function settings() {
+  const current =
+    cachedSettings ||
+    readCurrentSettings() /* c8 ignore next */;
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":30,"semicolons":"as-needed"}
+---------- Output ----------
+function settings() {
+  const current =
+    cachedSettings ||
+    readCurrentSettings() /* c8 ignore next */;
+}

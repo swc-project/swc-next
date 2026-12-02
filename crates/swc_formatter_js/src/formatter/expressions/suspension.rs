@@ -7,6 +7,7 @@ use swc_next_ecma_ast::{
 use super::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, Formatter, ParenthesesOwner, TailOwner,
 };
+use crate::formatter::comments::PunctuationDestination;
 use crate::formatter::comments::{CommentRunLayout, NodeHead};
 use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
@@ -123,6 +124,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn format_yield_output(
         &mut self,
         expression: YieldExpression,
+        destination: PunctuationDestination,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let keyword_end = expression.span(self.ast).start + 5;
@@ -161,7 +163,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             (keyword_end, "yield")
         };
-        self.format_yield_argument(end, argument, |writer| writer.text(keyword), writer)
+        self.format_yield_argument(
+            end,
+            argument,
+            destination,
+            |writer| writer.text(keyword),
+            writer,
+        )
     }
 
     fn format_unrestricted_keyword_argument(
