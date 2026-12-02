@@ -39,7 +39,7 @@ fn compile() {
                 source_type: source_type.unwrap_or_default(),
                 ..parser.into()
             };
-            let output = transform_js_v1::<true>(&input, options);
+            let output = transform_js_v1(&input, options);
             let allocator = Allocator::new();
             let reparsed =
                 Parser::init(&allocator, &output.code, parser, NoTokenParserConfig).parse();

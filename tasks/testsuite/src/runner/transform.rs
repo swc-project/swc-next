@@ -2,9 +2,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use swc_next::js::{
     CommentsOption, JsOutput, JsTransformApiOptions,
-    transformer::{
-        transform_js_v1, transform_js_v1_recovering, transform_js_v2, transform_js_v2_recovering,
-    },
+    transformer::{transform_js_v1_recovering, transform_js_v2_recovering},
 };
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Diagnostic, Lang, Severity};
@@ -22,11 +20,7 @@ impl<C: TransformCase> Runner<C> for TransformerV1Runner {
     const NAME: &'static str = "transform_v1";
 
     fn run(case: &C) -> TestResult {
-        run_with(
-            case,
-            transform_js_v1::<true>,
-            transform_js_v1_recovering::<true>,
-        )
+        run_with(case, transform_js_v1_recovering)
     }
 }
 
@@ -34,27 +28,20 @@ impl<C: TransformCase> Runner<C> for TransformerV2Runner {
     const NAME: &'static str = "transform_v2";
 
     fn run(case: &C) -> TestResult {
-        run_with(
-            case,
-            transform_js_v2::<true>,
-            transform_js_v2_recovering::<true>,
-        )
+        run_with(case, transform_js_v2_recovering)
     }
 }
 
 fn run_with<C: TransformCase>(
     case: &C,
     transform: fn(&str, JsTransformApiOptions) -> JsOutput,
-    transform_recovering: fn(&str, JsTransformApiOptions) -> JsOutput,
 ) -> TestResult {
     let root = workspace_root().unwrap();
     let path = case.path().strip_prefix(root).unwrap().to_path_buf();
     if !case.supports_options() {
         return TestResult::Skipped { path };
     }
-    match catch_unwind(AssertUnwindSafe(|| {
-        run_case(case, transform, transform_recovering)
-    })) {
+    match catch_unwind(AssertUnwindSafe(|| run_case(case, transform))) {
         Ok(Ok(true)) => TestResult::Passed {
             path,
             negative: false,
@@ -85,30 +72,28 @@ fn run_with<C: TransformCase>(
 fn run_case<C: TransformCase>(
     case: &C,
     transform: fn(&str, JsTransformApiOptions) -> JsOutput,
-    transform_recovering: fn(&str, JsTransformApiOptions) -> JsOutput,
 ) -> Result<bool, String> {
     let mut options = case.options();
     let parser = options.parser.unwrap_or_default();
     let lang: Lang = parser.lang.map(Into::into).unwrap_or_default();
+    let output = transform(case.code(), options.clone());
 
     if let Some(expected) = case.expected_output() {
-        let output = transform_recovering(case.code(), options.clone());
         let allocator = Allocator::default();
-        let Some(ast) = parse_program(&allocator, &options, expected, true, true) else {
+        let Some(ast) = parse_program(&allocator, &options, expected, true) else {
             return Ok(false);
         };
         let expected = generate(&ast, generator_options(&options)).code;
-        let Some(actual) = normalize_output(&options, &output.code, true) else {
+        let Some(actual) = normalize_output(&options, &output.code) else {
             return check_diagnostics(&output.diagnostics).and(Ok(false));
         };
-        let Some(expected) = normalize_output(&options, &expected, true) else {
+        let Some(expected) = normalize_output(&options, &expected) else {
             return Ok(false);
         };
         if actual != expected {
             return Err("transformed output differs from expected output".into());
         }
     } else {
-        let output = transform(case.code(), options.clone());
         if check_diagnostics(&output.diagnostics).is_err() {
             return Ok(false);
         }
@@ -153,7 +138,6 @@ fn parse_program<'a>(
     options: &JsTransformApiOptions,
     source: &'a str,
     preserve_parens: bool,
-    allow_errors: bool,
 ) -> Option<AstCtx<'a>> {
     let parser = options.parser.unwrap_or_default();
     let result = Parser::init(
@@ -173,7 +157,7 @@ fn parse_program<'a>(
             let ast = result.ast.ast();
             ast.root_program().body(ast).is_empty()
         };
-        if !allow_errors || (!source.trim().is_empty() && empty_body) {
+        if !source.trim().is_empty() && empty_body {
             return None;
         }
     }
@@ -181,13 +165,9 @@ fn parse_program<'a>(
 }
 
 /// Compare output with comments while ignoring redundant parentheses and formatting.
-fn normalize_output(
-    options: &JsTransformApiOptions,
-    source: &str,
-    allow_errors: bool,
-) -> Option<String> {
+fn normalize_output(options: &JsTransformApiOptions, source: &str) -> Option<String> {
     let allocator = Allocator::default();
-    let ast = parse_program(&allocator, options, source, false, allow_errors)?;
+    let ast = parse_program(&allocator, options, source, false)?;
     let mut generator = generator_options(options);
     generator.minify = true;
     generator.comments = true;

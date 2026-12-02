@@ -60,24 +60,16 @@ pub(super) fn to_options(
 }
 
 /// Transform a source file using the v2 transformer pipeline.
-///
-/// Set `TRANSFORM` to `false` to skip native syntax transformations.
-pub fn transform_js<const TRANSFORM: bool>(
-    source: &str,
-    options: JsTransformApiOptions,
-) -> JsOutput {
-    transform_js_inner::<TRANSFORM, true>(source, options)
+pub fn transform_js(source: &str, options: JsTransformApiOptions) -> JsOutput {
+    transform_js_inner::<true>(source, options)
 }
 
 #[doc(hidden)]
-pub fn transform_js_recovering<const TRANSFORM: bool>(
-    source: &str,
-    options: JsTransformApiOptions,
-) -> JsOutput {
-    transform_js_inner::<TRANSFORM, false>(source, options)
+pub fn transform_js_recovering(source: &str, options: JsTransformApiOptions) -> JsOutput {
+    transform_js_inner::<false>(source, options)
 }
 
-fn transform_js_inner<const TRANSFORM: bool, const STOP_ON_ERRORS: bool>(
+fn transform_js_inner<const STOP_ON_ERRORS: bool>(
     source: &str,
     options: JsTransformApiOptions,
 ) -> JsOutput {
@@ -105,8 +97,7 @@ fn transform_js_inner<const TRANSFORM: bool, const STOP_ON_ERRORS: bool>(
     let mut ast = {
         let jsx_enabled = !matches!(&transform.jsx, None | Some(BoolOr::Bool(false)));
         let typescript_enabled = !matches!(&transform.typescript, None | Some(BoolOr::Bool(false)));
-        let collect_pragmas = TRANSFORM
-            && parser_options.comments.is_none()
+        let collect_pragmas = parser_options.comments.is_none()
             && (jsx_enabled || (typescript_enabled && lang.is_jsx()));
         let parser_comments = if collect_pragmas {
             CommentsOption::All
@@ -134,37 +125,31 @@ fn transform_js_inner<const TRANSFORM: bool, const STOP_ON_ERRORS: bool>(
     };
 
     // ======================= Normalize =======================
-    if TRANSFORM {
-        match &transform.typescript {
-            None | Some(BoolOr::Bool(false)) => Normalizer::normalize(&mut ast),
-            _ => Normalizer::normalize_runtime(&mut ast),
-        }
+    match &transform.typescript {
+        None | Some(BoolOr::Bool(false)) => Normalizer::normalize(&mut ast),
+        _ => Normalizer::normalize_runtime(&mut ast),
     }
 
     // ======================= Analyze and Transform =======================
     let semantic_errors = parser_options.semantic_errors.unwrap_or(false);
-    if TRANSFORM || semantic_errors {
-        let check_syntax = if semantic_errors {
-            SyntaxChecks::all()
-        } else {
-            SyntaxChecks::empty()
-        };
-        let analyzed = analyze(&mut ast, AnalyzeOptions { check_syntax });
-        output.diagnostics.extend(analyzed.diagnostics);
-        if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
-            return output;
+    let check_syntax = if semantic_errors {
+        SyntaxChecks::all()
+    } else {
+        SyntaxChecks::empty()
+    };
+    let analyzed = analyze(&mut ast, AnalyzeOptions { check_syntax });
+    output.diagnostics.extend(analyzed.diagnostics);
+    if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
+        return output;
+    }
+    match to_options(transform, options.filename.clone()) {
+        Ok(transform_options) => {
+            let transformed = Transformer::transform(analyzed.semantic, transform_options);
+            output.diagnostics.extend(transformed.diagnostics);
         }
-        if TRANSFORM {
-            match to_options(transform, options.filename.clone()) {
-                Ok(transform_options) => {
-                    let transformed = Transformer::transform(analyzed.semantic, transform_options);
-                    output.diagnostics.extend(transformed.diagnostics);
-                }
-                Err(diagnostic) => {
-                    output.diagnostics.push(diagnostic);
-                    return output;
-                }
-            }
+        Err(diagnostic) => {
+            output.diagnostics.push(diagnostic);
+            return output;
         }
     }
 
