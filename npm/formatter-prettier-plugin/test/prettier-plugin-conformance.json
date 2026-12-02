@@ -27196,6 +27196,44 @@
         "prettierNative": "const callbacks = {\n  method(\n    firstParameter,\n    secondParameter,\n    thirdParameter,\n  ) {}, // eslint-disable-line no-unused-vars\n}\n"
       }
     ],
+    "js/nested-lint-parameters/terminal-default.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function configure(\n  enabled,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta()\n) {}\n",
+        "prettierNative": "function configure(\n  enabled,\n  delta = -(\n    // eslint-disable-next-line comma-dangle\n    getDelta()\n  ),\n) {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function configure(\n  enabled,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta()\n) {}\n",
+        "prettierNative": "function configure(\n  enabled,\n  delta = -(\n    // eslint-disable-next-line comma-dangle\n    getDelta()\n  ),\n) {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function configure(\n  enabled,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta()\n) {}\n",
+        "prettierNative": "function configure(\n  enabled,\n  delta = -(\n    // eslint-disable-next-line comma-dangle\n    getDelta()\n  ),\n) {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function configure(\n  enabled,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta()\n) {}\n",
+        "prettierNative": "function configure(\n  enabled,\n  delta = -(\n    // eslint-disable-next-line comma-dangle\n    getDelta()\n  ),\n) {}\n"
+      }
+    ],
     "js/nested-lint-statements/arrow-assignment-tail.js": [
       {
         "options": {
@@ -28005,6 +28043,44 @@
         "prettierNative": "foo(\n  alpha,\n  // eslint-disable-next-line comma-dangle\n  gamma,\n)\n"
       }
     ],
+    "js/nested-lint-statements/destructuring-defaults.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const [\n  first,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta()\n] = offsets;\n\nconst {\n  retries,\n  delay = -\n  // eslint-disable-next-line comma-dangle\n  getDelay()\n} = settings;\n",
+        "prettierNative": "const [\n  first,\n  delta = -(\n    // eslint-disable-next-line comma-dangle\n    getDelta()\n  ),\n] = offsets;\n\nconst {\n  retries,\n  delay = -(\n    // eslint-disable-next-line comma-dangle\n    getDelay()\n  ),\n} = settings;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const [\n  first,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta()\n] = offsets\n\nconst {\n  retries,\n  delay = -\n  // eslint-disable-next-line comma-dangle\n  getDelay()\n} = settings\n",
+        "prettierNative": "const [\n  first,\n  delta = -(\n    // eslint-disable-next-line comma-dangle\n    getDelta()\n  ),\n] = offsets\n\nconst {\n  retries,\n  delay = -(\n    // eslint-disable-next-line comma-dangle\n    getDelay()\n  ),\n} = settings\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const [\n  first,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta()\n] = offsets;\n\nconst {\n  retries,\n  delay = -\n  // eslint-disable-next-line comma-dangle\n  getDelay()\n} = settings;\n",
+        "prettierNative": "const [\n  first,\n  delta = -(\n    // eslint-disable-next-line comma-dangle\n    getDelta()\n  ),\n] = offsets;\n\nconst {\n  retries,\n  delay = -(\n    // eslint-disable-next-line comma-dangle\n    getDelay()\n  ),\n} = settings;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const [\n  first,\n  delta = -\n  // eslint-disable-next-line comma-dangle\n  getDelta()\n] = offsets\n\nconst {\n  retries,\n  delay = -\n  // eslint-disable-next-line comma-dangle\n  getDelay()\n} = settings\n",
+        "prettierNative": "const [\n  first,\n  delta = -(\n    // eslint-disable-next-line comma-dangle\n    getDelta()\n  ),\n] = offsets\n\nconst {\n  retries,\n  delay = -(\n    // eslint-disable-next-line comma-dangle\n    getDelay()\n  ),\n} = settings\n"
+      }
+    ],
     "js/nested-lint-statements/else-line.js": [
       {
         "options": {
@@ -28611,6 +28687,73 @@
         },
         "swcPlugin": "const result = someFunctionName(argumentNumberOne) + anotherFunctionName(argumentNumberTwo) // eslint-disable-line no-restricted-syntax\n  + third(argumentThree)\n",
         "prettierNative": "const result =\n  someFunctionName(argumentNumberOne) +\n  anotherFunctionName(argumentNumberTwo) + // eslint-disable-line no-restricted-syntax\n  third(argumentThree)\n"
+      }
+    ],
+    "js/nested-lint-statements/terminal-callback.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "register(\n  defaults,\n  (request) =>\n    // eslint-disable-next-line comma-dangle\n    request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings()\n);\n\ntest(\"reads settings\", () =>\n  -\n  // eslint-disable-next-line comma-dangle\n  readSettings()\n);\n",
+        "prettierNative": "register(\n  defaults,\n  (request) =>\n    // eslint-disable-next-line comma-dangle\n    request\n      .getApplicationContext()\n      .getCurrentConfiguration()\n      .getEffectiveAccountSettings(),\n);\n\ntest(\"reads settings\", () =>\n  -(\n    // eslint-disable-next-line comma-dangle\n    readSettings()\n  ));\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "register(\n  defaults,\n  (request) =>\n    // eslint-disable-next-line comma-dangle\n    request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings()\n)\n\ntest(\"reads settings\", () =>\n  -\n  // eslint-disable-next-line comma-dangle\n  readSettings()\n)\n",
+        "prettierNative": "register(\n  defaults,\n  (request) =>\n    // eslint-disable-next-line comma-dangle\n    request\n      .getApplicationContext()\n      .getCurrentConfiguration()\n      .getEffectiveAccountSettings(),\n)\n\ntest(\"reads settings\", () =>\n  -(\n    // eslint-disable-next-line comma-dangle\n    readSettings()\n  ))\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "register(defaults, (request) =>\n  // eslint-disable-next-line comma-dangle\n  request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings()\n);\n\ntest(\"reads settings\", () =>\n  -\n  // eslint-disable-next-line comma-dangle\n  readSettings()\n);\n",
+        "prettierNative": "register(defaults, (request) =>\n  // eslint-disable-next-line comma-dangle\n  request\n    .getApplicationContext()\n    .getCurrentConfiguration()\n    .getEffectiveAccountSettings(),\n);\n\ntest(\"reads settings\", () =>\n  -(\n    // eslint-disable-next-line comma-dangle\n    readSettings()\n  ));\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "register(defaults, (request) =>\n  // eslint-disable-next-line comma-dangle\n  request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings()\n)\n\ntest(\"reads settings\", () =>\n  -\n  // eslint-disable-next-line comma-dangle\n  readSettings()\n)\n",
+        "prettierNative": "register(defaults, (request) =>\n  // eslint-disable-next-line comma-dangle\n  request\n    .getApplicationContext()\n    .getCurrentConfiguration()\n    .getEffectiveAccountSettings(),\n)\n\ntest(\"reads settings\", () =>\n  -(\n    // eslint-disable-next-line comma-dangle\n    readSettings()\n  ))\n"
+      }
+    ],
+    "js/nested-lint-statements/trailing-comma/parameter.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function read(\n  value /* eslint-disable-next-line @stylistic/comma-dangle */\n  ,) { return value; }\n",
+        "prettierNative": "function read(value /* eslint-disable-next-line @stylistic/comma-dangle */) {\n  return value;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "trailingCommas": "es5"
+        },
+        "swcPlugin": "function read(\n  value /* eslint-disable-next-line @stylistic/comma-dangle */\n  ,) { return value; }\n",
+        "prettierNative": "function read(value /* eslint-disable-next-line @stylistic/comma-dangle */) {\n  return value;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "function read(\n  value /* eslint-disable-next-line @stylistic/comma-dangle */\n  ,) { return value }\n",
+        "prettierNative": "function read(value /* eslint-disable-next-line @stylistic/comma-dangle */) {\n  return value\n}\n"
       }
     ],
     "js/nested-lint-statements/value-on-next-line.js": [

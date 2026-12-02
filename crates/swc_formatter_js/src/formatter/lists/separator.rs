@@ -233,7 +233,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// A protected runtime list resolves its physical closing gap after its last value.
     #[cold]
-    fn runtime_lint_close(
+    pub(in crate::formatter) fn runtime_lint_close(
         &self,
         item: &PreparedItem,
         tail: Option<&ExpressionTail<'ast>>,

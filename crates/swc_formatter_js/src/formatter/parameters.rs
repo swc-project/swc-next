@@ -762,7 +762,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         let source_closing = DelimitedClose::Terminal(
                             self.terminal_close_boundary(content, || Some((span, position.end))),
                         );
-                        closing = if covered_line_start.is_some() {
+                        let lint_closing = protect_runtime_items
+                            .then(|| self.runtime_lint_close(&item, tail.as_ref()))
+                            .flatten();
+                        closing = if let Some(
+                            close @ DelimitedClose::Lint {
+                                comma: Some(comma), ..
+                            },
+                        ) = lint_closing
+                            && self.lint_line_names_comma_dangle(comma)
+                        {
+                            // The real comma owns its covered line independently of the closer.
+                            close
+                        } else if covered_line_start.is_some() {
                             let end = tail.as_ref().map_or(span.end, |tail| tail.source_end);
                             let end = self
                                 .source_comments_in_range(Span::new(end, content.end))

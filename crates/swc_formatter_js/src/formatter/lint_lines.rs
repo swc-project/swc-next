@@ -48,20 +48,24 @@ impl SourceLine {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-enum LineOrigin {
-    #[default]
-    Uncovered,
-    Marker(Span),
-    General,
+#[derive(Clone, Copy)]
+struct LineOrigin {
+    marker: Option<Span>,
+    comma_dangle: bool,
 }
 
 impl LineOrigin {
-    fn record(&mut self, marker: Option<Span>) {
-        *self = match (*self, marker) {
-            (Self::Uncovered, Some(span)) => Self::Marker(span),
-            _ => Self::General,
-        };
+    fn record(origin: &mut Option<Self>, marker: Option<Span>, comma_dangle: bool) {
+        *origin = Some(match *origin {
+            Some(previous) => Self {
+                marker: None,
+                comma_dangle: previous.comma_dangle || comma_dangle,
+            },
+            None => Self {
+                marker,
+                comma_dangle,
+            },
+        });
     }
 }
 
@@ -71,31 +75,30 @@ struct CoveredLine {
     /// The sole trailing same-line marker or preceding next-line marker.
     marker: Option<Span>,
     from_next_line: bool,
+    comma_dangle: bool,
 }
 
 fn push_line(
     lines: &mut Vec<CoveredLine>,
     line: SourceLine,
-    origin: LineOrigin,
+    origin: Option<LineOrigin>,
     from_next_line: bool,
 ) {
     if line.start == line.end {
         return;
     }
-    let marker = match origin {
-        LineOrigin::Uncovered => return,
-        LineOrigin::Marker(span) => Some(span),
-        LineOrigin::General => None,
-    };
+    let Some(origin) = origin else { return };
     let span = Span::new(line.start as u32, line.end as u32);
     if let Some(previous) = lines.last_mut().filter(|previous| previous.span == span) {
         previous.marker = None;
         previous.from_next_line |= from_next_line;
+        previous.comma_dangle |= origin.comma_dangle;
     } else {
         lines.push(CoveredLine {
             span,
-            marker,
+            marker: origin.marker,
             from_next_line,
+            comma_dangle: origin.comma_dangle,
         });
     }
 }
@@ -104,11 +107,11 @@ fn push_covered_lines(
     source: &str,
     lines: &mut Vec<CoveredLine>,
     line: SourceLine,
-    same_line: LineOrigin,
-    next_line: LineOrigin,
+    same_line: Option<LineOrigin>,
+    next_line: Option<LineOrigin>,
 ) {
     push_line(lines, line, same_line, false);
-    if !matches!(next_line, LineOrigin::Uncovered) && line.next < source.len() {
+    if next_line.is_some() && line.next < source.len() {
         push_line(
             lines,
             SourceLine::from_start(source, line.next, line.next),
@@ -156,6 +159,31 @@ fn eslint_directive(marker: &str) -> Option<CommentDirective> {
         .then_some(directive)
 }
 
+/// The rule list ends before ESLint's optional ` -- justification`.
+fn lint_directive_names_comma_dangle(value: &str) -> bool {
+    let Some((_, rules)) = value
+        .trim_start_matches(is_source_whitespace)
+        .split_once(is_source_whitespace)
+    else {
+        return false;
+    };
+    let end = rules.match_indices("--").find_map(|(start, _)| {
+        ((start == 0 || rules[..start].ends_with(is_source_whitespace))
+            && rules[start..]
+                .trim_start_matches('-')
+                .starts_with(is_source_whitespace))
+        .then_some(start)
+    });
+    rules[..end.unwrap_or(rules.len())].split(',').any(|rule| {
+        let rule = rule.trim_matches(is_source_whitespace);
+        let rule = match rule.as_bytes() {
+            [b'"', .., b'"'] | [b'\'', .., b'\''] => &rule[1..rule.len() - 1],
+            _ => rule,
+        };
+        rule.rsplit('/').next() == Some("comma-dangle")
+    })
+}
+
 fn is_coverage_directive(value: &str) -> bool {
     let (prefix, supports_next) = match value.as_bytes() {
         [b' ', b'c', ..] => (" c8 ignore ", true),
@@ -182,6 +210,7 @@ fn is_coverage_directive(value: &str) -> bool {
 struct DirectiveMarker {
     span: Span,
     kind: CommentDirective,
+    comma_dangle: bool,
 }
 
 struct EffectiveLineDirectives {
@@ -237,6 +266,8 @@ impl LintCommentMarkers {
         self.directives.push(DirectiveMarker {
             span: comment.span,
             kind,
+            comma_dangle: matches!(kind, CommentDirective::LintLine(_))
+                && lint_directive_names_comma_dangle(value),
         });
     }
 }
@@ -251,13 +282,14 @@ impl LintLineCoverage {
         let mut lines = Vec::new();
         let mut line: Option<SourceLine> = None;
         let mut has_next_line = false;
-        let mut same_line = LineOrigin::Uncovered;
-        let mut next_line = LineOrigin::Uncovered;
+        let mut same_line = None;
+        let mut next_line = None;
         for (
             index,
             &DirectiveMarker {
                 span,
                 kind: directive,
+                comma_dangle,
             },
         ) in directives.iter().enumerate()
         {
@@ -284,8 +316,8 @@ impl LintLineCoverage {
                     0
                 };
                 line = Some(SourceLine::containing(source, offset, lower_bound));
-                same_line = LineOrigin::Uncovered;
-                next_line = LineOrigin::Uncovered;
+                same_line = None;
+                next_line = None;
             }
             match kind {
                 LintLineDirective::SameLine => {
@@ -294,11 +326,11 @@ impl LintLineCoverage {
                             .chars()
                             .all(super::source::is_source_horizontal_whitespace)
                     });
-                    same_line.record(is_suffix.then_some(span));
+                    LineOrigin::record(&mut same_line, is_suffix.then_some(span), comma_dangle);
                 }
                 LintLineDirective::NextLine => {
                     has_next_line = true;
-                    next_line.record(Some(span));
+                    LineOrigin::record(&mut next_line, Some(span), comma_dangle);
                 }
             }
         }
@@ -463,6 +495,12 @@ impl Formatter<'_, '_> {
             .as_ref()
             .is_some_and(|directives| directives.has_next_line)
             && lines.is_next_line_directive(span)
+    }
+
+    pub(super) fn lint_line_names_comma_dangle(&self, offset: u32) -> bool {
+        self.lint_lines
+            .covered_line_at(offset)
+            .is_some_and(|line| line.comma_dangle)
     }
 
     pub(super) fn lint_line_at(&self, offset: u32) -> Option<Span> {
