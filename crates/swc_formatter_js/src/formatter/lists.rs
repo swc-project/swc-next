@@ -124,22 +124,26 @@ pub(super) struct ItemOpening {
 enum SeparatorSpacing {
     SourcePacket,
     Canonical,
+    BeforeLeadingComment,
     ItemEnd { empty_line: bool },
 }
 
 impl SeparatorSpacing {
     fn for_attachment(self, ordinary: bool, source_packet: impl FnOnce() -> bool) -> Self {
-        match (ordinary, self) {
-            (false, _) => Self::SourcePacket,
-            (true, Self::Canonical) if source_packet() => Self::SourcePacket,
-            (_, spacing) => spacing,
+        if !ordinary
+            || matches!(self, Self::Canonical | Self::BeforeLeadingComment) && source_packet()
+        {
+            Self::SourcePacket
+        } else {
+            self
         }
     }
 
-    fn empty_line(self, source_packet: impl FnOnce() -> bool) -> bool {
+    fn empty_line(self, has_leading_comment: bool, source_packet: impl FnOnce() -> bool) -> bool {
         match self {
             Self::SourcePacket => source_packet(),
             Self::Canonical => false,
+            Self::BeforeLeadingComment => has_leading_comment && source_packet(),
             Self::ItemEnd { empty_line } => empty_line,
         }
     }
@@ -217,6 +221,10 @@ impl PreparedItem {
 
     pub(super) fn set_canonical_separator_spacing(&mut self) {
         self.separator_spacing = SeparatorSpacing::Canonical;
+    }
+
+    pub(super) fn retain_spacing_before_leading_comments(&mut self) {
+        self.separator_spacing = SeparatorSpacing::BeforeLeadingComment;
     }
 
     pub(super) fn set_trailing_comma(&mut self, policy: TrailingCommaPolicy) {

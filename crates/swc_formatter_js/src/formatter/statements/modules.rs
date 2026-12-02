@@ -16,7 +16,7 @@ use crate::formatter::expressions::assignment::{AssignmentBoundary, RhsLayout};
 use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::{
-    DelimitedClose, FollowingItem, ListLayout, Separator, TrailingCommaPolicy,
+    DelimitedClose, FollowingItem, ListLayout, ListPosition, Separator, TrailingCommaPolicy,
 };
 use crate::formatter::literals::StringContext;
 use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
@@ -1510,7 +1510,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         mut items: std::iter::Peekable<impl Iterator<Item = ModuleItem>>,
         list: ModuleList<'ast>,
-        mut incoming: ContentMode,
+        opening_mode: ContentMode,
         last_mode: ContentMode,
         leading: Option<&'ast [Comment]>,
         writer: &mut Writer<'ast>,
@@ -1555,10 +1555,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.comment_gap_after(*last, first.span(self).start, writer);
                 }
             }
-            let mut transition = None;
             let mut current = Some((first, self.prepare_module_item(first, list.key_quoting)?));
-            let mut end = content.start;
-            let mut terminal_close = None;
+            let mut position = ListPosition::new(content.start, opening_mode);
             while let Some((item, prepared_content)) = current {
                 let next = items.next();
                 let span = item.span(self);
@@ -1572,16 +1570,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let mut prepared = self.prepare_delimited_item(
                     span,
                     following,
-                    content,
+                    Span::new(position.end, content.end),
                     TrailingCommaPolicy::optional(trailing_comma),
-                    transition,
+                    position.transition,
                     writer,
                 )?;
+                position.apply_leading_mode(&mut prepared);
                 if next.is_none() && last_mode == ContentMode::Verbatim {
-                    incoming = last_mode;
+                    prepared.set_leading_mode(last_mode);
                 }
-                if incoming == ContentMode::Verbatim {
-                    prepared.set_leading_mode(incoming);
+                if named {
+                    prepared.retain_spacing_before_leading_comments();
                 }
                 let prepared_close = if next.is_none() && prepared.mode == ContentMode::Verbatim {
                     self.module_terminal_close(&list, span.end, trailing_comma)
@@ -1604,13 +1603,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer.if_break(",");
                     }
                     self.format_inline_trailing_comments(line, writer)?;
-                    end = content.end;
+                    position.end = content.end;
                     break;
                 }
                 if next.is_none()
                     && let Some(terminal) = list.terminal
                 {
-                    end = self.format_module_source_specifier_tail(
+                    position.end = self.format_module_source_specifier_tail(
                         Span::new(span.end, content.end),
                         terminal,
                         trailing_comma,
@@ -1629,7 +1628,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     None
                 } else {
                     Some(DelimitedClose::Terminal(
-                        self.terminal_close_boundary(content, || Some((span, end))),
+                        self.terminal_close_boundary(content, || Some((span, position.end))),
                     ))
                 };
                 let boundary = if let Some(closing) = closing {
@@ -1637,9 +1636,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else {
                     self.finish_delimited_item(prepared, None, writer)?
                 };
-                end = boundary.end;
-                terminal_close = prepared_close.or(boundary.terminal_close);
-                transition = boundary.transition;
+                position.advance(boundary);
+                position.terminal_close = prepared_close.or(position.terminal_close);
                 let next = next
                     .map(|item| {
                         self.prepare_module_item(item, list.key_quoting)
@@ -1647,17 +1645,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     })
                     .transpose()?;
                 if let Some((next, next_content)) = next.as_ref() {
-                    let next_start = next.span(self).start;
-                    let gap_end = self
-                        .comments
-                        .in_range(Span::new(end, next_start))
-                        .first()
-                        .map_or(next_start, |comment| comment.span.start);
-                    let constraint = self.source_separator_constraint(
-                        end,
-                        gap_end,
-                        boundary.transition.as_ref(),
-                    );
+                    let (_, constraint) =
+                        position.separator_constraint(self, next.span(self).start)?;
                     let promoted = matches!(
                         &next_content.content,
                         ModuleItemContent::Alias {
@@ -1675,15 +1664,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         boundary.separator
                     };
                     ListLayout::Lines.separator(separator, constraint, writer);
-                    incoming = boundary.following_mode;
                 }
                 current = next;
             }
-            Ok(terminal_close.unwrap_or_else(|| {
+            Ok(position.terminal_close.unwrap_or_else(|| {
                 if list.terminal.is_some() && source_head_len == 0 {
-                    self.source_line_constraint(end, content.end)
+                    self.source_line_constraint(position.end, content.end)
                 } else {
-                    self.line_constraint(end, content.end)
+                    self.line_constraint(position.end, content.end)
                 }
             }))
         })

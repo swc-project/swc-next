@@ -184,7 +184,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut separator = Separator::Line;
         if has_more || matches!(trailing_comma, TrailingCommaPolicy::Required) {
             writer.text(",");
-            if spacing.empty_line(|| {
+            if spacing.empty_line(false, || {
                 comma().is_some_and(|comma| self.next_line_is_empty(comma + 1, gap_end))
             }) {
                 separator = Separator::EmptyLine;
@@ -700,14 +700,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let boundary_end = comments[..boundary_count]
             .last()
             .map_or(content_end, |comment| comment.span.end);
+        let leading = &comments[boundary_count..];
         // The real list owner chooses spacing before this packet is claimed.
         // Calls inspect the original argument end; type lists use canonical spacing.
-        let pre_packet_empty = separator_spacing.empty_line(|| {
+        let pre_packet_empty = separator_spacing.empty_line(!leading.is_empty(), || {
             let before_packet_empty = transition.is_some()
                 && ordinary_attachment
                 && !canonical_run
-                && comments
-                    .get(boundary_count)
+                && leading
+                    .first()
                     .is_some_and(|first| self.next_line_is_empty(boundary_end, first.span.start));
             before_packet_empty
                 || comma.is_some_and(|comma| {
@@ -791,7 +792,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // The leading side of a real comma can occupy a separate line even
         // when the comma precedes its first Block on that line. Carry that
         // ownership into fill so its separator cannot flatten the packet.
-        let leading = &comments[boundary_count..];
         let own_line = leading.iter().any(|comment| {
             comment.kind == CommentKind::Line || self.layout_line_starts_line(comment.span.start)
         });

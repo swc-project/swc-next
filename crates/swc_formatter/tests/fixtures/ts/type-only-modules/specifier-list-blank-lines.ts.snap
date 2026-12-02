@@ -1,0 +1,40 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+export type {
+  FirstExampleType,
+  SecondExampleType,
+
+  ThirdExampleType,
+  FourthExampleType,
+} from "data";
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+export type {
+  FirstExampleType,
+  SecondExampleType,
+  ThirdExampleType,
+  FourthExampleType,
+} from "data";
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+export type {
+  FirstExampleType,
+  SecondExampleType,
+  ThirdExampleType,
+  FourthExampleType,
+} from "data";
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
+---------- Output ----------
+export type {
+  FirstExampleType,
+  SecondExampleType,
+  ThirdExampleType,
+  FourthExampleType,
+} from "data"
