@@ -166,6 +166,13 @@ impl OperandOwner {
         }
     }
 
+    fn data(&mut self, formatter: &Formatter<'_, '_>) -> ExprData {
+        match formatter.ast.expr_data(self.expression) {
+            ExprData::ParenthesizedExpression(_) => self.prepare(formatter).content.data,
+            data => data,
+        }
+    }
+
     fn prepare(&mut self, formatter: &Formatter<'_, '_>) -> &mut PreparedOperandContent {
         let expression = self.expression;
         self.prepared.get_or_insert_with(|| PreparedOperandContent {
@@ -777,12 +784,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mut context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<BinaryHead, FormatError> {
+        if self.ast.comments().is_empty() {
+            return Ok(BinaryHead::from_context(&context));
+        }
         let start = source_head.span(self.ast).start;
         let operand = owner.expression;
-        let end = if entry.left_mode() == ContentMode::Verbatim {
-            operand.span(self.ast).start
-        } else {
+        // Only an operation or source pair can expose a different lexical head.
+        let end = if entry.left_mode() == ContentMode::Formatted
+            && matches!(
+                self.ast.expr_data(operand),
+                ExprData::BinaryExpression(_)
+                    | ExprData::LogicalExpression(_)
+                    | ExprData::ParenthesizedExpression(_)
+            ) {
             self.binary_head_start(operand, &owner.prepare(self).content)?
+        } else {
+            operand.span(self.ast).start
         };
         let gap = Span::new(start, end);
         let source_comments = self.source_comments_in_range(gap);
@@ -1114,13 +1131,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && entry.left_mode() == ContentMode::Formatted
             && owner.scope == OperandScope::Expression
             && matches!(
-                self.ast.expr_data(owner.expression),
-                ExprData::JsxElement(_)
-                    | ExprData::JsxFragment(_)
-                    | ExprData::ParenthesizedExpression(_)
-            )
-            && matches!(
-                owner.prepare(self).content.data,
+                owner.data(self),
                 ExprData::JsxElement(_) | ExprData::JsxFragment(_)
             )
             && !self.diagnostic_range_is_sensitive(owner.expression.span(self.ast))
@@ -1509,7 +1520,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )
         ) && !parent.is_some_and(|parent| parent.same_kind(binary.operator))
             && (entry.left_scope == OperandScope::Enclosure || !same_kind(binary.left))
-            && !BinaryOperatorKind::from_data(owner.prepare(self).content.data, self.ast)
+            && !BinaryOperatorKind::from_data(owner.data(self), self.ast)
                 .is_some_and(|child| child.same_kind(binary.operator));
         let write = |writer: &mut Writer<'ast>| {
             let boundary = self.format_binary_operator(
@@ -1555,7 +1566,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && mode == ContentMode::Formatted
             && !matches!(boundary, OperandBoundary::Constrained { .. })
             && matches!(
-                owner.prepare(self).content.data,
+                owner.data(self),
                 ExprData::JsxElement(_) | ExprData::JsxFragment(_)
             );
         if jsx
@@ -1711,49 +1722,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let left_end = tail
             .as_ref()
             .map_or(entry.left_content_end, |tail| tail.source_end);
-        let position = ExpressionPosition::BinaryOperand {
-            operator: entry.binary.operator,
-            side,
-        };
-        let right_start = if entry.suppression.is_some()
-            || self.has_lint_line_directives()
-                && right
-                    .as_parenthesized_expression(self.ast)
-                    .is_some_and(|pair| {
-                        self.binary_operand_keeps_covered_opener(
-                            pair,
-                            ExpressionContext::at(position),
-                        )
-                    }) {
-            // Interior comments belong to the retained pair.
-            right.span(self.ast).start
-        } else {
-            let content = &owner.prepare(self).content;
-            let source_opening = content.parentheses.is_some_and(|removed| {
-                !matches!(removed.head.binding, CommentBinding::Unbound)
-                    || !removed.head.has_comments
-                        && self.expression_needs_parentheses(
-                            content.data,
-                            position,
-                            ContentMode::Formatted,
-                        ) == Some(true)
-            });
-            if source_opening {
-                let outer_start = right.span(self.ast).start;
-                if self.ast.comments().is_empty() {
-                    outer_start
-                } else {
-                    let head_end = self.binary_head_start(right, content)?;
-                    if self.source_has_comment_in_range(Span::new(outer_start, head_end)) {
-                        head_end
-                    } else {
-                        outer_start
-                    }
-                }
-            } else {
-                content.expression.span(self.ast).start
-            }
-        };
+        let right_start = self.binary_operator_operand_start(entry, owner, side)?;
         let boundary = Span::new(left_end, right_start);
         let (source_comments, comments) = self.source_and_pending_comments_in_range(boundary)?;
         let operator = entry.binary.operator.as_str();
@@ -1993,6 +1962,54 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 BodyOpening::Plain
             },
         })
+    }
+
+    fn binary_operator_operand_start(
+        &self,
+        entry: ChainParent,
+        owner: &mut OperandOwner,
+        side: OperandSide,
+    ) -> Result<u32, FormatError> {
+        let right = owner.expression;
+        let outer_start = right.span(self.ast).start;
+        let Some(pair) = right.as_parenthesized_expression(self.ast) else {
+            return Ok(outer_start);
+        };
+        let position = ExpressionPosition::BinaryOperand {
+            operator: entry.binary.operator,
+            side,
+        };
+        if entry.suppression.is_some()
+            || self.has_lint_line_directives()
+                && self.binary_operand_keeps_covered_opener(pair, ExpressionContext::at(position))
+        {
+            // Interior comments belong to the retained pair.
+            return Ok(outer_start);
+        }
+        let content = &owner.prepare(self).content;
+        let source_opening = content.parentheses.is_some_and(|removed| {
+            !matches!(removed.head.binding, CommentBinding::Unbound)
+                || !removed.head.has_comments
+                    && self.expression_needs_parentheses(
+                        content.data,
+                        position,
+                        ContentMode::Formatted,
+                    ) == Some(true)
+        });
+        if !source_opening {
+            return Ok(content.expression.span(self.ast).start);
+        }
+        if self.ast.comments().is_empty() {
+            return Ok(outer_start);
+        }
+        let head_end = self.binary_head_start(right, content)?;
+        Ok(
+            if self.source_has_comment_in_range(Span::new(outer_start, head_end)) {
+                head_end
+            } else {
+                outer_start
+            },
+        )
     }
 
     fn leading_comments_break(&self, comments: &[Comment], next_start: u32) -> bool {
