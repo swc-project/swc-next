@@ -777,12 +777,15 @@ impl<'a> Writer<'a> {
         fragment: Fragment<'a>,
     ) -> Fragment<'a> {
         let effect = BreakEffect::from_request(request).join(fragment.effect());
+        let inner_capabilities = fragment.capabilities();
         let capabilities = if id.is_some() {
             FragmentCapabilities::General
         } else if effect.preferred_breaks() || fragment.conditional_lines() {
-            FragmentCapabilities::from_flat(fragment.capabilities().permits_flat())
+            FragmentCapabilities::from_flat(inner_capabilities.permits_flat())
+        } else if inner_capabilities.is_neutral() {
+            FragmentCapabilities::NeutralWithGroups
         } else {
-            fragment.capabilities()
+            inner_capabilities
         };
         let elements = self.allocator.alloc([
             Instruction::StartGroup {
@@ -869,9 +872,15 @@ impl<'a> Writer<'a> {
     }
 
     pub fn write_neutral_fragment(&mut self, NeutralFragment(fragment): NeutralFragment<'a>) {
-        self.facts.flat_fragment(fragment);
-        self.elements
-            .push(Instruction::flat_fragment(FlatFragment(fragment)));
+        if matches!(
+            fragment.capabilities(),
+            FragmentCapabilities::NeutralWithGroups
+        ) {
+            // A group can reset remeasurement even if it emits no optional lines.
+            self.write_fragment(fragment);
+        } else {
+            self.write_flat_fragment(FlatFragment(fragment));
+        }
     }
 
     /// Writes a standard conditional group. Branch-local break requests do not

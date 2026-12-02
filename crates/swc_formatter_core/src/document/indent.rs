@@ -238,6 +238,28 @@ impl<'a> Rich<'a> {
         self.queue[state.queue].non_whitespace
     }
 
+    pub(super) fn generated_tabs_in_suffix(&self, state: State, bytes: usize) -> usize {
+        let queue = self.queue[state.queue];
+        let mut remaining = bytes.saturating_sub(queue.spaces);
+        let mut at = queue.prefix;
+        let mut tabs = 0;
+        while remaining != 0 && at != 0 {
+            let prefix = self.prefix[at];
+            let len = match prefix.part {
+                Part::Empty => 0,
+                Part::Spaces(count) => count,
+                Part::Tabs(count) => {
+                    tabs += count.min(remaining);
+                    count
+                }
+                Part::Text(text) => text.len(),
+            };
+            remaining = remaining.saturating_sub(len);
+            at = prefix.previous;
+        }
+        tabs
+    }
+
     pub(super) fn emit(&mut self, state: State, output: &mut String) {
         let queue = self.queue[state.queue];
         let prefix = self.prefix[queue.prefix];
