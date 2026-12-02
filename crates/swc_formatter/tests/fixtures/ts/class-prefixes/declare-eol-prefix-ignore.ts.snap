@@ -7,13 +7,13 @@ abstract class A<T = number> {}
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-declare; // prettier-ignore
+declare // prettier-ignore
 abstract class A<T = number> {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-declare; // prettier-ignore
+declare // prettier-ignore
 abstract class A<
   T = number,
 > {}

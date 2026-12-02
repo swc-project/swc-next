@@ -13,5 +13,5 @@ global;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-global;
-item => consume(item); // eslint-disable-line no-unused-expressions
+global
+;(item) => consume(item) // eslint-disable-line no-unused-expressions

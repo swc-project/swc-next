@@ -371,6 +371,13 @@ enum StatementPrinting {
 }
 
 impl StatementPrinting {
+    fn preferred_mode(self) -> ContentMode {
+        match self {
+            Self::Formatted | Self::FlatOrSource => ContentMode::Formatted,
+            Self::Suppressed | Self::SourceLine => ContentMode::Verbatim,
+        }
+    }
+
     fn fallback_mode(self) -> ContentMode {
         match self {
             Self::Formatted => ContentMode::Formatted,
@@ -379,10 +386,20 @@ impl StatementPrinting {
     }
 }
 
+#[derive(Clone, Copy)]
 enum StatementMode {
     Formatted,
     Verbatim(VerbatimContent),
     SourceLine,
+}
+
+impl StatementMode {
+    fn content_mode(self) -> ContentMode {
+        match self {
+            Self::Formatted => ContentMode::Formatted,
+            Self::Verbatim(_) | Self::SourceLine => ContentMode::Verbatim,
+        }
+    }
 }
 
 fn statement_body_has_items(
@@ -409,6 +426,16 @@ impl StatementItem {
 
     fn is_nonempty(self, ast: &Ast<'_>) -> bool {
         !matches!(self, Self::Statement(statement) if matches!(ast.stmt_data(statement), StmtData::EmptyStatement(_)))
+    }
+
+    fn expression(self, ast: &Ast<'_>) -> Option<Expr> {
+        let Self::Statement(statement) = self else {
+            return None;
+        };
+        match ast.stmt_data(statement) {
+            StmtData::ExpressionStatement(node) => Some(node.expression(ast)),
+            _ => None,
+        }
     }
 
     fn declaration(self, ast: &Ast<'_>) -> Option<Decl> {
@@ -966,8 +993,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 next.preserve_contextual_opening(self, statement, string_statement)?;
             }
+            let content = if source_line.owns() {
+                StatementMode::SourceLine
+            } else if mode == ContentMode::Verbatim {
+                let grammar = suppression_tail
+                    .as_ref()
+                    .map_or_else(|| self.statement_content(statement), |tail| tail.content);
+                StatementMode::Verbatim(self.verbatim_sequence_content(
+                    statement,
+                    statement_span,
+                    grammar,
+                ))
+            } else {
+                StatementMode::Formatted
+            };
             let mut after_next = statements.peek().copied();
-            if as_needed
+            if (as_needed || protected)
                 && self.has_suppression
                 && after_next.is_some_and(|item| item.empty(ast).is_some())
                 && pending.as_ref().is_some_and(|next| {
@@ -983,6 +1024,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 source_packet,
             } = StatementGap {
                 current: &prepared,
+                content,
                 next: pending.as_ref(),
                 after_next,
                 sequence_end: span.end,
@@ -990,7 +1032,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             .resolve(
                 self,
-                mode,
                 source_line,
                 flat_terminator,
                 suppression_tail.as_ref(),
@@ -1173,20 +1214,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }
                         .into()
                     } else {
-                        let content = if source_line.owns() {
-                            StatementMode::SourceLine
-                        } else if mode == ContentMode::Verbatim {
-                            let content = suppression_tail.as_ref().map_or_else(
-                                || self.statement_content(StatementItem::Statement(statement)),
-                                |tail| tail.content,
-                            );
-                            StatementMode::Verbatim(self.verbatim_statement_content(
-                                StatementItem::Statement(statement),
-                                content,
-                            ))
-                        } else {
-                            StatementMode::Formatted
-                        };
                         let layout = StatementLayout {
                             start: expression_start,
                             string_statement,
@@ -1387,7 +1414,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             let span = empty.span(self.ast);
             let gap_start = preparation.end;
-            self.advance_statement_source_line(span, statements.peek().copied(), &mut preparation);
+            self.advance_statement_source_line(
+                item,
+                span,
+                statements.peek().copied(),
+                &mut preparation,
+            );
             if self.empty_statement_retention(span, gap_start, &preparation)
                 != StatementRetention::OmitEmpty
             {
@@ -1414,7 +1446,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None => (item.span(self.ast), None),
         };
         let gap_start = preparation.end;
-        self.advance_statement_source_line(span, following, preparation);
+        self.advance_statement_source_line(item, span, following, preparation);
         let empty = item.empty(self.ast).is_some();
         let retention = if empty {
             self.empty_statement_retention(span, gap_start, preparation)
@@ -1475,6 +1507,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     #[inline(always)]
     fn advance_statement_source_line(
         &self,
+        item: StatementItem,
         span: Span,
         following: Option<StatementItem>,
         preparation: &mut StatementPreparation<'_>,
@@ -1483,6 +1516,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Without line directives the sequence frontier stays empty.
         if let Some(sources) = &mut preparation.line_sources {
             self.advance_constrained_statement_line(
+                item,
                 span,
                 following,
                 sources,
@@ -1494,6 +1528,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     #[cold]
     fn advance_constrained_statement_line(
         &self,
+        item: StatementItem,
         span: Span,
         following: Option<StatementItem>,
         sources: &mut StatementLineSources<'_>,
@@ -1510,25 +1545,63 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 None
             };
-            source_line.outgoing = line.and_then(|line| {
-                let start = self.sequence_statement_start(following?);
-                (span.end <= start
-                    && start <= line.end
-                    && (start as usize) < self.ast.source().len())
-                .then_some((Span::new(span.end, start), StatementSourceGapKind::Lint))
+            let adjacent = line.and_then(|line| {
+                let next = following?;
+                let start = self.sequence_statement_start(next);
+                (span.end <= start && start < line.end).then_some((
+                    line,
+                    next,
+                    Span::new(span.end, start),
+                ))
             });
-            source_line.mode =
-                if line.is_some_and(|line| line.start <= span.start && span.end <= line.end) {
-                    StatementSourceLineMode::WholeLintLine
-                } else if source_line.follows_lint_line() || source_line.outgoing.is_some() {
-                    StatementSourceLineMode::PartialLintLine
-                } else {
-                    StatementSourceLineMode::Formatted
-                };
+            let leading_guard = adjacent.is_some_and(|(line, next, gap)| {
+                self.lint_line_expression_guard(item, span, line, next, gap)
+            });
+            source_line.outgoing = adjacent
+                .filter(|_| !leading_guard)
+                .map(|(_, _, gap)| (gap, StatementSourceGapKind::Lint));
+            let whole = line.is_some_and(|line| line.start <= span.start && span.end <= line.end);
+            source_line.mode = if whole
+                && !leading_guard
+                && (source_line.incoming.is_some()
+                    || source_line.outgoing.is_some()
+                    || item.expression(self.ast).is_none())
+            {
+                StatementSourceLineMode::WholeLintLine
+            } else if source_line.follows_lint_line() || source_line.outgoing.is_some() {
+                StatementSourceLineMode::PartialLintLine
+            } else {
+                // An isolated expression's head and suffix own the directive gaps.
+                // Its body and optional punctuation can use the normal syntax layout.
+                StatementSourceLineMode::Formatted
+            };
         }
         if !sources.coverage.is_empty() {
             self.advance_statement_coverage(span, following, &mut sources.coverage, source_line);
         }
+    }
+
+    /// A leading guard reparses as an empty statement or the previous statement's
+    /// terminator. It does not put the previous statement's code on this line.
+    fn lint_line_expression_guard(
+        &self,
+        item: StatementItem,
+        span: Span,
+        line: Span,
+        next: StatementItem,
+        gap: Span,
+    ) -> bool {
+        let Some(terminator) = self.statement_source_terminator(span) else {
+            return false;
+        };
+        if span.start != terminator.start()
+            && (span.start >= line.start || self.statement_content_end(item) > line.start)
+        {
+            return false;
+        }
+        next.expression(self.ast).is_some()
+            && self.source_position_starts_line(terminator.start())
+            && self.source_content_mode(gap) == ContentMode::Formatted
     }
 
     fn sequence_statement_start(&self, item: StatementItem) -> u32 {
@@ -1767,10 +1840,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         punctuation: StatementPunctuation,
         writer: &mut Writer<'ast>,
     ) -> Result<PrintedStatement<'ast>, FormatError> {
-        let mode = match content {
-            StatementMode::Formatted => ContentMode::Formatted,
-            StatementMode::Verbatim(_) | StatementMode::SourceLine => ContentMode::Verbatim,
-        };
+        let mode = content.content_mode();
         let data = self.ast.stmt_data(statement);
         if let StmtData::ExpressionStatement(node) = data {
             let expression = node.expression(self.ast);
@@ -2162,7 +2232,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<PrintedStatement<'ast>, FormatError> {
         match content {
-            VerbatimContent::FormattedTerminator(end) => {
+            VerbatimContent::FormattedTerminator(end)
+            | VerbatimContent::UnterminatedSource(end) => {
                 let punctuation =
                     self.verbatim_statement_punctuation(punctuation, span, end, source_fence);
                 self.format_remaining_verbatim(Span::new(span.start, end), writer)?;

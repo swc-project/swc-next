@@ -1,0 +1,38 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function next(items) {
+  // prettier-ignore
+  let   item = items.pop()
+  while (item) {
+    // prettier-ignore
+    if (item.done) break
+    item = items.pop()
+  }
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+function next(items) {
+  // prettier-ignore
+  let   item = items.pop();
+  while (item) {
+    // prettier-ignore
+    if (item.done) break;
+    item = items.pop();
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+function next(items) {
+  // prettier-ignore
+  let   item = items.pop()
+  while (item) {
+    // prettier-ignore
+    if (item.done) break
+    item = items.pop()
+  }
+}
