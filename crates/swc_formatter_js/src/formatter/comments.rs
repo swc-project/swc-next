@@ -1484,10 +1484,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     pub(super) fn claim_prepared_trailing_run(
         &mut self,
-        run: PreparedTrailingRun<'ast>,
+        mut run: PreparedTrailingRun<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.comments.claim(run.comments)?;
+        run.comments = self.comments.claim_pending(run.comments)?;
+        if run.comments.is_empty() {
+            return Ok(());
+        }
         self.format_prepared_trailing_run(run, None, writer)
     }
 

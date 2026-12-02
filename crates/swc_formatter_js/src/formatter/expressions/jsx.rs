@@ -237,9 +237,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let name_span = name.span(ast);
         let span = closing.span(ast);
         let prefix = Span::new(span.start + 1, name_span.start);
-        let comments = self.comments.in_range(prefix);
-        let slash = self
-            .find_token(prefix, comments, "/")
+        let (slash, comments) = self
+            .source_delimiter(prefix, b'/')
             .ok_or_else(|| FormatError::unsupported("JSX closing slash", None, prefix))?;
         let binding = self.comment_binding(comments, prefix, None);
         if matches!(binding, CommentBinding::Unbound) {
@@ -342,9 +341,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         opening: Span,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let comments = self
-            .comments
-            .between(Span::new(opening.start + 1, opening.end - 1))?;
+        let comments = self.source_comments_in_range(Span::new(opening.start + 1, opening.end - 1));
         writer.text("<");
         self.format_jsx_dangling_comments(comments, true, writer)?;
         writer.text(">");
@@ -357,9 +354,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let prefix = Span::new(closing.start + 1, closing.end - 1);
-        let comments = self.comments.between(prefix)?;
-        let slash = self
-            .find_token(prefix, comments, "/")
+        let (slash, comments) = self
+            .source_delimiter(prefix, b'/')
             .ok_or_else(|| FormatError::unsupported("JSX closing slash", None, prefix))?;
         if !matches!(
             self.comment_binding(comments, prefix, None),
@@ -394,7 +390,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let has_line = comments
             .iter()
             .any(|comment| comment.kind == CommentKind::Line);
-        self.comments.claim(comments)?;
+        let comments = self.comments.claim_pending(comments)?;
         let write = |writer: &mut Writer<'ast>| {
             if has_line {
                 writer.hard_line();
@@ -418,7 +414,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         if node.attributes(self.ast).is_empty() {
-            if !jsx_has_source_comments(self.ast.comments(), node.span(self.ast)) {
+            if !self.source_has_comment_in_range(node.span(self.ast)) {
                 self.format_jsx_opening_content(node, writer)?;
             } else {
                 writer.group(false, |writer| {
@@ -499,19 +495,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.line_constraint(head_end, span.start),
                         LineConstraint::NewLine(_)
                     )
-                    && self
-                        .comments
-                        .in_range(Span::new(node.span(ast).start, span.start))
-                        .is_empty()
-                    && self
-                        .comments
-                        .in_range(Span::new(span.end, node.span(ast).end))
-                        .is_empty()
+                    && !self
+                        .source_has_comment_in_range(Span::new(node.span(ast).start, span.start))
+                    && !self.source_has_comment_in_range(Span::new(span.end, node.span(ast).end))
             });
         let single_attribute_per_line =
             self.options.single_attribute_per_line && attributes.len() > 1;
         let name_prefix = Span::new(node.span(ast).start + 1, name_span.start);
-        let name_head = self.comments.in_range(name_prefix);
+        let name_head = self.source_comments_in_range(name_prefix);
         let name_head_is_formatted = !arguments
             .as_ref()
             .is_some_and(|(_, prefix)| prefix.left_mode == ContentMode::Verbatim);
@@ -537,9 +528,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let mut end = head_end;
         if attributes.is_empty() {
-            let comments = self.comments.between(Span::new(end, closing))?;
+            let comments = self.source_comments_in_range(Span::new(end, closing));
             let boundary = self.prepare_comment_boundary(comments, end, closing);
-            self.format_comment_boundary(&boundary, writer)?;
+            self.format_comment_boundary(&boundary.pending(&self.comments), writer)?;
             if node.self_closing(ast) {
                 boundary
                     .gap()
@@ -570,22 +561,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let format_attributes = |writer: &mut Writer<'ast>| {
             let mut after_attribute = false;
-            let mut attributes = first_attribute
-                .into_iter()
-                .chain(attribute_nodes)
-                .peekable();
-            let mut all_comments = first_attribute.map_or(&[][..], |(attribute, _, _)| {
-                self.comments
-                    .in_range(Span::new(end, attribute.span(ast).start))
-            });
-            while let Some((attribute, data, string_has_lf)) = attributes.next() {
+            for (attribute, data, string_has_lf) in
+                first_attribute.into_iter().chain(attribute_nodes)
+            {
                 let span = attribute.span(ast);
-                // Prepare the next boundary before the current attribute consumes
-                // its own comments, so its ownership does not depend on the cursor.
-                let next_comments = attributes.peek().map_or(&[][..], |(next, _, _)| {
-                    self.comments
-                        .in_range(Span::new(span.end, next.span(ast).start))
-                });
+                let all_comments = self.source_comments_in_range(Span::new(end, span.start));
                 let blocks = if after_attribute && !all_comments.is_empty() {
                     self.jsx_trailing_block_count(all_comments, end, span.start)
                 } else {
@@ -606,7 +586,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else if !trailing_comments.is_empty() {
                     let boundary =
                         self.prepare_comment_boundary(trailing_comments, end, span.start);
-                    self.format_comment_boundary(&boundary, writer)?;
+                    self.format_comment_boundary(&boundary.pending(&self.comments), writer)?;
                 }
                 let separator_start = trailing_comments
                     .last()
@@ -641,14 +621,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer.break_parent();
                 }
                 let mode = self.content_mode(comments);
-                self.comments.claim(comments)?;
+                let comments = self.comments.claim_pending(comments)?;
                 self.format_comment_run(
                     comments,
                     CommentRunLayout::GroupedLeading(span.start),
                     writer,
                 )?;
                 if mode == ContentMode::Verbatim {
-                    self.format_verbatim(span, writer)?;
+                    self.format_remaining_verbatim(span, writer)?;
                 } else {
                     match data {
                         JsxAttributeItemData::JsxAttribute(attribute) => {
@@ -667,11 +647,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 end = span.end;
                 after_attribute = true;
-                all_comments = next_comments;
             }
-            let comments = self.comments.between(Span::new(end, closing))?;
+            let comments = self.source_comments_in_range(Span::new(end, closing));
             let boundary = self.prepare_comment_boundary(comments, end, closing);
-            self.format_comment_boundary(&boundary, writer)?;
+            self.format_comment_boundary(&boundary.pending(&self.comments), writer)?;
             Ok::<_, FormatError>(boundary.gap())
         };
         let closing_gap = if single_string {
@@ -709,11 +688,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         if closing == greater_than {
             writer.text(">");
-        } else if self
-            .comments
-            .in_range(Span::new(closing + 1, greater_than))
-            .is_empty()
-        {
+        } else if !self.source_has_comment_in_range(Span::new(closing + 1, greater_than)) {
             writer.text("/>");
         } else {
             writer.text("/");
@@ -758,7 +733,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let has_line = comments
             .iter()
             .any(|comment| comment.kind == CommentKind::Line);
-        self.comments.claim(comments)?;
+        let comments = self.comments.claim_pending(comments)?;
         let mut write = |writer: &mut Writer<'ast>| {
             self.format_comment_run(
                 comments,
@@ -820,6 +795,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         let ast = self.ast;
         let object = member.object(ast);
+        let property = member.property(ast);
+        let gap = Span::new(object.span(ast).end, property.span(ast).start);
+        let (dot, _) = self
+            .source_delimiter(gap, b'.')
+            .ok_or_else(|| self.unsupported("JSX member dot", member))?;
         match ast.jsx_member_expression_object_data(object) {
             JsxMemberExpressionObjectData::JsxIdentifier(identifier) => {
                 writer.text(ast.get_utf8(identifier.name(ast)))
@@ -828,12 +808,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_jsx_member(member, writer)?
             }
         }
-        let property = member.property(ast);
-        let gap = Span::new(object.span(ast).end, property.span(ast).start);
-        let comments = self.comments.in_range(gap);
-        let dot = self
-            .find_token(gap, comments, ".")
-            .ok_or_else(|| self.unsupported("JSX member dot", member))?;
         self.format_source_token_gap(gap.start, dot, false, writer)?;
         writer.text(".");
         self.format_source_token_gap(dot + 1, gap.end, false, writer)?;
@@ -850,9 +824,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let namespace = name.namespace(ast);
         let local = name.name(ast);
         let gap = Span::new(namespace.span(ast).end, local.span(ast).start);
-        let comments = self.comments.in_range(gap);
-        let colon = self
-            .find_token(gap, comments, ":")
+        let (colon, _) = self
+            .source_delimiter(gap, b':')
             .ok_or_else(|| self.unsupported("JSX namespace colon", name))?;
         writer.text(ast.get_utf8(namespace.name(ast)));
         self.format_source_token_gap(gap.start, colon, false, writer)?;
@@ -885,23 +858,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         let ast = self.ast;
         let name = attribute.name(ast);
-        self.format_jsx_attribute_name(name, writer)?;
         let Some(value) = attribute.value(ast) else {
-            return Ok(());
+            return self.format_jsx_attribute_name(name, writer);
         };
         let gap = Span::new(name.span(ast).end, value.span(ast).start);
-        let comments = self.comments.in_range(gap);
-        let equals = self
-            .find_token(gap, comments, "=")
+        let (equals, comments) = self
+            .source_delimiter(gap, b'=')
             .ok_or_else(|| self.unsupported("JSX attribute equals", attribute))?;
+        let leading = &comments[comments.partition_point(|comment| comment.span.end <= equals)..];
+        let mode = self.content_mode(leading);
+        self.format_jsx_attribute_name(name, writer)?;
         self.format_source_token_gap(gap.start, equals, false, writer)?;
         writer.text("=");
-        let leading = self.comments.between(Span::new(equals + 1, gap.end))?;
-        let mode = self.content_mode(leading);
-        self.comments.claim(leading)?;
+        let leading = self.comments.claim_pending(leading)?;
         self.format_comment_run(leading, CommentRunLayout::FlatLeading(gap.end), writer)?;
         if mode == ContentMode::Verbatim {
-            return self.format_verbatim(value.span(ast), writer);
+            return self.format_remaining_verbatim(value.span(ast), writer);
         }
         match ast.jsx_attribute_value_data(value) {
             JsxAttributeValueData::StringLiteral(literal) => {
@@ -957,8 +929,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             ),
             JsxExpressionData::JsxEmptyExpression(empty) => {
-                let span = empty.span(self.ast);
-                let comments = self.comments.between(span)?;
+                let comments = self.source_comments_in_range(empty.span(self.ast));
                 if comments.is_empty() {
                     writer.text("{}");
                     return Ok(());
@@ -1414,11 +1385,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             match data {
                 ExprData::ObjectExpression(object) => {
                     return !object.properties(self.ast).is_empty()
-                        || !jsx_has_source_comments(self.ast.comments(), object.span(self.ast));
+                        || !self.source_has_comment_in_range(object.span(self.ast));
                 }
                 ExprData::ArrayExpression(array) => {
                     return !array.elements(self.ast).is_empty()
-                        || !jsx_has_source_comments(self.ast.comments(), array.span(self.ast));
+                        || !self.source_has_comment_in_range(array.span(self.ast));
                 }
                 ExprData::CallExpression(_)
                 | ExprData::Function(_)
@@ -1441,14 +1412,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let argument = self.expression_content(awaited.argument(self.ast));
                     let argument_span = argument.expression.span(self.ast);
                     let awaited_span = awaited.span(self.ast);
-                    if !self
-                        .comments
-                        .in_range(Span::new(awaited_span.start + 5, argument_span.start))
-                        .is_empty()
-                        || !self
-                            .comments
-                            .in_range(Span::new(argument_span.end, awaited_span.end))
-                            .is_empty()
+                    if self.source_has_comment_in_range(Span::new(
+                        awaited_span.start + 5,
+                        argument_span.start,
+                    )) || self
+                        .source_has_comment_in_range(Span::new(argument_span.end, awaited_span.end))
                     {
                         return false;
                     }
@@ -1472,14 +1440,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             _ => JsxCallbackContext::Ordinary,
         }
     }
-}
-
-/// Check the complete source comment table, independent of the print cursor.
-fn jsx_has_source_comments(comments: &[Comment], span: Span) -> bool {
-    let first = comments.partition_point(|comment| comment.span.start < span.start);
-    comments
-        .get(first)
-        .is_some_and(|comment| comment.span.end <= span.end)
 }
 
 /// The lexer keeps JSX attribute entities in its raw value. The emitted LF
@@ -1578,29 +1538,39 @@ fn jsx_attribute_lines_match(raw: &str, ending: LineEnding) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::comments::CommentCursor;
     use crate::formatter::with_first_statement_in;
-    use swc_next_ecma_ast::Lang;
+    use swc_next_ecma_ast::{Lang, StmtData};
 
     #[test]
-    fn jsx_source_comments() {
-        let comments = [
-            Comment::new(Span::new(3, 8), CommentKind::Block),
-            Comment::new(Span::new(10, 14), CommentKind::Line),
-        ];
-        let span = Span::new(2, 9);
-        let mut cursor = CommentCursor::new(&comments);
+    fn await_brace_layout() {
+        let check = |source, hug| {
+            with_first_statement_in(source, Lang::Tsx, |formatter, statement| {
+                let ast = formatter.ast;
+                let StmtData::ExpressionStatement(statement) = ast.stmt_data(statement) else {
+                    panic!("expected an expression statement");
+                };
+                let data = ast.expr_data(statement.expression(ast));
+                assert_eq!(
+                    formatter.jsx_expression_hugs(data, JsxBraceRole::Attribute),
+                    hug
+                );
+                formatter.comments.claim(ast.comments()).unwrap();
+                assert_eq!(
+                    formatter.jsx_expression_hugs(data, JsxBraceRole::Attribute),
+                    hug
+                );
+            });
+        };
+        check("await /* boundary */ read(value);", false);
 
-        assert!(jsx_has_source_comments(&comments, span));
-        cursor.claim(&comments[..1]).unwrap();
-        assert!(cursor.in_range(span).is_empty());
-        assert!(jsx_has_source_comments(&comments, span));
-
-        assert!(!jsx_has_source_comments(&comments, Span::new(8, 10)));
-        assert!(jsx_has_source_comments(&comments, Span::new(10, 14)));
-        assert!(!jsx_has_source_comments(&comments, Span::new(4, 7)));
+        check("await read(/* operand */ value);", true);
     }
+
     fn check_braced_operand(source: &str, operand: &str) {
+        check_comment_claims(source, |_, out| assert!(out.contains(operand)));
+    }
+
+    fn check_comment_claims(source: &str, check: impl Fn(usize, &str)) {
         with_first_statement_in(source, Lang::Tsx, |formatter, _| {
             let comments = formatter.ast.comments();
             for claimed in 0..=comments.len() {
@@ -1609,7 +1579,7 @@ mod tests {
                 let mut writer = Writer::new(formatter.allocator);
                 f.format_program(&mut writer).unwrap();
                 let out = writer.finish().print(formatter.options.into());
-                assert!(out.contains(operand));
+                check(claimed, &out);
                 for (i, comment) in comments.iter().enumerate() {
                     assert_eq!(
                         out.matches(formatter.source(comment.span)).count(),
@@ -1618,6 +1588,57 @@ mod tests {
                 }
             }
         });
+    }
+
+    #[test]
+    fn attribute_comments() {
+        check_comment_claims(
+            "<Item value /* = */ = /* prettier-ignore */ {make(  a /* argument */ , b  )}/>;",
+            |_, out| {
+                assert!(out.contains("{make(  a "));
+                assert!(out.contains(" , b  )}"));
+            },
+        );
+
+        check_comment_claims(
+            "<Item /* prettier-ignore */ value={make(  a /* argument */ , b  )}/>;",
+            |_, out| {
+                assert!(out.contains("value={make(  a "));
+                assert!(out.contains(" , b  )}"));
+            },
+        );
+    }
+
+    #[test]
+    fn tag_delimiters() {
+        check_comment_claims("<Item /* . */ /* boundary */ .Child />;", |claimed, out| {
+            if claimed < 2 {
+                assert!(out.contains("/* boundary */.Child"));
+            }
+        });
+
+        check_comment_claims("<ns /* : */ /* boundary */ :child />;", |claimed, out| {
+            if claimed < 2 {
+                assert!(out.contains("/* boundary */:child"));
+            }
+        });
+
+        check_comment_claims(
+            "<Item>< /* / */ /* prettier-ignore */ / Item>;",
+            |claimed, out| {
+                if claimed == 1 {
+                    assert!(out.contains("< /* prettier-ignore *//Item>"));
+                }
+            },
+        );
+    }
+
+    #[test]
+    fn quoted_attribute_layout() {
+        check_comment_claims(
+            "<Item /* marker */ value=\"A quoted attribute with a long description that extends well beyond the available width in this tag.\" />;",
+            |_, out| assert!(out.contains("\n/>;")),
+        );
     }
 
     #[test]
