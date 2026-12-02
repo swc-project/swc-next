@@ -10,7 +10,7 @@ use swc_core::{
     ecma::{
         ast::EsVersion as SwcEsVersion,
         parser::Syntax,
-        preset_env::{Feature, FeatureOrModule},
+        preset_env::{Caniuse, EnvConfig, Feature, FeatureOrModule},
         transforms::react::Runtime,
     },
 };
@@ -36,7 +36,33 @@ use crate::{cases::assumptions, util::read_optional};
 pub struct SwcCaseConfig {
     pub config: Config,
     pub env_target: Option<JsTarget>,
+    pub inline_helpers: bool,
 }
+
+const UNSUPPORTED_ENV_FEATURES: &[Feature] = &[
+    // ES2015
+    Feature::BlockScopedFunctions,
+    Feature::TemplateLiterals,
+    Feature::Classes,
+    Feature::NewTarget,
+    Feature::Spread,
+    Feature::ObjectSuper,
+    Feature::ForOf,
+    Feature::Parameters,
+    Feature::ArrowFunctions,
+    Feature::ShorthandProperties,
+    Feature::FunctionName,
+    Feature::DuplicateKeys,
+    Feature::TypeOfSymbol,
+    Feature::ComputedProperties,
+    Feature::Destructuring,
+    Feature::BlockScoping,
+    Feature::Regenerator,
+    // ES3
+    Feature::PropertyLiterals,
+    Feature::MemberExpressionLiterals,
+    Feature::ReservedWords,
+];
 
 /// Select the nearest .swcrc; parent configurations are not merged.
 pub fn from_test_path(path: &Path, root: &Path) -> io::Result<Option<SwcCaseConfig>> {
@@ -55,6 +81,7 @@ pub fn from_test_path(path: &Path, root: &Path) -> io::Result<Option<SwcCaseConf
         .map(|config| SwcCaseConfig {
             config,
             env_target: None,
+            inline_helpers: false,
         }))
 }
 
@@ -107,9 +134,18 @@ fn from_source(source: &str, path: &Path) -> Option<SwcCaseConfig> {
             }
         }
         let env_target = parse_env_target(&value);
+        let inline_helpers = value
+            .get("jsc")
+            .and_then(|jsc| jsc.get("externalHelpers"))
+            .and_then(Value::as_bool)
+            == Some(false);
         let mut config: Config = serde_json::from_value(value).ok()?;
         config.adjust(path);
-        return Some(SwcCaseConfig { config, env_target });
+        return Some(SwcCaseConfig {
+            config,
+            env_target,
+            inline_helpers,
+        });
     }
     None
 }
@@ -279,7 +315,10 @@ fn map_module(config: &Config) -> Option<Option<JsModule>> {
 pub fn supports_options(case: &SwcCaseConfig) -> bool {
     let config = &case.config;
     let jsc = &config.jsc;
-    if jsc.loose.into_bool() || config.env.as_ref().is_some_and(|env| env.loose) {
+    if case.inline_helpers
+        || jsc.loose.into_bool()
+        || config.env.as_ref().is_some_and(|env| env.loose)
+    {
         return false;
     }
     if let Some(env) = &config.env {
@@ -296,7 +335,14 @@ pub fn supports_options(case: &SwcCaseConfig) -> bool {
         {
             return false;
         }
-        if env.targets.is_some() && case.env_target.is_none() {
+        if env.targets.is_none() || case.env_target.is_none() {
+            return false;
+        }
+        let feature_config = EnvConfig::from(env.clone()).get_feature_config();
+        if UNSUPPORTED_ENV_FEATURES
+            .iter()
+            .any(|&feature| !feature_config.caniuse(feature))
+        {
             return false;
         }
     } else if map_es_version(jsc.target.unwrap_or_default()).is_none() {
@@ -319,7 +365,8 @@ pub fn supports_options(case: &SwcCaseConfig) -> bool {
             || transform.optimizer.is_some()
             || transform.regenerator.import_path.is_some()
             || transform.react_compiler.is_true()
-            || transform.react_compiler.is_obj())
+            || transform.react_compiler.is_obj()
+            || transform.hidden.jest.into_bool())
     {
         return false;
     }
