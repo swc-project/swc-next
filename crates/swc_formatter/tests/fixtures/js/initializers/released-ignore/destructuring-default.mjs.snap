@@ -1,0 +1,27 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const {
+  x = (
+    /* prettier-ignore */
+    read(  key  )
+  ),
+} = source;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const {
+  x =
+    /* prettier-ignore */
+    read(  key  ),
+} = source;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const {
+  x =
+    /* prettier-ignore */
+    read(  key  ),
+} = source

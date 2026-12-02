@@ -1,0 +1,27 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+class Example {
+  private x: number = (
+    /* prettier-ignore */
+    read(  key  )
+  );
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+class Example {
+  private x: number =
+    /* prettier-ignore */
+    read(  key  );
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+class Example {
+  private x: number =
+    /* prettier-ignore */
+    read(  key  )
+}

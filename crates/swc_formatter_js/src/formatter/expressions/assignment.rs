@@ -260,8 +260,9 @@ pub(in crate::formatter) struct AssignmentBoundary<'ast> {
     pub(in crate::formatter) layout_start: u32,
     pub(in crate::formatter) before_operator: LineConstraint,
     pub(in crate::formatter) after_operator: LineConstraint,
-    pub(in crate::formatter) own_line: bool,
+    own_line: bool,
     pub(in crate::formatter) mode: ContentMode,
+    released_operand_is_verbatim: bool,
     cast_leading: Option<CastLeadingLayout>,
     enclosed_head_binding: Option<CommentBinding>,
     released_head: &'ast [Comment],
@@ -305,16 +306,23 @@ impl<'ast> AssignmentBoundary<'ast> {
             .is_some_and(|comment| comment.kind == CommentKind::Line)
     }
 
-    pub(in crate::formatter) fn operator_line_has_suffix(&self) -> bool {
+    fn operator_line_has_suffix(&self) -> bool {
         !self.operator_line.is_empty()
             || self.left_ends_in_line_comment()
                 && !matches!(self.before_operator, LineConstraint::NewLine(_))
     }
 
+    /// The explicit operator gap takes precedence over the head's layout.
     pub(in crate::formatter) fn rhs_requires_line(&self) -> bool {
-        self.rhs_starts_on_own_line()
-            || !self.operator_line.is_empty()
-            || self.left_ends_in_line_comment()
+        match self.after_operator {
+            LineConstraint::SameLine => false,
+            LineConstraint::NewLine(_) => true,
+            LineConstraint::Unconstrained => {
+                self.rhs_starts_on_own_line()
+                    || !self.operator_line.is_empty()
+                    || self.left_ends_in_line_comment()
+            }
+        }
     }
 
     fn rhs_starts_on_own_line(&self) -> bool {
@@ -342,6 +350,7 @@ impl<'ast> AssignmentBoundary<'ast> {
     ) -> bool {
         if comments.is_empty()
             || self.enclosed_head_binding.is_some()
+            || self.released_operand_is_verbatim
             || !(self.own_line || source_own_line)
             || !self
                 .moved
@@ -412,8 +421,6 @@ impl<'ast> AssignmentBoundary<'ast> {
 pub(in crate::formatter) struct InitializerSource {
     /// An ignore before the equals sign binds the value and its preceding source line.
     pub(in crate::formatter) suppressed_before_equals: bool,
-    /// An untyped declarator or enum member owns the head exposed by a released value pair.
-    owns_released_head: bool,
     tail: InitializerTail,
 }
 
@@ -428,13 +435,7 @@ enum InitializerTail {
 impl InitializerSource {
     pub(in crate::formatter) const VALUE: Self = Self {
         suppressed_before_equals: false,
-        owns_released_head: false,
         tail: InitializerTail::Value,
-    };
-
-    pub(in crate::formatter) const DECLARATOR: Self = Self {
-        owns_released_head: true,
-        ..Self::VALUE
     };
 
     pub(in crate::formatter) const BOUND_VALUE: Self = Self {
@@ -1832,6 +1833,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else {
                     ContentMode::Formatted
                 },
+                released_operand_is_verbatim: false,
                 cast_leading: None,
                 enclosed_head_binding: None,
                 released_head: &[],
@@ -2328,17 +2330,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.source_line_constraint(comment.span.end, operator_span.start);
         }
         if self.has_suppression
-            && initializer.owns_released_head
             && boundary.mode == ContentMode::Formatted
             && let ExprData::ParenthesizedExpression(pair) = rhs.content.data
             && let Some((operand, ContentMode::Verbatim)) =
                 self.source_parentheses_head_operand(pair, context)
-        {
-            let head = Span::new(pair.span(self.ast).start, operand.span(self.ast).start);
-            boundary.own_line |= self
-                .source_comments_in_range(head)
+            && let Some(first) = self
+                .source_comments_in_range(Span::new(
+                    pair.span(self.ast).start,
+                    operand.span(self.ast).start,
+                ))
                 .first()
-                .is_some_and(|comment| self.layout_line_starts_line(comment.span.start));
+        {
+            // Keep the exterior comments with the ignored value. Their final
+            // gap ends at the source opener, which owns the line inside the pair.
+            boundary.released_operand_is_verbatim = true;
+            let exterior_break = boundary.leading.last().is_some_and(|&comment| {
+                comment.span.end <= boundary.layout_start
+                    && matches!(
+                        self.comment_gap_after_constraint(comment, boundary.layout_start),
+                        LineConstraint::NewLine(_)
+                    )
+            });
+            boundary.own_line |= exterior_break
+                || self.layout_line_starts_line(first.span.start)
+                    && self.source_line_breaks(first.span.end, operand.span(self.ast).start) != 0;
         }
         // A unary operand needs the final mode chosen by its actual initializer owner.
         if let ExprData::UnaryExpression(unary) = rhs.content.data
