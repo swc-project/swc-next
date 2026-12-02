@@ -7,7 +7,7 @@ use swc_next_ecma_ast::{
 
 use super::Formatter;
 use super::declarations::AmbientDeclarationHead;
-use crate::formatter::bindings::{InitializerLayout, InitializerLeft, PreparedInitializer};
+use crate::formatter::bindings::InitializerLayout;
 use crate::formatter::comments::{CommentBoundary, CommentRunLayout, ExpressionTail};
 use crate::formatter::expressions::assignment::RhsLayout;
 use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
@@ -373,13 +373,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let ast = self.ast;
         let Some(right) = member.node.initializer(ast) else {
-            self.format_enum_member_key(
-                member.key.name,
-                member.key.computed,
-                mode,
-                quoting,
-                writer,
-            )?;
+            self.format_enum_member_key(&member.key, mode, quoting, writer)?;
             return Ok(None);
         };
         let key_end = member.key.span.end;
@@ -411,21 +405,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             RhsLayout::NeverBreakAfterOperator
         };
-        self.format_initializer(
-            PreparedInitializer {
-                left: InitializerLeft::Enum {
-                    name: member.key.name,
-                    computed: member.key.computed,
-                    quoting,
-                },
-                right,
-                layout: InitializerLayout::Formatted {
-                    boundary,
-                    rhs_layout,
-                },
-                left_mode,
-                context: initializer_context,
+        self.format_enum_member_key(&member.key, left_mode, quoting, writer)?;
+        self.format_initializer_right(
+            key_end,
+            right,
+            InitializerLayout::Formatted {
+                boundary,
+                rhs_layout,
             },
+            initializer_context,
             writer,
         )
     }
@@ -446,19 +434,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         false
     }
 
-    pub(in crate::formatter) fn format_enum_member_key(
+    fn format_enum_member_key(
         &mut self,
-        name: TsEnumMemberName,
-        computed: Option<Span>,
+        key: &EnumMemberKey,
         mode: ContentMode,
         quoting: PropertyKeyQuoting,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let ast = self.ast;
-        let span = computed.unwrap_or_else(|| name.span(ast));
         if mode == ContentMode::Verbatim {
-            return self.format_verbatim(span, writer);
+            return self.format_verbatim(key.span, writer);
         }
+        let ast = self.ast;
+        let EnumMemberKey { name, computed, .. } = *key;
         if let Some(computed) = computed {
             writer.text("[");
             self.format_module_gap(computed.start + 1, name.span(ast).start, false, writer)?;

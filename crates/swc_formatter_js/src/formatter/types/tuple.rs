@@ -79,17 +79,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .peekable();
             while let Some(element) = elements.next() {
                 let element_span = element.span(ast);
-                let leading = sequence.leading_for_source_placement(self, element_span.start);
+                let leading = sequence.verbatim_head(self, element_span.start);
                 let mut element_content = self.prepare_tuple_element(element);
-                if leading.mode == ContentMode::Verbatim
+                if let Some(head) = &leading
                     && let PreparedTupleElement::Type(node) = &mut element_content
                 {
-                    self.select_delimited_type_head(
-                        node,
-                        leading.comments,
-                        element_span.start,
-                        leading.at_opening,
-                    );
+                    self.select_delimited_type_head(node, head);
                 }
                 let selected_child = match &element_content {
                     PreparedTupleElement::Type(node) => {
@@ -99,40 +94,41 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 let ignored_union = selected_child
                     .filter(|&owner| matches!(ast.ts_type_data(owner), TsTypeData::TsUnionType(_)));
-                let leading_mode = if selected_child.is_some() {
-                    ContentMode::Formatted
+                let leading_mode = if leading.is_some() && selected_child.is_none() {
+                    ContentMode::Verbatim
                 } else {
-                    leading.mode
+                    ContentMode::Formatted
                 };
-                let source_line =
-                    if leading_mode == ContentMode::Verbatim || ignored_union.is_some() {
-                        let (head_start, head) = leading.after_separator(self);
-                        if let Some(owner) = ignored_union
-                            && matches!(
-                                self.suppression_position(head, element_span.start),
-                                Some(SuppressionPosition::Inline)
-                            )
-                            && let PreparedTupleElement::Type(node) = &mut element_content
-                            && matches!(node.data, TsTypeData::TsParenthesizedType(_))
-                            && self
-                                .source_comments_in_range(Span::new(
-                                    element_span.start + 1,
-                                    owner.span(ast).start,
-                                ))
-                                .iter()
-                                .any(|comment| comment.kind == CommentKind::Line)
-                        {
-                            // Exposing the interior line comment can turn the
-                            // inline ignore into a trailing marker of the previous item.
-                            node.source_head = Some(node.node);
-                        }
-                        let head_position = head
-                            .first()
-                            .map_or(element_span.start, |comment| comment.span.start);
-                        Some(self.source_line_constraint(head_start, head_position))
-                    } else {
-                        None
-                    };
+                let source_line = if let Some(head) = &leading
+                    && (leading_mode == ContentMode::Verbatim || ignored_union.is_some())
+                {
+                    let (head_start, head) = head.after_separator();
+                    if let Some(owner) = ignored_union
+                        && matches!(
+                            self.suppression_position(head, element_span.start),
+                            Some(SuppressionPosition::Inline)
+                        )
+                        && let PreparedTupleElement::Type(node) = &mut element_content
+                        && matches!(node.data, TsTypeData::TsParenthesizedType(_))
+                        && self
+                            .source_comments_in_range(Span::new(
+                                element_span.start + 1,
+                                owner.span(ast).start,
+                            ))
+                            .iter()
+                            .any(|comment| comment.kind == CommentKind::Line)
+                    {
+                        // Exposing the interior line comment can turn the
+                        // inline ignore into a trailing marker of the previous item.
+                        node.source_head = Some(node.node);
+                    }
+                    let head_position = head
+                        .first()
+                        .map_or(element_span.start, |comment| comment.span.start);
+                    Some(self.source_line_constraint(head_start, head_position))
+                } else {
+                    None
+                };
                 let preceding = if let Some(separator) = sequence.separator() {
                     Some(separator.write(self, element_span.start, source_line, writer)?)
                 } else {
@@ -153,14 +149,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     None
                 };
                 let next = elements.peek().map(|element| element.span(ast));
-                let mut item = sequence.prepare_item(
-                    self,
-                    element_span,
-                    next,
-                    trailing_comma,
-                    false,
-                    writer,
-                )?;
+                let mut item =
+                    sequence.prepare_item(self, element_span, next, trailing_comma, writer)?;
                 item.set_leading_mode(leading_mode);
                 let output = self.format_tuple_element_body(
                     element_content,

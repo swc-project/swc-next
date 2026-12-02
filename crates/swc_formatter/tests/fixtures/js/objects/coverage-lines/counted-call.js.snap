@@ -1,0 +1,64 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function fallback() {
+  const config = {
+    /* c8 ignore next 2 */
+    fallback: readFallback(
+      defaultValue),
+    enabled: readEnabled(  ),
+  };
+  return config;
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":28,"semicolons":"always"}
+---------- Output ----------
+function fallback() {
+  const config = {
+    /* c8 ignore next 2 */
+    fallback: readFallback(
+      defaultValue),
+    enabled: readEnabled(),
+  };
+  return config;
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":28,"semicolons":"as-needed"}
+---------- Output ----------
+function fallback() {
+  const config = {
+    /* c8 ignore next 2 */
+    fallback: readFallback(
+      defaultValue),
+    enabled: readEnabled(),
+  }
+  return config
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":29,"semicolons":"always"}
+---------- Output ----------
+function fallback() {
+  const config = {
+    /* c8 ignore next 2 */
+    fallback: readFallback(
+      defaultValue),
+    enabled: readEnabled(),
+  };
+  return config;
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":29,"semicolons":"as-needed"}
+---------- Output ----------
+function fallback() {
+  const config = {
+    /* c8 ignore next 2 */
+    fallback: readFallback(
+      defaultValue),
+    enabled: readEnabled(),
+  }
+  return config
+}

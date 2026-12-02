@@ -9,7 +9,7 @@ use swc_next_ecma_ast::{
 
 use super::arguments::{
     ArgumentGroup, CallAlternatives, CallArgumentAlternative, ChainArgumentExpansion,
-    ChainArgumentFacts, SourceArguments,
+    ChainArgumentFacts, LastArgumentObservation, SourceArguments,
 };
 use super::members::{
     MemberBoundary, MemberCalleeFrame, MemberLookupLayout, MemberLookupOwner, PreparedMember,
@@ -70,6 +70,16 @@ enum ChainHeadMerge {
     Attach,
     /// The first computed lookup immediately follows the root expression.
     BareComputed,
+}
+
+impl ChainHeadMerge {
+    fn joins(self, groups: usize, head: ExprData) -> bool {
+        match self {
+            Self::Separate => false,
+            Self::Attach => true,
+            Self::BareComputed => groups <= 2 || atomic_chain_head(head),
+        }
+    }
 }
 
 /// Reverse summaries of the head printer's two incoming `leading` states.
@@ -167,6 +177,12 @@ struct ChainMember {
     lookup_owner: MemberLookupOwner,
     numeric: bool,
     next_part_is_member: bool,
+}
+
+impl ChainMember {
+    fn starts_group_after_call(&self) -> bool {
+        !self.numeric
+    }
 }
 
 enum ChainPart<'ast> {
@@ -320,6 +336,7 @@ enum ChainOperation<'ast> {
 }
 
 enum ChainArgumentLayout {
+    Short,
     ByWidth,
     Inspect,
     Complex,
@@ -414,7 +431,7 @@ impl<'ast> ChainGroup<'ast> {
     }
 
     fn source_expanded(&self) -> bool {
-        self.facts.arguments.source_expanded_object && !self.doc.has_intrinsic_lines()
+        self.facts.arguments.source_expanded_object() && !self.doc.has_intrinsic_lines()
     }
 
     fn retain_source_layout(
@@ -460,11 +477,8 @@ impl<'ast> ChainGroups<'ast> {
         head_frame: MemberCalleeFrame<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<bool, FormatError> {
-        let merge_head = match merge_head {
-            ChainHeadMerge::Separate => false,
-            ChainHeadMerge::Attach => true,
-            ChainHeadMerge::BareComputed => self.tail.len() <= 1 || atomic_chain_head(head_data),
-        } && !self.head.facts.has_boundary_comments
+        let merge_head = merge_head.joins(self.tail.len() + 1, head_data)
+            && !self.head.facts.has_boundary_comments
             && self.tail.first().is_some_and(|group| {
                 !group.facts.has_boundary_comments && !group.facts.source_break
             });
@@ -1380,7 +1394,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 head_argument_frame: chain.head_argument_frame,
                 // Call count owns the complex-argument expansion rule. Group
                 // count only skips inspection on the shared short-chain path.
-                argument_layout: if chain.calls > 2 && chain.groups > 2 {
+                argument_layout: if chain.groups <= 2 {
+                    ChainArgumentLayout::Short
+                } else if chain.calls > 2 {
                     ChainArgumentLayout::Inspect
                 } else {
                     ChainArgumentLayout::ByWidth
@@ -1401,7 +1417,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // Merging the head leaves at most two groups in a short chain. Source
             // boundaries may split those groups, but already require expansion.
             if merge_head != ChainHeadMerge::Separate && chain.groups <= 3 {
-                source.argument_layout = ChainArgumentLayout::ByWidth;
+                source.argument_layout = if merge_head.joins(chain.groups, head_data) {
+                    ChainArgumentLayout::Short
+                } else {
+                    ChainArgumentLayout::ByWidth
+                };
             }
             let mut tail = Vec::new();
             while source.pending.is_some() || source.parts.peek().is_some() {
@@ -1685,7 +1705,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 match operation {
                     ChainOperation::Member(member) => {
                         if has_parts
-                            && (saw_call && !member.member.numeric || member.source_break())
+                            && (saw_call && member.member.starts_group_after_call()
+                                || member.source_break())
                         {
                             source.pending = Some(member);
                             break;
@@ -1772,7 +1793,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         (None, Some((expanded, true)))
                     } else {
                         (
-                            call.filter(|_| facts.arguments.source_expanded_object),
+                            call.filter(|_| facts.arguments.source_expanded_object()),
                             None,
                         )
                     }
@@ -1853,11 +1874,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Comments owned by the actual arguments may move inside their opener.
         // Only an outside prefix is a boundary for both merging and expansion.
         facts.has_parent_call_group |= matches!(arguments.group, ArgumentGroup::ParentCall);
+        // Source boundaries can split a short chain, and a complex chain
+        // already expands. Neither choice depends on the arguments' layout.
+        let alternatives = match source.argument_layout {
+            ChainArgumentLayout::Short | ChainArgumentLayout::Complex => None,
+            ChainArgumentLayout::ByWidth | ChainArgumentLayout::Inspect => Some(alternatives),
+        };
+        let last_argument = if alternatives.is_some()
+            && !facts.arguments.source_expanded_object()
+            && match source.parts.peek() {
+                None => true,
+                Some(ChainPart::Member(member)) => member.starts_group_after_call(),
+                _ => false,
+            } {
+            LastArgumentObservation::SourceObject
+        } else {
+            LastArgumentObservation::AllBreaks
+        };
         let recorded = source.head_argument_frame.write(writer, |writer| {
-            self.format_chain_arguments(arguments, source.tail.take(), alternatives, writer)
+            self.format_chain_arguments(
+                arguments,
+                source.tail.take(),
+                alternatives,
+                last_argument,
+                writer,
+            )
         })?;
-        facts.arguments.has_function |= recorded.facts.has_function;
-        facts.arguments.source_expanded_object |= recorded.facts.source_expanded_object;
+        facts.arguments.merge(recorded.facts);
         facts.has_boundary_comments |= recorded.arguments.has_outside_prefix;
         facts.source_break |= recorded.arguments.has_outside_prefix;
         source.tail = recorded.arguments.tail;
@@ -1984,9 +2027,15 @@ mod tests {
             let arguments = formatter.source_call(call, &context).unwrap();
             let mut writer = Writer::new(formatter.allocator);
             let recorded = formatter
-                .format_chain_arguments(arguments, None, CallAlternatives::Record, &mut writer)
+                .format_chain_arguments(
+                    arguments,
+                    None,
+                    Some(CallAlternatives::Record),
+                    LastArgumentObservation::SourceObject,
+                    &mut writer,
+                )
                 .unwrap();
-            recorded.facts.source_expanded_object
+            recorded.facts.source_expanded_object()
         })
     }
 

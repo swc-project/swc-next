@@ -24,12 +24,12 @@ use crate::formatter::es5_identifier::is_es5_identifier_name;
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::{SourceKeywordSpacing, is_source_whitespace};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
-use crate::formatter::types::generics::TypeAnglePacket;
+use crate::formatter::types::generics::{TypeAnglePacket, TypeArgumentOwner};
 use crate::formatter::types::{
     BinaryTypeHead, PreparedDelimitedType, PreparedDelimitedTypeHead, PreparedPrecedingTypePacket,
     PreparedType, RecordedTypeHead, ResolvedTypeSuppressionRun, SourceTypeOperator,
-    SuppressedTypeHead, SuppressedTypeHeadRole, TypeArgumentOwner, TypeAttachmentHead, TypeContext,
-    TypeLayout, TypeOperatorSlot, TypeOutput, TypeSuppressionContext, TypeSuppressionTarget,
+    SuppressedTypeHead, SuppressedTypeHeadRole, TypeAttachmentHead, TypeContext, TypeLayout,
+    TypeOperatorSlot, TypeOutput, TypeSuppressionContext, TypeSuppressionTarget,
 };
 use crate::{
     FormatError,

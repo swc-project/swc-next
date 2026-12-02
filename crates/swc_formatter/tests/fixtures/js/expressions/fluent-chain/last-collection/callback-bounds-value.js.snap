@@ -1,0 +1,17 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+chart.series().project(point => ({ latitude: point.location.latitude, longitude: point.location.longitude }), bounds);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
+---------- Output ----------
+chart
+  .series()
+  .project(
+    (point) => ({
+      latitude: point.location.latitude,
+      longitude: point.location.longitude,
+    }),
+    bounds,
+  );

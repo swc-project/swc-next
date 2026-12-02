@@ -77,8 +77,8 @@ pub(super) enum CommentRunLayout {
     EnclosedTail(u32),
     /// Preserve source-only line gaps inside a retained tail.
     SourceLineTail(u32),
-    /// Preserve source order when a released expression tail joins a statement suffix.
-    StatementTail(u32),
+    /// Keep a released run and the following suffix in source order after a line comment.
+    ReleasedTail(u32),
     SourceLeading {
         next: u32,
         placement: HeadGapPlacement,
@@ -327,39 +327,6 @@ impl PreparedCommentAdjacency {
 struct CommentRunStart {
     opening: CommentOpening,
     adjacency: PreparedCommentAdjacency,
-}
-
-/// Select the current packet or preserve a real next-head frontier before emission.
-enum PreparedStatementTail<'ast> {
-    Current {
-        comments: &'ast [Comment],
-        source_end: Option<u32>,
-        available: usize,
-        diagnostic_end: Option<u32>,
-    },
-    Forwarded {
-        source_end: u32,
-    },
-}
-
-/// Source statement extent and the emitted terminator's position relative to a leased tail.
-#[derive(Clone, Copy)]
-pub(super) struct StatementCommentBoundary {
-    pub(super) source_end: u32,
-    pub(super) terminator: StatementTerminatorPlacement,
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum StatementTerminatorPlacement {
-    BeforeTail,
-    Adjacent,
-}
-
-/// The removed source closer lies between the leased tail and its suffix.
-#[derive(Clone, Copy)]
-struct ReleasedTailGap {
-    tail_end: u32,
-    source_end: u32,
 }
 
 /// Source facts remain valid after the pending run has been claimed.
@@ -927,18 +894,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         None
     }
 
-    fn optimizer_only_packet(&self, comments: &[Comment]) -> bool {
-        let mut optimizer = false;
-        for &comment in comments {
-            let roles = self.comment_roles(comment);
-            if !CommentRoles::OPTIMIZER.contains(roles) {
-                return false;
-            }
-            optimizer |= roles.contains(CommentRoles::OPTIMIZER);
-        }
-        optimizer
-    }
-
     pub(super) fn prepare_bound_comments(
         &self,
         boundary: &CommentBoundary<'ast>,
@@ -1283,8 +1238,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// An emitted line comment must end before any following token or comment.
     pub(super) fn comment_gap_after(&self, comment: Comment, end: u32, writer: &mut Writer<'ast>) {
-        self.comment_gap_after_constraint(comment, end)
-            .write(writer, FlatSeparator::Space, |_| {});
+        if !self.write_counted_comment_gap(Span::new(comment.span.end, end), writer) {
+            self.comment_gap_after_constraint(comment, end).write(
+                writer,
+                FlatSeparator::Space,
+                |_| {},
+            );
+        }
+    }
+
+    fn write_counted_comment_gap(&self, gap: Span, writer: &mut Writer<'ast>) -> bool {
+        let Some(lines) = self
+            .coverage_lines
+            .counted_blank_lines(self.ast.source(), gap)
+        else {
+            return false;
+        };
+        for _ in 0..lines {
+            writer.hard_line();
+        }
+        true
     }
 
     pub(super) fn comment_gap_after_constraint(
@@ -1352,6 +1325,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         packet: Option<&SourceSeparatorPacket<'ast>>,
         writer: &mut Writer<'ast>,
     ) {
+        if packet.is_none() {
+            self.comment_gap_after(comment, end, writer);
+            return;
+        }
         if let Some(constraint) = self.next_line_tool_gap(comment, end) {
             constraint.write(writer, FlatSeparator::Space, |_| {});
             return;
@@ -1376,6 +1353,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) {
         if packet.is_none() {
+            if self.write_counted_comment_gap(Span::new(start, end), writer) {
+                return;
+            }
             let constraint = match self.comment_gap_constraint(start, end) {
                 LineConstraint::SameLine if after_line => LineConstraint::NewLine(1),
                 constraint => constraint,
@@ -1747,7 +1727,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 (
                     CommentRunLayout::SourceAfter(start)
                     | CommentRunLayout::EnclosedTail(start)
-                    | CommentRunLayout::StatementTail(start),
+                    | CommentRunLayout::ReleasedTail(start),
                     CommentKind::Line,
                 ) => {
                     let end = previous
@@ -1784,7 +1764,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if previous.kind == CommentKind::Line
                     && (matches!(
                         layout,
-                        CommentRunLayout::StatementTail(_)
+                        CommentRunLayout::ReleasedTail(_)
                             | CommentRunLayout::EnclosedTail(_)
                             | CommentRunLayout::SourceLineTail(_)
                     ) || adjacency
@@ -1811,7 +1791,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         | CommentRunLayout::SourceAfter(_)
                         | CommentRunLayout::EnclosedTail(_)
                         | CommentRunLayout::SourceLineTail(_)
-                        | CommentRunLayout::StatementTail(_)
+                        | CommentRunLayout::ReleasedTail(_)
                         | CommentRunLayout::SourceLeading { .. } => self
                             .comment_gap_after_with_packet(
                                 Comment::new(previous.span, previous.kind),
@@ -1861,7 +1841,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else if let CommentRunLayout::SourceAfter(start)
             | CommentRunLayout::EnclosedTail(start)
             | CommentRunLayout::SourceLineTail(start)
-            | CommentRunLayout::StatementTail(start) = layout
+            | CommentRunLayout::ReleasedTail(start) = layout
                 && !line_suffix
             {
                 self.comment_gap_with_packet_and_opening(
@@ -2017,224 +1997,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(())
     }
 
-    pub(super) fn line_suffix_following_gap(&self, end: u32) -> LineConstraint {
-        let empty = self
-            .comments
-            .first()
-            .is_some_and(|next| self.next_line_is_empty(end, next.span.start));
-        LineConstraint::NewLine(if empty { 2 } else { 1 })
-    }
-
-    pub(super) fn format_trailing_comments(
-        &mut self,
-        span: Span,
-        boundary: StatementCommentBoundary,
-        has_following: bool,
-        pending: Option<ExpressionTail<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(u32, Option<LineConstraint>), FormatError> {
-        self.format_trailing_comments_with_operator(
-            span,
-            boundary,
-            has_following,
-            pending,
-            None,
-            writer,
-        )
-    }
-
-    fn prepare_statement_tail(
-        &self,
-        span: Span,
-        boundary: StatementCommentBoundary,
-        has_following: bool,
-        pending: Option<ExpressionTail<'ast>>,
-    ) -> Result<PreparedStatementTail<'ast>, FormatError> {
-        if has_following
-            && let Some(tail) = pending.as_ref()
-            && self.optimizer_only_packet(tail.comments)
-        {
-            // A released marker follows the same next-head owner as a source
-            // post-semicolon packet. That owner also places any required ASI guard.
-            return Ok(PreparedStatementTail::Forwarded {
-                source_end: tail.source_end,
-            });
-        }
-        let source_end = pending.as_ref().map_or(span.start, |tail| tail.source_end);
-        let comments = self.comments.between(Span::new(source_end, span.end))?;
-        let available = comments.len();
-        let diagnostic_end = pending
-            .as_ref()
-            .and_then(|tail| tail.comments.last())
-            .filter(|last| {
-                has_following
-                    && last.span.end < boundary.source_end
-                    && self.comment_is_diagnostic_directive(**last)
-                    && self.line_breaks(last.span.end, boundary.source_end) != 0
-                    && self.line_breaks(boundary.source_end, span.end) == 0
-            })
-            .map(|last| last.span.end);
-        let (comments, source_end) = if let Some(tail) = pending {
-            // Keep the leased child tail and the parent's suffix in one packet:
-            // a later block must not overtake a pending line suffix.
-            if matches!(
-                boundary.terminator,
-                StatementTerminatorPlacement::BeforeTail
-            ) && matches!(
-                self.comment_binding(
-                    tail.comments,
-                    Span::new(tail.source_end, boundary.source_end),
-                    None,
-                ),
-                CommentBinding::SourceBound
-            ) {
-                // The leased tail and the source suffix now share the same
-                // post-terminator boundary as a reparsed statement packet.
-                let prefix = self.trailing_comment_prefix_projected(
-                    comments,
-                    Span::new(tail.source_end, span.end),
-                    tail.source_end,
-                    has_following,
-                    tail.comments
-                        .last()
-                        .filter(|_| diagnostic_end.is_none())
-                        .map(|last| ReleasedTailGap {
-                            tail_end: last.span.end,
-                            source_end: boundary.source_end,
-                        }),
-                );
-                if prefix.is_empty() && has_following {
-                    return Ok(PreparedStatementTail::Forwarded {
-                        source_end: tail.source_end,
-                    });
-                }
-                let count = prefix.len().max(tail.comments.len());
-                (&comments[..count], Some(tail.source_end))
-            } else {
-                let (inherited, following) = comments.split_at(tail.comments.len());
-                let start = diagnostic_end.unwrap_or_else(|| {
-                    inherited
-                        .last()
-                        .map_or(span.start, |comment| span.start.max(comment.span.end))
-                });
-                let following = self.trailing_comment_prefix(
-                    following,
-                    Span::new(start, span.end),
-                    boundary.source_end,
-                    has_following,
-                );
-                (
-                    &comments[..inherited.len() + following.len()],
-                    Some(tail.source_end),
-                )
-            }
-        } else {
-            (
-                self.trailing_comment_prefix(comments, span, boundary.source_end, has_following),
-                None,
-            )
-        };
-        Ok(PreparedStatementTail::Current {
-            comments,
-            source_end,
-            available,
-            diagnostic_end,
-        })
-    }
-
-    pub(super) fn format_trailing_comments_with_operator(
-        &mut self,
-        span: Span,
-        boundary: StatementCommentBoundary,
-        has_following: bool,
-        pending: Option<ExpressionTail<'ast>>,
-        operator_tail: Option<&super::expressions::assignment::DeferredOperatorTail<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(u32, Option<LineConstraint>), FormatError> {
-        // Keep the cursor's lower-bound placement check when its range is empty.
-        if pending.is_none()
-            && self.comments.first().is_none_or(|comment| {
-                comment.span.start >= span.start && comment.span.end > span.end
-            })
-        {
-            if let Some(operator) = operator_tail {
-                self.format_operator_tail_with_pending(operator, None, writer)?;
-            }
-            return Ok((span.start, None));
-        }
-        let selected = self.prepare_statement_tail(span, boundary, has_following, pending)?;
-        let (comments, source_end, available, diagnostic_end, forwarded_end) = match selected {
-            PreparedStatementTail::Current {
-                comments,
-                source_end,
-                available,
-                diagnostic_end,
-            } => (comments, source_end, available, diagnostic_end, None),
-            PreparedStatementTail::Forwarded { source_end } => {
-                (&[][..], None, 0, None, Some(source_end))
-            }
-        };
-        if let Some(operator) = operator_tail {
-            self.format_operator_tail_with_pending(
-                operator,
-                (!comments.is_empty()).then_some(ExpressionTail {
-                    source_end: source_end.unwrap_or(span.start),
-                    comments,
-                }),
-                writer,
-            )?;
-        } else if forwarded_end.is_none() {
-            self.comments.claim(comments)?;
-        }
-        if let Some(end) = forwarded_end {
-            return Ok((end, None));
-        }
-        if let Some(last) = comments.last() {
-            if operator_tail.is_none() {
-                if let Some(source_end) = source_end {
-                    self.format_comment_run(
-                        comments,
-                        CommentRunLayout::StatementTail(source_end),
-                        writer,
-                    )?;
-                } else if self
-                    .comment_binding(comments, Span::new(span.start, last.span.end), None)
-                    .allows_relocation(None)
-                {
-                    self.format_inline_trailing_comments(comments, writer)?;
-                } else {
-                    self.format_comment_run(
-                        comments,
-                        CommentRunLayout::SourceAfter(span.start),
-                        writer,
-                    )?;
-                }
-            }
-            let following_gap = if source_end.is_none() {
-                None
-            } else if last.kind == CommentKind::Line {
-                (!has_following
-                    || comments.len() < available
-                    || diagnostic_end == Some(last.span.end))
-                .then(|| self.line_suffix_following_gap(last.span.end))
-            } else if diagnostic_end == Some(last.span.end) {
-                let next = self
-                    .comments
-                    .first()
-                    .map_or(span.end, |next| next.span.start);
-                match self.line_constraint(last.span.end, next.min(span.end)) {
-                    gap @ LineConstraint::NewLine(_) => Some(gap),
-                    _ => None,
-                }
-            } else {
-                None
-            };
-            Ok((span.start.max(last.span.end), following_gap))
-        } else {
-            Ok((span.start, None))
-        }
-    }
-
     pub(super) fn format_inline_trailing_comments(
         &self,
         comments: &[Comment],
@@ -2325,85 +2087,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(())
     }
 
-    pub(super) fn trailing_comment_prefix(
+    /// Same-line gaps connect a trailing run up to its first line comment.
+    pub(super) fn inline_comment_prefix(
         &self,
         comments: &'ast [Comment],
-        span: Span,
-        statement_end: u32,
-        has_following: bool,
+        mut previous_end: u32,
     ) -> &'ast [Comment] {
-        self.trailing_comment_prefix_projected(comments, span, statement_end, has_following, None)
-    }
-
-    fn trailing_comment_prefix_projected(
-        &self,
-        comments: &'ast [Comment],
-        span: Span,
-        statement_end: u32,
-        has_following: bool,
-        released_closer: Option<ReleasedTailGap>,
-    ) -> &'ast [Comment] {
-        let mut end = span.start;
-        let mut count = 0;
-        let line = if has_following && !comments.is_empty() {
-            statement_end
-                .checked_sub(1)
-                .and_then(|offset| self.lint_line_at(offset))
-        } else {
-            None
-        };
-        let mut same_line_marker = false;
         for (index, comment) in comments.iter().enumerate() {
-            if has_following
-                && self.has_target_annotations
-                && self.comment_has_target_annotation(*comment)
-            {
-                if same_line_marker {
-                    count = index;
-                }
-                break;
+            if self.line_breaks(previous_end, comment.span.start) != 0 {
+                return &comments[..index];
             }
-            if self.line_breaks(end, comment.span.start) != 0 {
-                break;
+            if comment.kind == CommentKind::Line {
+                return &comments[..=index];
             }
-            if same_line_marker
-                && line.is_some_and(|line| comment.span.end > line.end)
-                && (self.is_next_line_directive(comment.span)
-                    || self.has_suppression_in(comment.span))
-            {
-                // A following command keeps its target after its closing line.
-                count = index;
-                break;
-            }
-            let following = comments
-                .get(index + 1)
-                .map_or(span.end, |next| next.span.start);
-            let gap_start = released_closer
-                .filter(|gap| gap.tail_end == comment.span.end && gap.source_end <= following)
-                .map_or(comment.span.end, |gap| gap.source_end);
-            // The directive belongs to this statement only when both occupy
-            // the same semantic source line. Its packet ends at that line.
-            same_line_marker |= line.is_some_and(|line| {
-                line.start <= comment.span.start
-                    && comment.span.end <= line.end
-                    && self.has_line_directive_in(comment.span)
-                    && !self.is_next_line_directive(comment.span)
-            });
-            if comment.kind == CommentKind::Line
-                || self.line_breaks(gap_start, following) != 0
-                || same_line_marker
-                    && (line.is_some_and(|line| comment.span.end > line.end)
-                        || self.source_line_breaks(gap_start, following) != 0)
-            {
-                count = index + 1;
-                break;
-            }
-            end = gap_start;
-            if !has_following || comment.span.end < statement_end {
-                count = index + 1;
-            }
+            previous_end = comment.span.end;
         }
-        &comments[..count]
+        comments
     }
 }
 

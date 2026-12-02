@@ -1,0 +1,27 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+type Load = (id: Id) => { ok: true } & { value: ResponseBody };
+---------- Options ----------
+{"indentStyle":"space","lineWidth":43}
+---------- Output ----------
+type Load = (
+  id: Id,
+) => { ok: true } & {
+  value: ResponseBody;
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":44}
+---------- Output ----------
+type Load = (
+  id: Id,
+) => { ok: true } & { value: ResponseBody };
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":43,"semicolons":"as-needed"}
+---------- Output ----------
+type Load = (
+  id: Id,
+) => { ok: true } & { value: ResponseBody }

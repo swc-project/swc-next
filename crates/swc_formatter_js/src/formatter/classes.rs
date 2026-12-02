@@ -1167,27 +1167,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let quoting = self.property_group_quoting(|| {
             body.body(ast).iter().any(|id| {
                 let member = ast.get_node_in_sub_range(id);
-                let (key, computed, context) = match ast.class_element_data(member) {
-                    ClassElementData::MethodDefinition(method) => (
-                        method.key(ast),
-                        method.computed(ast),
-                        ClassMemberPrefixOwner::Method(method).key_context(ast),
-                    ),
-                    ClassElementData::TsMethodDefinition(method) => (
-                        method.key(ast),
-                        method.computed(ast),
-                        ClassMemberPrefixOwner::Bodyless(method).key_context(ast),
-                    ),
-                    ClassElementData::PropertyDefinition(field) => (
-                        field.key(ast),
-                        field.computed(ast),
-                        PropertyKeyContext::ClassField,
-                    ),
-                    ClassElementData::StaticBlock(_) | ClassElementData::TsIndexSignature(_) => {
-                        return false;
-                    }
-                };
-                self.property_key_requires_quotes(key, computed, context)
+                self.class_member_key(member)
+                    .is_some_and(|(key, computed, context)| {
+                        self.property_key_requires_quotes(key, computed, context)
+                    })
             })
         });
         let mut members = body
@@ -1573,11 +1556,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 DelimitedFollowing::End
             },
         );
+        let member = ast.class_element_data(node);
         // Parameters own their coverage; a field owns its initializer.
-        let lint_owner = if matches!(
-            ast.class_element_data(node),
-            ClassElementData::PropertyDefinition(_)
-        ) {
+        let lint_owner = if matches!(member, ClassElementData::PropertyDefinition(_)) {
             span
         } else {
             Span::new(span.start, span.start + 1)
@@ -1606,44 +1587,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let displaced = decorators.is_none() && self.source_starts_decorator(native);
         let core_start = if decorators.is_some() || displaced {
-            let limit = match ast.class_element_data(node) {
-                ClassElementData::MethodDefinition(node) => node.key(ast).span(ast).start,
-                ClassElementData::TsMethodDefinition(node) => node.key(ast).span(ast).start,
-                ClassElementData::PropertyDefinition(node) => node.key(ast).span(ast).start,
-                _ => native.end,
-            };
-            match decorators {
+            let owner = ClassMemberPrefixOwner::from_element(member);
+            let limit = owner.map_or(native.end, |owner| {
+                let (key, _) = owner.property_key(ast);
+                key.span(ast).start
+            });
+            let start = match decorators {
                 Some(prefix) => self.decorator_core_start(prefix, native, limit)?,
                 None => self.removed_member_core_start(native, limit),
-            }
-        } else {
-            native.start
-        };
-        let core_start = if decorators.is_some() || displaced {
-            let owner = match ast.class_element_data(node) {
-                ClassElementData::MethodDefinition(node) => {
-                    Some(ClassMemberPrefixOwner::Method(node))
-                }
-                ClassElementData::TsMethodDefinition(node) => {
-                    Some(ClassMemberPrefixOwner::Bodyless(node))
-                }
-                ClassElementData::PropertyDefinition(node) => {
-                    Some(ClassMemberPrefixOwner::Field(node))
-                }
-                _ => None,
             };
             owner
                 .and_then(|owner| owner.plain_key_start(ast))
-                .unwrap_or(core_start)
+                .unwrap_or(start)
         } else {
-            core_start
+            native.start
         };
         let removed = if displaced {
             self.removed_decorator_head(native, core_start)?
         } else {
             None
         };
-        let content = match ast.class_element_data(node) {
+        let content = match member {
             ClassElementData::MethodDefinition(method) => ClassMemberContent::Method(
                 self.source_method_header_at(MethodOwner::Class(method), core_start, quoting)?,
             ),
@@ -2567,24 +2531,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         member: ClassElement,
     ) -> Option<(PropertyKey, bool, PropertyKeyContext)> {
         let ast = self.ast;
-        match ast.class_element_data(member) {
-            ClassElementData::MethodDefinition(node) => Some((
-                node.key(ast),
-                node.computed(ast),
-                ClassMemberPrefixOwner::Method(node).key_context(ast),
-            )),
-            ClassElementData::TsMethodDefinition(node) => Some((
-                node.key(ast),
-                node.computed(ast),
-                ClassMemberPrefixOwner::Bodyless(node).key_context(ast),
-            )),
-            ClassElementData::PropertyDefinition(node) => Some((
-                node.key(ast),
-                node.computed(ast),
-                PropertyKeyContext::ClassField,
-            )),
-            _ => None,
-        }
+        let owner = ClassMemberPrefixOwner::from_element(ast.class_element_data(member))?;
+        let (key, computed) = owner.property_key(ast);
+        Some((key, computed, owner.key_context(ast)))
     }
 
     fn class_member_needs_field_separator(&self, member: &PreparedClassMember<'ast>) -> bool {
@@ -2616,16 +2565,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ClassMemberContent::Index(index) => index.signature.starts_with_bracket(),
             ClassMemberContent::Verbatim => {
                 let ast = self.ast;
-                let key = match ast.class_element_data(member.node) {
-                    ClassElementData::PropertyDefinition(field) => field.key(ast),
-                    ClassElementData::MethodDefinition(method) => method.key(ast),
-                    ClassElementData::TsMethodDefinition(method) => method.key(ast),
+                match ast.class_element_data(member.node) {
                     ClassElementData::TsIndexSignature(index) => {
-                        return self.source(index.span(ast)).starts_with('[');
+                        self.source(index.span(ast)).starts_with('[')
                     }
-                    ClassElementData::StaticBlock(_) => return false,
-                };
-                self.source_class_member_needs_field_separator(member.node.span(ast), key)
+                    element => ClassMemberPrefixOwner::from_element(element).is_some_and(|owner| {
+                        let (key, _) = owner.property_key(ast);
+                        self.source_class_member_needs_field_separator(member.node.span(ast), key)
+                    }),
+                }
             }
         }
     }

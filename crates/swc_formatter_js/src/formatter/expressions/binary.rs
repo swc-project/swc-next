@@ -317,13 +317,31 @@ struct BinaryRightContext {
     tail_owner: TailOwner,
 }
 
+enum OperandSeparator {
+    Layout(LineConstraint),
+    LocalLines(usize),
+}
+
+impl OperandSeparator {
+    fn write<'a>(&self, writer: &mut Writer<'a>, default: impl FnOnce(&mut Writer<'a>)) {
+        match *self {
+            Self::Layout(constraint) => constraint.write(writer, FlatSeparator::Space, default),
+            Self::LocalLines(count) => {
+                // Retain the source lines inside the operation without moving its head.
+                for _ in 0..count {
+                    writer.hard_line_without_break_parent();
+                }
+            }
+        }
+    }
+}
+
 enum OperandBoundary<'ast> {
     Break,
     Inline,
     Constrained {
-        constraint: LineConstraint,
+        separator: OperandSeparator,
         inline: bool,
-        local_line_breaks: bool,
         mode: ContentMode,
     },
     Comments {
@@ -963,7 +981,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return self.format_binary_right_operand(
                     &mut right_owner,
                     entry.binary.operator,
-                    boundary,
+                    &boundary,
                     context.tail_owner,
                     writer,
                 );
@@ -1015,7 +1033,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_binary_right_operand(
                     &mut right_owner,
                     entry.binary.operator,
-                    boundary,
+                    &boundary,
                     context.tail_owner,
                     writer,
                 )
@@ -1106,6 +1124,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ExprData::JsxElement(_) | ExprData::JsxFragment(_)
             )
             && !self.diagnostic_range_is_sensitive(owner.expression.span(self.ast))
+            && !self
+                .coverage_lines
+                .intersects(owner.expression.span(self.ast))
             && self
                 .comments
                 .in_range(Span::new(
@@ -1123,19 +1144,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.if_break("(");
                 writer.indent(|writer| {
                     writer.soft_line();
-                    let output = self.format_binary_owned_operand(owner, context, writer)?;
+                    let output =
+                        self.format_binary_owned_operand::<true>(owner, context, writer)?;
                     self.format_expression_tail(output.pending, writer)
                 })?;
                 writer.soft_line();
                 writer.if_break(")");
                 return Ok(None);
             }
-            self.format_binary_owned_operand(owner, context, writer)
+            self.format_binary_owned_operand::<true>(owner, context, writer)
                 .map(|output| output.pending)
         })
     }
 
-    fn format_binary_owned_operand(
+    fn format_binary_owned_operand<const CHECK_COVERAGE: bool>(
         &mut self,
         owner: &mut OperandOwner,
         context: ExpressionContext<'ast>,
@@ -1144,6 +1166,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if context.content_mode == ContentMode::Verbatim {
             // Formatted source preparation does not replace the actual ignored owner.
             return self.format_expression_output(owner.expression, context, writer);
+        }
+        if CHECK_COVERAGE
+            && !self.coverage_lines.is_empty()
+            && self
+                .coverage_lines
+                .covers_single_line(self.ast.source(), owner.expression.span(self.ast))
+        {
+            return self.format_covered_binary_operand(owner, context, writer);
         }
         match owner.prepared.take() {
             Some(PreparedOperandContent {
@@ -1169,6 +1199,51 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             ),
             None => self.format_expression_output(owner.expression, context, writer),
+        }
+    }
+
+    #[cold]
+    fn format_covered_binary_operand(
+        &mut self,
+        owner: &mut OperandOwner,
+        context: ExpressionContext<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
+        let expression = owner.expression;
+        let enclosure = owner
+            .prepared
+            .as_ref()
+            .and_then(|prepared| prepared.enclosure);
+        let (output, flat) = self.try_flat_candidate(
+            writer,
+            // This attempt already owns the covered line. Nested operands still
+            // choose their constraints through their own entries.
+            |formatter, writer| {
+                formatter.format_binary_owned_operand::<false>(owner, context, writer)
+            },
+            |_| true,
+        )?;
+        if flat {
+            return Ok(output);
+        }
+        // A required break inside a covered operand would assign part of
+        // its contents to a different physical line.
+        let context = context.with_content_mode(ContentMode::Verbatim);
+        if let Some(enclosure) = enclosure {
+            let content = self.expression_content(expression);
+            writer.flat(|writer| {
+                self.format_prepared_generated_enclosure(
+                    PreparedGeneratedEnclosure {
+                        owner: enclosure,
+                        content,
+                    },
+                    context,
+                    writer,
+                )
+                .map(ExpressionOutput::closed)
+            })
+        } else {
+            self.format_expression_output(expression, context, writer)
         }
     }
 
@@ -1319,7 +1394,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )?;
             next.left_scope = owner.scope;
             let opening = boundary.opening();
-            let mode = self.format_binary_operand_boundary(boundary, writer)?;
+            let mode = self.format_binary_operand_boundary(&boundary, writer)?;
             if owner.scope == OperandScope::Expression
                 && next.left_mode() != ContentMode::Verbatim
                 && let Some((left, boundary)) =
@@ -1385,7 +1460,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .with_body_opening(opening)
                 .with_tail_owner(TailOwner::ParentOperation);
                 tail = self
-                    .format_binary_owned_operand(&mut owner, context, writer)?
+                    .format_binary_owned_operand::<true>(&mut owner, context, writer)?
                     .pending;
             }
             parent = Some(entry.binary.operator);
@@ -1448,7 +1523,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_binary_right_operand(
                 &mut owner,
                 binary.operator,
-                boundary,
+                &boundary,
                 tail_owner,
                 writer,
             )
@@ -1471,23 +1546,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         owner: &mut OperandOwner,
         operator: BinaryOperatorKind,
-        boundary: OperandBoundary<'ast>,
+        boundary: &OperandBoundary<'ast>,
         tail_owner: TailOwner,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let indents = boundary.indents();
-        let jsx = !matches!(boundary, OperandBoundary::Constrained { .. })
-            && boundary.mode() == ContentMode::Formatted
-            && matches!(operator, BinaryOperatorKind::Logical(_))
+        let mode = boundary.mode();
+        let jsx = matches!(operator, BinaryOperatorKind::Logical(_))
+            && mode == ContentMode::Formatted
+            && !matches!(boundary, OperandBoundary::Constrained { .. })
             && matches!(
                 owner.prepare(self).content.data,
                 ExprData::JsxElement(_) | ExprData::JsxFragment(_)
             );
-        let write_argument = |writer: &mut Writer<'ast>| {
+        let mut write_argument = |writer: &mut Writer<'ast>| {
             let opening = boundary.opening();
-            Self::format_binary_operand_separator(&boundary, writer);
-            let write = |formatter: &mut Self, writer: &mut Writer<'ast>| {
-                let mode = formatter.format_binary_operand_comments(boundary, writer)?;
+            Self::format_binary_operand_separator(boundary, writer);
+            let mut write = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+                formatter.format_binary_operand_comments(boundary, writer)?;
                 let context = ExpressionContext::at(ExpressionPosition::BinaryOperand {
                     operator,
                     side: OperandSide::Right,
@@ -1495,7 +1571,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .with_content_mode(mode)
                 .with_body_opening(opening)
                 .with_tail_owner(tail_owner);
-                formatter.format_binary_owned_operand(owner, context, writer)
+                formatter.format_binary_owned_operand::<true>(owner, context, writer)
             };
             if jsx {
                 return writer.group(false, |writer| {
@@ -1657,13 +1733,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         };
         let boundary = Span::new(left_end, right_start);
-        let source_comments = self.source_comments_in_range(boundary);
-        let comments = self.comments.between(boundary)?;
+        let (source_comments, comments) = self.source_and_pending_comments_in_range(boundary)?;
         let operator = entry.binary.operator.as_str();
         // The last token still belongs to the covered line when its end is exclusive.
-        let within_covered_gap = self.lint_gap_is_covered(left_end.saturating_sub(1), right_start);
-        let source_placement = entry.suppression.is_some() || within_covered_gap;
-        let local_line_breaks = within_covered_gap && entry.suppression.is_none();
+        let left_token = left_end.saturating_sub(1);
+        let source_placement = entry.suppression.is_some()
+            || self.lint_gap_is_covered(left_token, right_start)
+            || self
+                .coverage_lines
+                .retains_gap(Span::new(left_token, right_start));
         if source_placement
             || self.diagnostic_line_is_sensitive(left_end)
             || self.diagnostic_line_is_sensitive(right_start)
@@ -1671,6 +1749,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .iter()
                 .any(|&comment| self.comment_is_diagnostic_directive(comment))
         {
+            let local_line_breaks = source_placement && entry.suppression.is_none();
             let operator_span = entry.suppression.map(|source| source.operator).or_else(|| {
                 let start = self.find_token(boundary, source_comments, operator)?;
                 Some(Span::new(start, start + operator.len() as u32))
@@ -1697,35 +1776,38 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let (before, after) = comments.split_at(split);
             self.format_comment_run(before, CommentRunLayout::SourceAfter(left_end), writer)?;
             let previous = before.last().map_or(left_end, |comment| comment.span.end);
-            let constraint = if source_placement {
-                self.source_line_constraint(previous, operator_start)
+            let separator = if source_placement {
+                self.binary_source_separator(previous, operator_start, local_line_breaks)
             } else {
-                self.line_constraint_after_comments(before, left_end, operator_start)
+                OperandSeparator::Layout(self.line_constraint_after_comments(
+                    before,
+                    left_end,
+                    operator_start,
+                ))
             };
-            Self::write_binary_line_constraint(
-                constraint,
-                local_line_breaks,
-                writer,
-                Writer::space,
-            );
+            separator.write(writer, Writer::space);
             writer.text(operator);
             self.format_comment_run(after, CommentRunLayout::SourceAfter(operator_end), writer)?;
             let previous = after
                 .last()
                 .map_or(operator_end, |comment| comment.span.end);
+            let separator = if source_placement {
+                self.binary_source_separator(previous, right_start, local_line_breaks)
+            } else if after
+                .last()
+                .is_some_and(|comment| comment.kind == CommentKind::Block)
+            {
+                OperandSeparator::Layout(self.comment_gap_constraint(previous, right_start))
+            } else {
+                OperandSeparator::Layout(self.line_constraint_after_comments(
+                    after,
+                    operator_end,
+                    right_start,
+                ))
+            };
             return Ok(OperandBoundary::Constrained {
-                constraint: if source_placement {
-                    self.source_line_constraint(previous, right_start)
-                } else if after
-                    .last()
-                    .is_some_and(|comment| comment.kind == CommentKind::Block)
-                {
-                    self.comment_gap_constraint(previous, right_start)
-                } else {
-                    self.line_constraint_after_comments(after, operator_end, right_start)
-                },
+                separator,
                 inline,
-                local_line_breaks,
                 mode,
             });
         }
@@ -1901,11 +1983,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn format_binary_operand_boundary(
         &self,
-        boundary: OperandBoundary<'ast>,
+        boundary: &OperandBoundary<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ContentMode, FormatError> {
-        Self::format_binary_operand_separator(&boundary, writer);
-        self.format_binary_operand_comments(boundary, writer)
+        Self::format_binary_operand_separator(boundary, writer);
+        self.format_binary_operand_comments(boundary, writer)?;
+        Ok(boundary.mode())
     }
 
     fn format_binary_operand_separator(
@@ -1914,23 +1997,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) {
         match boundary {
             OperandBoundary::Constrained {
-                constraint,
-                inline,
-                local_line_breaks,
-                ..
+                separator, inline, ..
             } => {
-                Self::write_binary_line_constraint(
-                    *constraint,
-                    *local_line_breaks,
-                    writer,
-                    |writer| {
-                        if *inline {
-                            writer.space();
-                        } else {
-                            writer.line();
-                        }
-                    },
-                );
+                separator.write(writer, |writer| {
+                    if *inline {
+                        writer.space();
+                    } else {
+                        writer.line();
+                    }
+                });
             }
             OperandBoundary::Inline => writer.space(),
             OperandBoundary::Break => writer.line(),
@@ -1941,38 +2016,32 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn write_binary_line_constraint<'a>(
-        constraint: LineConstraint,
-        local_line_breaks: bool,
-        writer: &mut Writer<'a>,
-        default: impl FnOnce(&mut Writer<'a>),
-    ) {
-        if local_line_breaks && let LineConstraint::NewLine(count) = constraint {
-            // Keep the source line within the operands without moving their head.
-            writer.hard_line_without_break_parent();
-            if count == 2 {
-                writer.hard_line_without_break_parent();
-            }
-        } else {
-            constraint.write(writer, FlatSeparator::Space, default);
+    fn binary_source_separator(&self, start: u32, end: u32, local: bool) -> OperandSeparator {
+        let constraint = self.source_line_constraint(start, end);
+        if local && let LineConstraint::NewLine(count) = constraint {
+            let lines = self
+                .coverage_lines
+                .counted_blank_lines(self.ast.source(), Span::new(start, end))
+                .unwrap_or(usize::from(count));
+            return OperandSeparator::LocalLines(lines);
         }
+        OperandSeparator::Layout(constraint)
     }
 
     fn format_binary_operand_comments(
         &self,
-        boundary: OperandBoundary<'ast>,
+        boundary: &OperandBoundary<'ast>,
         writer: &mut Writer<'ast>,
-    ) -> Result<ContentMode, FormatError> {
+    ) -> Result<(), FormatError> {
         let OperandBoundary::Comments {
             before,
             after,
             operator_start,
             right_start,
-            mode,
             ..
-        } = boundary
+        } = *boundary
         else {
-            return Ok(boundary.mode());
+            return Ok(());
         };
         self.format_comment_run(before, CommentRunLayout::Source, writer)?;
         if let Some(last) = before.last() {
@@ -1986,7 +2055,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.comment_gap_after(*last, right_start, writer);
             }
         }
-        Ok(mode)
+        Ok(())
     }
 }
 

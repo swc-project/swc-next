@@ -1,0 +1,33 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+type Handler = (id: Id) => (key: Key) => { ok: true } & { value: ResponseBody };
+---------- Options ----------
+{"indentStyle":"space","lineWidth":43}
+---------- Output ----------
+type Handler = (
+  id: Id,
+) => (
+  key: Key,
+) => { ok: true } & {
+  value: ResponseBody;
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":44}
+---------- Output ----------
+type Handler = (
+  id: Id,
+) => (
+  key: Key,
+) => { ok: true } & { value: ResponseBody };
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":43,"semicolons":"as-needed"}
+---------- Output ----------
+type Handler = (
+  id: Id,
+) => (
+  key: Key,
+) => { ok: true } & { value: ResponseBody }

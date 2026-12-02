@@ -3,7 +3,7 @@
 mod separator;
 mod sequence;
 
-pub(super) use sequence::{DelimitedSequence, ListPosition};
+pub(super) use sequence::{DelimitedSequence, ListPosition, SequenceHead};
 
 use super::Formatter;
 use super::comments::{
@@ -155,11 +155,18 @@ pub(super) struct PreparedItem {
     suppression: Option<DelimitedSuppression>,
     separator_spacing: SeparatorSpacing,
     layout: ListLayout,
-    /// The following node's gap retains its source punctuation and spacing.
-    source_following: bool,
+    /// A source-owned separator also publishes the next item's content mode.
+    source_following_mode: Option<ContentMode>,
 }
 
 impl PreparedItem {
+    pub(super) fn retain_coverage_gap(&mut self) {
+        self.source_following_mode.get_or_insert_with(|| {
+            self.suppression
+                .map_or(ContentMode::Formatted, |source| source.following)
+        });
+    }
+
     pub(super) fn leading_gap(&self) -> Span {
         Span::new(self.span.start, self.item_span.start)
     }
@@ -388,7 +395,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             suppression,
             separator_spacing: SeparatorSpacing::SourcePacket,
             layout,
-            source_following: false,
+            source_following_mode: None,
         })
     }
 

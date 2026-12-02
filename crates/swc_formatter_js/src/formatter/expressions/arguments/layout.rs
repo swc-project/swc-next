@@ -4,8 +4,8 @@ use super::callback::{
     CallbackBody, CallbackRecording, GroupedSignature, RecordedCallback, SelectedCallback,
 };
 use super::{
-    ArgumentGroup, ArgumentHead, CallAlternatives, CallArgumentPolicy, ChainArgumentExpansion,
-    ChainArgumentFacts, SelectedArgumentSequence,
+    ArgumentBreaks, ArgumentGroup, ArgumentHead, ArgumentListLayout, CallAlternatives,
+    CallArgumentFrame, ChainArgumentExpansion, ChainArgumentFacts, SelectedArgumentSequence,
 };
 use crate::formatter::expressions::arrays::{
     ArrayArgumentArity, RecordedArray, RecordedArrayArgument,
@@ -275,17 +275,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Option<SelectedArgument> {
         let ast = self.ast;
         let mut items = arguments.iter().map(|id| ast.get_node_in_sub_range(id));
-        let first = items.next()?;
+        let argument = items.next_back()?;
         if arguments.len() == 2
+            && let Some(first) = items.clone().next()
             && let Some(callback) = self.first_callback_argument(first)
-            && let Some(second) = items.next()
-            && let ArgumentData::Expr(expression) = ast.argument_data(second)
+            && let ArgumentData::Expr(expression) = ast.argument_data(argument)
             && self.short_callback_neighbor(expression)
         {
             return Some(SelectedArgument::Callback(callback));
         }
-        let mut items = arguments.iter().map(|id| ast.get_node_in_sub_range(id));
-        let argument = items.next_back()?;
         let ArgumentData::Expr(expression) = ast.argument_data(argument) else {
             return None;
         };
@@ -663,7 +661,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|id| ast.get_node_in_sub_range(id))
             .peekable();
         let mut previous = None;
-        let policy = CallArgumentPolicy {
+        let layout = ArgumentListLayout {
+            content,
+            frame: CallArgumentFrame::Ordinary,
+            covered_ranges: &[],
             trailing_comma: self.options.trailing_commas == TrailingCommas::All,
             protect_runtime_items,
         };
@@ -673,8 +674,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     argument,
                     arguments.peek().copied(),
                     previous,
-                    content,
-                    policy,
+                    &layout,
                     writer,
                 )
             })?;
@@ -775,27 +775,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let record_value =
                     |formatter: &mut Self| formatter.format_runtime_item(&item, record);
                 if let Some(facts) = facts
-                    && !facts.source_expanded_object
+                    && facts.breaks != ArgumentBreaks::Independent
                 {
                     let ((value, output), expanded) =
                         self.observe_source_object_expansion(record_value)?;
-                    facts.observe_object_expansion(expanded, value.normal().has_intrinsic_lines());
+                    facts.observe_value(expanded, value.normal());
                     (value, output)
                 } else {
                     record_value(self)?
                 }
             } else {
-                let (value, output) = writer.record_with_value(|writer| {
-                    self.format_runtime_item(&item, |formatter| {
-                        formatter.format_argument_with_chain_facts(
-                            argument,
-                            item.mode,
-                            head.binary_indent,
-                            head.jsx_call,
-                            argument_facts.as_deref_mut(),
-                            writer,
-                        )
-                    })
+                let (value, output) = self.format_runtime_item(&item, |formatter| {
+                    formatter.record_argument_with_chain_facts(
+                        argument,
+                        item.mode,
+                        head.binary_indent,
+                        head.jsx_call,
+                        argument_facts.as_deref_mut(),
+                        writer,
+                    )
                 })?;
                 (RecordedValue::Ordinary(value), output)
             };
@@ -836,11 +834,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 _ => false,
             });
         if let Some(facts) = chain_facts {
-            facts.has_function |= observed_facts.has_function;
-            // A locally expanded fallback owns its argument breaks. Only source
-            // preferences that escape that frame can expand the enclosing chain.
-            facts.source_expanded_object |=
-                observed_facts.source_expanded_object && !expand_fallback;
+            if expand_fallback {
+                observed_facts.breaks = ArgumentBreaks::Independent;
+            }
+            facts.merge(observed_facts);
         }
         let mut alternative = None;
         let (fallback, ()) = writer.record_with_value(|writer| {

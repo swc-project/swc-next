@@ -5,7 +5,7 @@ use swc_next_ecma_ast::{
     UnaryOperator,
 };
 
-use super::parentheses::NumericContentView;
+use super::parentheses::{NumericArgumentContent, NumericContentView};
 use super::{ExpressionOutput, Formatter};
 use crate::formatter::array_slots::{ArrayItem, ArrayListLayout, array_slots};
 use crate::formatter::comments::{ArrayCommentOwner, CommentRunLayout};
@@ -48,9 +48,43 @@ struct PreparedArray<'ast> {
     numeric_comments: Option<ArrayCommentOwner<'ast>>,
 }
 
+#[derive(Default)]
 struct NumericArrayFacts {
     fill_first: Option<Argument>,
     reference: Option<ReferenceNumericBounds>,
+}
+
+/// Both projections can reach the same child. A retained pair can hide that child
+/// from the source projection while the reference projection still sees it.
+struct ArrayElementContent {
+    data: ExprData,
+    view: NumericContentView,
+    reference_root: Option<Expr>,
+}
+
+impl ArrayElementContent {
+    fn source(data: ExprData) -> Self {
+        Self {
+            data,
+            view: NumericContentView::Source,
+            reference_root: None,
+        }
+    }
+
+    fn selected(content: NumericArgumentContent) -> Option<Self> {
+        let Some(root) = content.reference else {
+            return content.source.map(Self::source);
+        };
+        let view = match content.source {
+            None | Some(ExprData::ParenthesizedExpression(_)) => NumericContentView::Reference,
+            Some(_) => NumericContentView::Both,
+        };
+        Some(Self {
+            data: root.data,
+            view,
+            reference_root: Some(root.expression),
+        })
+    }
 }
 
 struct ReferenceNumericBounds {
@@ -90,7 +124,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn source_array(
         &mut self,
         array: ArrayExpression,
-        qualify: bool,
+        include_reference: bool,
         parent: ArrayLayout,
     ) -> Result<SourceArray<'ast>, FormatError> {
         let elements = array.elements(self.ast);
@@ -108,17 +142,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(SourceArray::Empty);
         }
         let expand = self.array_should_expand(array);
-        let numeric = if qualify {
-            self.numeric_array_facts(array)
-        } else {
-            NumericArrayFacts {
-                fill_first: self.numeric_array_first(array),
-                reference: None,
-            }
-        };
+        let numeric = self.numeric_array_facts(array, include_reference);
         let (layout, numeric_comments) = match numeric.fill_first {
             Some(first) => {
-                // Keep this old fallible query even if qualification demotes later.
+                // Source fill expects the cursor to have reached the array.
                 let comments = self.comments.between(content)?;
                 let first_end = first.span(self.ast).end;
                 let fill_line = self.array_has_inline_line_comments(comments, first_end);
@@ -139,7 +166,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )
             }
             None => {
-                // A reference-only number behind source protection must not add between.
+                // Reference packing may inspect this range before earlier comments are emitted.
                 let comments = numeric.reference.map(|bounds| {
                     ArrayCommentOwner::new(
                         self.comments.in_range(content),
@@ -200,8 +227,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         arity: ArrayArgumentArity,
         writer: &mut Writer<'ast>,
     ) -> Result<RecordedArrayArgument<'ast>, FormatError> {
-        let qualify = matches!(arity, ArrayArgumentArity::Multiple);
-        let source = self.source_array(array, qualify, ArrayLayout::Normal)?;
+        let include_reference = matches!(arity, ArrayArgumentArity::Multiple);
+        let source = self.source_array(array, include_reference, ArrayLayout::Normal)?;
         let source = match source {
             SourceArray::Formatted(source) => source,
             source => {
@@ -306,117 +333,72 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .then(|| writer.next_group_id())
     }
 
-    /// Multiple-argument layout can qualify for two kinds of numeric packing.
-    /// Its borrowed comment stream is valid only when every slot is a real numeric child.
-    fn numeric_array_facts(&self, array: ArrayExpression) -> NumericArrayFacts {
+    fn numeric_array_facts(
+        &self,
+        array: ArrayExpression,
+        include_reference: bool,
+    ) -> NumericArrayFacts {
+        let facts = if include_reference {
+            self.qualify_numeric_array(array, NumericContentView::Both, |expression, view| {
+                ArrayElementContent::selected(self.numeric_argument_content(expression, view))
+            })
+        } else {
+            self.qualify_numeric_array(array, NumericContentView::Source, |expression, _| {
+                let data = self.expression_data(expression);
+                Some(ArrayElementContent::source(data))
+            })
+        };
+        facts.unwrap_or_default()
+    }
+
+    fn qualify_numeric_array(
+        &self,
+        array: ArrayExpression,
+        mut view: NumericContentView,
+        content: impl Fn(Expr, NumericContentView) -> Option<ArrayElementContent>,
+    ) -> Option<NumericArrayFacts> {
         let mut elements = array
             .elements(self.ast)
             .iter()
             .map(|id| self.ast.get_node_in_sub_range(id));
-        let Some(Some(first)) = elements.next() else {
-            return NumericArrayFacts {
-                fill_first: None,
-                reference: None,
-            };
-        };
-        let mut fill = true;
-        let mut reference = true;
-        let mut reference_bounds = None;
+        let first = elements.next().flatten()?;
+        let mut reference: Option<ReferenceNumericBounds> = None;
         for argument in std::iter::once(Some(first)).chain(elements) {
-            let Some(argument) = argument else {
-                return NumericArrayFacts {
-                    fill_first: None,
-                    reference: None,
-                };
+            let ArgumentData::Expr(expression) = self.ast.argument_data(argument?) else {
+                return None;
             };
-            let ArgumentData::Expr(expression) = self.ast.argument_data(argument) else {
-                return NumericArrayFacts {
-                    fill_first: None,
-                    reference: None,
-                };
-            };
-            let view = match (fill, reference) {
-                (true, true) => NumericContentView::Both,
-                (true, false) => NumericContentView::Source,
-                (false, true) => NumericContentView::Reference,
-                (false, false) => {
-                    return NumericArrayFacts {
-                        fill_first: None,
-                        reference: None,
-                    };
+            let root = content(expression, view)?;
+            view = match root.data {
+                ExprData::NumericLiteral(_) => root.view,
+                ExprData::UnaryExpression(unary)
+                    if matches!(
+                        unary.operator(self.ast),
+                        UnaryOperator::Positive | UnaryOperator::Negate
+                    ) =>
+                {
+                    let operand = content(unary.argument(self.ast), root.view)?;
+                    if !matches!(operand.data, ExprData::NumericLiteral(_))
+                        || self.source_has_comment_in_range(unary.span(self.ast))
+                    {
+                        return None;
+                    }
+                    operand.view
                 }
+                _ => return None,
             };
-            let content = self.numeric_argument_content(expression, view);
-            let source_numeric = matches!(content.source, Some(ExprData::NumericLiteral(_)));
-            let reference_root = content.reference;
-            let reference_numeric = reference_root
-                .as_ref()
-                .is_some_and(|root| matches!(root.data, ExprData::NumericLiteral(_)));
-            let source_unary = match content.source {
-                Some(ExprData::UnaryExpression(unary)) => Some(unary),
-                _ => None,
-            };
-            let reference_unary = reference_root.as_ref().and_then(|root| match root.data {
-                ExprData::UnaryExpression(unary) => Some(unary),
-                _ => None,
-            });
-            let mut signed_source = false;
-            let mut signed_reference = false;
-            let signed = match (source_unary, reference_unary) {
-                (Some(unary), Some(_)) => Some((unary, NumericContentView::Both)),
-                (Some(unary), None) => Some((unary, NumericContentView::Source)),
-                (None, Some(unary)) => Some((unary, NumericContentView::Reference)),
-                (None, None) => None,
-            };
-            if let Some((unary, view)) = signed
-                && matches!(
-                    unary.operator(self.ast),
-                    UnaryOperator::Positive | UnaryOperator::Negate
-                )
-            {
-                let actual_operand = unary.argument(self.ast);
-                let operand = self.numeric_argument_content(actual_operand, view);
-                let source_operand = matches!(operand.source, Some(ExprData::NumericLiteral(_)));
-                let reference_operand = operand
-                    .reference
-                    .as_ref()
-                    .is_some_and(|root| matches!(root.data, ExprData::NumericLiteral(_)));
-                if source_operand || reference_operand {
-                    // Under the numeric reference proof, actual_operand's source
-                    // envelope has exactly one normalized Numeric child. Both the
-                    // operator-to-child gap and its trailing envelope attach to
-                    // that child; comments outside this unary span do not.
-                    let no_comments = !self.source_has_comment_in_range(unary.span(self.ast));
-                    signed_source = source_unary.is_some() && source_operand && no_comments;
-                    signed_reference =
-                        reference_unary.is_some() && reference_operand && no_comments;
-                }
-            }
-            fill &= source_numeric || signed_source;
-            reference &= reference_numeric || signed_reference;
-            if reference && let Some(root) = reference_root {
-                reference_bounds = Some(match reference_bounds {
-                    Some(ReferenceNumericBounds { first, .. }) => ReferenceNumericBounds {
-                        first,
-                        last: root.expression,
-                    },
-                    None => ReferenceNumericBounds {
-                        first: root.expression,
-                        last: root.expression,
-                    },
+            reference = root
+                .reference_root
+                .filter(|_| !matches!(view, NumericContentView::Source))
+                .map(|last| ReferenceNumericBounds {
+                    first: reference.map_or(last, |bounds| bounds.first),
+                    last,
                 });
-            }
-            if !fill && !reference {
-                return NumericArrayFacts {
-                    fill_first: None,
-                    reference: None,
-                };
-            }
         }
-        NumericArrayFacts {
-            fill_first: fill.then_some(first),
-            reference: if reference { reference_bounds } else { None },
-        }
+        Some(NumericArrayFacts {
+            fill_first: matches!(view, NumericContentView::Source | NumericContentView::Both)
+                .then_some(first),
+            reference,
+        })
     }
 
     fn array_should_expand(&self, array: ArrayExpression) -> bool {
@@ -443,39 +425,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return false;
         };
         kinds.all(|next| next == Some(kind))
-    }
-
-    fn numeric_array_first(&self, array: ArrayExpression) -> Option<Argument> {
-        let mut elements = array
-            .elements(self.ast)
-            .iter()
-            .map(|id| self.ast.get_node_in_sub_range(id));
-        let first = elements.next().flatten()?;
-        for argument in std::iter::once(Some(first)).chain(elements) {
-            let argument = argument?;
-            let ArgumentData::Expr(expression) = self.ast.argument_data(argument) else {
-                return None;
-            };
-            let data = self.expression_data(expression);
-            let numeric = match data {
-                ExprData::NumericLiteral(_) => true,
-                ExprData::UnaryExpression(unary)
-                    if matches!(
-                        unary.operator(self.ast),
-                        UnaryOperator::Positive | UnaryOperator::Negate
-                    ) =>
-                {
-                    let argument = self.expression_data(unary.argument(self.ast));
-                    matches!(argument, ExprData::NumericLiteral(_))
-                        && !self.source_has_comment_in_range(unary.span(self.ast))
-                }
-                _ => false,
-            };
-            if !numeric {
-                return None;
-            }
-        }
-        Some(first)
     }
 
     fn format_array_slot_item(
@@ -601,7 +550,7 @@ mod tests {
 
     #[test]
     fn numeric_array_qualification() {
-        let check = |source, numeric| {
+        let check = |source, fill, reference| {
             with_first_statement_in(source, Lang::Js, |formatter, statement| {
                 let ast = formatter.ast;
                 let StmtData::ExpressionStatement(statement) = ast.stmt_data(statement) else {
@@ -612,18 +561,23 @@ mod tests {
                     panic!("expected an array expression");
                 };
                 let assert_qualification = |formatter: &Formatter<'_, '_>| {
-                    let facts = formatter.numeric_array_facts(array);
-                    assert_eq!(facts.fill_first.is_some(), numeric);
-                    assert_eq!(facts.reference.is_some(), numeric);
-                    assert_eq!(formatter.numeric_array_first(array).is_some(), numeric);
+                    let ordinary = formatter.numeric_array_facts(array, false);
+                    assert_eq!(ordinary.fill_first.is_some(), fill);
+                    assert!(ordinary.reference.is_none());
+
+                    let selected = formatter.numeric_array_facts(array, true);
+                    assert_eq!(selected.fill_first.is_some(), fill);
+                    assert_eq!(selected.reference.is_some(), reference);
                 };
                 assert_qualification(formatter);
                 formatter.comments.claim(ast.comments()).unwrap();
                 assert_qualification(formatter);
             });
         };
-        check("[- /* operand */ 1, 2];", false);
+        check("[- /* operand */ 1, 2];", false, false);
 
-        check("[/* before the sign */ -1, 2];", true);
+        check("[/* before the sign */ -1, 2];", true, true);
+
+        check("[/** @type {*} */ /*x*/ (1), 2];", false, true);
     }
 }

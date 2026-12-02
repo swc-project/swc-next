@@ -1,7 +1,8 @@
 //! Prefix and postfix operators with explicitly owned operand boundaries.
 
 use swc_next_ecma_ast::{
-    Comment, CommentKind, ExprData, GetSpan, Span, UnaryExpression, UnaryOperator, UpdateExpression,
+    Comment, CommentKind, Expr, ExprData, GetSpan, Span, UnaryExpression, UnaryOperator,
+    UpdateExpression,
 };
 
 use super::binary::BinaryLike;
@@ -295,18 +296,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         operator_end: u32,
         operand: Span,
     ) -> bool {
-        let value = match content.data {
-            ExprData::NumericLiteral(_) => content.expression,
+        let expression = self.signed_operand_inside_terminal_parentheses(content.expression);
+        let value = match self.ast.expr_data(expression) {
+            ExprData::NumericLiteral(_) => expression,
             ExprData::TsAsExpression(value) => value.expression(self.ast),
             ExprData::TsSatisfiesExpression(value) => value.expression(self.ast),
             ExprData::TsNonNullExpression(value) => value.expression(self.ast),
             _ => return false,
         };
-        let magnitude = self.expression_content(value);
-        if !matches!(magnitude.data, ExprData::NumericLiteral(_)) {
+        let magnitude = self
+            .signed_operand_inside_terminal_parentheses(self.expression_content(value).expression);
+        if !matches!(self.ast.expr_data(magnitude), ExprData::NumericLiteral(_)) {
             return false;
         }
-        let body = magnitude.expression.span(self.ast);
+        let body = magnitude.span(self.ast);
         let leading = self.source_comments_in_range(Span::new(operator_end, body.start));
         let trailing = self.source_comments_in_range(Span::new(body.end, operand.end));
         leading.iter().any(|&comment| {
@@ -331,6 +334,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && self.is_next_line_directive(comment.span)
                 && self.source_line_breaks(comment.span.end, operand.end - 1) == 1
         })
+    }
+
+    fn signed_operand_inside_terminal_parentheses(&self, mut expression: Expr) -> Expr {
+        while let ExprData::ParenthesizedExpression(pair) = self.ast.expr_data(expression)
+            && let Some(child) = self.covered_terminal_parentheses_child(pair)
+        {
+            expression = self.expression_content(child).expression;
+        }
+        expression
     }
 
     fn prepare_unary_operand_frame(
@@ -444,7 +456,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         prepared_cache: Option<&PreparedUnaryOperand<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        if let Some(end) = self.covered_item_end
+        if let Some(end) = self.expression_line_context.covered_item()
             && let Some(plan) = self.prepare_lint_unary_operand(unary, end)
         {
             return self.format_lint_unary_operand(&plan, writer);

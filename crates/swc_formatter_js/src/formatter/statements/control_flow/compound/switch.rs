@@ -1,7 +1,5 @@
 //! Case heads, statement sequences, and source packets between real case owners.
 
-mod coverage;
-
 use super::{CompoundBlock, CompoundGap, Formatter, GapLayout};
 use crate::formatter::comments::{CommentRunLayout, NodeHead, PreparedCommentAdjacency};
 use crate::formatter::expressions::ControlCondition;
@@ -16,7 +14,6 @@ use crate::formatter::statements::{
 };
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{FormatError, document::Writer};
-use coverage::SwitchCoverage;
 use swc_next_ecma_ast::{
     Comment, CommentKind, Expr, GetSpan, Span, Stmt, StmtData, SwitchCase, SwitchStatement,
 };
@@ -58,7 +55,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<StatementBoundary, FormatError> {
         let ast = self.ast;
         let span = node.span(ast);
-        let coverage = SwitchCoverage::new(self, span);
+        let coverage = self.coverage_lines;
         let mut cases = node
             .cases(ast)
             .iter()
@@ -246,7 +243,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 let mut pending = cases
                     .next()
-                    .map(|node| self.prepare_case(node, cases.peek().copied(), body.end, &coverage))
+                    .map(|node| self.prepare_case(node, cases.peek().copied(), body.end))
                     .transpose()?;
                 if let Some(first) = pending.as_mut()
                     && first_mode == ContentMode::Verbatim
@@ -256,9 +253,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 while let Some(mut current) = pending {
                     pending = cases
                         .next()
-                        .map(|node| {
-                            self.prepare_case(node, cases.peek().copied(), body.end, &coverage)
-                        })
+                        .map(|node| self.prepare_case(node, cases.peek().copied(), body.end))
                         .transpose()?;
                     if let Some(next) = pending.as_mut()
                         && current.following_mode == ContentMode::Verbatim
@@ -277,7 +272,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.format_verbatim(clause, writer)?;
                         PreparedCommentAdjacency::default()
                     } else {
-                        self.format_case(current, &gap, &coverage, writer)?
+                        self.format_case(current, &gap, writer)?
                     };
                     if coverage.retains_gap(trailing.span) {
                         if !following {
@@ -468,7 +463,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         node: SwitchCase,
         following: Option<SwitchCase>,
         end: u32,
-        coverage: &SwitchCoverage,
     ) -> Result<PreparedCase<'ast>, FormatError> {
         let ast = self.ast;
         let span = node.span(ast);
@@ -519,7 +513,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let covered_opening = consequent
             .first()
             .map(|id| Span::new(colon + 1, ast.get_node_in_sub_range(id).span(ast).start))
-            .filter(|&gap| coverage.retains_gap(gap));
+            .filter(|&gap| self.coverage_lines.retains_gap(gap));
         let source_body_gap = (body_has_directive
             || source_head.is_some() && body_head.has_suppression())
         .then(|| {
@@ -686,7 +680,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         && self.transfer_block_leading(
                             &mut gap,
                             &mut body,
-                            coverage.ranges(block_span),
+                            self.coverage_lines.ranges(block_span),
                         )
                     {
                         prepared.body_leading = body.leading;
@@ -731,7 +725,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         node: PreparedCase<'ast>,
         following_gap: &CaseGap<'ast>,
-        coverage: &SwitchCoverage,
         writer: &mut Writer<'ast>,
     ) -> Result<PreparedCommentAdjacency, FormatError> {
         let ast = self.ast;
@@ -869,7 +862,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let body_span = Span::new(content_start, node.node.span(ast).end);
         let marker_line = source_body_gap.and_then(|gap| self.case_next_line_marker_prefix(gap));
         let mut merged = Vec::new();
-        let covered = coverage.ranges(body_span);
+        let covered = self.coverage_lines.ranges(body_span);
         let covered = match (marker_line.as_ref(), covered) {
             (None, _) => covered,
             (Some(marker), []) => std::slice::from_ref(marker),
@@ -1031,12 +1024,7 @@ mod tests {
                 .ast
                 .get_node_in_sub_range(node.cases(f.ast).iter().next().unwrap());
             let case = f
-                .prepare_case(
-                    first,
-                    None,
-                    node.span(f.ast).end - 1,
-                    &SwitchCoverage::default(),
-                )
+                .prepare_case(first, None, node.span(f.ast).end - 1)
                 .unwrap();
             assert_eq!(case.colon, source.rfind(':').unwrap() as u32);
             assert!(case.test_mode == ContentMode::Verbatim);

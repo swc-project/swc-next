@@ -1,7 +1,11 @@
 //! JavaScript and TypeScript syntax rules meet at [`crate::ast_to_doc`] for both
-//! source and AST input. Expressions supply their emitted head to statement
-//! boundaries, and comma lists own the punctuation between their items.
-//! These rules provide legal layouts to the language-independent Doc printer.
+//! source and AST input. [`expressions`] reports its emitted head to [`statements`]
+//! for ASI. Call argument layouts live in `expressions/arguments/layout.rs`,
+//! their separators in [`lists`], and sparse array commas in [`array_slots`].
+//!
+//! For a typed initializer, start in [`variables`]. It owns the declaration
+//! around `=`. [`types`] owns the annotation, including the argument lists in
+//! [`types::generics`]. These rules supply legal layouts to the Doc printer.
 //!
 //! A comment claim records printing progress. Advancing the cursor must preserve
 //! which source operand a directive protects.
@@ -11,6 +15,7 @@ mod bindings;
 mod candidates;
 mod classes;
 mod comments;
+mod coverage;
 mod decorators;
 mod diagnostics;
 mod es5_identifier;
@@ -53,6 +58,7 @@ pub(crate) struct Formatter<'ast, 'source> {
     comments: CommentCursor<'ast>,
     diagnostic_lines: diagnostics::DiagnosticLines,
     lint_lines: lint_lines::LintLineCoverage,
+    coverage_lines: coverage::CoverageLines<'ast>,
     external_opening_owners: expressions::parentheses::SourceOpenings,
     jsx_verbatim_attributes: std::cell::OnceCell<Vec<Span>>,
     has_suppression: bool,
@@ -66,7 +72,7 @@ pub(crate) struct Formatter<'ast, 'source> {
     label_chain_head: Option<LabelChainHead>,
     /// Actual final delimiter in the current diagnostic formatting scope.
     terminal_close: Option<u32>,
-    covered_item_end: Option<expressions::CoveredItemEnd>,
+    expression_line_context: expressions::ExpressionLineContext,
     source_object_observation: SourceObjectObservation,
     signature_return_body: types::callable::SignatureReturnBody<'ast>,
     tuple_check_opening: Option<types::TupleCheckOpening>,
@@ -160,13 +166,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Self {
         let FileCommentAnalysis {
             lint_lines,
+            coverage_lines,
             diagnostic_lines,
             has_type_casts,
             has_target_annotations,
             has_file_directives,
-        } = FileCommentAnalysis::new(ast);
+        } = FileCommentAnalysis::new(ast, allocator);
         let has_suppression = lint_lines.has_suppressions();
         let terminal_close = diagnostic_lines.document_close(ast.source());
+        let expression_line_context = if diagnostic_lines.is_empty() && coverage_lines.is_empty() {
+            expressions::ExpressionLineContext::Unconstrained
+        } else {
+            expressions::ExpressionLineContext::SourceLines
+        };
         let mut formatter = Self {
             ast,
             allocator,
@@ -174,6 +186,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             comments: CommentCursor::new(ast.comments()),
             diagnostic_lines,
             lint_lines,
+            coverage_lines,
             external_opening_owners: Default::default(),
             jsx_verbatim_attributes: std::cell::OnceCell::new(),
             has_suppression,
@@ -186,7 +199,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             comparison_lists: Vec::new(),
             label_chain_head: None,
             terminal_close,
-            covered_item_end: None,
+            expression_line_context,
             source_object_observation: SourceObjectObservation::Inactive,
             signature_return_body: types::callable::SignatureReturnBody::Off,
             tuple_check_opening: None,

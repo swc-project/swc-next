@@ -1,0 +1,20 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+global;
+// eslint-disable-next-line no-unused-expressions
+item => consume(item);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+global;
+// eslint-disable-next-line no-unused-expressions
+item => consume(item);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+global;
+// eslint-disable-next-line no-unused-expressions
+item => consume(item);

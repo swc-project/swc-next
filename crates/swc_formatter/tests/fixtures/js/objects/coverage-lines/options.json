@@ -1,0 +1,22 @@
+[
+  {
+    "lineWidth": 28,
+    "indentStyle": "space",
+    "semicolons": "always"
+  },
+  {
+    "lineWidth": 28,
+    "indentStyle": "space",
+    "semicolons": "as-needed"
+  },
+  {
+    "lineWidth": 29,
+    "indentStyle": "space",
+    "semicolons": "always"
+  },
+  {
+    "lineWidth": 29,
+    "indentStyle": "space",
+    "semicolons": "as-needed"
+  }
+]

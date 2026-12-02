@@ -20,7 +20,7 @@ use std::num::NonZeroU32;
 use self::compound::{PendingTypeHead, PreparedTypeContent};
 pub(super) use self::context::TypeContext;
 use self::context::{TypeEnclosure, TypeFrame};
-pub(super) use self::generics::TypeArgumentOwner;
+use self::generics::TypeArgumentOwner;
 pub(super) use self::output::TypeOutput;
 
 use super::Formatter;
@@ -30,6 +30,7 @@ use super::comments::{
 };
 use super::expressions::assignment::RhsLayout;
 use super::line_layout::{FlatSeparator, LineConstraint};
+use super::lists::SequenceHead;
 use super::literals::StringContext;
 use super::source::is_source_whitespace;
 use super::statements::DeclarationKeyword;
@@ -2217,21 +2218,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    /// A following union marker can switch owners when it moves to another line.
     fn select_delimited_type_head(
         &self,
         node: &mut PreparedType,
-        comments: &[Comment],
-        end: u32,
-        first: bool,
-    ) {
+        leading: &SequenceHead<'_>,
+    ) -> bool {
+        let comments = leading.comments;
         let mut attachment = None;
-        for (run, position) in self.suppressed_comment_runs(comments, end) {
-            let preceding = !first
+        for (run, position) in self.suppressed_comment_runs(comments, leading.source_gap.end) {
+            let preceding = !leading.at_opening
                 && !matches!(position, SuppressionPosition::OwnLine)
                 && (matches!(position, SuppressionPosition::EndOfLine)
-                    || run.last().is_some_and(|last| {
-                        self.find_comma(Span::new(last.span.end, end), comments)
-                            .is_some()
+                    || leading.comma.is_some_and(|comma| {
+                        run.last().is_some_and(|last| last.span.end <= comma)
                     }));
             if !preceding {
                 let (attachment, head) = attachment.get_or_insert_with(|| {
@@ -2244,7 +2244,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if let Some((attachment, _)) = attachment {
             self.finalize_type_head(node, &attachment, comments);
+            return attachment.union;
         }
+        false
     }
 
     /// Follow the same removable frames used by the type's comment attachment view.
@@ -3948,11 +3950,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             TsTypeData::TsMappedType(node) => {
                 let _scope = self.recursion_scope(node)?;
-                self.format_observed_return_body(
-                    node.span(self.ast),
-                    writer,
-                    |formatter, writer| formatter.format_mapped_type_body(node, opening, writer),
-                )
+                self.format_observed_return_body(node, writer, |formatter, writer| {
+                    formatter.format_mapped_type_body(node, opening, writer)
+                })
             }
             TsTypeData::TsInferType(node) => {
                 let _scope = self.recursion_scope(node)?;
@@ -3967,13 +3967,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if layout == TypeLayout::SignatureParameter || node.members(self.ast).is_empty() {
                     self.format_type_literal_body(node, layout, opening, writer)
                 } else {
-                    self.format_observed_return_body(
-                        node.span(self.ast),
-                        writer,
-                        |formatter, writer| {
-                            formatter.format_type_literal_body(node, layout, opening, writer)
-                        },
-                    )
+                    self.format_observed_return_body(node, writer, |formatter, writer| {
+                        formatter.format_type_literal_body(node, layout, opening, writer)
+                    })
                 }
             }
             TsTypeData::TsFunctionType(node) => {

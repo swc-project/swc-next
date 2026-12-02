@@ -1,0 +1,39 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const config = {
+  enabled: true // Kept for compatibility with older clients.
+  , // eslint-disable-line comma-dangle
+};
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always","trailingCommas":"all"}
+---------- Output ----------
+const config = {
+  enabled: true // Kept for compatibility with older clients.
+  , // eslint-disable-line comma-dangle
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed","trailingCommas":"all"}
+---------- Output ----------
+const config = {
+  enabled: true // Kept for compatibility with older clients.
+  , // eslint-disable-line comma-dangle
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always","trailingCommas":"none"}
+---------- Output ----------
+const config = {
+  enabled: true // Kept for compatibility with older clients.
+  // eslint-disable-line comma-dangle
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed","trailingCommas":"none"}
+---------- Output ----------
+const config = {
+  enabled: true // Kept for compatibility with older clients.
+  // eslint-disable-line comma-dangle
+}

@@ -742,6 +742,22 @@ pub(super) struct CoveredItemEnd {
     from_next_line: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum ExpressionLineContext {
+    Unconstrained,
+    SourceLines,
+    CoveredItem(CoveredItemEnd),
+}
+
+impl ExpressionLineContext {
+    fn covered_item(self) -> Option<CoveredItemEnd> {
+        match self {
+            Self::CoveredItem(end) => Some(end),
+            Self::Unconstrained | Self::SourceLines => None,
+        }
+    }
+}
+
 /// The boundary actually emitted by the expression, before a parent adds punctuation.
 pub(super) enum ExpressionRightEdge {
     Closed,
@@ -1808,27 +1824,37 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     #[inline]
     fn expression_layout(&self, expression: Expr) -> ExpressionLayout {
-        if self.diagnostic_lines.is_empty() && self.covered_item_end.is_none() {
+        if matches!(
+            self.expression_line_context,
+            ExpressionLineContext::Unconstrained
+        ) {
             return ExpressionLayout::Normal;
         }
-        self.expression_layout_with_diagnostics(expression)
+        self.expression_layout_on_source_lines(expression)
     }
 
     #[inline(never)]
-    fn expression_layout_with_diagnostics(&self, expression: Expr) -> ExpressionLayout {
+    fn expression_layout_on_source_lines(&self, expression: Expr) -> ExpressionLayout {
         let span = expression.span(self.ast);
         // A next-line marker before a terminal expression cannot follow the
         // last token when breaking the value. Keep an eligible value on its line.
-        if self.covered_item_end.is_some_and(|covered| {
-            covered.from_next_line
-                && covered.line.start <= span.start
-                && covered.endpoints.start <= span.end
-                && span.end <= covered.endpoints.end
-        }) {
+        if self
+            .expression_line_context
+            .covered_item()
+            .is_some_and(|covered| {
+                covered.from_next_line
+                    && covered.line.start <= span.start
+                    && covered.endpoints.start <= span.end
+                    && span.end <= covered.endpoints.end
+            })
+        {
             return ExpressionLayout::Flat;
         }
-        if self.diagnostic_line_is_sensitive(span.start)
-            && self.line_breaks(span.start, span.end) == 0
+        if self
+            .coverage_lines
+            .covers_single_line(self.ast.source(), span)
+            || self.diagnostic_line_is_sensitive(span.start)
+                && self.line_breaks(span.start, span.end) == 0
         {
             ExpressionLayout::Flat
         } else {
@@ -2206,13 +2232,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .trim_end_matches(|c| c == ')' || super::source::is_source_horizontal_whitespace(c));
         let endpoints = Span::new(line.start + prefix.len() as u32, end);
         let from_next_line = self.lint_next_line_covers(end - 1);
-        let previous = self.covered_item_end.replace(CoveredItemEnd {
-            line,
-            endpoints,
-            from_next_line,
-        });
+        let previous = std::mem::replace(
+            &mut self.expression_line_context,
+            ExpressionLineContext::CoveredItem(CoveredItemEnd {
+                line,
+                endpoints,
+                from_next_line,
+            }),
+        );
         let result = write(self);
-        self.covered_item_end = previous;
+        self.expression_line_context = previous;
         result
     }
 

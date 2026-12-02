@@ -17,22 +17,14 @@ use crate::{FormatError, document::Writer};
 pub(in crate::formatter) struct SequenceHead<'ast> {
     pub(in crate::formatter) at_opening: bool,
     pub(in crate::formatter) comments: &'ast [Comment],
-    pub(in crate::formatter) mode: ContentMode,
-    source_gap: Span,
+    pub(in crate::formatter) source_gap: Span,
+    pub(in crate::formatter) comma: Option<u32>,
 }
 
 impl<'ast> SequenceHead<'ast> {
     /// Select the gap and comments on this member's side of the source separator.
-    pub(in crate::formatter) fn after_separator(
-        &self,
-        formatter: &Formatter<'ast, '_>,
-    ) -> (u32, &'ast [Comment]) {
-        let mut start = self.source_gap.start;
-        if !self.at_opening
-            && let Some(comma) = formatter.find_comma(self.source_gap, self.comments)
-        {
-            start = comma + 1;
-        }
+    pub(in crate::formatter) fn after_separator(&self) -> (u32, &'ast [Comment]) {
+        let start = self.comma.map_or(self.source_gap.start, |comma| comma + 1);
         let before = self
             .comments
             .partition_point(|comment| comment.span.end <= start);
@@ -46,6 +38,30 @@ pub(in crate::formatter) struct SequenceSeparator<'sequence> {
 }
 
 impl SequenceSeparator<'_> {
+    /// Locate the line before the member's remaining comments from the actual separator.
+    pub(in crate::formatter) fn source_line_before_head(
+        &self,
+        formatter: &Formatter<'_, '_>,
+        head: &SequenceHead<'_>,
+    ) -> Result<Option<LineConstraint>, FormatError> {
+        let start = self.sequence.position.end;
+        let Some(first) = formatter
+            .comments
+            .first_between(Span::new(start, head.source_gap.end))?
+        else {
+            return Ok(None);
+        };
+        // Comments still pending before the comma measure from the previous
+        // item. Comments after the comma retain their own side of the gap.
+        let start = head
+            .comma
+            .filter(|&comma| comma < first.span.start)
+            .map_or(start, |comma| start.max(comma + 1));
+        Ok(Some(
+            formatter.source_line_constraint(start, first.span.start),
+        ))
+    }
+
     pub(in crate::formatter) fn write<'ast>(
         self,
         formatter: &Formatter<'ast, '_>,
@@ -147,52 +163,49 @@ impl DelimitedSequence {
         }
     }
 
-    pub(in crate::formatter) fn leading<'ast>(
+    /// A previously printed marker still selects the same member.
+    pub(in crate::formatter) fn verbatim_head<'ast>(
         &self,
         formatter: &Formatter<'ast, '_>,
         start: u32,
-    ) -> SequenceHead<'ast> {
-        self.suppression_head(formatter, start, |gap| formatter.comments.in_range(gap))
+    ) -> Option<SequenceHead<'ast>> {
+        if !formatter.has_suppression && self.position.following_mode == ContentMode::Formatted {
+            return None;
+        }
+        self.verbatim_source_head(formatter, start)
     }
 
-    /// Locate an ignored member even when its predecessor printed the marker.
-    pub(in crate::formatter) fn leading_for_source_placement<'ast>(
+    fn verbatim_source_head<'ast>(
         &self,
         formatter: &Formatter<'ast, '_>,
         start: u32,
-    ) -> SequenceHead<'ast> {
-        self.suppression_head(formatter, start, |gap| {
-            formatter.source_comments_in_range(gap)
-        })
-    }
-
-    fn suppression_head<'ast>(
-        &self,
-        formatter: &Formatter<'ast, '_>,
-        start: u32,
-        comments_in: impl FnOnce(Span) -> &'ast [Comment],
-    ) -> SequenceHead<'ast> {
+    ) -> Option<SequenceHead<'ast>> {
         let at_opening = self.position.separator.is_none();
-        let following_mode = self.position.following_mode;
         let source_gap = Span::new(self.source_end, start);
-        let comments = if formatter.has_suppression
-            && (at_opening || following_mode == ContentMode::Verbatim)
-        {
-            comments_in(source_gap)
+        let mode = if at_opening {
+            formatter.source_content_mode(source_gap)
+        } else {
+            self.position.following_mode
+        };
+        if mode == ContentMode::Formatted {
+            return None;
+        }
+        let comments = if formatter.has_suppression {
+            formatter.source_comments_in_range(source_gap)
         } else {
             &[]
         };
-        let mode = if at_opening && !comments.is_empty() {
-            formatter.content_mode(comments)
+        let comma = if !at_opening && !comments.is_empty() {
+            formatter.find_comma(source_gap, comments)
         } else {
-            following_mode
+            None
         };
-        SequenceHead {
+        Some(SequenceHead {
             at_opening,
             comments,
-            mode,
             source_gap,
-        }
+            comma,
+        })
     }
 
     pub(in crate::formatter) fn separator(&self) -> Option<SequenceSeparator<'_>> {
@@ -202,25 +215,25 @@ impl DelimitedSequence {
         })
     }
 
-    /// A syntax-specific opening may have already printed the first member's leading comments.
+    /// The opening rule has emitted the first member's leading comments.
+    /// Keep the raw boundary for source ownership and advance only output.
+    pub(in crate::formatter) fn finish_opening(&mut self, end: u32) {
+        debug_assert!(self.position.separator.is_none());
+        self.position.end = end;
+    }
+
     pub(in crate::formatter) fn prepare_item<'ast>(
         &self,
         formatter: &mut Formatter<'ast, '_>,
         member: Span,
         next: Option<Span>,
         trailing_comma: TrailingCommaPolicy,
-        leading_written: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<PreparedItem, FormatError> {
-        let start = if leading_written {
-            member.start
-        } else {
-            self.position.end
-        };
         formatter.prepare_delimited_item(
             member,
             next.map_or(FollowingItem::End, FollowingItem::Node),
-            Span::new(start, self.content.end),
+            Span::new(self.position.end, self.content.end),
             trailing_comma,
             self.position.transition,
             writer,

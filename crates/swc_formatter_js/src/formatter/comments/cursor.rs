@@ -212,6 +212,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .is_some_and(|comment| comment.span.end <= span.end)
     }
 
+    /// Resolve source ownership and the ordered suffix still available to print.
+    pub(in crate::formatter) fn source_and_pending_comments_in_range(
+        &self,
+        span: Span,
+    ) -> Result<(&'ast [Comment], &'ast [Comment]), FormatError> {
+        let pending = self.comments.between(span)?;
+        let source = if self.comments.has_claimed_after(span.start) {
+            comments_in_range(self.ast.comments(), span)
+        } else {
+            pending
+        };
+        Ok((source, pending))
+    }
+
     /// Ownership includes comments already emitted by a child.
     pub(in crate::formatter) fn source_comments_in_range(&self, span: Span) -> &'ast [Comment] {
         if !self.comments.has_claimed_after(span.start) {
@@ -256,7 +270,7 @@ mod tests {
                     for end in start..=source.len() as u32 {
                         let span = Span::new(start, end);
                         let within = |c: &&Comment| start <= c.span.start && c.span.end <= end;
-                        let expected = comments.iter().filter(within);
+                        let expected_source = comments.iter().filter(within);
                         assert_eq!(
                             formatter.source_has_comment_in_range(span),
                             comments.iter().any(|c| within(&c))
@@ -270,7 +284,12 @@ mod tests {
                                 .iter()
                                 .eq(overlapping)
                         );
-                        assert!(formatter.source_comments_in_range(span).iter().eq(expected));
+                        assert!(
+                            formatter
+                                .source_comments_in_range(span)
+                                .iter()
+                                .eq(expected_source.clone())
+                        );
                         assert!(
                             formatter
                                 .comments
@@ -281,8 +300,18 @@ mod tests {
                         if pending.first().is_some_and(|c| c.span.start < start) {
                             assert!(formatter.comments.first_between(span).is_err());
                             assert!(formatter.comments.between(span).is_err());
+                            assert!(
+                                formatter
+                                    .source_and_pending_comments_in_range(span)
+                                    .is_err()
+                            );
                         } else {
+                            let (source_range, pending_range) = formatter
+                                .source_and_pending_comments_in_range(span)
+                                .unwrap();
                             let expected = pending.iter().filter(within);
+                            assert!(source_range.iter().eq(expected_source));
+                            assert!(pending_range.iter().eq(expected.clone()));
                             assert!(
                                 formatter
                                     .comments

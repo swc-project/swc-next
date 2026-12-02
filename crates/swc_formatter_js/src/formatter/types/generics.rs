@@ -847,7 +847,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     return None;
                 };
                 let gap = Span::new(content.start, first.span(ast).start);
-                let comments = self.comments.in_range(gap);
+                let comments = self.source_comments_in_range(gap);
                 if self.content_mode(comments) != ContentMode::Verbatim {
                     return None;
                 }
@@ -897,7 +897,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     false
                 };
                 (changes_own_line || changes_inline)
-                    .then(|| self.type_angle_source_head(gap, comments))
+                    .then(|| (self.type_angle_source_head(gap, comments), comments))
             })
         } else {
             None
@@ -1107,7 +1107,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut format = |writer: &mut Writer<'ast>| {
             writer.text("<");
             let mut format_members = |writer: &mut Writer<'ast>| {
-                if leading_source.is_none() {
+                if let Some((gap, comments)) = leading_source {
+                    self.format_verbatim_with_comments(gap, comments, writer)?;
+                    sequence.finish_opening(gap.end);
+                } else {
                     self.opening_line_constraint(content).write(
                         writer,
                         opening_separator,
@@ -1119,10 +1122,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             }
                         },
                     );
+                    if let Some(packet) = first_angle_packet {
+                        self.format_type_angle_packet(packet, writer)?;
+                        sequence.finish_opening(packet.next_start);
+                    }
                 }
                 while let Some(member) = members.next() {
                     let member_span = member.span(ast);
-                    let leading = sequence.leading(self, member_span.start);
+                    let leading = sequence.verbatim_head(self, member_span.start);
                     let mut prepared = match member {
                         GenericMember::Type(node) => PreparedGenericMember::Type(
                             first_type
@@ -1133,58 +1140,38 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             PreparedGenericMember::Parameter(node, context)
                         }
                     };
-                    if leading.mode == ContentMode::Verbatim
+                    let preserve_source_line = if let Some(head) = &leading
                         && let PreparedGenericMember::Type(node) = &mut prepared
                         && node.source_owner.is_none()
+                        && self.select_delimited_type_head(node, head)
                     {
-                        self.select_delimited_type_head(
-                            node,
-                            leading.comments,
-                            member_span.start,
-                            leading.at_opening,
-                        );
-                    }
+                        Some(head)
+                    } else {
+                        None
+                    };
                     if let Some(separator) = sequence.separator() {
-                        separator.write(self, member_span.start, None, writer)?;
+                        let source_line = if let Some(head) = preserve_source_line {
+                            separator.source_line_before_head(self, head)?
+                        } else {
+                            None
+                        };
+                        separator.write(self, member_span.start, source_line, writer)?;
                     }
                     let next = members.peek().map(|member| member.span(ast));
-                    // The first marker's physical run selects Whole/FirstMember.
-                    // Keep that delimiter gap before claiming the comments, so a
-                    // broken list cannot change its actual type owner next pass.
-                    let leading_written = if leading.at_opening
-                        && let Some(packet) = first_angle_packet.take()
-                    {
-                        self.format_type_angle_packet(packet, writer)?;
-                        true
-                    } else if leading.at_opening
-                        && let Some(gap) = leading_source
-                    {
-                        self.format_verbatim(gap, writer)?;
-                        true
-                    } else {
-                        false
-                    };
                     let mut item = match first_packet.take() {
                         Some((mut item, head)) => {
                             writer.write_fragment(head);
                             item.set_trailing_comma(tail);
                             item
                         }
-                        None => sequence.prepare_item(
-                            self,
-                            member_span,
-                            next,
-                            tail,
-                            leading_written,
-                            writer,
-                        )?,
+                        None => sequence.prepare_item(self, member_span, next, tail, writer)?,
                     };
                     item.set_canonical_separator_spacing();
                     let selected_child = matches!(&prepared, PreparedGenericMember::Type(node) if node.source_owner.is_some_and(|owner| owner != node.node));
-                    item.set_leading_mode(if selected_child {
-                        ContentMode::Formatted
+                    item.set_leading_mode(if leading.is_some() && !selected_child {
+                        ContentMode::Verbatim
                     } else {
-                        leading.mode
+                        ContentMode::Formatted
                     });
                     let pending = match prepared {
                         PreparedGenericMember::Type(mut node) => {
@@ -1374,7 +1361,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         if mode == ContentMode::Verbatim {
-            self.format_verbatim(node.span(self.ast), writer)?;
+            self.format_remaining_verbatim(node.span(self.ast), writer)?;
             return Ok(None);
         }
         let parameter = self.prepare_type_parameter(node, context)?;
@@ -1949,7 +1936,7 @@ fn call_type_is_noncompact(data: TsTypeData) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::test_support::with_first_statement;
+    use crate::formatter::test_support::{assert_output_after_claims, with_first_statement};
 
     fn check(source: &str, (kind, left, right): (TypeListKind, bool, bool)) {
         with_first_statement(source, |formatter, _| {
@@ -1997,5 +1984,20 @@ mod tests {
         check("type R=Box/**//* prettier-ignore */<T>;", ignored);
 
         check("type R=Box/* a *//* b */<T>;", ordinary);
+    }
+
+    #[test]
+    fn generic_member_heads() {
+        let inline = "type T = Box</* prettier-ignore */ NS  .  Value|Other  .  Type>;";
+        assert_output_after_claims(inline, "NS  .  Value|Other  .  Type");
+
+        let own_line = "type T = Box<\n/* prettier-ignore */\nNS  .  Value|Other  .  Type>;";
+        assert_output_after_claims(own_line, "NS  .  Value | Other.Type");
+
+        let parameter = "type Box</* n */ /* prettier-ignore */ T  extends  /* n */ A> = T;";
+        assert_output_after_claims(parameter, "T  extends  ");
+
+        let ordinary = "type Box</* prettier-ignore reason */ T  extends  NS.Value> = T;";
+        assert_output_after_claims(ordinary, "T extends NS.Value");
     }
 }

@@ -16,8 +16,8 @@ use super::tails::{
     StatementContent, StatementSourcePacket, StatementSuppressionTail, StatementTailRelation,
 };
 use super::{
-    Formatter, PreparedStatement, StatementItem, StatementPunctuation, StatementRetention,
-    StatementSequenceKind, StatementSourceLine, StatementSourceTerminator,
+    Formatter, PreparedStatement, StatementItem, StatementPrinting, StatementPunctuation,
+    StatementRetention, StatementSequenceKind, StatementSourceLine, StatementSourceTerminator,
 };
 use crate::formatter::expressions::{
     CopiedRawOwner, ExpressionContext, ExpressionOpening, ExpressionOutput, ExpressionPosition,
@@ -43,39 +43,93 @@ pub(super) enum FollowingSyntax {
     ExpressionStatement {
         expression: Expr,
         string_statement: StringStatement,
-        mode: ContentMode,
+        printing: StatementPrinting,
     },
     Keyword,
 }
 
 impl FollowingSyntax {
     fn starts_with_verbatim_angle(self, formatter: &Formatter<'_, '_>) -> bool {
-        matches!(self, Self::ExpressionStatement { expression, mode: ContentMode::Verbatim, .. }
+        matches!(self, Self::ExpressionStatement { expression, printing: StatementPrinting::Suppressed, .. }
             if formatter.source(expression.span(formatter.ast)).starts_with('<'))
     }
 
     fn needs_asi_guard(self, formatter: &Formatter<'_, '_>) -> Result<bool, FormatError> {
-        Ok(self
-            .expression_opening::<false>(formatter)?
-            .needs_asi_guard())
+        self.opens_with(formatter, ExpressionOpening::AsiContinuation)
     }
 
-    fn expression_opening<const IDENTIFIERS: bool>(
+    fn opens_with(
         self,
         formatter: &Formatter<'_, '_>,
-    ) -> Result<ExpressionOpening, FormatError> {
-        match self {
-            Self::ExpressionStatement {
-                expression,
+        expected: ExpressionOpening,
+    ) -> Result<bool, FormatError> {
+        let Self::ExpressionStatement {
+            expression,
+            string_statement,
+            printing,
+        } = self
+        else {
+            return Ok(false);
+        };
+        let mode = match printing {
+            StatementPrinting::Formatted | StatementPrinting::FlatOrSource => {
+                ContentMode::Formatted
+            }
+            StatementPrinting::Suppressed | StatementPrinting::SourceLine => ContentMode::Verbatim,
+        };
+        expression_opens_with(formatter, expression, string_statement, mode, expected)
+    }
+}
+
+fn expression_opens_with(
+    formatter: &Formatter<'_, '_>,
+    expression: Expr,
+    string_statement: StringStatement,
+    mode: ContentMode,
+    expected: ExpressionOpening,
+) -> Result<bool, FormatError> {
+    let context = ExpressionContext::at(ExpressionPosition::Statement(string_statement))
+        .with_content_mode(mode);
+    let actual = if expected == ExpressionOpening::Identifier {
+        formatter.expression_statement_opening::<true>(expression, context)?
+    } else {
+        formatter.expression_statement_opening::<false>(expression, context)?
+    };
+    Ok(actual == expected)
+}
+
+impl PreparedStatement<'_> {
+    pub(super) fn preserve_contextual_opening(
+        &mut self,
+        formatter: &Formatter<'_, '_>,
+        previous: StatementItem,
+        string_statement: StringStatement,
+    ) -> Result<(), FormatError> {
+        let ast = formatter.ast;
+        let StatementItem::Statement(node) = self.item else {
+            return Ok(());
+        };
+        let StmtData::ExpressionStatement(node) = ast.stmt_data(node) else {
+            return Ok(());
+        };
+        let Some(expected) = previous.contextual_successor(ast) else {
+            return Ok(());
+        };
+        let opens = |mode| {
+            expression_opens_with(
+                formatter,
+                node.expression(ast),
                 string_statement,
                 mode,
-            } => formatter.expression_statement_opening::<IDENTIFIERS>(
-                expression,
-                ExpressionContext::at(ExpressionPosition::Statement(string_statement))
-                    .with_content_mode(mode),
-            ),
-            Self::Statement | Self::Keyword => Ok(ExpressionOpening::Other),
+                expected,
+            )
+        };
+        // A flat candidate and its source fallback must agree about a separator
+        // that the preceding statement has already emitted.
+        if opens(ContentMode::Formatted).ok() != Some(opens(ContentMode::Verbatim)?) {
+            self.printing = StatementPrinting::SourceLine;
         }
+        Ok(())
     }
 }
 
@@ -248,7 +302,10 @@ impl<'ast> StatementGap<'_, 'ast> {
                 return Some(FollowingSyntax::ExpressionStatement {
                     expression: node.expression(formatter.ast),
                     string_statement: self.kind.string_statement(),
-                    mode: self.following_mode(formatter, next),
+                    printing: next.effective_printing(
+                        self.following_mode(formatter, next) == ContentMode::Verbatim,
+                        formatter.ast,
+                    ),
                 });
             }
             return Some(FollowingSyntax::Statement);
@@ -375,9 +432,15 @@ impl<'ast> StatementGap<'_, 'ast> {
                 StatementPunctuation::Canonical(Semicolons::AsNeeded),
                 StatementPunctuation::Source,
             )
-        } else if self.retains_terminal_separator(formatter)
-            && let Some(source) = source
+        } else if let Some(source) = source
+            && (self.retains_terminal_separator(formatter)
+                || source_line.has_coverage_gap()
+                    && self.next.is_some_and(|next| {
+                        formatter.source_line_breaks(source.start(), next.span.start) == 0
+                    }))
         {
+            // A leading guard on a counted line parses as the preceding
+            // statement's terminator. Keep it beside the covered expression.
             StatementPunctuation::Source(source)
         } else if source_packet.is_some() && !source_line.has_coverage_gap() {
             StatementPunctuation::SourcePacket
@@ -435,7 +498,7 @@ impl<'ast> StatementGap<'_, 'ast> {
     ) -> Result<bool, FormatError> {
         let Some(
             head @ FollowingSyntax::ExpressionStatement {
-                mode: ContentMode::Verbatim,
+                printing: StatementPrinting::Suppressed,
                 ..
             },
         ) = following
@@ -570,8 +633,13 @@ impl<'ast> StatementGap<'_, 'ast> {
         let StatementItem::Statement(node) = next.item else {
             return Ok(false);
         };
-        let next_data = ast.stmt_data(node);
-        let terminal = match next_data {
+        match ast.stmt_data(node) {
+            StmtData::ExpressionStatement(_) => {
+                let Some(expected) = previous.contextual_successor(ast) else {
+                    return Ok(false);
+                };
+                return following.map_or(Ok(false), |head| head.opens_with(formatter, expected));
+            }
             StmtData::BlockStatement(_) => {
                 return Ok(previous.needs_terminator_before_block(ast)
                     || previous.terminal_statement(ast).bare_identifier(ast) == Some("global"));
@@ -581,19 +649,13 @@ impl<'ast> StatementGap<'_, 'ast> {
             | StmtData::ExportDefaultDeclaration(_)
             | StmtData::ExportAllDeclaration(_)
             | StmtData::TsExportAssignment(_)
-            | StmtData::TsNamespaceExportDeclaration(_)
-            | StmtData::ExpressionStatement(_) => previous.terminal_statement(ast),
+            | StmtData::TsNamespaceExportDeclaration(_) => {}
             _ => return Ok(false),
-        };
+        }
         // TypeScript's declaration lookahead for `global` crosses a line break.
         // A released source pair can expose the following identifier, while a
         // required or copied pair still starts with punctuation.
-        if terminal.bare_identifier(ast) == Some("global") {
-            if let Some(head @ FollowingSyntax::ExpressionStatement { .. }) = following {
-                return Ok(
-                    head.expression_opening::<true>(formatter)? == ExpressionOpening::Identifier
-                );
-            }
+        if previous.terminal_statement(ast).bare_identifier(ast) == Some("global") {
             let source = formatter.source(next.span);
             return Ok(TokenReader::new(ast.allocator(), source, ast.source_type())
                 .read(0)
@@ -604,22 +666,29 @@ impl<'ast> StatementGap<'_, 'ast> {
                     )
                 }));
         }
-        let Some(head @ FollowingSyntax::ExpressionStatement { .. }) = following else {
-            return Ok(false);
-        };
-        if let Some(declaration) = previous.declaration(ast)
+        Ok(false)
+    }
+}
+
+impl StatementItem {
+    fn contextual_successor(self, ast: &Ast<'_>) -> Option<ExpressionOpening> {
+        let terminal = self.terminal_statement(ast);
+        if terminal.bare_identifier(ast) == Some("global") {
+            return Some(ExpressionOpening::Identifier);
+        }
+        if let Some(declaration) = self.declaration(ast)
             && let DeclData::TsImportEqualsDeclaration(node) = ast.decl_data(declaration)
             && let TsModuleReferenceData::TsTypeName(name) =
                 ast.ts_module_reference_data(node.module_reference(ast))
             && let TsTypeNameData::IdentifierReference(name) = ast.ts_type_name_data(name)
             && ast.get_utf8(name.name(ast)) == "require"
         {
-            return head.needs_asi_guard(formatter);
+            return Some(ExpressionOpening::AsiContinuation);
         }
-        Ok(terminal
+        terminal
             .tail_type(ast, true)
             .is_some_and(|node| type_tail_is_bare_abstract(node, ast))
-            && head.expression_opening::<false>(formatter)? == ExpressionOpening::New)
+            .then_some(ExpressionOpening::New)
     }
 }
 
