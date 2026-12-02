@@ -392,6 +392,15 @@ impl Formatter<'_, '_> {
         self.source_directive_lines().line_at(offset)
     }
 
+    /// The marker between a method key and its opening parenthesis belongs to
+    /// the parameter list when the list starts on its target line.
+    pub(super) fn parameter_prefix_owns_opening(&self, gap: Span) -> bool {
+        self.source_directive_lines()
+            .covered_line_at(gap.end)
+            .and_then(|line| line.marker.filter(|_| line.from_next_line))
+            .is_some_and(|marker| gap.start <= marker.start && marker.end <= gap.end)
+    }
+
     /// A list owns its markers and can also start on the explicit target of a
     /// next-line directive. A later suffix outside the list belongs to its parent.
     pub(super) fn lint_list_owns_line(&self, span: Span) -> bool {
@@ -463,7 +472,7 @@ impl Formatter<'_, '_> {
         &self,
         brace: u32,
         body: Span,
-        control_header: Option<Span>,
+        enclosing_header: Option<Span>,
         adjacent_item: impl FnOnce() -> Option<Span>,
     ) -> bool {
         let Some(line) = self.source_directive_lines().covered_line_at(brace) else {
@@ -479,7 +488,7 @@ impl Formatter<'_, '_> {
             line.span.start <= edge && edge < line.span.end
         });
         if line.from_next_line
-            && control_header.is_some_and(|head| {
+            && enclosing_header.is_some_and(|head| {
                 head.start <= marker.start && marker.end <= head.end && line.span.start < head.end
             })
         {
@@ -502,7 +511,23 @@ impl Formatter<'_, '_> {
         !child_contains_marker
             || covers_adjacent
                 && opening
-                && control_header.is_some_and(|head| line.span.start <= head.start)
+                && enclosing_header.is_some_and(|head| line.span.start <= head.start)
+    }
+
+    /// A marker inside the last parameter or an empty list belongs to that
+    /// source node even when the closing delimiter shares its target line.
+    pub(super) fn parameter_lint_owner(
+        &self,
+        list: Span,
+        owner: impl FnOnce() -> Option<Span>,
+    ) -> Option<Span> {
+        let line = self
+            .source_directive_lines()
+            .covered_line_at(list.end.checked_sub(1)?)?;
+        let marker = line.marker.filter(|_| line.from_next_line)?;
+        let owner = owner()?;
+        (owner.start <= marker.start && marker.end <= owner.end && line.span.start < owner.end)
+            .then_some(owner)
     }
 
     /// Keep a real closing token with the covered source line before it.

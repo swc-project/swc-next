@@ -18,7 +18,7 @@ use crate::formatter::comments::{
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::functions::{FunctionBodyAttachment, SignatureBoundaryRole};
 use crate::formatter::parameters::{ArrowParameterParentheses, ParameterFrame, SourceParameters};
-use crate::formatter::statements::{IncomingStatement, StatementBodyLeading};
+use crate::formatter::statements::{FunctionBodyLayout, IncomingStatement, StatementBodyLeading};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::types::TypeGap;
 use crate::formatter::types::callable::{
@@ -243,6 +243,7 @@ enum ArrowJsxTail<'ast> {
 
 pub(super) struct SourceArrowBody<'a> {
     body: PreparedArrowBody,
+    parameter_lint_owner: Option<Span>,
     parent_layout: ArrowLayout,
     body_span: Span,
     operator: u32,
@@ -633,8 +634,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && mode == ContentMode::Formatted
             && matches!(&body, PreparedArrowBody::Expression { content, .. }
                 if self.arrow_conditional_needs_flat_pair(content.data));
+        let parameter_lint_owner = match &body {
+            PreparedArrowBody::FunctionBody(_) => self.terminal_parameter_lint_owner(&parameters),
+            PreparedArrowBody::Expression { .. } => None,
+        };
         let mut body = SourceArrowBody {
             body,
+            parameter_lint_owner,
             parent_layout: ArrowLayout::Ordinary,
             body_span,
             operator,
@@ -1438,6 +1444,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let SourceArrowBody {
             body,
+            parameter_lint_owner,
             parent_layout,
             body_span,
             operator,
@@ -1520,7 +1527,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else {
                     self.format_comment_run(leading, leading_layout, writer)?;
                 }
-                self.format_function_body(body, mode, first_statement, body_leading, None, writer)?;
+                self.format_function_body(
+                    body,
+                    mode,
+                    first_statement,
+                    body_leading,
+                    FunctionBodyLayout::after_parameters(parameter_lint_owner),
+                    writer,
+                )?;
                 Ok(ExpressionOutput::closed(None))
             }
         };

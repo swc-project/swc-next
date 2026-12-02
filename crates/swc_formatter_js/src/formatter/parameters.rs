@@ -1,7 +1,7 @@
 //! Actual runtime parameter boundaries and receiver/formal/rest ownership.
 
 use swc_next_ecma_ast::{
-    Ast, BindingPattern, Comment, Decorator, FormalParameter, FormalParameterItemData,
+    Ast, BindingPattern, Comment, Decorator, ExprData, FormalParameter, FormalParameterItemData,
     FormalParameterPatternData, FormalParameterRest, FormalParameters, FunctionBody, GetSpan,
     MethodDefinition, Span, SubRange, TsParameterProperty, TsThisParameter,
 };
@@ -299,6 +299,28 @@ impl SourceParameters {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    pub(super) fn terminal_parameter_lint_owner(
+        &self,
+        parameters: &SourceParameters,
+    ) -> Option<Span> {
+        if !self.has_lint_line_directives() {
+            return None;
+        }
+        let ast = self.ast;
+        let span = parameters.span(ast);
+        self.parameter_lint_owner(span, || {
+            if let Some(rest) = parameters.rest {
+                return Some(rest.span(ast));
+            }
+            parameters
+                .node
+                .items(ast)
+                .last()
+                .map(|last| ast.get_node_in_sub_range(last).span(ast))
+                .or_else(|| parameters.first.is_none().then_some(span))
+        })
+    }
+
     pub(super) fn source_arrow_parameters(
         &self,
         node: FormalParameters,
@@ -455,7 +477,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             let end = tail.map_or(content.start, |tail| tail.span(ast).end);
             let gap = Span::new(end, content.end);
-            let comments = self.comments.in_range(gap);
+            let comments = self.source_comments_in_range(gap);
             if self.content_mode(comments) == ContentMode::Verbatim {
                 let mut preceding = None;
                 for position in self.suppression_positions(comments, content.end) {
@@ -526,6 +548,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let ast = self.ast;
+        let terminal_lint_owner = self.terminal_parameter_lint_owner(&parameters);
         let SourceParameters {
             frame,
             node,
@@ -542,7 +565,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             body_target: _,
         } = parameters;
         if let ParameterSource::PrivateEmpty = source {
-            return self.format_verbatim(node.span(ast), writer);
+            return self.format_remaining_verbatim(node.span(ast), writer);
         }
         let first = first.map(|head| RuntimeParameterEntry::from_head(ast, head));
         let mut first_parameter = if hug.is_some()
@@ -674,20 +697,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     next = parameters.next().transpose()?;
                     let span = parameter.span;
-                    if next.is_none() && private_boundary.is_none() {
-                        let source_closing = DelimitedClose::Terminal(
-                            self.terminal_close_boundary(content, || Some((span, end))),
-                        );
-                        closing = if protect_runtime_items
-                            && source_closing.constraint(self, span.end, content.end)
-                                == LineConstraint::Unconstrained
-                        {
-                            self.lint_closing_constraint(span.end, content.end)
-                                .map_or(source_closing, DelimitedClose::Fixed)
-                        } else {
-                            source_closing
-                        };
-                    }
                     if has_previous {
                         if frame == ParameterFrame::Ordinary
                             && matches!(separator, Separator::EmptyLine)
@@ -743,6 +752,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     if protect_runtime_items {
                         self.protect_runtime_item(&mut item);
+                        if terminal_lint_owner == Some(span)
+                            && let RuntimeParameter::Callable(CallableParameter::Formal(formal)) =
+                                parameter.node
+                            && let Some(init) = formal.initializer(ast)
+                            && let ExprData::ParenthesizedExpression(pair) = ast.expr_data(init)
+                            && self.has_line_directive_in(Span::new(
+                                init.span(ast).start,
+                                pair.expression(ast).span(ast).start,
+                            ))
+                        {
+                            // Unwrapping the initializer must not put its next-line marker
+                            // after the value that shares the signature's closing line.
+                            item.set_leading_mode(ContentMode::Verbatim);
+                        }
                     }
                     let hug = if has_previous { None } else { hugged_parameter };
                     let prepared = if has_previous {
@@ -752,6 +775,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     };
                     let tail =
                         self.format_runtime_parameter(parameter, item.mode, hug, prepared, writer)?;
+                    if next.is_none() && private_boundary.is_none() {
+                        let source_closing = DelimitedClose::Terminal(
+                            self.terminal_close_boundary(content, || Some((span, end))),
+                        );
+                        closing = if protect_runtime_items
+                            && source_closing.constraint(self, span.end, content.end)
+                                == LineConstraint::Unconstrained
+                        {
+                            // Releasing an operand pair leaves its comment at the end of
+                            // the parameter. Its old closing token can be on another line.
+                            let printed_end = tail.as_ref().map_or(span.end, |tail| {
+                                tail.comments
+                                    .last()
+                                    .map_or(tail.source_end, |last| last.span.end)
+                            });
+                            self.lint_closing_constraint(printed_end, content.end)
+                                .map_or(source_closing, DelimitedClose::Fixed)
+                        } else {
+                            source_closing
+                        };
+                    }
                     let boundary =
                         self.finish_delimited_item_with_closing(item, tail, closing, writer)?;
                     terminal_close = boundary.terminal_close;
@@ -769,6 +813,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .any(|comment| comment.kind == swc_next_ecma_ast::CommentKind::Line)
                 {
                     writer.break_parent();
+                }
+                if !has_parameters
+                    && terminal_lint_owner.is_some()
+                    && let Some(marker) = dangling.last()
+                {
+                    // The closer can share the target line with the body.
+                    closing = DelimitedClose::Fixed(
+                        self.source_line_constraint(marker.span.end, content.end),
+                    );
                 }
                 Ok::<_, FormatError>((
                     dangling.last().map_or(end, |comment| comment.span.end),
@@ -808,7 +861,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         if mode == ContentMode::Verbatim {
-            self.format_verbatim(entry.span, writer)?;
+            self.format_remaining_verbatim(entry.span, writer)?;
             return Ok(None);
         }
         if let Some(prepared) = prepared {
@@ -1148,7 +1201,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         rest: FormalParameterRest,
     ) -> RestParameterHead<'ast> {
         let argument = self.parameter_binding(rest.argument(self.ast));
-        let comments = self.comments.in_range(Span::new(
+        let comments = self.source_comments_in_range(Span::new(
             rest.span(self.ast).start + 3,
             argument.span(self.ast).start,
         ));
@@ -1165,12 +1218,124 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         writer.text("...");
-        self.comments.claim(head.comments)?;
-        self.format_comment_run(
-            head.comments,
-            CommentRunLayout::FlatLeading(head.argument.span(self.ast).start),
-            writer,
-        )?;
+        if !head.comments.is_empty() {
+            let comments = self.comments.pending_suffix(head.comments);
+            self.comments.claim(comments)?;
+            self.format_comment_run(
+                comments,
+                CommentRunLayout::FlatLeading(head.argument.span(self.ast).start),
+                writer,
+            )?;
+        }
         self.format_parameter_pattern(head.argument, head.mode, writer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use swc_next_ecma_ast::Lang;
+
+    use crate::formatter::assert_output_after_claims_in;
+
+    #[test]
+    fn private_method_key_boundaries() {
+        let inline =
+            "class C { #read /* prettier-ignore */ (value = read( /* inside */ key  )) {} }";
+        assert_output_after_claims_in(inline, Lang::Js, " key  )");
+
+        let own_line = "class C { #read\n/* prettier-ignore */\n() { return  read(  key  ); } }";
+        assert_output_after_claims_in(own_line, Lang::Js, "return  read(  key  );");
+
+        let key = "class C { #\\u0072ead // prettier-ignore\n() {} }";
+        assert_output_after_claims_in(key, Lang::Js, "#\\u0072ead");
+
+        let typed = "class C { #\\u0072ead /* prettier-ignore */ (value: number) {} }";
+        assert_output_after_claims_in(typed, Lang::Ts, "#\\u0072ead");
+    }
+
+    #[test]
+    fn method_body_boundaries() {
+        let body =
+            "class C { #read()\n/* prettier-ignore */\n{ return  read(  key  /* inner */); } }";
+        assert_output_after_claims_in(body, Lang::Js, "return  read(  key  ");
+
+        let parameter = "class C { #read(value = read(  key  )) // prettier-ignore\n{} }";
+        assert_output_after_claims_in(parameter, Lang::Js, "read(  key  )");
+
+        let empty = "class C { #\\u0072ead() // prettier-ignore\n{} }";
+        assert_output_after_claims_in(empty, Lang::Js, "#\\u0072ead");
+
+        let ordinary = "class C { read() // prettier-ignore\n{ return  read(  key  ); } }";
+        assert_output_after_claims_in(ordinary, Lang::Js, "return  read(  key  )");
+
+        let typed = "class C { #read(): number // prettier-ignore\n{ return  read(  key  ); } }";
+        assert_output_after_claims_in(typed, Lang::Ts, "return  read(  key  )");
+    }
+
+    #[test]
+    fn rest_parameter_bindings() {
+        let array = "class C { #read(... /* prettier-ignore */ [ first ,   second ]) {} }";
+        assert_output_after_claims_in(array, Lang::Js, "first ,   second");
+
+        let object =
+            "class C { read(... /* prettier-ignore */ { /* inner */ field  : local }) {} }";
+        assert_output_after_claims_in(object, Lang::Js, "field  : local");
+
+        let typed = "class C { #read(... /* prettier-ignore */ [ first ,   second ]: Pair) {} }";
+        assert_output_after_claims_in(typed, Lang::Ts, "first ,   second");
+    }
+
+    #[test]
+    fn generic_parameter_boundaries() {
+        let argument =
+            "class C { #read<T> /* prettier-ignore */ (x = read( /* inner */ key  )) {} }";
+        assert_output_after_claims_in(argument, Lang::Ts, " key  )");
+
+        let generic =
+            "class C { read<T  extends /* inner */ number> // prettier-ignore\n(x: T) {} }";
+        assert_output_after_claims_in(generic, Lang::Ts, "T  extends");
+
+        let empty = "class C { read<T  extends number> /* prettier-ignore */ () {} }";
+        assert_output_after_claims_in(empty, Lang::Ts, "T  extends");
+
+        let result =
+            "class C { read<T>\n/* prettier-ignore */\n(): number  |  string { return 1; } }";
+        assert_output_after_claims_in(result, Lang::Ts, "number  |  string");
+
+        let body = "function read<T>\n/* prettier-ignore */\n() { return  call(  key  ); }";
+        assert_output_after_claims_in(body, Lang::Ts, "return  call(  key  );");
+    }
+
+    #[test]
+    fn verbatim_method_signatures() {
+        let method = "class C { #read\n/* prettier-ignore */\n(x: number) { return  read( /* inner */ key  ); } }";
+        assert_output_after_claims_in(method, Lang::Ts, "return  read(");
+
+        let repeated = "class C { #read\n/* prettier-ignore */\n(x: number) { /* prettier-ignore */ return  read(  key  ); } }";
+        assert_output_after_claims_in(repeated, Lang::Ts, "return  read(");
+
+        let empty =
+            "class C { read( /* prettier-ignore */ ) { return  read( /* inner */ key  ); } }";
+        assert_output_after_claims_in(empty, Lang::Js, "return  read(");
+
+        let function =
+            "function read( /* prettier-ignore */ ) { return  call( /* inner */ key  ); }";
+        assert_output_after_claims_in(function, Lang::Ts, "return  call(");
+    }
+
+    #[test]
+    fn private_parameter_tails() {
+        let method = "class C { #read(value\n/* prettier-ignore */\n) { return  read(  key  ); } }";
+        assert_output_after_claims_in(method, Lang::Js, "return  read(  key  );");
+
+        let rest = "class C { #read(...args\n/* prettier-ignore */\n) { return  args[  0 ]; } }";
+        assert_output_after_claims_in(rest, Lang::Js, "return  args[  0 ];");
+
+        let empty =
+            "class C { #read(\n/* before */\n/* prettier-ignore */\n) { return  read(  key  ); } }";
+        assert_output_after_claims_in(empty, Lang::Js, "return  read(  key  );");
+
+        let inline = "class C { #read(value = read(  key  ) /* prettier-ignore */) {} }";
+        assert_output_after_claims_in(inline, Lang::Js, "read(  key  )");
     }
 }

@@ -410,7 +410,12 @@ fn with_statement_claims(
 
 #[cfg(test)]
 fn assert_output_after_claims(source: &str, expected: &str) {
-    with_first_statement(source, |base, _| {
+    assert_output_after_claims_in(source, swc_next_ecma_ast::Lang::Ts, expected)
+}
+
+#[cfg(test)]
+fn assert_output_after_claims_in(source: &str, lang: swc_next_ecma_ast::Lang, expected: &str) {
+    with_first_statement_in(source, lang, |base, _| {
         let comments = base.ast.comments();
         for claimed in 0..=comments.len() {
             let mut formatter = Formatter::new(base.ast, base.options, base.allocator);
@@ -419,11 +424,13 @@ fn assert_output_after_claims(source: &str, expected: &str) {
             formatter.format_program(&mut writer).unwrap();
             let output = writer.finish().print(base.options.into());
             assert!(output.contains(expected), "{output}");
-            for (index, comment) in comments.iter().enumerate() {
-                assert_eq!(
-                    output.matches(base.source(comment.span)).count(),
-                    usize::from(index >= claimed)
-                );
+            for comment in comments {
+                let text = base.source(comment.span);
+                let remaining = comments[claimed..]
+                    .iter()
+                    .filter(|other| base.source(other.span) == text)
+                    .count();
+                assert_eq!(output.matches(text).count(), remaining);
             }
         }
     });

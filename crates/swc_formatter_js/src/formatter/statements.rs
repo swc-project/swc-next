@@ -195,13 +195,27 @@ enum BodySource<'ast> {
         FunctionBody,
         Option<IncomingStatement>,
         StatementBodyLeading<'ast>,
-        Option<BracedBodyLayout>,
+        FunctionBodyLayout,
     ),
     Static {
         body: StaticBlock,
         span: Span,
         incoming: Option<IncomingStatement>,
     },
+}
+
+pub(super) struct FunctionBodyLayout {
+    parameter_lint_owner: Option<Span>,
+    pub(super) braces: Option<BracedBodyLayout>,
+}
+
+impl FunctionBodyLayout {
+    pub(super) fn after_parameters(parameter_lint_owner: Option<Span>) -> Self {
+        Self {
+            parameter_lint_owner,
+            braces: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -2194,7 +2208,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mode: ContentMode,
         incoming: Option<IncomingStatement>,
         leading: StatementBodyLeading<'ast>,
-        layout: Option<BracedBodyLayout>,
+        layout: FunctionBodyLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         self.comments.claim(leading.comments())?;
@@ -2270,8 +2284,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let ast = self.ast;
-        let control_header = match source {
+        let enclosing_header = match source {
             BodySource::Block { control_header, .. } => control_header,
+            BodySource::Function(_, _, _, ref layout) => layout.parameter_lint_owner,
             _ => None,
         };
         let (span, directives, body, kind, empty_layout, leading, layout) = match source {
@@ -2319,7 +2334,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 StatementSequenceKind::Function { incoming, leading },
                 EmptyBlock::Compact,
                 leading,
-                layout,
+                layout.braces,
             ),
         };
         let content = Span::new(span.start + 1, span.end - 1);
@@ -2350,7 +2365,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let has_lint_lines = self.lint_line_intersects(content);
             let opening = if opening == LineConstraint::Unconstrained
                 && has_lint_lines
-                && self.lint_brace_owns_line(content.start - 1, span, control_header, || {
+                && self.lint_brace_owns_line(content.start - 1, span, enclosing_header, || {
                     items.peek().map(|item| item.span(ast))
                 }) {
                 let first = items.peek().map_or(content.end, |item| match *item {
@@ -2380,7 +2395,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if closing == LineConstraint::Unconstrained && has_lint_lines {
                     self.lint_closing_constraint(sequence.end, content.end)
                         .filter(|_| {
-                            self.lint_brace_owns_line(content.end, span, control_header, || {
+                            self.lint_brace_owns_line(content.end, span, enclosing_header, || {
                                 body.last()
                                     .map(|id| ast.get_node_in_sub_range(id).span(ast))
                             })

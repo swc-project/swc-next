@@ -5,7 +5,9 @@ use super::Formatter;
 use super::comments::{CommentBinding, CommentRunLayout};
 use super::diagnostics::{FlatSeparator, LineConstraint};
 use super::parameters::{CallbackParameterShape, FunctionParameters, ParameterFrame};
-use super::statements::{BracedBodyLayout, IncomingStatement, StatementBodyLeading};
+use super::statements::{
+    BracedBodyLayout, FunctionBodyLayout, IncomingStatement, StatementBodyLeading,
+};
 use super::suppression::{ContentMode, SuppressionPosition, is_suppression_comment};
 use super::types::TypeGap;
 use super::types::callable::{
@@ -184,7 +186,7 @@ pub(super) struct PreparedFunctionBody<'ast> {
     mode: ContentMode,
     first_statement: Option<IncomingStatement>,
     constraint: LineConstraint,
-    layout: Option<BracedBodyLayout>,
+    layout: FunctionBodyLayout,
 }
 
 pub(super) enum FunctionBodyAttachment {
@@ -201,7 +203,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let signature =
             self.source_function_signature(function, FunctionSignatureOwner::Function)?;
         if signature.parameters.source.enclosing_mode() == ContentMode::Verbatim {
-            return self.format_verbatim(function.span(self.ast), writer);
+            return self.format_remaining_verbatim(function.span(self.ast), writer);
         }
         let body = self.format_function_head(function, signature, writer)?;
         self.format_function_body_boundary(body, writer)
@@ -318,7 +320,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !self.has_suppression {
             return modes;
         }
-        let comments = self.comments.in_range(span);
+        let comments = self.source_comments_in_range(span);
         for position in self.suppression_positions(comments, span.end) {
             match position {
                 SuppressionPosition::OwnLine => modes.following = ContentMode::Verbatim,
@@ -384,9 +386,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None
         };
         let signature_end = result.map_or(span.end, |annotation| annotation.span(ast).end);
-        let comments = self
-            .comments
-            .in_range(Span::new(signature_end, body_span.start));
+        let comments = self.source_comments_in_range(Span::new(signature_end, body_span.start));
         let previous = if parameter_key_mode == ContentMode::Verbatim
             || (result.is_none() && self.content_mode(comments) == ContentMode::Verbatim)
         {
@@ -503,11 +503,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 FunctionGenericPrefix::Anonymous(self.prepare_type_gap(prefix_gap, source))
             };
             let gap = Span::new(input.node.span(self.ast).end, span.start);
-            let comments = self.comments.in_range(gap);
-            let source =
-                self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim;
-            if source {
-                for (_, position) in self.suppressed_comment_runs(comments, gap.end) {
+            let mut source = false;
+            if self.has_suppression {
+                let comments = self.source_comments_in_range(gap);
+                for position in self.suppression_positions(comments, gap.end) {
+                    source = true;
                     if matches!(position, SuppressionPosition::EndOfLine)
                         || (!parameters.source.has_parameters()
                             && matches!(position, SuppressionPosition::Inline))
@@ -551,7 +551,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
-        let body = self.prepare_function_body(body);
+        let body = self
+            .prepare_function_body(body, self.terminal_parameter_lint_owner(&parameters.source));
         Ok(PreparedFunctionSignature {
             span,
             parameters,
@@ -621,7 +622,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let body = &mut signature.body;
                     let layout =
                         self.prepare_function_body_layout(body.body, body.mode, body.leading);
-                    body.layout = Some(layout);
+                    body.layout.braces = Some(layout);
                     match layout {
                         BracedBodyLayout::Empty(
                             LineConstraint::Unconstrained | LineConstraint::SameLine,
@@ -676,6 +677,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn prepare_function_body(
         &self,
         source: SourceFunctionBody<'ast>,
+        parameter_lint_owner: Option<Span>,
     ) -> PreparedFunctionBody<'ast> {
         let SourceFunctionBody {
             body,
@@ -712,7 +714,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             mode,
             first_statement,
             constraint,
-            layout: None,
+            layout: FunctionBodyLayout::after_parameters(parameter_lint_owner),
         }
     }
 
@@ -884,6 +886,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             constraint,
             layout,
         } = source;
+        let comments = if self.comments.has_claimed_after(signature_end) {
+            self.comments.pending_suffix(comments)
+        } else {
+            comments
+        };
         self.comments.claim(comments)?;
         self.format_comment_run(
             comments,
