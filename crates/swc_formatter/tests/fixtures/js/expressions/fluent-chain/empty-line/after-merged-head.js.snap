@@ -1,0 +1,36 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const selected = this
+
+  .filter(predicate)
+  .map(transform)
+  .sort(compare);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":35}
+---------- Output ----------
+const selected = this.filter(
+  predicate,
+)
+  .map(transform)
+  .sort(compare);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":35,"semicolons":"as-needed"}
+---------- Output ----------
+const selected = this.filter(
+  predicate,
+)
+  .map(transform)
+  .sort(compare)
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const selected = this.filter(predicate).map(transform).sort(compare);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const selected = this.filter(predicate).map(transform).sort(compare)

@@ -22,11 +22,8 @@ consume(collection.read(1).select(2)[0]! // @ts-expect-error
 result = collection
   .read(1)
   .select(2)[0]!.property.final;
-result = collection
-  .read(1)
-  .select(2)[0]!
-  .read!()
-  .select()!.property.final;
+result = collection.read(1).select(2)[0]!
+  .read!().select()!.property.final;
 result = collection
   .read(1)
   .select(2)!.property.final;
@@ -86,11 +83,8 @@ consume(
 result = collection
   .read(1)
   .select(2)[0]!.property.final
-result = collection
-  .read(1)
-  .select(2)[0]!
-  .read!()
-  .select()!.property.final
+result = collection.read(1).select(2)[0]!
+  .read!().select()!.property.final
 result = collection
   .read(1)
   .select(2)!.property.final

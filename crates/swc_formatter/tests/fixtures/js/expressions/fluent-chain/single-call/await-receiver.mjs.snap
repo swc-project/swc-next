@@ -1,0 +1,18 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const records = (await loadRegistry(owner, region)).entries.values();
+---------- Options ----------
+{"indentStyle":"space","lineWidth":58}
+---------- Output ----------
+const records = (
+  await loadRegistry(owner, region)
+).entries.values();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":58,"semicolons":"as-needed"}
+---------- Output ----------
+const records = (
+  await loadRegistry(owner, region)
+).entries.values()

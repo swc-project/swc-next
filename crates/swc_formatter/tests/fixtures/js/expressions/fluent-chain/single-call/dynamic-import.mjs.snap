@@ -1,0 +1,18 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+import("./services/accounts/account-preferences-registry").then((module) => module.default);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":58}
+---------- Output ----------
+import("./services/accounts/account-preferences-registry").then(
+  (module) => module.default,
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":58,"semicolons":"as-needed"}
+---------- Output ----------
+import("./services/accounts/account-preferences-registry").then(
+  (module) => module.default,
+)

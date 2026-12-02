@@ -2135,7 +2135,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     FluentChainEligibility::Fluent => {
                         return self.format_fluent_chain(expression, context, writer);
                     }
-                    FluentChainEligibility::MemberOnly => {
+                    FluentChainEligibility::LocalMembers => {
                         return self
                             .format_member(
                                 member,

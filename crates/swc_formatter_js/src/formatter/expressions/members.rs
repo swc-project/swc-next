@@ -6,6 +6,7 @@ use swc_next_ecma_ast::{
 };
 
 use super::AccessKind;
+use super::chains::ChainEmptyLine;
 use super::parentheses::ResolvedExpressionHead;
 use super::{
     ExpressionContext, ExpressionHeadStep, ExpressionPosition, Formatter, MemberLayout,
@@ -221,7 +222,7 @@ pub(super) struct MemberBoundary<'ast> {
     before: CommentBoundary<'ast>,
     after: &'ast [Comment],
     pub(super) owns_lookup_comments: bool,
-    pub(super) empty_line: bool,
+    next_start: u32,
     pub(super) has_boundary_comments: bool,
 }
 
@@ -232,6 +233,10 @@ impl MemberBoundary<'_> {
 
     pub(super) fn gap(&self) -> CommentGap {
         self.before.gap()
+    }
+
+    pub(super) fn lookup_gap(&self) -> Span {
+        Span::new(self.before.end(), self.next_start)
     }
 }
 
@@ -464,7 +469,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         member: PreparedMember<'ast>,
         context: ExpressionContext<'ast>,
-        lookup_owner: MemberLookupOwner,
         writer: &mut Writer<'ast>,
     ) -> Result<(Option<ExpressionTail<'ast>>, MemberCalleeFrame<'ast>), FormatError> {
         let member = match member {
@@ -481,7 +485,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let tail =
             self.format_expression(member.object, member.receiver_context(context), writer)?;
         let boundary = self.prepare_member_boundary(&member, tail);
-        let layout = self.member_lookup_layout(&member, &boundary, lookup_owner);
+        let layout =
+            self.member_lookup_layout(&member, &boundary, MemberLookupOwner::from_context(context));
         let gap = if boundary.owns_lookup_comments {
             None
         } else {
@@ -522,7 +527,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return MemberLookupLayout::Grouped;
         }
         let receiver = self.expression_data(member.object);
-        if matches!(receiver, ExprData::IdentifierReference(_)) {
+        if matches!(receiver, ExprData::IdentifierReference(_)) && member.name().is_some() {
             return MemberLookupLayout::Inline;
         }
         // The enclosing RHS fits the complete call and its terminal lookup.
@@ -590,7 +595,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(true);
         };
         Ok(source.receiver_mode != ContentMode::Formatted
-            || self.next_line_is_empty(head.gap.start, source.operator_span().start))
+            || self.next_line_is_empty(head.gap.start, source.operator_span().start)
+                && self.chain_empty_line_after_receiver(&source) == ChainEmptyLine::Required)
     }
 
     pub(super) fn source_member(
@@ -841,12 +847,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let before = CommentBoundary::new(before, source_end, |end| {
             self.token_gap_constraint(end, next_start)
         });
-        let empty_line = self.next_line_is_empty(before.end(), next_start);
         MemberBoundary {
             before,
             after,
             owns_lookup_comments,
-            empty_line,
+            next_start,
             has_boundary_comments,
         }
     }

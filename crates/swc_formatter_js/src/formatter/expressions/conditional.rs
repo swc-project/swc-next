@@ -62,6 +62,7 @@ impl ConditionalChain {
 #[derive(Clone, Copy)]
 enum ConditionalLayout {
     Root,
+    Enclosed,
     Test,
     Consequent,
     Alternate,
@@ -254,12 +255,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let continuation = context.conditional_envelope == ConditionalEnvelope::OperationHead;
         let closing_line = continuation
             || !chain.is_jsx() && Self::conditional_grammar_pair_has_breakable_close(context);
+        // With a static lookup, the branches and the closing parenthesis on
+        // their own lines are one layout. A continuation can wrap the whole
+        // receiver while its conditional fits on a single indented line.
+        let layout = if closing_line && !continuation {
+            ConditionalLayout::Enclosed
+        } else {
+            ConditionalLayout::Root
+        };
         let mut context = context.with_expression_start(ExpressionStart::None);
         context.protected_head_start = None;
         writer.group(false, |writer| {
             writer.text("(");
             let write = |writer: &mut Writer<'ast>| {
-                let output = self.format_prepared_conditional(prepared, context, writer)?;
+                let output = self.format_prepared_conditional(prepared, context, layout, writer)?;
                 let line_tail = output.pending.as_ref().is_some_and(|tail| {
                     tail.comments
                         .last()
@@ -305,21 +314,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let prepared = self.prepare_conditional(conditional)?;
-        self.format_prepared_conditional(prepared, context, writer)
-    }
-
-    fn format_prepared_conditional(
-        &mut self,
-        prepared: PreparedConditional<'ast>,
-        context: ExpressionContext<'ast>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let layout = match context.position {
             ExpressionPosition::ConditionalTest => ConditionalLayout::Test,
             ExpressionPosition::ConditionalConsequent => ConditionalLayout::Consequent,
             ExpressionPosition::ConditionalAlternate => ConditionalLayout::Alternate,
             _ => ConditionalLayout::Root,
         };
+        self.format_prepared_conditional(prepared, context, layout, writer)
+    }
+
+    fn format_prepared_conditional(
+        &mut self,
+        prepared: PreparedConditional<'ast>,
+        context: ExpressionContext<'ast>,
+        layout: ConditionalLayout,
+        writer: &mut Writer<'ast>,
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let chain = self.resolve_conditional_chain(context.conditional_chain, prepared.node);
         let operand_indent = context.conditional_operand_indent();
         let mut test = PreparedConditionalTest {
@@ -386,7 +396,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         match layout {
             ConditionalLayout::Root | ConditionalLayout::Test => writer.group(false, write),
-            ConditionalLayout::Consequent | ConditionalLayout::Alternate => write(writer),
+            ConditionalLayout::Enclosed
+            | ConditionalLayout::Consequent
+            | ConditionalLayout::Alternate => write(writer),
         }
     }
 
@@ -745,7 +757,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return write_branches(writer);
         }
         match layout {
-            ConditionalLayout::Root | ConditionalLayout::Test => writer.indent(write_branches),
+            ConditionalLayout::Root | ConditionalLayout::Enclosed | ConditionalLayout::Test => {
+                writer.indent(write_branches)
+            }
             ConditionalLayout::Consequent if options.indent_style == IndentStyle::Space => {
                 let width = usize::from(options.indent_width.value()).saturating_sub(2);
                 writer.align(width, write_branches)
@@ -1794,7 +1808,12 @@ mod tests {
                 let mut writer = Writer::new(formatter.allocator);
                 let context = ExpressionContext::at(ExpressionPosition::Nested);
                 let result = formatter
-                    .format_prepared_conditional(prepared, context, &mut writer)
+                    .format_prepared_conditional(
+                        prepared,
+                        context,
+                        super::ConditionalLayout::Root,
+                        &mut writer,
+                    )
                     .unwrap();
                 formatter
                     .format_expression_tail(result.pending, &mut writer)

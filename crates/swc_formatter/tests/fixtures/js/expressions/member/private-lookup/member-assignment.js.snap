@@ -1,0 +1,51 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+class Cache {
+  #record = 1;
+  copy(anotherCacheInstance) {
+    this.record = anotherCacheInstance.#record;
+  }
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":32}
+---------- Output ----------
+class Cache {
+  #record = 1;
+  copy(anotherCacheInstance) {
+    this.record =
+      anotherCacheInstance.#record;
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":32,"semicolons":"as-needed"}
+---------- Output ----------
+class Cache {
+  #record = 1
+  copy(anotherCacheInstance) {
+    this.record =
+      anotherCacheInstance.#record
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+class Cache {
+  #record = 1;
+  copy(anotherCacheInstance) {
+    this.record = anotherCacheInstance.#record;
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+class Cache {
+  #record = 1
+  copy(anotherCacheInstance) {
+    this.record = anotherCacheInstance.#record
+  }
+}

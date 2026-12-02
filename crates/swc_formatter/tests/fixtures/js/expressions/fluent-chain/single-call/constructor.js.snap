@@ -1,0 +1,20 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const records = new Registry(primaryOwner, alternateOwner).entries.values();
+---------- Options ----------
+{"indentStyle":"space","lineWidth":58}
+---------- Output ----------
+const records = new Registry(
+  primaryOwner,
+  alternateOwner,
+).entries.values();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":58,"semicolons":"as-needed"}
+---------- Output ----------
+const records = new Registry(
+  primaryOwner,
+  alternateOwner,
+).entries.values()
