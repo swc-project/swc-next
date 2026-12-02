@@ -365,6 +365,13 @@ fn write_value(
         FieldLocation::Extra { index } => {
             format!("setExtra{kind}(extraId + {index}, {byte_offset}, {component});")
         }
+        FieldLocation::Flags { shift, mask } => {
+            if shift == 0 {
+                format!("kinds[index * 2 + 1] |= ({component}) & {mask};")
+            } else {
+                format!("kinds[index * 2 + 1] |= (({component}) & {mask}) << {shift};")
+            }
+        }
     };
 
     if let Some((string, optional)) = string_type(ty, schema) {
@@ -441,8 +448,9 @@ fn range_length(node: &str, field: &str) -> Option<&'static str> {
 
 fn buffer_destination(location: FieldLocation) -> String {
     match location {
-        FieldLocation::Payload { offset, .. } => format!("payload, index * 16 + {offset}"),
+        FieldLocation::Payload { offset, .. } => format!("payload, index * 8 + {offset}"),
         FieldLocation::Extra { index } => format!("extra, (extraId + {index}) * 4"),
+        FieldLocation::Flags { .. } => unreachable!("string field cannot live in flags"),
     }
 }
 
@@ -1245,12 +1253,12 @@ function createBuffers(sizeHint) {
   const nodeCapacity = Math.max(512, (sizeHint / 7) | 0);
   const extraCapacity = Math.max(512, (sizeHint / 20) | 0);
   const poolCapacity = Math.max(4096, (sizeHint / 8) | 0);
-  const payloadBuffer = new ArrayBuffer(nodeCapacity * 16);
+  const payloadBuffer = new ArrayBuffer(nodeCapacity * 8);
   const extraBuffer = new ArrayBuffer(extraCapacity * 4);
   return {
     nodeCapacity, extraCapacity, poolCapacity,
     spans: new Uint32Array(nodeCapacity * 2),
-    kinds: new Uint8Array(nodeCapacity),
+    kinds: new Uint8Array(nodeCapacity * 2),
     payloadBuffer, payload: new DataView(payloadBuffer),
     extraBuffer, extra: new DataView(extraBuffer),
     pool: new Uint8Array(poolCapacity),
@@ -1276,9 +1284,9 @@ const HELPERS: &str = r#"  function clearState() {
     nodeCapacity *= 2;
     const nextSpans = new Uint32Array(nodeCapacity * 2);
     nextSpans.set(spans); spans = nextSpans;
-    const nextKinds = new Uint8Array(nodeCapacity);
+    const nextKinds = new Uint8Array(nodeCapacity * 2);
     nextKinds.set(kinds); kinds = nextKinds;
-    const nextPayload = new ArrayBuffer(nodeCapacity * 16);
+    const nextPayload = new ArrayBuffer(nodeCapacity * 8);
     new Uint8Array(nextPayload).set(new Uint8Array(payloadBuffer));
     payloadBuffer = nextPayload; payload = new DataView(payloadBuffer);
   }
@@ -1287,7 +1295,8 @@ const HELPERS: &str = r#"  function clearState() {
     const index = nodeCount++;
     spans[index * 2] = start >>> 0;
     spans[index * 2 + 1] = end >>> 0;
-    kinds[index] = kind;
+    kinds[index * 2] = kind;
+    kinds[index * 2 + 1] = 0;
     return index;
   }
   function allocExtra(count) {
@@ -1301,13 +1310,13 @@ const HELPERS: &str = r#"  function clearState() {
     }
     return start;
   }
-  function setPayloadU8(i, o, v) { payload.setUint8(i * 16 + o, v); }
-  function setPayloadI8(i, o, v) { payload.setInt8(i * 16 + o, v); }
-  function setPayloadU16(i, o, v) { payload.setUint16(i * 16 + o, v, true); }
-  function setPayloadI16(i, o, v) { payload.setInt16(i * 16 + o, v, true); }
-  function setPayloadU32(i, o, v) { payload.setUint32(i * 16 + o, v, true); }
-  function setPayloadI32(i, o, v) { payload.setInt32(i * 16 + o, v, true); }
-  function setPayloadF64(i, o, v) { payload.setFloat64(i * 16 + o, v, true); }
+  function setPayloadU8(i, o, v) { payload.setUint8(i * 8 + o, v); }
+  function setPayloadI8(i, o, v) { payload.setInt8(i * 8 + o, v); }
+  function setPayloadU16(i, o, v) { payload.setUint16(i * 8 + o, v, true); }
+  function setPayloadI16(i, o, v) { payload.setInt16(i * 8 + o, v, true); }
+  function setPayloadU32(i, o, v) { payload.setUint32(i * 8 + o, v, true); }
+  function setPayloadI32(i, o, v) { payload.setInt32(i * 8 + o, v, true); }
+  function setPayloadF64(i, o, v) { payload.setFloat64(i * 8 + o, v, true); }
   function setExtraU8(i, o, v) { extra.setUint8(i * 4 + o, v); }
   function setExtraI8(i, o, v) { extra.setInt8(i * 4 + o, v); }
   function setExtraU16(i, o, v) { extra.setUint16(i * 4 + o, v, true); }
@@ -1621,7 +1630,7 @@ function _encode(program) {
   firstNonAsciiPos = NULL;
 
   // Fields and padding not explicitly written by a node must remain zero.
-  new Uint8Array(payloadBuffer).fill(0, 0, buffers.nodeCount * 16);
+  new Uint8Array(payloadBuffer).fill(0, 0, buffers.nodeCount * 8);
   new Uint8Array(extraBuffer).fill(0, 0, buffers.extraCount * 4);
 "#;
 
@@ -1654,8 +1663,8 @@ const POSTAMBLE: &str = r#"  const root = encProgram(program);
   const parts = [
     header,
     spanBytes,
-    kinds.subarray(0, nodeCount),
-    new Uint8Array(payloadBuffer, 0, nodeCount * 16),
+    kinds.subarray(0, nodeCount * 2),
+    new Uint8Array(payloadBuffer, 0, nodeCount * 8),
     new Uint8Array(extraBuffer, 0, extraCount * 4),
     pool.subarray(0, poolLength),
   ];

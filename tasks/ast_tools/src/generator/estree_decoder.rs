@@ -172,6 +172,27 @@ fn write_node_case(
                 (format!("payload + {offset}"), offset % 4 == 0)
             }
             FieldLocation::Extra { index } => (format!("extra + (extraId + {index}) * 4"), true),
+            FieldLocation::Flags { shift, mask } => {
+                if skip {
+                    continue;
+                }
+                let raw = if shift == 0 {
+                    format!("(bytes[kinds + index * 2 + 1] & {mask})")
+                } else {
+                    format!("((bytes[kinds + index * 2 + 1] >> {shift}) & {mask})")
+                };
+                let expression = match field_ty {
+                    AstType::Primitive(p) if p.name == "bool" => format!("{raw} !== 0"),
+                    AstType::Primitive(p) => format!("enumValue(\"{}\", {raw})", p.name),
+                    _ => unreachable!("unexpected flags field type"),
+                };
+                fields.push(DecodedField {
+                    name: field.name.clone(),
+                    expression,
+                    range: None,
+                });
+                continue;
+            }
         };
         if skip {
             continue;
@@ -972,8 +993,8 @@ const DECODE_PREAMBLE: &str = r#"
 
   const spans = HEADER_SIZE;
   const kinds = spans + nodeCount * 8;
-  const payloads = (kinds + nodeCount + 7) & ~7;
-  const extra = payloads + nodeCount * 16;
+  const payloads = (kinds + nodeCount * 2 + 7) & ~7;
+  const extra = payloads + nodeCount * 8;
   const strings = extra + extraCount * 4;
   const comments = strings + ((stringPoolLength + 3) & ~3);
   const diagnostics = comments + commentCount * 16;
@@ -1077,9 +1098,9 @@ const NODE_PREAMBLE: &str = r#"  function node(index) {
     const span = spans + index * 8;
     const start = _i32[span >> 2];
     const end = _i32[(span >> 2) + 1];
-    const payload = payloads + index * 16;
+    const payload = payloads + index * 8;
     let result;
-    switch (bytes[kinds + index]) {
+    switch (bytes[kinds + index * 2]) {
 "#;
 
 const HOT_POSTAMBLE: &str = r#"      default:
@@ -1107,7 +1128,7 @@ const TS_DECODE_PROGRAM: &str = r#"  const decodeProgram = () => {
 "#;
 
 const NODE_POSTAMBLE: &str = r#"      default:
-        throw new RangeError(`Unknown AST node kind ${bytes[kinds + index]}`);
+        throw new RangeError(`Unknown AST node kind ${bytes[kinds + index * 2]}`);
     }
     return result;
 "#;

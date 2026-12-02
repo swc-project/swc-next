@@ -43,6 +43,8 @@ pub union ExtraData {
     pub(crate) units: [ExtraDataUnit; 2],
     pub(crate) sub_range: SubRange<()>,
     pub(crate) utf8: AstUtf8,
+    pub(crate) wtf8: AstWtf8,
+    pub(crate) span: Span,
 }
 
 #[cfg(test)]

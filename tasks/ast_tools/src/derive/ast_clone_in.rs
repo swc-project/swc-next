@@ -143,7 +143,7 @@ fn generate_clone_in_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
 
             #[inline]
             fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-                let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+                let kind = unsafe { ast.nodes.header_unchecked(self.0).kind };
                 match kind {
                     #arms
                     _ => unsafe { std::hint::unreachable_unchecked() },

@@ -6,7 +6,13 @@ function readBinaryExpression(ast, id, walker, plan, kind) {
   let row = ast.row(id), payload = ast._payloadAt(id, row);
   let view = row === -1 ? ast._view : ast._arena.view;
   {
-    const child = ast.childAt(id, payload + 0, false, view);
+    const start = view.getUint32(payload + 4, true);
+    const extra = start + 0;
+    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
+    if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
+    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
+    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
+    const child = ast.childAt(id, offset, false, extraView);
     if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.left)) { return true; }
   }
   if (ast._editVersion !== version) {
@@ -16,7 +22,13 @@ function readBinaryExpression(ast, id, walker, plan, kind) {
     row = ast.row(id); payload = ast._payloadAt(id, row); view = row === -1 ? ast._view : ast._arena.view;
   }
   {
-    const child = ast.childAt(id, payload + 4, false, view);
+    const start = view.getUint32(payload + 4, true);
+    const extra = start + 1;
+    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
+    if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
+    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
+    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
+    const child = ast.childAt(id, offset, false, extraView);
     if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.right)) { return true; }
   }
   if (ast._editVersion !== version) {
@@ -33,7 +45,13 @@ function readLogicalExpression(ast, id, walker, plan, kind) {
   let row = ast.row(id), payload = ast._payloadAt(id, row);
   let view = row === -1 ? ast._view : ast._arena.view;
   {
-    const child = ast.childAt(id, payload + 0, false, view);
+    const start = view.getUint32(payload + 4, true);
+    const extra = start + 0;
+    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
+    if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
+    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
+    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
+    const child = ast.childAt(id, offset, false, extraView);
     if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.left)) { return true; }
   }
   if (ast._editVersion !== version) {
@@ -43,7 +61,13 @@ function readLogicalExpression(ast, id, walker, plan, kind) {
     row = ast.row(id); payload = ast._payloadAt(id, row); view = row === -1 ? ast._view : ast._arena.view;
   }
   {
-    const child = ast.childAt(id, payload + 4, false, view);
+    const start = view.getUint32(payload + 4, true);
+    const extra = start + 1;
+    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
+    if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
+    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
+    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
+    const child = ast.childAt(id, offset, false, extraView);
     if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.right)) { return true; }
   }
   if (ast._editVersion !== version) {
@@ -60,7 +84,13 @@ function readAssignmentExpression(ast, id, walker, plan, kind) {
   let row = ast.row(id), payload = ast._payloadAt(id, row);
   let view = row === -1 ? ast._view : ast._arena.view;
   {
-    const child = ast.childAt(id, payload + 0, false, view);
+    const start = view.getUint32(payload + 4, true);
+    const extra = start + 0;
+    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
+    if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
+    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
+    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
+    const child = ast.childAt(id, offset, false, extraView);
     if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.left)) { return true; }
   }
   if (ast._editVersion !== version) {
@@ -70,7 +100,13 @@ function readAssignmentExpression(ast, id, walker, plan, kind) {
     row = ast.row(id); payload = ast._payloadAt(id, row); view = row === -1 ? ast._view : ast._arena.view;
   }
   {
-    const child = ast.childAt(id, payload + 4, false, view);
+    const start = view.getUint32(payload + 4, true);
+    const extra = start + 1;
+    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
+    if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
+    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
+    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
+    const child = ast.childAt(id, offset, false, extraView);
     if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.right)) { return true; }
   }
   if (ast._editVersion !== version) {
@@ -87,7 +123,13 @@ function readVariableDeclarator(ast, id, walker, plan, kind) {
   let row = ast.row(id), payload = ast._payloadAt(id, row);
   let view = row === -1 ? ast._view : ast._arena.view;
   {
-    const child = ast.childAt(id, payload + 0, false, view);
+    const start = view.getUint32(payload + 4, true);
+    const extra = start + 0;
+    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
+    if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
+    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
+    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
+    const child = ast.childAt(id, offset, false, extraView);
     if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.id)) { return true; }
   }
   if (ast._editVersion !== version) {
@@ -97,7 +139,13 @@ function readVariableDeclarator(ast, id, walker, plan, kind) {
     row = ast.row(id); payload = ast._payloadAt(id, row); view = row === -1 ? ast._view : ast._arena.view;
   }
   {
-    const child = ast.childAt(id, payload + 4, true, view);
+    const start = view.getUint32(payload + 4, true);
+    const extra = start + 1;
+    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
+    if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
+    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
+    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
+    const child = ast.childAt(id, offset, true, extraView);
     if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.typeAnnotation)) { return true; }
   }
   if (ast._editVersion !== version) {
@@ -107,7 +155,13 @@ function readVariableDeclarator(ast, id, walker, plan, kind) {
     row = ast.row(id); payload = ast._payloadAt(id, row); view = row === -1 ? ast._view : ast._arena.view;
   }
   {
-    const child = ast.childAt(id, payload + 8, true, view);
+    const start = view.getUint32(payload + 4, true);
+    const extra = start + 2;
+    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
+    if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
+    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
+    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
+    const child = ast.childAt(id, offset, true, extraView);
     if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.init)) { return true; }
   }
   if (ast._editVersion !== version) {
@@ -141,7 +195,13 @@ function readMemberExpression(ast, id, walker, plan, kind) {
   let row = ast.row(id), payload = ast._payloadAt(id, row);
   let view = row === -1 ? ast._view : ast._arena.view;
   {
-    const child = ast.childAt(id, payload + 0, false, view);
+    const start = view.getUint32(payload + 4, true);
+    const extra = start + 0;
+    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
+    if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
+    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
+    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
+    const child = ast.childAt(id, offset, false, extraView);
     if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.object)) { return true; }
   }
   if (ast._editVersion !== version) {
@@ -151,7 +211,13 @@ function readMemberExpression(ast, id, walker, plan, kind) {
     row = ast.row(id); payload = ast._payloadAt(id, row); view = row === -1 ? ast._view : ast._arena.view;
   }
   {
-    const child = ast.childAt(id, payload + 4, false, view);
+    const start = view.getUint32(payload + 4, true);
+    const extra = start + 1;
+    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
+    if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
+    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
+    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
+    const child = ast.childAt(id, offset, false, extraView);
     if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.property)) { return true; }
   }
   if (ast._editVersion !== version) {
@@ -168,7 +234,13 @@ function readCallExpression(ast, id, walker, plan, kind) {
   let row = ast.row(id), payload = ast._payloadAt(id, row);
   let view = row === -1 ? ast._view : ast._arena.view;
   {
-    const child = ast.childAt(id, payload + 0, false, view);
+    const start = view.getUint32(payload + 4, true);
+    const extra = start + 0;
+    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
+    if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
+    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
+    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
+    const child = ast.childAt(id, offset, false, extraView);
     if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.callee)) { return true; }
   }
   if (ast._editVersion !== version) {
@@ -178,7 +250,13 @@ function readCallExpression(ast, id, walker, plan, kind) {
     row = ast.row(id); payload = ast._payloadAt(id, row); view = row === -1 ? ast._view : ast._arena.view;
   }
   {
-    const child = ast.childAt(id, payload + 4, true, view);
+    const start = view.getUint32(payload + 4, true);
+    const extra = start + 1;
+    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
+    if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
+    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
+    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
+    const child = ast.childAt(id, offset, true, extraView);
     if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.typeArguments)) { return true; }
   }
   if (ast._editVersion !== version) {

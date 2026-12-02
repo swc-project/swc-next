@@ -82,11 +82,14 @@ fn generate_build_function_inline(
                 #ret_ty(self.add_node(
                     span,
                     NodeKind::#ret_ty,
-                    NodePayload { raw: [0; 16] },
+                    0,
+                    NodePayload { raw: [0; 8] },
                 ))
             }
         };
     }
+
+    let flags_expr = generate_flags_expr(ast, layout);
 
     match layout.mode {
         LayoutMode::Full => {
@@ -94,7 +97,7 @@ fn generate_build_function_inline(
             quote! {
                 #[inline]
                 pub fn #fn_name(&mut self, span: Span, #fn_params) -> #ret_ty {
-                    #ret_ty(self.add_node(span, NodeKind::#ret_ty, #payload))
+                    #ret_ty(self.add_node(span, NodeKind::#ret_ty, #flags_expr, #payload))
                 }
             }
         }
@@ -119,10 +122,27 @@ fn generate_build_function_inline(
                 #[inline]
                 pub fn #fn_name(&mut self, span: Span, #fn_params) -> #ret_ty {
                     #add_extra_data
-                    #ret_ty(self.add_node(span, NodeKind::#ret_ty, #payload))
+                    #ret_ty(self.add_node(span, NodeKind::#ret_ty, #flags_expr, #payload))
                 }
             }
         }
+    }
+}
+
+fn generate_flags_expr(ast: &AstStruct, layout: &Layout) -> TokenStream {
+    let mut parts = Vec::new();
+    for (field_index, shift, _mask) in layout.flags_fields() {
+        let field_name = safe_ident(&ast.fields[field_index].name);
+        if shift == 0 {
+            parts.push(quote!((#field_name as u8)));
+        } else {
+            parts.push(quote!(((#field_name as u8) << #shift)));
+        }
+    }
+    if parts.is_empty() {
+        quote!(0)
+    } else {
+        quote!(#(#parts)|*)
     }
 }
 
@@ -166,7 +186,7 @@ fn generate_payload_constructor(
         cursor = offset + size;
     }
 
-    let end = layout.extra_start_offset().unwrap_or(16);
+    let end = layout.extra_start_offset().unwrap_or(8);
     if cursor < end {
         let pad = format_ident!("_pad{pad_index}");
         let len = end - cursor;

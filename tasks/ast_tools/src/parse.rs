@@ -16,7 +16,7 @@ use crate::schema::{
     AstStructField, AstSubRange, AstType, FieldLocation, Layout, LayoutMode, Schema, TypeId,
 };
 
-const PAYLOAD_SIZE: usize = 16;
+const PAYLOAD_SIZE: usize = 8;
 const EXTRA_START_SIZE: usize = 4;
 const EXTRA_START_OFFSET: usize = PAYLOAD_SIZE - EXTRA_START_SIZE;
 
@@ -27,6 +27,7 @@ struct Parser {
     /// Types exclude top level structs and enums
     extra_types: IndexVec<TypeId, AstType>,
     repr_sizes: HashMap<String, usize>,
+    enum_bits: HashMap<String, u8>,
 }
 
 #[derive(Clone, Default)]
@@ -72,6 +73,7 @@ pub fn parse_files(file_paths: &[&str]) -> Schema {
     let mut type_names = IndexSet::new();
     let mut prototypes = Vec::new();
     let mut repr_sizes = HashMap::new();
+    let mut enum_bits = HashMap::new();
     let mut scalar_enums = Vec::new();
 
     for source in file_paths {
@@ -102,7 +104,22 @@ pub fn parse_files(file_paths: &[&str]) -> Schema {
                     }
                     // Collect #[repr(uN)] sizes for all enums (not just #[ast] enums)
                     if let Some(size) = parse_repr_size(&item.attrs) {
-                        repr_sizes.insert(item.ident.to_string(), size);
+                        let name = item.ident.to_string();
+                        if size == 1
+                            && !item.variants.is_empty()
+                            && item.variants.iter().all(|v| v.discriminant.is_none())
+                        {
+                            let max_disc = item.variants.len() - 1;
+                            let bits = if max_disc == 0 {
+                                1
+                            } else {
+                                (usize::BITS - max_disc.leading_zeros()) as u8
+                            };
+                            if bits <= 8 {
+                                enum_bits.insert(name.clone(), bits);
+                            }
+                        }
+                        repr_sizes.insert(name, size);
                     }
 
                     // Filter enums with #[ast]
@@ -129,6 +146,7 @@ pub fn parse_files(file_paths: &[&str]) -> Schema {
         type_names,
         extra_types: IndexVec::default(),
         repr_sizes,
+        enum_bits,
     };
 
     // Collect inner types like struct fields and enum variants
@@ -535,11 +553,41 @@ impl Parser {
         }
     }
 
+    fn field_flag_bits(&self, type_id: TypeId) -> Option<u8> {
+        match self.extra_type(type_id) {
+            Some(AstType::Primitive(primitive)) => match primitive.name {
+                "bool" => Some(1),
+                name => self.enum_bits.get(name).copied(),
+            },
+            _ => None,
+        }
+    }
+
     fn calculate_layout(&self, fields: &[AstStructField]) -> Layout {
+        let mut locations = vec![None; fields.len()];
+        let mut used_flag_bits: u8 = 0;
+
+        // First, pack small fields (bools and #[repr(u8)] enums) into the 8-bit node flags.
+        for (index, field) in fields.iter().enumerate() {
+            if let Some(bits) = self.field_flag_bits(field.type_id)
+                && used_flag_bits + bits <= 8
+            {
+                let mask = ((1u16 << bits) - 1) as u8;
+                locations[index] = Some(FieldLocation::Flags {
+                    shift: used_flag_bits,
+                    mask,
+                });
+                used_flag_bits += bits;
+            }
+        }
+
         let mut eligible = Vec::new();
         let mut total_size = 0;
         let mut all_fields_inlinable = true;
         for (index, field) in fields.iter().enumerate() {
+            if locations[index].is_some() {
+                continue;
+            }
             if let Some(size) = self.field_byte_size(field.type_id) {
                 assert!(matches!(size, 1 | 2 | 4 | 8));
                 eligible.push((index, size));
@@ -554,7 +602,6 @@ impl Parser {
             (LayoutMode::Full, Self::place_fields(eligible, PAYLOAD_SIZE))
         } else {
             let mut selected = Self::select_payload_fields(eligible);
-            assert!(!selected.is_empty(), "partial layout needs an inline field");
             // Place largest first so the selected power-of-two widths are aligned.
             selected.sort_by_key(|&(index, size)| (std::cmp::Reverse(size), index));
             (
@@ -563,7 +610,6 @@ impl Parser {
             )
         };
 
-        let mut locations = vec![None; fields.len()];
         for (index, offset, size) in payload_fields {
             locations[index] = Some(FieldLocation::Payload { offset, size });
         }

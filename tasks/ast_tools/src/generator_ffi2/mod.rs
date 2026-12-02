@@ -88,12 +88,14 @@ pub(crate) fn ffi2(schema: &Schema) -> Vec<RawOutput> {
             let location = match ast.layout.fields[index] {
                 FieldLocation::Payload { offset, .. } => quote!(Field::Payload(#offset)),
                 FieldLocation::Extra { index } => quote!(Field::Extra(#index)),
+                FieldLocation::Flags { .. } => todo!(),
             };
             checks.extend(validate_field(field.type_id, location.clone(), schema));
             let name = field_name(&field.name);
             let (extra, offset) = match ast.layout.fields[index] {
                 FieldLocation::Payload { offset, .. } => (false, offset),
                 FieldLocation::Extra { index } => (true, index),
+                FieldLocation::Flags { .. } => todo!(),
             };
             let desc = descriptor(field.type_id, schema);
             let tuple = format!("[{extra}, {offset}, {desc}]");

@@ -95,6 +95,7 @@ pub(crate) fn visitor_keys(schema: &Schema) -> Vec<RawOutput> {
                         )
                         .unwrap();
                     }
+                    FieldLocation::Flags { .. } => todo!(),
                 }
                 writeln!(children, "    if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.{key})) {{ return true; }}\n  }}").unwrap();
             }
