@@ -28,8 +28,9 @@ const o = {
 {"indentStyle":"tab","indentWidth":8,"lineWidth":35}
 ---------- Output ----------
 const o = {
-	[!!f()]: veryVeryVeryVeryLongReceiver
-		.longProperty
-		.longProperty
-		.longProperty,
+	[!!f()]:
+		veryVeryVeryVeryLongReceiver
+			.longProperty
+			.longProperty
+			.longProperty,
 };

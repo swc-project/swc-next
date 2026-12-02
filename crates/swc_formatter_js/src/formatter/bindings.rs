@@ -1456,8 +1456,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 Ok::<_, FormatError>(())
             })?;
-            let overlap = usize::from(self.options.indent_width.value()) + 3;
-            let layout = if clean_width.is_some_and(|width| width >= overlap)
+            let layout = if clean_width
+                .is_some_and(|width| !self.is_short_object_key(key, computed.is_some(), width))
                 && after.is_empty()
                 && suppression.key == ContentMode::Formatted
                 && mode == ContentMode::Formatted

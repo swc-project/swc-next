@@ -958,63 +958,73 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .leading
             .first()
             .map_or(boundary.value_start, |comment| comment.span.start);
+        let data = (!diagnostic_head_breaks && head_layout == PropertyHeadLayout::Inline)
+            .then(|| self.property_rhs_content(&content, boundary.suppression.value));
+        let fixed_left_value = data.is_some_and(|data| {
+            matches!(
+                data,
+                ExprData::BooleanLiteral(_)
+                    | ExprData::NumericLiteral(_)
+                    | ExprData::TemplateLiteral(_)
+                    | ExprData::TaggedTemplateExpression(_)
+                    | ExprData::Class(_)
+            )
+        });
+        let computed = property.computed(ast) && boundary.suppression.key == ContentMode::Formatted;
+        let require_call = boundary.suppression.value == ContentMode::Formatted
+            && data.is_some_and(|data| self.is_require_call(data));
         writer.group(false, |writer| {
-            let clean_width = {
-                let mut write_left = |writer: &mut Writer<'ast>| {
-                    if let Some(key) = key {
-                        writer.write_fragment(key);
-                    } else {
-                        self.format_object_key(
-                            property,
-                            boundary.key_end,
-                            boundary.suppression.key,
-                            quoting,
-                            writer,
-                        )?;
-                        self.comments.claim(boundary.comments)?;
-                    }
-                    self.format_comment_run(
-                        boundary.before.key(),
-                        CommentRunLayout::SourceAfter(boundary.key_end),
+            let mut write_left = |writer: &mut Writer<'ast>| {
+                if let Some(key) = key {
+                    writer.write_fragment(key);
+                } else {
+                    self.format_object_key(
+                        property,
+                        boundary.key_end,
+                        boundary.suppression.key,
+                        quoting,
                         writer,
                     )?;
-                    before_colon_constraint.write(writer, FlatSeparator::Empty, |writer| {
-                        if boundary.line_before_colon {
-                            writer.hard_line();
-                        }
-                    });
-                    Ok::<_, FormatError>(())
-                };
-                if head_layout == PropertyHeadLayout::OwnLine {
-                    write_left(writer)?;
-                    None
-                } else {
-                    writer.write_with_clean_text_width(write_left)?
+                    self.comments.claim(boundary.comments)?;
                 }
+                self.format_comment_run(
+                    boundary.before.key(),
+                    CommentRunLayout::SourceAfter(boundary.key_end),
+                    writer,
+                )?;
+                before_colon_constraint.write(writer, FlatSeparator::Empty, |writer| {
+                    if boundary.line_before_colon {
+                        writer.hard_line();
+                    }
+                });
+                Ok::<_, FormatError>(())
             };
-            // A break is useful only when the key overlaps its indented value by three columns.
-            let overlap = usize::from(self.options.indent_width.value()) + 3;
-            let has_short_key = clean_width.is_some_and(|width| width < overlap);
-            let layout = if diagnostic_head_breaks || head_layout != PropertyHeadLayout::Inline {
-                RhsLayout::BreakAfterOperator
+            let (short_key, fixed_left) = if data.is_none() || require_call {
+                write_left(writer)?;
+                (false, false)
+            } else if computed
+                && fixed_left_value
+                && boundary.suppression.value == ContentMode::Formatted
+            {
+                (false, !writer.write_with_line_breaks(write_left)?)
             } else {
-                let data = self.property_rhs_content(&content, boundary.suppression.value);
-                let layout = self.property_rhs_layout(data, prefix_start, has_short_key);
-                if matches!(layout, RhsLayout::Fluid)
-                    && clean_width.is_some()
-                    && matches!(
-                        data,
-                        ExprData::BooleanLiteral(_)
-                            | ExprData::NumericLiteral(_)
-                            | ExprData::TemplateLiteral(_)
-                            | ExprData::TaggedTemplateExpression(_)
-                            | ExprData::Class(_)
-                    )
-                {
-                    RhsLayout::NeverBreakAfterOperator
-                } else {
-                    layout
-                }
+                let width = writer.write_with_clean_text_width(write_left)?;
+                (
+                    width.is_some_and(|width| {
+                        self.is_short_object_key(property.key(ast), computed, width)
+                    }),
+                    width.is_some(),
+                )
+            };
+            let layout = match data {
+                None => RhsLayout::BreakAfterOperator,
+                Some(_) if require_call => RhsLayout::NeverBreakAfterOperator,
+                Some(data) => match self.property_rhs_layout(data, prefix_start, short_key) {
+                    RhsLayout::Fluid if fixed_left_value && fixed_left => {
+                        RhsLayout::NeverBreakAfterOperator
+                    }
+                    layout => layout,
+                },
             };
             writer.text(":");
             self.format_comment_run(

@@ -8,7 +8,9 @@ use swc_next_ecma_ast::{
 
 use super::Formatter;
 use super::comments::{CommentRunLayout, NodeHead};
-use super::expressions::{ExpressionContext, ExpressionPosition, OperandIndent};
+use super::expressions::{
+    ExpressionContext, ExpressionPosition, OperandIndent, targets::SimpleTarget,
+};
 use super::line_layout::{FlatSeparator, LineConstraint};
 use super::literals::StringContext;
 use super::suppression::ContentMode;
@@ -250,6 +252,59 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             PropertyKeyQuoting::Preserve
         } else {
             quoting
+        }
+    }
+
+    pub(super) fn is_short_object_key(
+        &self,
+        key: PropertyKey,
+        computed: bool,
+        width: usize,
+    ) -> bool {
+        if width >= usize::from(self.options.indent_width.value()) + 3 {
+            return false;
+        }
+        if !computed {
+            return true;
+        }
+
+        // These expression printers can emit only text even though their
+        // reference counterparts retain call, access, or delimiter scopes.
+        let ast = self.ast;
+        let PropertyKeyData::Expr(mut expression) = ast.property_key_data(key) else {
+            return false;
+        };
+        loop {
+            expression = match self.expression_data(expression) {
+                ExprData::UnaryExpression(unary) => unary.argument(ast),
+                ExprData::UpdateExpression(update) => {
+                    SimpleTarget::new(ast, update.argument(ast)).expression()
+                }
+                ExprData::AwaitExpression(awaited) => awaited.argument(ast),
+                ExprData::YieldExpression(yielded) => {
+                    let Some(argument) = yielded.argument(ast) else {
+                        return true;
+                    };
+                    argument
+                }
+                ExprData::TsNonNullExpression(assertion) => assertion.expression(ast),
+                ExprData::TsAsExpression(assertion) => assertion.expression(ast),
+                ExprData::TsSatisfiesExpression(assertion) => assertion.expression(ast),
+                ExprData::TsTypeAssertion(assertion) => assertion.expression(ast),
+                ExprData::TsInstantiationExpression(instantiation) => instantiation.expression(ast),
+                ExprData::MemberExpression(_)
+                | ExprData::CallExpression(_)
+                | ExprData::ChainExpression(_)
+                | ExprData::NewExpression(_)
+                | ExprData::ImportExpression(_)
+                | ExprData::TemplateLiteral(_)
+                | ExprData::TaggedTemplateExpression(_)
+                | ExprData::ArrayExpression(_)
+                | ExprData::ObjectExpression(_)
+                | ExprData::Function(_)
+                | ExprData::ArrowFunctionExpression(_) => return false,
+                _ => return true,
+            };
         }
     }
 

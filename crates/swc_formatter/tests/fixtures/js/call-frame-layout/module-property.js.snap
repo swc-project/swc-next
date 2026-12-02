@@ -1,0 +1,48 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+f({ someVeryLongPropertyNameHereThatIsLong: require("a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p") });
+const direct = { longWorkflowDefinitionName: /* loader */ require("./workflow") };
+const resolved = { someVeryLongPropertyNameHereThatIsLong: require.resolve("a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p") };
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+f({
+  someVeryLongPropertyNameHereThatIsLong: require("a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p"),
+});
+const direct = {
+  longWorkflowDefinitionName: /* loader */ require("./workflow"),
+};
+const resolved = {
+  someVeryLongPropertyNameHereThatIsLong:
+    require.resolve("a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p"),
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":36}
+---------- Output ----------
+f({
+  someVeryLongPropertyNameHereThatIsLong: require("a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p"),
+});
+const direct = {
+  longWorkflowDefinitionName: /* loader */ require("./workflow"),
+};
+const resolved = {
+  someVeryLongPropertyNameHereThatIsLong:
+    require.resolve("a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p"),
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":18,"semicolons":"as-needed"}
+---------- Output ----------
+f({
+  someVeryLongPropertyNameHereThatIsLong: require("a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p"),
+})
+const direct = {
+  longWorkflowDefinitionName: /* loader */ require("./workflow"),
+}
+const resolved = {
+  someVeryLongPropertyNameHereThatIsLong:
+    require.resolve("a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p"),
+}

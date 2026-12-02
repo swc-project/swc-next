@@ -607,6 +607,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         shape.then(|| self.module_argument_frame(list, definition))
     }
 
+    pub(in crate::formatter) fn is_require_call(&self, data: ExprData) -> bool {
+        matches!(data, ExprData::CallExpression(call)
+            if !call.optional(self.ast) && self.is_require_callee(call.callee(self.ast)))
+    }
+
     pub(in crate::formatter) fn is_require_callee(&self, expression: Expr) -> bool {
         matches!(self.module_callee(expression), Some(ModuleCallee::Require))
     }

@@ -17,17 +17,20 @@ const o = {
 {"indentStyle":"space","indentWidth":4,"lineWidth":35}
 ---------- Output ----------
 const o = {
-    [`a`]: veryVeryVeryVeryLongReceiver
-        .longProperty.longProperty
-        .longProperty,
+    [`a`]:
+        veryVeryVeryVeryLongReceiver
+            .longProperty
+            .longProperty
+            .longProperty,
 };
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":8,"lineWidth":35}
 ---------- Output ----------
 const o = {
-	[`a`]: veryVeryVeryVeryLongReceiver
-		.longProperty
-		.longProperty
-		.longProperty,
+	[`a`]:
+		veryVeryVeryVeryLongReceiver
+			.longProperty
+			.longProperty
+			.longProperty,
 };

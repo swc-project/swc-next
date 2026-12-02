@@ -25,7 +25,11 @@ pub(super) fn can_break(root: Fragment<'_>) -> bool {
 }
 
 pub(super) fn has_line_breaks(root: Fragment<'_>) -> bool {
-    any_in_primary_contents(root, |element| {
+    !root.capabilities().is_neutral() && has_line_breaks_in(root.elements())
+}
+
+pub(super) fn has_line_breaks_in(elements: &[I<'_>]) -> bool {
+    any_in_primary_elements(elements, |element| {
         is_line(element)
             || match element {
                 I::Text { source, width }
@@ -166,9 +170,13 @@ fn any_in_primary_contents<'a>(root: Fragment<'a>, predicate: impl Fn(I<'a>) -> 
     if root.capabilities().is_neutral() {
         return false;
     }
+    any_in_primary_elements(root.elements(), predicate)
+}
+
+fn any_in_primary_elements<'a>(elements: &'a [I<'a>], predicate: impl Fn(I<'a>) -> bool) -> bool {
     let mut pending = Vec::new();
     let mut visited = FxHashSet::default();
-    let mut current = (root.elements(), false);
+    let mut current = (elements, false);
     loop {
         let (elements, flat) = current;
         let scanned = if flat {

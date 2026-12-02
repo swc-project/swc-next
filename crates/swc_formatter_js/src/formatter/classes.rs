@@ -2325,7 +2325,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } = field;
         let mut tail = None;
         let mut punctuation_tail = None;
-        let clean_width = writer.write_with_clean_text_width(|writer| {
+        let write_left = |writer: &mut Writer<'ast>| {
             self.format_class_member_prefix(&prefix, writer)?;
             let prefix_end = if let Some(ClassFieldAccessor::Token(accessor)) = accessor {
                 if !prefix.is_formatted() && (prefix.has_modifiers() || prefix.is_source()) {
@@ -2367,7 +2367,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 None
             };
             Ok::<_, FormatError>(())
-        })?;
+        };
+        let fixed_left = if initializer.is_none() {
+            write_left(writer)?;
+            false
+        } else if computed.is_some() && key_mode == ContentMode::Formatted {
+            !writer.write_with_line_breaks(write_left)?
+        } else {
+            writer.write_with_clean_text_width(write_left)?.is_some()
+        };
+
         let tail = if let Some(FieldInitializer {
             right,
             mut layout,
@@ -2375,21 +2384,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             decorated,
         }) = initializer
         {
-            // Structured and decorated heads have separate layout scopes, so
-            // their literal continuations must participate in line fitting.
-            if (clean_width.is_none() || decorated)
+            // A breakable or decorated field head leaves room for a separate
+            // initializer continuation.
+            if (!fixed_left || decorated)
                 && literal_continuation
                 && let InitializerLayout::Formatted { rhs_layout, .. } = &mut layout
             {
                 *rhs_layout = RhsLayout::Fluid;
             }
-            if clean_width.is_some()
-                && computed.is_none()
+            if fixed_left
                 && key_mode == ContentMode::Formatted
-                && matches!(
-                    self.ast.property_key_data(key),
-                    PropertyKeyData::IdentifierName(_)
-                )
+                && (computed.is_some() && !decorated
+                    || computed.is_none()
+                        && matches!(
+                            self.ast.property_key_data(key),
+                            PropertyKeyData::IdentifierName(_)
+                        ))
                 && let InitializerLayout::Formatted {
                     boundary,
                     rhs_layout,
