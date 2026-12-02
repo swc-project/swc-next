@@ -1328,6 +1328,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         | ExprData::TsNonNullExpression(_)
                         | ExprData::ChainExpression(_)
                 ) && !self.source_comments_in_range(expression_span).is_empty()
+                    // Removed parentheses must not turn a direct template call
+                    // into a fluent chain in just one assertion spelling.
+                    && !matches!(self.chain_element_data(content.data),
+                        ExprData::CallExpression(call)
+                            if self.call_has_multiline_template_frame(call, &operand_context)?)
                 {
                     let expression = content.expression;
                     let (chain, head) = self.prepare_assertion_chain(

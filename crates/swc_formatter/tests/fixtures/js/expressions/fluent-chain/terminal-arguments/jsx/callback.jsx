@@ -1,0 +1,1 @@
+visible.slice(start, end).map((item, offset) => (<Item style={{ position: "absolute", left: item.left, top: item.top, color: item.isHighlighted ? "blue" : "black" }} index={offset}>{item.name}</Item>));

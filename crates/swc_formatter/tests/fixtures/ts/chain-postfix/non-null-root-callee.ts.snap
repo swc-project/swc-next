@@ -1,0 +1,35 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const result = someObject.firstMethod(argumentNumberOne).secondMethod!(argumentNumberTwo, argumentNumberThree, four);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":52}
+---------- Output ----------
+const result = someObject.firstMethod(
+  argumentNumberOne,
+).secondMethod!(
+  argumentNumberTwo,
+  argumentNumberThree,
+  four,
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const result = someObject.firstMethod(argumentNumberOne).secondMethod!(
+  argumentNumberTwo,
+  argumentNumberThree,
+  four,
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":52,"semicolons":"as-needed"}
+---------- Output ----------
+const result = someObject.firstMethod(
+  argumentNumberOne,
+).secondMethod!(
+  argumentNumberTwo,
+  argumentNumberThree,
+  four,
+)

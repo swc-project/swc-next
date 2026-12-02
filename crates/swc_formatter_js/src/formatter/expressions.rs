@@ -2135,7 +2135,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     FluentChainEligibility::Fluent => {
                         return self.format_fluent_chain(expression, context, writer);
                     }
-                    FluentChainEligibility::MemberOnly => {
+                    FluentChainEligibility::LocalMembers => {
                         return self
                             .format_member(
                                 member,
@@ -2167,13 +2167,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         ),
                         FluentChainEligibility::Fluent
                     )
+                    && !self.call_has_multiline_template_frame(call, &context)?
                 {
                     return self.format_fluent_chain(expression, context, writer);
-                } else {
-                    return self
-                        .format_call(call, context, writer)
-                        .map(ExpressionOutput::closed);
                 }
+                return self
+                    .format_call(call, context, writer)
+                    .map(ExpressionOutput::closed);
             }
             ExprData::BinaryExpression(node) => {
                 return self.format_binary_output(

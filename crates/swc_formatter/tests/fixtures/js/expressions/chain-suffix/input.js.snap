@@ -33,9 +33,8 @@ consume(
     .record.value,
 );
 consume(
-  collection.read(first).select(second)
-
-    .record.value,
+  collection.read(first).select(second).record
+    .value,
 );
 const annotated = (/*#__PURE__*/ makeCollection(
     first,
@@ -58,11 +57,7 @@ consume(
     // receiver note
     .record.value,
 );
-consume(
-  collection.read(first).select(second)
-
-    .record.value,
-);
+consume(collection.read(first).select(second).record.value);
 const annotated = (/*#__PURE__*/ makeCollection(first).select(second))[0]
   .record;
 const ignored = collection.read( first ).select( second ) /* prettier-ignore */
@@ -88,9 +83,8 @@ consume(
     .record.value,
 )
 consume(
-  collection.read(first).select(second)
-
-    .record.value,
+  collection.read(first).select(second).record
+    .value,
 )
 const annotated = (/*#__PURE__*/ makeCollection(
     first,

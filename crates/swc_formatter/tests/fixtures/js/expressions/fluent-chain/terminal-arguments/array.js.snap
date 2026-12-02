@@ -1,0 +1,18 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const roles = schema.string().oneOf(["administrator", "billing manager", "contributor", "viewer"]);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const roles = schema
+  .string()
+  .oneOf(["administrator", "billing manager", "contributor", "viewer"]);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const roles = schema
+  .string()
+  .oneOf(["administrator", "billing manager", "contributor", "viewer"])

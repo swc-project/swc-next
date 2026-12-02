@@ -1,7 +1,7 @@
 //! Callees and source-owned argument delimiters.
 use super::arguments::{ArgumentGroup, CallArgumentFrame, SourceArguments};
 use super::chains::{FluentChainEligibility, RhsCallChainOwnership};
-use super::members::{MemberLookupOwner, PreparedMember, SourceMember};
+use super::members::PreparedMember;
 use super::parentheses::ExpressionContent;
 use super::{AccessKind, EmittedHeadBinding, OperandIndent};
 use super::{
@@ -16,7 +16,7 @@ use crate::{FormatError, document::Writer};
 use swc_next_ecma_ast::ArgumentData;
 use swc_next_ecma_ast::{
     Argument, ArrowFunctionBodyData, ArrowFunctionExpression, CallExpression, Expr, ExprData,
-    GetSpan, PropertyKeyData, Span, SubRange, TsTypeParameterInstantiation,
+    GetSpan, MemberExpression, PropertyKeyData, Span, SubRange, TsTypeParameterInstantiation,
 };
 enum TestCallee {
     It,
@@ -33,6 +33,11 @@ enum ModuleCallee {
     Resolve,
     ImportMeta,
     Terminal,
+}
+
+struct CompactCallee {
+    head: Expr,
+    enclosed_optional_chain: bool,
 }
 
 pub(super) struct CallCallee {
@@ -155,34 +160,84 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && self.source_comments_overlapping(span).is_empty()
     }
 
-    fn call_member_callee_is_compact(&self, expression: Expr, emitted: EmittedHeadBinding) -> bool {
+    fn compact_member_callee(&self, mut current: Expr) -> Option<CompactCallee> {
+        let mut enclosed_optional_chain = false;
+        loop {
+            current = match self.expression_data(current) {
+                ExprData::MemberExpression(member) => {
+                    let object = member.object(self.ast);
+                    // An ordinary receiver can require a blank-line boundary only
+                    // after a call, which the next iteration already rejects.
+                    // A retained pair or suppression has its own source owner.
+                    if self.has_suppression
+                        || object.as_parenthesized_expression(self.ast).is_some()
+                    {
+                        let head = self.prepare_member_head(member).ok()?;
+                        if self.source_clear_member_has_chain_barrier(&head).ok()? {
+                            return None;
+                        }
+                    }
+                    object
+                }
+                ExprData::TsNonNullExpression(node) => node.expression(self.ast),
+                ExprData::ChainExpression(node) => {
+                    enclosed_optional_chain |= matches!(
+                        self.ast.expr_data(current),
+                        ExprData::ParenthesizedExpression(_)
+                    );
+                    node.expression(self.ast)
+                }
+                ExprData::CallExpression(_) => return None,
+                _ => {
+                    return Some(CompactCallee {
+                        head: current,
+                        enclosed_optional_chain,
+                    });
+                }
+            };
+        }
+    }
+
+    /// A single call owns its static prefix and arguments even when terminal
+    /// lookups follow. Source-owned and optional-chain boundaries keep their
+    /// complete operation printer.
+    pub(super) fn call_owns_member_continuation(
+        &self,
+        call: CallExpression,
+        terminal: MemberExpression,
+    ) -> bool {
+        let callee = call.callee(self.ast);
+        matches!(self.ast.expr_data(callee), ExprData::MemberExpression(_))
+            && self.call_span_is_source_clear(terminal.span(self.ast))
+            && self.source_cast_head(callee).is_none()
+            && self
+                .compact_member_callee(callee)
+                .is_some_and(|path| !path.enclosed_optional_chain)
+    }
+
+    fn call_member_callee_is_compact(
+        &self,
+        expression: Expr,
+        context: ExpressionContext<'ast>,
+    ) -> bool {
         let span = expression.span(self.ast);
         if self.diagnostic_range_is_sensitive(span) {
             return false;
         }
-        let mut current = expression;
-        loop {
-            current = match self.expression_data(current) {
-                ExprData::MemberExpression(member) => {
-                    let Ok(head) = self.prepare_member_head(member) else {
-                        return false;
-                    };
-                    if !matches!(self.source_clear_member_has_chain_barrier(&head), Ok(false)) {
-                        return false;
-                    }
-                    head.object
-                }
-                ExprData::TsNonNullExpression(node) => node.expression(self.ast),
-                ExprData::ChainExpression(node) => node.expression(self.ast),
-                data => {
-                    if !super::chains::atomic_chain_head(data)
-                        && !matches!(data, ExprData::Super(_))
-                    {
-                        return false;
-                    }
-                    break;
-                }
-            };
+        let Some(CompactCallee { head, .. }) = self.compact_member_callee(expression) else {
+            return false;
+        };
+        let emitted = context.emitted_head_binding;
+        // A bound packet or cast can begin before the callee span. Its
+        // structured receiver keeps the source-owned continuation frame.
+        if context.protected_head_start.is_some()
+            || !matches!(emitted, EmittedHeadBinding::Absent)
+            || self.source_cast_head(head).is_some()
+        {
+            let data = self.expression_data(head);
+            if !super::chains::atomic_chain_head(data) && !matches!(data, ExprData::Super(_)) {
+                return false;
+            }
         }
         let comments = self.source_comments_overlapping(span);
         if comments.is_empty() {
@@ -273,6 +328,34 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         .then_some(callee)
     }
 
+    /// Only a possible template argument can give an otherwise fluent call its
+    /// own frame. The normal call and chain printers prepare their own lists.
+    pub(super) fn call_has_multiline_template_frame(
+        &self,
+        call: CallExpression,
+        context: &ExpressionContext<'ast>,
+    ) -> Result<bool, FormatError> {
+        let ast = self.ast;
+        let arguments = call.arguments(ast);
+        if arguments.len() != 1 {
+            return Ok(false);
+        }
+        let Some(argument) = arguments.get_node(ast, 0) else {
+            return Ok(false);
+        };
+        if !matches!(ast.argument_data(argument), ArgumentData::Expr(expression)
+            if matches!(ast.expr_data(expression),
+                ExprData::TemplateLiteral(_)
+                    | ExprData::TaggedTemplateExpression(_)
+                    | ExprData::ParenthesizedExpression(_)))
+        {
+            return Ok(false);
+        }
+        Ok(self
+            .source_call(call, context)?
+            .has_multiline_template_frame())
+    }
+
     pub(super) fn format_call(
         &mut self,
         call: CallExpression,
@@ -326,84 +409,34 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 None => EmittedHeadBinding::Absent,
             };
         }
-        if member_callee
-            && self.call_member_callee_is_compact(
-                arguments.callee,
-                callee_context.emitted_head_binding,
-            )
-        {
+        if member_callee && self.call_member_callee_is_compact(arguments.callee, callee_context) {
             callee_context.member_layout = MemberLayout::Tight;
             callee_context.member_chain_layout = super::MemberChainLayout::Local;
         }
+        // The containing curried call can own the complete member call's group.
+        let group = arguments.group;
         if member_callee
             && callee_context.member_layout != MemberLayout::Tight
             && let Some((member, callee_context)) =
                 self.direct_member_callee(arguments.callee, callee_context)?
         {
-            let lookup_owner = if arguments.allow_composition
-                && matches!(arguments.frame, CallArgumentFrame::Ordinary)
-                && matches!(arguments.group, ArgumentGroup::Local)
-                && arguments.jsx_call.is_none()
-                && call.type_arguments(self.ast).is_none()
-                && matches!(
-                    callee_context.emitted_head_binding,
-                    EmittedHeadBinding::Absent
-                )
-                && callee_context.member_chain_layout != super::MemberChainLayout::Local
-                && !matches!(
-                    context.position,
-                    ExpressionPosition::NewCallee | ExpressionPosition::MemberAssignmentObject
-                )
-                && matches!(&member, PreparedMember::Formatted(member)
-                    if self.member_callee_has_own_layout(member))
-                && self.call_span_is_source_clear(call.span(self.ast))
-            {
-                // The complete call owns this terminal continuation. Its
-                // receiver keeps the original grammar frame and inner groups.
-                MemberLookupOwner::InlineContext
-            } else {
-                MemberLookupOwner::from_context(callee_context)
-            };
-            return writer.group(false, |writer| {
-                let (tail, frame) =
-                    self.format_member_callee(member, callee_context, lookup_owner, writer)?;
+            return group.write(false, writer, |writer| {
+                let (tail, frame) = self.format_member_callee(member, callee_context, writer)?;
                 let write = |writer: &mut Writer<'ast>| {
                     self.format_source_arguments(arguments, tail, writer)
                 };
                 frame.write(writer, write)
             });
         }
-        let group = arguments.curried_callee.map(|_| arguments.group);
+        let group_call = member_callee || arguments.curried_callee.is_some();
         let write = |writer: &mut Writer<'ast>| {
             let tail = self.format_expression(arguments.callee, callee_context, writer)?;
             self.format_source_arguments(arguments, tail, writer)
         };
-        if member_callee {
-            // The complete member call owns receiver frames even when its
-            // receiver is not eligible for the tight, atomic-callee path.
-            writer.group(false, write)
+        if group_call {
+            group.write(false, writer, write)
         } else {
-            match group {
-                Some(group) => group.write(false, writer, write),
-                None => write(writer),
-            }
-        }
-    }
-
-    /// Structured receivers keep their internal breaks and grammar frames.
-    /// The complete call owns the following lookup and argument layout.
-    fn member_callee_has_own_layout(&self, member: &SourceMember) -> bool {
-        let mut receiver = member.object;
-        loop {
-            receiver = match self.ast.expr_data(receiver) {
-                ExprData::MemberExpression(member) => member.object(self.ast),
-                ExprData::ParenthesizedExpression(pair) => pair.expression(self.ast),
-                ExprData::ConditionalExpression(_)
-                | ExprData::ArrayExpression(_)
-                | ExprData::TemplateLiteral(_)
-                | ExprData::TaggedTemplateExpression(_) => return true,
-                _ => return false,
-            };
+            write(writer)
         }
     }
 
@@ -431,7 +464,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         match self.fluent_chain_eligibility(data, context, self.expression_layout(expression)) {
             FluentChainEligibility::Fluent => return Ok(None),
-            FluentChainEligibility::MemberOnly => {
+            FluentChainEligibility::LocalMembers => {
                 context.member_chain_layout = super::MemberChainLayout::Local;
             }
             FluentChainEligibility::Unqualified => {}

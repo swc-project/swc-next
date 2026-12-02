@@ -1,0 +1,41 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const result = <Response>(/* leading */ getClient(veryLongDependencyName, anotherDependencyName).query(`first
+second`));
+
+function read() {
+  return (/* leading */ getClient().query(`first
+second`).save(`another
+message`));
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const result = <Response>(
+  /* leading */ getClient(veryLongDependencyName, anotherDependencyName)
+    .query(`first
+second`)
+);
+
+function read() {
+  return /* leading */ getClient().query(`first
+second`).save(`another
+message`);
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed","trailingCommas":"none"}
+---------- Output ----------
+const result = <Response>(
+  /* leading */ getClient(veryLongDependencyName, anotherDependencyName)
+    .query(`first
+second`)
+)
+
+function read() {
+  return /* leading */ getClient().query(`first
+second`).save(`another
+message`)
+}

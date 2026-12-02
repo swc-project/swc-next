@@ -1614,16 +1614,6 @@
         "prettierNative": "f(first /* @ts-ignore */);\nbad;\n"
       }
     ],
-    "js/call-chain-head/multiline.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "expect(pet)\n  .to.have.property(\"address\")\n  .that.deep.equals({\n    city: \"Berlin\",\n    country: \"Germany\",\n  });\n",
-        "prettierNative": "expect(pet).to.have.property(\"address\").that.deep.equals({\n  city: \"Berlin\",\n  country: \"Germany\",\n});\n"
-      }
-    ],
     "js/call-frame-layout/parameter-line-comment.js": [
       {
         "options": {
@@ -14045,16 +14035,6 @@
         "prettierNative": "(function (firstValue, secondValue, thirdValue) {\n  // body boundary\n  return firstValue + secondValue + thirdValue;\n})(1, 2, 3);\n"
       }
     ],
-    "js/expressions/call/fluent-terminal-optional-call.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const value = x.value.options(y.fooBar(fooBar, y))?.someLongIdentifierName?.([\n  items,\n  /re/g,\n  \"str\",\n  x,\n  1,\n]);\n",
-        "prettierNative": "const value = x.value\n  .options(y.fooBar(fooBar, y))\n  ?.someLongIdentifierName?.([items, /re/g, \"str\", x, 1]);\n"
-      }
-    ],
     "js/expressions/call/function-composition/diagnostic-boundary.mjs": [
       {
         "options": {
@@ -14307,16 +14287,6 @@
         "prettierNative": "/*#__PURE__*/ factory()(\n  /* prettier-ignore */ first(  )\n);\n"
       }
     ],
-    "js/expressions/call/source-expanded-chain/curried-object/input.js": [
-      {
-        "options": {
-          "lineWidth": 57,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "abc\n  .b()\n  .c({ veryLongPropertyName: someVeryLongValue })(x);\n",
-        "prettierNative": "abc.b().c({ veryLongPropertyName: someVeryLongValue })(\n  x,\n);\n"
-      }
-    ],
     "js/expressions/call/terminal-close/ignored-last/input.js": [
       {
         "options": {
@@ -14400,7 +14370,7 @@
           "lineWidth": 52,
           "indentStyle": "space"
         },
-        "swcPlugin": "const entry = collection\n  .read(first)\n  .select(second)[0].record;\nconsume(\n  collection.read(first).select(second)[0].record\n    .value,\n);\ncollection.read(first).select(second)[recordKey]\n  .record.value;\nconsume(\n  collection.read(first).select(second)\n    // receiver note\n    .record.value,\n);\nconsume(\n  collection.read(first).select(second)\n\n    .record.value,\n);\nconst annotated = (/*#__PURE__*/ makeCollection(\n    first,\n  ).select(second)\n)[0].record;\nconst ignored =\n  collection.read( first ).select( second ) /* prettier-ignore */\n    .record;\ncollection.read(first).select(second)[0].record;\n[entry].map(consume);\n",
+        "swcPlugin": "const entry = collection\n  .read(first)\n  .select(second)[0].record;\nconsume(\n  collection.read(first).select(second)[0].record\n    .value,\n);\ncollection.read(first).select(second)[recordKey]\n  .record.value;\nconsume(\n  collection.read(first).select(second)\n    // receiver note\n    .record.value,\n);\nconsume(\n  collection.read(first).select(second).record\n    .value,\n);\nconst annotated = (/*#__PURE__*/ makeCollection(\n    first,\n  ).select(second)\n)[0].record;\nconst ignored =\n  collection.read( first ).select( second ) /* prettier-ignore */\n    .record;\ncollection.read(first).select(second)[0].record;\n[entry].map(consume);\n",
         "prettierNative": "const entry = collection\n  .read(first)\n  .select(second)[0].record;\nconsume(\n  collection.read(first).select(second)[0].record\n    .value,\n);\ncollection.read(first).select(second)[recordKey]\n  .record.value;\nconsume(\n  // receiver note\n  collection.read(first).select(second).record\n    .value,\n);\nconsume(\n  collection.read(first).select(second).record\n    .value,\n);\nconst annotated =\n  /*#__PURE__*/ makeCollection(first).select(\n    second,\n  )[0].record;\nconst ignored =\n  collection.read( first ).select( second ) /* prettier-ignore */.record;\ncollection.read(first).select(second)[0].record;\n[entry].map(consume);\n"
       },
       {
@@ -14408,7 +14378,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "const entry = collection.read(first).select(second)[0].record;\nconsume(collection.read(first).select(second)[0].record.value);\ncollection.read(first).select(second)[recordKey].record.value;\nconsume(\n  collection.read(first).select(second)\n    // receiver note\n    .record.value,\n);\nconsume(\n  collection.read(first).select(second)\n\n    .record.value,\n);\nconst annotated = (/*#__PURE__*/ makeCollection(first).select(second))[0]\n  .record;\nconst ignored = collection.read( first ).select( second ) /* prettier-ignore */\n  .record;\ncollection.read(first).select(second)[0].record;\n[entry].map(consume);\n",
+        "swcPlugin": "const entry = collection.read(first).select(second)[0].record;\nconsume(collection.read(first).select(second)[0].record.value);\ncollection.read(first).select(second)[recordKey].record.value;\nconsume(\n  collection.read(first).select(second)\n    // receiver note\n    .record.value,\n);\nconsume(collection.read(first).select(second).record.value);\nconst annotated = (/*#__PURE__*/ makeCollection(first).select(second))[0]\n  .record;\nconst ignored = collection.read( first ).select( second ) /* prettier-ignore */\n  .record;\ncollection.read(first).select(second)[0].record;\n[entry].map(consume);\n",
         "prettierNative": "const entry = collection.read(first).select(second)[0].record;\nconsume(collection.read(first).select(second)[0].record.value);\ncollection.read(first).select(second)[recordKey].record.value;\nconsume(\n  // receiver note\n  collection.read(first).select(second).record.value,\n);\nconsume(collection.read(first).select(second).record.value);\nconst annotated = /*#__PURE__*/ makeCollection(first).select(second)[0].record;\nconst ignored =\n  collection.read( first ).select( second ) /* prettier-ignore */.record;\ncollection.read(first).select(second)[0].record;\n[entry].map(consume);\n"
       },
       {
@@ -14417,7 +14387,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const entry = collection\n  .read(first)\n  .select(second)[0].record\nconsume(\n  collection.read(first).select(second)[0].record\n    .value,\n)\ncollection.read(first).select(second)[recordKey]\n  .record.value\nconsume(\n  collection.read(first).select(second)\n    // receiver note\n    .record.value,\n)\nconsume(\n  collection.read(first).select(second)\n\n    .record.value,\n)\nconst annotated = (/*#__PURE__*/ makeCollection(\n    first,\n  ).select(second)\n)[0].record\nconst ignored =\n  collection.read( first ).select( second ) /* prettier-ignore */\n    .record\ncollection.read(first).select(second)[0].record\n;[entry].map(consume)\n",
+        "swcPlugin": "const entry = collection\n  .read(first)\n  .select(second)[0].record\nconsume(\n  collection.read(first).select(second)[0].record\n    .value,\n)\ncollection.read(first).select(second)[recordKey]\n  .record.value\nconsume(\n  collection.read(first).select(second)\n    // receiver note\n    .record.value,\n)\nconsume(\n  collection.read(first).select(second).record\n    .value,\n)\nconst annotated = (/*#__PURE__*/ makeCollection(\n    first,\n  ).select(second)\n)[0].record\nconst ignored =\n  collection.read( first ).select( second ) /* prettier-ignore */\n    .record\ncollection.read(first).select(second)[0].record\n;[entry].map(consume)\n",
         "prettierNative": "const entry = collection\n  .read(first)\n  .select(second)[0].record\nconsume(\n  collection.read(first).select(second)[0].record\n    .value,\n)\ncollection.read(first).select(second)[recordKey]\n  .record.value\nconsume(\n  // receiver note\n  collection.read(first).select(second).record\n    .value,\n)\nconsume(\n  collection.read(first).select(second).record\n    .value,\n)\nconst annotated =\n  /*#__PURE__*/ makeCollection(first).select(\n    second,\n  )[0].record\nconst ignored =\n  collection.read( first ).select( second ) /* prettier-ignore */.record\ncollection.read(first).select(second)[0].record\n;[entry].map(consume)\n"
       }
     ],
@@ -38451,28 +38421,11 @@
     "ts/assertion-head-ownership/tail-envelope.ts": [
       {
         "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "left <<\n  (<T>/* head */ receiver\n    .method() /* tail */());\n",
-        "prettierNative": "left << (<T>/* head */ receiver.method() /* tail */());\n"
-      },
-      {
-        "options": {
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "left <<\n  (<\n    T\n  >/* head */ receiver\n    .method() /* tail */());\n",
+        "swcPlugin": "left <<\n  (<\n    T\n  >/* head */ receiver.method() /* tail */());\n",
         "prettierNative": "left <<\n  (<T>(\n    /* head */ receiver.method() /* tail */()\n  ));\n"
-      },
-      {
-        "options": {
-          "lineWidth": 1,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "left <<\n  (<\n    T\n  >/* head */ receiver\n    .method() /* tail */())\n",
-        "prettierNative": "left <<\n  (<\n    T\n  >/* head */ receiver.method() /* tail */())\n"
       },
       {
         "options": {
@@ -38480,7 +38433,7 @@
           "indentStyle": "tab",
           "lineEnding": "crlf"
         },
-        "swcPlugin": "left <<\r\n\t(<\r\n\t\tT\r\n\t>/* head */ receiver\r\n\t\t.method() /* tail */());\r\n",
+        "swcPlugin": "left <<\r\n\t(<\r\n\t\tT\r\n\t>/* head */ receiver.method() /* tail */());\r\n",
         "prettierNative": "left <<\r\n\t(<T>(\r\n\t\t/* head */ receiver.method() /* tail */()\r\n\t));\r\n"
       }
     ],
@@ -40203,16 +40156,6 @@
         "prettierNative": "result =\r\n\tnew Box<number>(\r\n\t\t// prettier-ignore\r\n\t\tinvoke( 1 ),\r\n\t);\r\n"
       }
     ],
-    "ts/call-type-arguments/fluent-terminal-call.ts": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const result = x.value.options(y.fooBar(fooBar, y)).someLongIdentifierName<B>([\n  items,\n  /r e/g,\n  \"str\",\n  x,\n  1,\n]);\n\nconst record = x.value\n  .options(y)\n  .someLongIdentifierNameThatIsQuiteLongIndeed<B>({\n    items,\n    re: /re/g,\n    str: \"str\",\n    x,\n    one: 1,\n  });\n",
-        "prettierNative": "const result = x.value\n  .options(y.fooBar(fooBar, y))\n  .someLongIdentifierName<B>([items, /r e/g, \"str\", x, 1]);\n\nconst record = x.value\n  .options(y)\n  .someLongIdentifierNameThatIsQuiteLongIndeed<B>({\n    items,\n    re: /re/g,\n    str: \"str\",\n    x,\n    one: 1,\n  });\n"
-      }
-    ],
     "ts/call-type-arguments/optional-angle-owner.ts": [
       {
         "options": {
@@ -40821,7 +40764,7 @@
           "lineWidth": 52,
           "indentStyle": "space"
         },
-        "swcPlugin": "result = collection\n  .read(1)\n  .select(2)[0]!.property.final;\nresult = collection\n  .read(1)\n  .select(2)[0]!\n  .read!()\n  .select()!.property.final;\nresult = collection\n  .read(1)\n  .select(2)!.property.final;\nresult = collection\n  .read(1)\n  .select(2).property!.final;\nresult = nullable\n  ?.read()\n  ?.select()!\n  ?.property.read(argument())\n  .select();\nresult = (nullable?.read()?.select())!?.property\n  .read(argument())\n  .select();\nresult = (nullable?.read()?.select()!).property\n  .read(argument())\n  .select();\nresult = (nullable?.read()?.select())!.property\n  .read(argument())\n  .select();\nresult = collection.read(1).select(2).property!;\nresult = collection\n  .read(1)\n  .select(2)[0] /* assertion gap */! // asserted receiver\n  .property.final;\nresult =\n  collection.read(1).select(2)[0] /* prettier-ignore */ !\n    .property.final;\nconsume(\n  collection.read(1).select(2)[0]! // @ts-expect-error\n    .missing.value);\n",
+        "swcPlugin": "result = collection\n  .read(1)\n  .select(2)[0]!.property.final;\nresult = collection.read(1).select(2)[0]!\n  .read!().select()!.property.final;\nresult = collection\n  .read(1)\n  .select(2)!.property.final;\nresult = collection\n  .read(1)\n  .select(2).property!.final;\nresult = nullable\n  ?.read()\n  ?.select()!\n  ?.property.read(argument())\n  .select();\nresult = (nullable?.read()?.select())!?.property\n  .read(argument())\n  .select();\nresult = (nullable?.read()?.select()!).property\n  .read(argument())\n  .select();\nresult = (nullable?.read()?.select())!.property\n  .read(argument())\n  .select();\nresult = collection.read(1).select(2).property!;\nresult = collection\n  .read(1)\n  .select(2)[0] /* assertion gap */! // asserted receiver\n  .property.final;\nresult =\n  collection.read(1).select(2)[0] /* prettier-ignore */ !\n    .property.final;\nconsume(\n  collection.read(1).select(2)[0]! // @ts-expect-error\n    .missing.value);\n",
         "prettierNative": "result = collection.read(1).select(2)[0]!.property\n  .final;\nresult = collection.read(1).select(2)[0]!\n  .read!().select()!.property.final;\nresult = collection.read(1).select(2)!.property\n  .final;\nresult = collection.read(1).select(2).property!\n  .final;\nresult = nullable\n  ?.read()\n  ?.select()!\n  ?.property.read(argument())\n  .select();\nresult = (nullable?.read()?.select())!?.property\n  .read(argument())\n  .select();\nresult = (nullable?.read()?.select()!).property\n  .read(argument())\n  .select();\nresult = (nullable?.read()?.select())!.property\n  .read(argument())\n  .select();\nresult = collection.read(1).select(2).property!;\nresult = collection\n  .read(1)\n  .select(\n    2,\n  )[0] /* assertion gap */! // asserted receiver\n.property.final;\nresult =\n  collection.read(1).select(2)[0] /* prettier-ignore */!\n    .property.final;\nconsume(\n  collection\n    .read(1)\n    .select(\n      2,\n    )[0]! // @ts-expect-error\n  .missing.value,\n);\n"
       },
       {
@@ -40838,7 +40781,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "result = collection\n  .read(1)\n  .select(2)[0]!.property.final\nresult = collection\n  .read(1)\n  .select(2)[0]!\n  .read!()\n  .select()!.property.final\nresult = collection\n  .read(1)\n  .select(2)!.property.final\nresult = collection\n  .read(1)\n  .select(2).property!.final\nresult = nullable\n  ?.read()\n  ?.select()!\n  ?.property.read(argument())\n  .select()\nresult = (nullable?.read()?.select())!?.property\n  .read(argument())\n  .select()\nresult = (nullable?.read()?.select()!).property\n  .read(argument())\n  .select()\nresult = (nullable?.read()?.select())!.property\n  .read(argument())\n  .select()\nresult = collection.read(1).select(2).property!\nresult = collection\n  .read(1)\n  .select(2)[0] /* assertion gap */! // asserted receiver\n  .property.final\nresult =\n  collection.read(1).select(2)[0] /* prettier-ignore */ !\n    .property.final\nconsume(\n  collection.read(1).select(2)[0]! // @ts-expect-error\n    .missing.value)\n",
+        "swcPlugin": "result = collection\n  .read(1)\n  .select(2)[0]!.property.final\nresult = collection.read(1).select(2)[0]!\n  .read!().select()!.property.final\nresult = collection\n  .read(1)\n  .select(2)!.property.final\nresult = collection\n  .read(1)\n  .select(2).property!.final\nresult = nullable\n  ?.read()\n  ?.select()!\n  ?.property.read(argument())\n  .select()\nresult = (nullable?.read()?.select())!?.property\n  .read(argument())\n  .select()\nresult = (nullable?.read()?.select()!).property\n  .read(argument())\n  .select()\nresult = (nullable?.read()?.select())!.property\n  .read(argument())\n  .select()\nresult = collection.read(1).select(2).property!\nresult = collection\n  .read(1)\n  .select(2)[0] /* assertion gap */! // asserted receiver\n  .property.final\nresult =\n  collection.read(1).select(2)[0] /* prettier-ignore */ !\n    .property.final\nconsume(\n  collection.read(1).select(2)[0]! // @ts-expect-error\n    .missing.value)\n",
         "prettierNative": "result = collection.read(1).select(2)[0]!.property\n  .final\nresult = collection.read(1).select(2)[0]!\n  .read!().select()!.property.final\nresult = collection.read(1).select(2)!.property\n  .final\nresult = collection.read(1).select(2).property!\n  .final\nresult = nullable\n  ?.read()\n  ?.select()!\n  ?.property.read(argument())\n  .select()\nresult = (nullable?.read()?.select())!?.property\n  .read(argument())\n  .select()\nresult = (nullable?.read()?.select()!).property\n  .read(argument())\n  .select()\nresult = (nullable?.read()?.select())!.property\n  .read(argument())\n  .select()\nresult = collection.read(1).select(2).property!\nresult = collection\n  .read(1)\n  .select(\n    2,\n  )[0] /* assertion gap */! // asserted receiver\n.property.final\nresult =\n  collection.read(1).select(2)[0] /* prettier-ignore */!\n    .property.final\nconsume(\n  collection\n    .read(1)\n    .select(\n      2,\n    )[0]! // @ts-expect-error\n  .missing.value,\n)\n"
       }
     ],

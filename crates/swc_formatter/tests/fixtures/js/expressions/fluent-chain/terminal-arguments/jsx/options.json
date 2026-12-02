@@ -1,0 +1,19 @@
+[
+  {
+    "lineWidth": 60,
+    "indentStyle": "space"
+  },
+  {
+    "lineWidth": 80,
+    "indentStyle": "space"
+  },
+  {
+    "lineWidth": 100,
+    "indentStyle": "space",
+    "semicolons": "as-needed"
+  },
+  {
+    "lineWidth": 120,
+    "indentStyle": "space"
+  }
+]

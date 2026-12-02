@@ -20,8 +20,8 @@ use super::parentheses::{
 };
 use super::typescript::SourceNonNull;
 use super::{
-    AccessKind, ExpressionContext, ExpressionLayout, ExpressionOutput, ExpressionPosition,
-    ExpressionStart, Formatter, MemberChainLayout, MemberLayout,
+    AccessKind, ExpressionContext, ExpressionHeadStep, ExpressionLayout, ExpressionOutput,
+    ExpressionPosition, ExpressionStart, Formatter, MemberChainLayout, MemberLayout,
 };
 use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
@@ -35,7 +35,7 @@ use crate::{
 
 pub(super) enum FluentChainEligibility {
     Fluent,
-    MemberOnly,
+    LocalMembers,
     Unqualified,
 }
 
@@ -298,20 +298,14 @@ struct ChainHead<'ast> {
 struct PendingMember<'ast> {
     member: ChainMember,
     boundary: MemberBoundary<'ast>,
+    separator: ChainSeparator,
 }
 
 impl PendingMember<'_> {
-    fn separator(&self) -> ChainSeparator {
-        ChainSeparator {
-            gap: self.boundary.gap(),
-            empty_line: self.boundary.empty_line,
-        }
-    }
-
     fn source_break(&self) -> bool {
         self.boundary.has_boundary_comments
-            || self.boundary.empty_line
-            || self.boundary.gap().requires_line()
+            || self.separator.requires_empty_line()
+            || self.separator.gap.requires_line()
     }
 }
 
@@ -340,13 +334,24 @@ struct ChainSource<'ast, 'parts> {
     head_argument_frame: MemberCalleeFrame<'ast>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ChainEmptyLine {
+    None,
+    AfterNonCall,
+    Required,
+}
+
 #[derive(Clone, Copy)]
 struct ChainSeparator {
     gap: CommentGap,
-    empty_line: bool,
+    empty_line: ChainEmptyLine,
 }
 
 impl ChainSeparator {
+    fn requires_empty_line(self) -> bool {
+        self.empty_line == ChainEmptyLine::Required
+    }
+
     fn write(self, expanded: bool, writer: &mut Writer<'_>) {
         self.write_with(writer, |writer| {
             if expanded {
@@ -359,13 +364,13 @@ impl ChainSeparator {
         match self.gap {
             CommentGap::LineComment => {
                 writer.hard_line();
-                if self.empty_line {
+                if self.requires_empty_line() {
                     writer.hard_line();
                 }
             }
             CommentGap::Source(constraint) => {
                 constraint.write(writer, FlatSeparator::Empty, |writer| {
-                    if self.empty_line {
+                    if self.requires_empty_line() {
                         writer.hard_line();
                         writer.hard_line();
                     } else {
@@ -401,7 +406,7 @@ struct CollectionExpansion<'ast> {
 
 struct ChainGroup<'ast> {
     doc: Fragment<'ast>,
-    source_flat: Option<FlatFragment<'ast>>,
+    source_measure: Option<SourceMeasure<'ast>>,
     /// Complete group with its trailing collection expanded in the existing call frame.
     argument_expansion: Option<CollectionExpansion<'ast>>,
     before: Option<RecordedBoundary<'ast>>,
@@ -412,7 +417,7 @@ impl<'ast> ChainGroup<'ast> {
     fn new(doc: Fragment<'ast>, before: Option<RecordedBoundary<'ast>>, facts: GroupFacts) -> Self {
         Self {
             doc,
-            source_flat: None,
+            source_measure: None,
             argument_expansion: None,
             before,
             facts,
@@ -425,11 +430,14 @@ impl<'ast> ChainGroup<'ast> {
 
     fn retain_source_layout(
         &mut self,
-        flat: FlatFragment<'ast>,
+        measure: SourceMeasure<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let (flat, ()) = writer.record_with_value(|writer| {
-            writer.write_flat_fragment(flat);
+            match measure {
+                SourceMeasure::Flat(flat) => writer.write_flat_fragment(flat),
+                SourceMeasure::Primary => writer.write_inline_fragment(self.doc),
+            }
             Ok::<_, FormatError>(())
         })?;
         let group = writer.next_group_id();
@@ -449,15 +457,30 @@ struct ChainGroups<'ast> {
     tail: Vec<ChainGroup<'ast>>,
 }
 
+#[derive(Clone, Copy)]
+enum SourceMeasure<'ast> {
+    Flat(FlatFragment<'ast>),
+    // Calls and callbacks can own nested alternatives. Only their primary layout
+    // contributes to the width measurement. Rendering retains their local alternatives.
+    Primary,
+}
+
 enum ChainLayout<'ast> {
     Compact,
     Expanded,
     SourceExpanded,
     Shared(NeutralFragment<'ast>),
-    Alternatives(Option<FlatFragment<'ast>>),
+    Alternatives { expand_collection: bool },
 }
 
 impl<'ast> ChainGroups<'ast> {
+    fn has_head_empty_line(&self, merge_head: bool) -> bool {
+        self.tail
+            .get(usize::from(merge_head))
+            .and_then(|group| group.before)
+            .is_some_and(|boundary| boundary.separator.empty_line == ChainEmptyLine::AfterNonCall)
+    }
+
     fn write(
         &mut self,
         merge_head: ChainHeadMerge,
@@ -490,11 +513,11 @@ impl<'ast> ChainGroups<'ast> {
             ChainLayout::Shared(head) => {
                 writer.group(false, |writer| write_shared(self, head, merge_head, writer));
             }
-            ChainLayout::Alternatives(source_flat) => {
-                if let Some(flat) = source_flat
-                    && let Some(last) = self.tail.last_mut()
+            ChainLayout::Alternatives { expand_collection } => {
+                if let Some(last) = self.tail.last_mut()
+                    && let Some(measure) = last.source_measure
                 {
-                    last.retain_source_layout(flat, writer)?;
+                    last.retain_source_layout(measure, writer)?;
                 }
                 if self
                     .tail
@@ -513,7 +536,8 @@ impl<'ast> ChainGroups<'ast> {
                     write_compact(self, None, writer);
                     Ok::<_, FormatError>(())
                 })?;
-                if let Some(last) = self.tail.last()
+                if expand_collection
+                    && let Some(last) = self.tail.last()
                     && let Some(arguments) = last.argument_expansion
                 {
                     let (collection, ()) = writer.record_with_value(|writer| {
@@ -545,7 +569,9 @@ impl<'ast> ChainGroups<'ast> {
             return ChainLayout::Expanded;
         }
         let Some((last, earlier)) = self.tail.split_last() else {
-            return ChainLayout::Alternatives(None);
+            return ChainLayout::Alternatives {
+                expand_collection: false,
+            };
         };
         let mut source_expanded = self.head.source_expanded();
         if self.head.facts.preferred_breaks && !source_expanded {
@@ -572,17 +598,6 @@ impl<'ast> ChainGroups<'ast> {
         if source_expanded {
             return ChainLayout::SourceExpanded;
         }
-        let source_flat =
-            if last.source_expanded() && last.argument_expansion.is_none() && last_breaks {
-                // Only a certified flat call can defer its source preference.
-                // Nested alternatives and protected lines keep the existing frame.
-                let Some(flat) = last.source_flat.or_else(|| last.doc.try_flat()) else {
-                    return ChainLayout::SourceExpanded;
-                };
-                Some(flat)
-            } else {
-                None
-            };
         if has_function
             && (last_breaks || last.argument_expansion.is_some_and(|args| args.required))
         {
@@ -596,14 +611,16 @@ impl<'ast> ChainGroups<'ast> {
         {
             return ChainLayout::Shared(head);
         }
-        // Collection expansion must be available before a child gains source lines;
-        // otherwise the second pass would introduce a new chain candidate.
-        ChainLayout::Alternatives(source_flat)
+        // After an earlier callback, a terminal collection that breaks must also
+        // break the chain. Try the compact form before expanding both together.
+        ChainLayout::Alternatives {
+            expand_collection: !has_function,
+        }
     }
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
-    /// Qualification retains a no-call proof only for bare member receivers.
+    /// Bare lookups with a single compact callee retain their local call frame.
     /// Source wrappers and grammar or diagnostic barriers keep their own rules.
     pub(super) fn fluent_chain_eligibility(
         &self,
@@ -623,18 +640,34 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return FluentChainEligibility::Unqualified;
         }
         let (mut current, required_calls, mut calls, mut member) = match data {
-            ExprData::CallExpression(call) => (call.callee(self.ast), 2, 1, false),
+            ExprData::CallExpression(call) => {
+                let callee = call.callee(self.ast);
+                if self.call_keeps_local_layout(callee, false) {
+                    return FluentChainEligibility::Unqualified;
+                }
+                (callee, 2, 1, false)
+            }
             ExprData::MemberExpression(access) => (access.object(self.ast), 1, 0, true),
             _ => return FluentChainEligibility::Unqualified,
         };
         let mut bare_members = member;
         loop {
-            let data = self.ast.expr_data(current);
-            current = match data {
+            let step = self.ast.expr_data(current);
+            current = match step {
                 ExprData::CallExpression(call) => {
+                    let callee = call.callee(self.ast);
+                    if (calls == 0 || !member) && self.call_keeps_local_layout(callee, calls > 0) {
+                        return FluentChainEligibility::Unqualified;
+                    }
+                    if bare_members
+                        && let ExprData::MemberExpression(terminal) = data
+                        && self.call_owns_member_continuation(call, terminal)
+                    {
+                        return FluentChainEligibility::LocalMembers;
+                    }
                     calls += 1;
                     bare_members = false;
-                    call.callee(self.ast)
+                    callee
                 }
                 ExprData::MemberExpression(access) => {
                     member = true;
@@ -653,8 +686,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     chain.expression(self.ast)
                 }
                 _ => {
-                    return if bare_members && atomic_chain_head(data) {
-                        FluentChainEligibility::MemberOnly
+                    return if bare_members && atomic_chain_head(step) {
+                        FluentChainEligibility::LocalMembers
                     } else {
                         FluentChainEligibility::Unqualified
                     };
@@ -825,6 +858,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    /// A curried call shares the chain only when a later call owns that chain.
+    /// A call through a non-null callee always owns its arguments.
+    fn call_keeps_local_layout(&self, callee: Expr, has_outer_call: bool) -> bool {
+        match self.expression_data(callee) {
+            ExprData::CallExpression(_) => !has_outer_call,
+            ExprData::TsNonNullExpression(_) => true,
+            _ => false,
+        }
+    }
+
     fn call_continues_chain(&self, expression: Expr, context: ExpressionContext<'ast>) -> bool {
         let data = if let ExprData::ParenthesizedExpression(parenthesized) =
             self.ast.expr_data(expression)
@@ -848,6 +891,55 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             data,
             ExprData::MemberExpression(_) | ExprData::CallExpression(_)
         )
+    }
+
+    fn chain_member_separator(
+        &self,
+        boundary: &MemberBoundary<'ast>,
+        fluent_member: Option<&SourceMember>,
+    ) -> ChainSeparator {
+        let gap = boundary.gap();
+        let keep_boundary = boundary.has_boundary_comments || gap.requires_line();
+        let source = boundary.lookup_gap();
+        let empty_line = if (keep_boundary || fluent_member.is_some())
+            && self.next_line_is_empty(source.start, source.end)
+        {
+            if keep_boundary {
+                ChainEmptyLine::Required
+            } else {
+                fluent_member.map_or(ChainEmptyLine::None, |member| {
+                    self.chain_empty_line_after_receiver(member)
+                })
+            }
+        } else {
+            ChainEmptyLine::None
+        };
+        ChainSeparator { gap, empty_line }
+    }
+
+    pub(super) fn chain_empty_line_after_receiver(&self, member: &SourceMember) -> ChainEmptyLine {
+        if member
+            .key()
+            .is_some_and(|key| matches!(self.ast.expr_data(key), ExprData::NumericLiteral(_)))
+        {
+            // Numeric lookups share the preceding operation's group.
+            return ChainEmptyLine::None;
+        }
+        let position = ExpressionPosition::MemberObject(member.access);
+        let ExprData::CallExpression(call) =
+            self.expression_data_for_position(member.object, position)
+        else {
+            return ChainEmptyLine::AfterNonCall;
+        };
+        let context = ExpressionContext::at(position).with_content_mode(member.receiver_mode);
+        if let Ok(ExpressionHeadStep::Operand(callee, context)) =
+            self.source_call_head(call, context)
+            && self.call_continues_chain(callee, context)
+        {
+            ChainEmptyLine::Required
+        } else {
+            ChainEmptyLine::None
+        }
     }
 
     fn chain_head_attaches(&self, data: ExprData, position: ExpressionPosition) -> bool {
@@ -881,14 +973,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             _ => ChainHeadMerge::Separate,
         }
-    }
-
-    fn prepare_fluent_chain(
-        &self,
-        expression: Expr,
-        context: ExpressionContext<'ast>,
-    ) -> Result<PreparedChain<'ast>, FormatError> {
-        self.prepare_chain(expression, context, Vec::new(), None)
     }
 
     fn prepare_chain(
@@ -966,14 +1050,31 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 },
                 ExprData::CallExpression(call) => {
-                    let arguments = self.source_call(call, &current_context)?;
+                    if self.call_keeps_local_layout(call.callee(self.ast), calls > 0) {
+                        // The complete call counts as the head and owns its arguments.
+                        calls += 1;
+                        break;
+                    }
+                    let mut arguments = self.source_call(call, &current_context)?;
                     if arguments.call_mode == ContentMode::Verbatim {
                         current_context = current_context.with_content_mode(ContentMode::Verbatim);
                         break;
                     }
+                    let callee_context = arguments.callee_context(current_context);
+                    if arguments.has_multiline_template_frame() {
+                        // A terminal template call owns its callee layout even
+                        // when a bare lookup follows the call.
+                        if matches!(suffix, ChainSuffix::Collecting { .. }) {
+                            break;
+                        }
+                        if calls != 0 && self.call_continues_chain(arguments.callee, callee_context)
+                        {
+                            arguments.use_ordinary_template_frame();
+                        }
+                    }
                     current = arguments.callee;
                     head_content = None;
-                    current_context = arguments.callee_context(current_context);
+                    current_context = callee_context;
                     if let ChainSuffix::Collecting { parts } = suffix {
                         suffix = ChainSuffix::Complete { parts };
                     }
@@ -1185,7 +1286,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        let chain = self.prepare_fluent_chain(expression, context)?;
+        let chain = self.prepare_chain(expression, context, Vec::new(), None)?;
         self.format_prepared_chain(chain, writer)
     }
 
@@ -1220,6 +1321,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if let Some(parenthesized) = argument.as_parenthesized_expression(self.ast)
             && !self.source_parentheses_head_is_removable(parenthesized, content, context)
+        {
+            return Ok(None);
+        }
+        if let ExprData::CallExpression(call) = content.data
+            && self.call_has_multiline_template_frame(call, &context)?
         {
             return Ok(None);
         }
@@ -1510,9 +1616,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ChainPart::Member(member) => {
                     argument_frame = MemberCalleeFrame::Inline;
                     let boundary = self.prepare_member_boundary(&member.source, tail.take());
+                    let separator = self.chain_member_separator(&boundary, None);
                     let lookup = match layout {
                         ChainLookupLayout::InlineContinuation
-                            if boundary.empty_line || boundary.gap().requires_line() =>
+                            if separator.requires_empty_line()
+                                || boundary.gap().requires_line() =>
                         {
                             MemberLookupLayout::Grouped
                         }
@@ -1527,27 +1635,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     };
                     let boundary_inside = boundary.owns_lookup_comments
                         || !matches!(layout, ChainLookupLayout::Local)
-                            && (boundary.has_before_comments() || boundary.empty_line);
+                            && (boundary.has_before_comments() || separator.requires_empty_line());
                     if boundary_inside {
                         lookup.write_contents(writer, |writer| {
                             self.format_member_trailing(&boundary, writer)?;
-                            if boundary.empty_line {
-                                ChainSeparator {
-                                    gap: boundary.gap(),
-                                    empty_line: true,
+                            separator.write_with(writer, |writer| {
+                                if matches!(lookup, MemberLookupLayout::Grouped) {
+                                    writer.soft_line();
                                 }
-                                .write(true, writer);
-                            } else {
-                                boundary.gap().constraint().write(
-                                    writer,
-                                    FlatSeparator::Empty,
-                                    |writer| {
-                                        if matches!(lookup, MemberLookupLayout::Grouped) {
-                                            writer.soft_line();
-                                        }
-                                    },
-                                );
-                            }
+                            });
                             self.format_member_access(&member.source, boundary, writer)
                         })?;
                     } else {
@@ -1589,9 +1685,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 ChainPart::Member(member) => {
                     let boundary = self.prepare_member_boundary(&member.source, source.tail.take());
+                    let separator = self.chain_member_separator(&boundary, Some(&member.source));
                     return Ok(Some(ChainOperation::Member(PendingMember {
                         member,
                         boundary,
+                        separator,
                     })));
                 }
                 ChainPart::Call { call, arguments } => {
@@ -1618,7 +1716,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ..GroupFacts::default()
         };
         let mut leading = true;
-        let mut call_head = false;
+        let mut call_head = head.context.content_mode == ContentMode::Formatted
+            && matches!(
+                self.ast.expr_data(head.expression),
+                ExprData::CallExpression(_)
+            );
         let mut end = ChainHeadEnd::Root;
         let write_head = |writer: &mut Writer<'ast>| {
             source.tail =
@@ -1709,10 +1811,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             } else {
                                 None
                             };
-                            before = Some(RecordedBoundary {
-                                trailing,
-                                separator: member.separator(),
-                            });
+                            before = Some((
+                                RecordedBoundary {
+                                    trailing,
+                                    separator: member.separator,
+                                },
+                                member.member.source.operator_span().start,
+                            ));
                         }
                         self.write_chain_member(member, !has_parts, &mut facts, writer)?;
                     }
@@ -1801,9 +1906,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             (prefix, None, None)
         };
         facts.preferred_breaks = doc.preferred_breaks();
+        let (before, first_member) = before.unzip();
         let mut group = ChainGroup::new(doc, before, facts);
-        group.source_flat = source_flat;
         group.argument_expansion = argument_expansion;
+        // A width-driven chain break can also expand an object. When the terminal
+        // member starts a continuation, measure its original compact candidate to
+        // keep that break stable. A joined member can fit up to the object's first line.
+        if source.pending.is_none()
+            && group.facts.preferred_breaks
+            && group.argument_expansion.is_none()
+            && group.source_expanded()
+            && first_member.is_some_and(|start| self.layout_position_starts_line(start))
+        {
+            group.source_measure = Some(
+                source_flat
+                    .or_else(|| doc.try_flat())
+                    .map_or(SourceMeasure::Primary, SourceMeasure::Flat),
+            );
+        }
         Ok(group)
     }
 
@@ -1818,7 +1938,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         facts.source_break |= member.source_break();
         if !boundary_outside {
             self.format_member_trailing(&member.boundary, writer)?;
-            member.separator().write(false, writer);
+            member.separator.write(false, writer);
         }
         self.format_member_access(&member.member.source, member.boundary, writer)
     }
@@ -1956,6 +2076,9 @@ fn write_expanded<'ast>(
     } else {
         &groups.tail
     };
+    if groups.has_head_empty_line(merge_head) {
+        writer.hard_line();
+    }
     frame.write_chain_tail(writer, |writer| {
         for group in tail {
             write_group(group, true, writer);
@@ -1987,6 +2110,9 @@ fn write_breakable_tail<'ast>(
     } else {
         &groups.tail
     };
+    if groups.has_head_empty_line(merge_head) {
+        writer.soft_line();
+    }
     writer.indent(|writer| {
         for group in tail {
             if let Some(boundary) = group.before {

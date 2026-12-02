@@ -234,6 +234,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let expand = layout.has_content
             && (multiple_opening_attributes || layout.contains_tag || layout.multiple_expressions);
+        // This element already expands around its children when every attribute is flat.
+        // This independent break takes precedence over source preferences inside attributes.
+        if expand {
+            self.note_independent_expansion();
+        }
         writer.group_with_id(expand.into(), layout.group, |writer| {
             writer.write_fragment(opening_doc);
             if layout.has_content {

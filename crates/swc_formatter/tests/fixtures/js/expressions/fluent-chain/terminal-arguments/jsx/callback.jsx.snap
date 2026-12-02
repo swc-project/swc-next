@@ -1,0 +1,67 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+visible.slice(start, end).map((item, offset) => (<Item style={{ position: "absolute", left: item.left, top: item.top, color: item.isHighlighted ? "blue" : "black" }} index={offset}>{item.name}</Item>));
+---------- Options ----------
+{"indentStyle":"space","lineWidth":60}
+---------- Output ----------
+visible.slice(start, end).map((item, offset) => (
+  <Item
+    style={{
+      position: "absolute",
+      left: item.left,
+      top: item.top,
+      color: item.isHighlighted ? "blue" : "black",
+    }}
+    index={offset}
+  >
+    {item.name}
+  </Item>
+));
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+visible.slice(start, end).map((item, offset) => (
+  <Item
+    style={{
+      position: "absolute",
+      left: item.left,
+      top: item.top,
+      color: item.isHighlighted ? "blue" : "black",
+    }}
+    index={offset}
+  >
+    {item.name}
+  </Item>
+));
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":100,"semicolons":"as-needed"}
+---------- Output ----------
+visible.slice(start, end).map((item, offset) => (
+  <Item
+    style={{
+      position: "absolute",
+      left: item.left,
+      top: item.top,
+      color: item.isHighlighted ? "blue" : "black",
+    }}
+    index={offset}
+  >
+    {item.name}
+  </Item>
+))
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":120}
+---------- Output ----------
+visible.slice(start, end).map((item, offset) => (
+  <Item
+    style={{ position: "absolute", left: item.left, top: item.top, color: item.isHighlighted ? "blue" : "black" }}
+    index={offset}
+  >
+    {item.name}
+  </Item>
+));
