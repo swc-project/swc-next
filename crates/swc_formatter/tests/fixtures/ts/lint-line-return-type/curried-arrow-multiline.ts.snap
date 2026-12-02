@@ -1,0 +1,39 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+export default (values: List) =>
+  (node: Node): JSDoc | undefined => { // eslint-disable-line no-restricted-syntax
+    return node;
+  };
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+export default (values: List) =>
+  (node: Node): JSDoc | undefined => { // eslint-disable-line no-restricted-syntax
+    return node;
+  };
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+export default (values: List) =>
+  (node: Node): JSDoc | undefined => { // eslint-disable-line no-restricted-syntax
+    return node
+  }
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+export default (values: List) =>
+  (node: Node): JSDoc | undefined => { // eslint-disable-line no-restricted-syntax
+    return node;
+  };
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+export default (values: List) =>
+  (node: Node): JSDoc | undefined => { // eslint-disable-line no-restricted-syntax
+    return node
+  }

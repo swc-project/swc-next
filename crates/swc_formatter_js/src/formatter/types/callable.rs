@@ -171,6 +171,8 @@ pub(in crate::formatter) enum SignatureParameterLayout {
     Shared,
     Independent,
     Forced,
+    /// An exterior lint suffix covers the end of a multiline signature.
+    CoveredLine(u32),
 }
 
 #[derive(Clone, Copy)]

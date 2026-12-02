@@ -589,6 +589,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .filter_map(|(index, node)| node.as_ref().map(|node| (index, node)))
             .peekable();
         let body_span = body.span(self.ast);
+        let lint_line_end = self.lint_header_line_end(syntax.keyword_end);
         let mut tokens = [None, None, None, None];
         let first_start = nodes
             .peek()
@@ -607,6 +608,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             &mut tokens,
             syntax.keyword_end,
         );
+        before.source |= lint_line_end.is_some_and(|end| before.span.start <= end.get());
         let classic_opening = if syntax.classic && !before.source {
             // The opener is part of the header, at the keyword's indentation.
             let opening = tokens[0].take().expect("classic for opener");
@@ -631,7 +633,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 (syntax.closing.start, HeaderRelation::Body(syntax.closing))
             };
-            let after = self.prepare_for_gap(
+            let mut after = self.prepare_for_gap(
                 Span::new(node.span.end, end),
                 relation,
                 body_span.start,
@@ -639,6 +641,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 &mut tokens,
                 node.span.start,
             );
+            after.source |= lint_line_end.is_some_and(|end| after.span.start <= end.get());
             let mode = if before.following == ContentMode::Verbatim
                 || after.preceding == ContentMode::Verbatim
             {
@@ -930,48 +933,63 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer.space();
                     }
                 };
-                let mut layout = CommentRunLayout::GroupedLeading(item.node.span.start);
-                let comments = match output {
-                    HeaderGapOutput::Canonical {
-                        leading,
-                        following,
-                        head_layout,
-                        ..
-                    } => {
-                        layout = head_layout;
-                        following.write(writer, flat, default);
-                        leading
-                    }
-                    HeaderGapOutput::Source {
-                        following,
-                        comment_end,
-                    } => {
-                        let flat = if comment_end {
-                            FlatSeparator::Space
+                let fixed_break = !classic
+                    && matches!(
+                        output,
+                        HeaderGapOutput::Source {
+                            following: LineConstraint::NewLine(_),
+                            ..
+                        }
+                    );
+                let mut write_item = |writer: &mut Writer<'ast>| {
+                    let mut layout = CommentRunLayout::GroupedLeading(item.node.span.start);
+                    let comments = match output {
+                        HeaderGapOutput::Canonical {
+                            leading,
+                            following,
+                            head_layout,
+                            ..
+                        } => {
+                            layout = head_layout;
+                            following.write(writer, flat, default);
+                            leading
+                        }
+                        HeaderGapOutput::Source {
+                            following,
+                            comment_end,
+                        } => {
+                            let flat = if comment_end {
+                                FlatSeparator::Space
+                            } else {
+                                flat
+                            };
+                            following.write(writer, flat, default);
+                            &[]
+                        }
+                    };
+                    let head = NodeHead {
+                        comments,
+                        content_start: item.node.span.start,
+                        layout,
+                        gap_end: None,
+                    };
+                    self.format_for_header_item(
+                        item.node,
+                        item.mode,
+                        head,
+                        if index == 0 && !classic {
+                            iteration_destination
                         } else {
-                            flat
-                        };
-                        following.write(writer, flat, default);
-                        &[]
-                    }
+                            item.operator_tail_destination
+                        },
+                        writer,
+                    )
                 };
-                let head = NodeHead {
-                    comments,
-                    content_start: item.node.span.start,
-                    layout,
-                    gap_end: None,
-                };
-                let output = self.format_for_header_item(
-                    item.node,
-                    item.mode,
-                    head,
-                    if index == 0 && !classic {
-                        iteration_destination
-                    } else {
-                        item.operator_tail_destination
-                    },
-                    writer,
-                )?;
+                let output = if fixed_break {
+                    writer.indent(write_item)
+                } else {
+                    write_item(writer)
+                }?;
                 pending = output.pending;
                 operator_tail = output.operator_tail;
                 if operator_tail.is_some_and(|tail| {
@@ -1141,6 +1159,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if gap.source {
             let adjacency = self.format_expression_tail_adjacency(pending, writer)?;
             let mut source = self.prepare_delimited_source_gap(gap.span, DelimitedFollowing::Node);
+            // The last byte may belong to a covered line without being a UTF-8 boundary.
+            let covered_edge = source.end.saturating_sub(1).max(gap.span.start);
+            if self.lint_gap_is_covered(covered_edge, gap.span.end) {
+                source.following = self.source_line_constraint(source.end, gap.span.end);
+            }
             if adjacency.ends_in_line_comment() && !source.leading_line && !gap.comments.is_empty()
             {
                 self.start_source_gap_on_new_line(&mut source, writer);

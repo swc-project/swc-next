@@ -2810,6 +2810,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.content_mode(comments.head)
             };
         }
+        let child_data = match self.ast.expr_data(child) {
+            ExprData::ChainExpression(chain) => self.ast.expr_data(chain.expression(self.ast)),
+            data => data,
+        };
+        if matches!(context.position, ExpressionPosition::BinaryOperand { .. })
+            && self
+                .lint_line_at(span.start)
+                .is_some_and(|line| line.end <= child_span.start)
+            && self.expression_is_parenthesized(child_data, context)
+        {
+            // The operator's covered line ends at the real opener. A fresh
+            // pair could flatten the first operand onto that covered line.
+            return SourceParenthesesChoice::Retained {
+                kind: RetainedParentheses::Operand,
+                mode: context.content_mode,
+            };
+        }
         if self.parenthesis_has_type_cast(span.start) {
             // A cast pair is part of its ignored source extent, including its trivia.
             if context.content_mode == ContentMode::Verbatim {
@@ -5090,7 +5107,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 CommentBinding::Unbound
             ))
         .then_some(inner_span.start);
-        let opening = if !matches!(kind, RetainedParentheses::FunctionReceiver)
+        let opening = if let Some(opening) = self.lint_opening_constraint(span.start + 1, first) {
+            opening
+        } else if !matches!(kind, RetainedParentheses::FunctionReceiver)
             && (leading_mode.is_some() || matches!(binding, CommentBinding::SourceBound))
         {
             self.source_line_constraint(span.start + 1, first)

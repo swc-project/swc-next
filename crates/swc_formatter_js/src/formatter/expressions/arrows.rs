@@ -16,7 +16,9 @@ use crate::formatter::comments::{
     CommentBinding, CommentRunLayout, ExpressionTail, HeadGapPlacement, NodeHead,
 };
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
-use crate::formatter::functions::{FunctionBodyAttachment, SignatureBoundaryRole};
+use crate::formatter::functions::{
+    FunctionBodyAttachment, SignatureBoundaryRole, SignatureLintCoverage,
+};
 use crate::formatter::parameters::{ArrowParameterParentheses, ParameterFrame, SourceParameters};
 use crate::formatter::statements::{FunctionBodyLayout, IncomingStatement, StatementBodyLeading};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
@@ -115,6 +117,7 @@ struct ArrowChainChild<'a> {
     leading: &'a [Comment],
     start: u32,
     parentheses: Option<SourceParentheses>,
+    lint_line_start: Option<u32>,
 }
 
 pub(super) struct VerbatimArrow {
@@ -203,6 +206,7 @@ pub(super) struct FormattedSourceArrow<'a> {
     generics: Option<PreparedArrowGenerics<'a>>,
     parameter_start: u32,
     signature_end: u32,
+    lint_coverage: SignatureLintCoverage,
     result: Option<SignatureReturn<'a>>,
     before: &'a [Comment],
     body: SourceArrowBody<'a>,
@@ -658,6 +662,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             jsx_comments,
         };
         let next = self.arrow_chain_child(&mut body)?;
+        let lint_coverage = if self.has_lint_line_directives() {
+            let start = arrow.span(self.ast).start;
+            let result_start = result.as_ref().map(|_| parameters.span(self.ast).end);
+            if matches!(body.body, PreparedArrowBody::FunctionBody(_)) {
+                self.signature_lint_coverage(start, result_start, body_span)
+            } else if let Some(line_start) = next
+                .as_ref()
+                .and_then(|child| child.lint_line_start)
+                .filter(|&line_start| line_start <= operator)
+            {
+                SignatureLintCoverage::on_line(start, result_start, line_start)
+            } else {
+                SignatureLintCoverage::None
+            }
+        } else {
+            SignatureLintCoverage::None
+        };
         Ok(FormattedSourceArrow {
             arrow,
             opening,
@@ -666,6 +687,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             generics,
             parameter_start,
             signature_end,
+            lint_coverage,
             result,
             before,
             body,
@@ -892,6 +914,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             leading,
             start,
             parentheses,
+            lint_line_start: self
+                .has_lint_line_directives()
+                .then(|| self.trailing_lint_line_start(arrow.span(self.ast)))
+                .flatten(),
         }))
     }
 
@@ -1167,6 +1193,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         writer.text("=>");
+        if child.lint_line_start.is_some() {
+            let pending = self.comments.pending_suffix(child.leading);
+            self.comments.claim(pending)?;
+            self.format_comment_run(
+                pending,
+                CommentRunLayout::SourceAfter(source.operator + 2),
+                writer,
+            )?;
+            let last = child
+                .leading
+                .last()
+                .map_or(source.operator + 2, |comment| comment.span.end);
+            self.source_line_constraint(last, child.start).write(
+                writer,
+                FlatSeparator::Space,
+                Writer::space,
+            );
+            return Ok(());
+        }
         let first = child
             .leading
             .first()
@@ -1208,6 +1253,44 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<SourceArrowBody<'ast>, FormatError> {
+        let arrow = source.arrow;
+        let before = source.before;
+        let signature_end = source.signature_end;
+        source.opening.write_guard(context.expression_start, writer);
+        let mut body = if let SignatureLintCoverage::Whole(start) = source.lint_coverage {
+            self.format_covered_signature(
+                Span::new(start, signature_end),
+                writer,
+                |formatter, writer| formatter.format_arrow_signature_contents(source, writer),
+            )?
+        } else {
+            self.format_arrow_signature_contents(source, writer)?
+        };
+        let pending = self.comments.pending_suffix(before);
+        self.comments.claim(pending)?;
+        self.format_comment_run(
+            pending,
+            CommentRunLayout::SourceAfter(signature_end),
+            writer,
+        )?;
+        let before_end = before
+            .last()
+            .map_or(signature_end, |comment| comment.span.end);
+        self.line_constraint(before_end, body.operator).write(
+            writer,
+            FlatSeparator::Space,
+            Writer::space,
+        );
+        body.parent_layout = context.arrow_layout;
+        body.jsx_callback = context.jsx_callback.body(arrow);
+        Ok(body)
+    }
+
+    fn format_arrow_signature_contents(
+        &mut self,
+        source: FormattedSourceArrow<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<SourceArrowBody<'ast>, FormatError> {
         let FormattedSourceArrow {
             arrow,
             opening,
@@ -1215,12 +1298,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             generics,
             parameter_start,
             signature_end,
+            lint_coverage,
             result,
-            before,
-            mut body,
+            body,
             ..
         } = source;
-        opening.write_guard(context.expression_start, writer);
         if opening == ArrowOpening::Async {
             writer.text("async");
             if generics.is_none() {
@@ -1237,7 +1319,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 || matches!(generic.following, TypeGap::Source(_))
         });
         // Preserved signature gaps must not make the parameter list break.
-        let parameter_layout = if source_generic_gap
+        let return_start = if let SignatureLintCoverage::Return { .. } = lint_coverage {
+            Some(parameters.span(self.ast).end)
+        } else {
+            None
+        };
+        let parameter_layout = if let SignatureLintCoverage::Return { line_start } = lint_coverage {
+            SignatureParameterLayout::CoveredLine(line_start)
+        } else if source_generic_gap
             || result
                 .as_ref()
                 .is_some_and(|result| result.preceding_mode == ContentMode::Verbatim)
@@ -1279,28 +1368,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             self.format_source_parameters_with_layout(parameters, None, parameter_layout, writer)?;
             if let Some(result) = result {
-                let tail = self.format_arrow_return(result, writer)?;
-                self.format_expression_tail(tail, writer)?;
+                let write_result = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+                    let tail = formatter.format_arrow_return(result, writer)?;
+                    formatter.format_expression_tail(tail, writer)
+                };
+                if let Some(start) = return_start {
+                    self.format_covered_signature(
+                        Span::new(start, signature_end),
+                        writer,
+                        write_result,
+                    )?;
+                } else {
+                    write_result(self, writer)?;
+                }
             }
             Ok::<_, FormatError>(())
         })?;
-        let pending = self.comments.pending_suffix(before);
-        self.comments.claim(pending)?;
-        self.format_comment_run(
-            pending,
-            CommentRunLayout::SourceAfter(signature_end),
-            writer,
-        )?;
-        let before_end = before
-            .last()
-            .map_or(signature_end, |comment| comment.span.end);
-        self.line_constraint(before_end, body.operator).write(
-            writer,
-            FlatSeparator::Space,
-            Writer::space,
-        );
-        body.parent_layout = context.arrow_layout;
-        body.jsx_callback = context.jsx_callback.body(arrow);
         Ok(body)
     }
 
@@ -1661,6 +1744,7 @@ impl<'a> RecordedArrowChain<'a> {
 mod tests {
     use super::{Expr, ExpressionContext, ExpressionPosition};
     use crate::ArrowParentheses;
+    use crate::formatter::assert_output_after_claims;
     use crate::formatter::expressions::StringStatement;
     use crate::formatter::with_first_expression;
 
@@ -1698,6 +1782,21 @@ mod tests {
             Formatted,
         );
         check_body_mode("() => /* prettier-ignore */ typeof (read<T>);", Verbatim);
+    }
+
+    #[test]
+    fn lint_signature_lines() {
+        let source = "(node: Node): JSDoc | undefined => { // eslint-disable-line no-restricted-syntax\n  return node;\n};";
+        assert_output_after_claims(source, "(node: Node): JSDoc | undefined => {");
+
+        let source = "(values: List) => (node: Node): JSDoc | undefined => { // eslint-disable-line no-restricted-syntax\n  return node;\n};";
+        assert_output_after_claims(
+            source,
+            "(values: List) => (node: Node): JSDoc | undefined => {",
+        );
+
+        let source = "(node: Node = () => { /* note */ return source }): JSDoc | undefined => { // eslint-disable-line no-restricted-syntax\n  return node;\n};";
+        assert_output_after_claims(source, "return source }): JSDoc | undefined => {");
     }
 
     fn statement_guard_before_and_after_claim(source: &str) -> (bool, bool) {

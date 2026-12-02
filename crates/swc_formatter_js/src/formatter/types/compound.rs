@@ -103,7 +103,10 @@ enum IntersectionContinuation {
 }
 
 enum IntersectionBoundary<'ast> {
-    Source(SourceTypeOperator),
+    Source {
+        operator: SourceTypeOperator,
+        leading_own_line: bool,
+    },
     Bound {
         before: CommentBoundary<'ast>,
         after: CommentBoundary<'ast>,
@@ -114,6 +117,7 @@ enum IntersectionBoundary<'ast> {
         after: CommentBoundary<'ast>,
         member_start: u32,
         leading_own_line: bool,
+        defer_line: bool,
     },
 }
 
@@ -796,6 +800,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let mut current_object = self.intersection_member_is_object(current);
         let mut inline_indented = false;
+        let mut earlier_line = false;
         let mut links = Vec::with_capacity(members.size_hint().0);
         for (index, next) in members.enumerate() {
             let mut next = self.prepare_type(next, ContentMode::Formatted);
@@ -804,10 +809,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 current.node.span(self.ast).end,
                 next.node.span(self.ast).start,
             );
-            let boundary = self.prepare_intersection_boundary(gap, &mut current, &mut next)?;
+            let mut boundary = self.prepare_intersection_boundary(gap, &mut current, &mut next)?;
             let own_line = matches!(
                 &boundary,
-                IntersectionBoundary::Bound {
+                IntersectionBoundary::Source {
+                    leading_own_line: true,
+                    ..
+                } | IntersectionBoundary::Bound {
                     leading_own_line: true,
                     ..
                 } | IntersectionBoundary::Formatted {
@@ -827,6 +835,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     indent: inline_indented,
                 }
             };
+            if earlier_line
+                && matches!(continuation, IntersectionContinuation::Inline { .. })
+                && let IntersectionBoundary::Formatted {
+                    before,
+                    after,
+                    defer_line,
+                    ..
+                } = &mut boundary
+                && after.is_empty()
+                && let [comment] = before.comments()
+                && comment.kind == CommentKind::Line
+                && !self.comment_run_has_own_line_tail(before.comments(), before.source_end())
+            {
+                // The body or enclosing tail owns the suffix. The suffix alone
+                // should not expand the intersection's earlier separators.
+                *defer_line = true;
+            }
+            earlier_line |= matches!(continuation, IntersectionContinuation::Line)
+                && matches!(&boundary, IntersectionBoundary::Formatted { .. });
             links.push(IntersectionLink {
                 left: IntersectionMember::Type(current),
                 boundary,
@@ -859,14 +886,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let split = comments.partition_point(|comment| comment.span.end <= operator);
         let (before, after) = comments.split_at(split);
-        if self
-            .select_compound_boundary_suppression::<false>(operator, comments, split, left, right)
-            .is_some()
-        {
-            return Ok(IntersectionBoundary::Source(SourceTypeOperator::new(
-                gap,
-                Span::new(operator, operator + 1),
-            )));
+        let source = |leading_own_line| IntersectionBoundary::Source {
+            operator: SourceTypeOperator::new(gap, Span::new(operator, operator + 1)),
+            leading_own_line,
+        };
+        if !comments.is_empty() {
+            let lint_line = self.has_line_directive_in(gap);
+            let suppressed = self.has_suppression
+                && self
+                    .select_compound_boundary_suppression::<false>(
+                        operator, comments, split, left, right,
+                    )
+                    .is_some();
+            if suppressed || lint_line {
+                // Lint coverage remains in the operator gap with its continuation.
+                return Ok(source(
+                    lint_line && self.source_line_breaks(operator + 1, gap.end) != 0,
+                ));
+            }
         }
         if !matches!(
             self.comment_binding(comments, gap, Some(right.node.span(self.ast))),
@@ -885,10 +922,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.intersection_comment_attachments(comments, gap.start, operator, gap.end)
         else {
             // Relocating interleaved owners would change comment identity order.
-            return Ok(IntersectionBoundary::Source(SourceTypeOperator::new(
-                gap,
-                Span::new(operator, operator + 1),
-            )));
+            return Ok(source(false));
         };
         let (trailing, leading) = comments.split_at(trailing_count);
         Ok(IntersectionBoundary::Formatted {
@@ -896,6 +930,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             after: self.prepare_comment_boundary(leading, operator + 1, gap.end),
             member_start: gap.end,
             leading_own_line,
+            defer_line: false,
         })
     }
 
@@ -1158,8 +1193,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let IntersectionBoundary::Formatted { before, after, .. }
         | IntersectionBoundary::Bound { before, after, .. } = &mut boundary
         {
-            *before = before.pending(&self.comments);
-            *after = after.pending(&self.comments);
+            if !before.is_empty() {
+                *before = before.pending(&self.comments);
+            }
+            if !after.is_empty() {
+                *after = after.pending(&self.comments);
+            }
         }
         if let (
             Some((pending, cut)),
@@ -1222,8 +1261,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if tail_has_line {
             writer.hard_line();
         }
-        let (before, after, member_start, leading_own_line) = match boundary {
-            IntersectionBoundary::Source(source) => {
+        let (before, after, member_start, leading_own_line, defer_line) = match boundary {
+            IntersectionBoundary::Source {
+                operator: source, ..
+            } => {
                 self.format_source_gap(source.prefix, writer)?;
                 return Ok(IntersectionPrefix::SourceMember {
                     after: source.after,
@@ -1246,9 +1287,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 after,
                 member_start,
                 leading_own_line,
-            } => (before, after, member_start, leading_own_line),
+                defer_line,
+            } => (before, after, member_start, leading_own_line, defer_line),
         };
-        self.format_intersection_before(&before, tail_has_line, writer)?;
+        if defer_line && let [comment] = before.comments() {
+            self.format_intersection_line_suffix(before.comments(), *comment, writer)?;
+        } else {
+            self.format_intersection_before(&before, tail_has_line, writer)?;
+        }
         if self.comment_run_has_own_line_tail(before.comments(), before.source_end()) {
             before
                 .gap()
@@ -1277,6 +1323,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             continuation,
             body_opening,
         })
+    }
+
+    #[cold]
+    fn format_intersection_line_suffix(
+        &mut self,
+        comments: &'ast [Comment],
+        comment: Comment,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        self.comments.claim(comments)?;
+        writer.line_suffix_boundary();
+        writer.line_suffix(|writer| {
+            writer.space();
+            writer.text(self.source(comment.span).trim_end());
+        });
+        Ok(())
     }
 
     fn format_intersection_before(
@@ -2837,7 +2899,7 @@ mod tests {
                 };
                 let pair = [*left, *right];
                 let end = match &i.links[0].boundary {
-                    IntersectionBoundary::Source(source) => Some(source.prefix.end),
+                    IntersectionBoundary::Source { operator, .. } => Some(operator.prefix.end),
                     IntersectionBoundary::Formatted { after, .. }
                     | IntersectionBoundary::Bound { after, .. } => Some(after.source_end()),
                 };

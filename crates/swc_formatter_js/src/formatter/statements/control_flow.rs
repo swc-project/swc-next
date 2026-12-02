@@ -185,6 +185,7 @@ struct Condition<'ast> {
     leading: &'ast [Comment],
     mode: ContentMode,
     inline: bool,
+    lint_line_end: Option<std::num::NonZeroU32>,
 }
 
 /// The keyword retains its source separator after its body has consumed a tail prefix.
@@ -343,6 +344,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 tail,
             ));
         };
+        let lint_line_end = self.lint_control_header_line_end(keyword_end, body_start);
         let (header, leading, leading_mode, inline) = match prefix {
             ConditionPrefix::Canonical => {
                 let split = leading.partition_point(|comment| comment.span.end <= opening);
@@ -362,7 +364,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let inline = before_opening.is_empty()
                     && leading.is_empty()
                     && trailing.is_empty()
-                    && self.condition_is_inline(expression);
+                    && self.condition_is_inline(expression)
+                    && lint_line_end.is_none();
                 let header = ConditionHeader::Canonical {
                     keyword_end,
                     opening,
@@ -405,6 +408,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 mode
             },
             inline,
+            lint_line_end,
         })
     }
 
@@ -535,6 +539,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             leading,
             mode,
             inline,
+            lint_line_end,
         } = condition;
         let span = expression.span(self.ast);
         let (opening_constraint, covered_contents) = match header {
@@ -559,7 +564,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .first()
                     .map_or(span.start, |comment| comment.span.start.max(opening + 1));
                 let covered_line = self.lint_line_at(opening);
-                let constraint = if covered_line.is_some() {
+                let constraint = if covered_line.is_some()
+                    || lint_line_end.is_some_and(|end| opening < end.get())
+                {
                     self.source_line_constraint(opening + 1, first)
                 } else {
                     self.line_constraint(opening + 1, first)
@@ -637,8 +644,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.indent(write_contents)?
             };
             if !inline {
-                let closing_gap =
-                    covered_close.unwrap_or_else(|| self.line_constraint(end, closing));
+                let closing_gap = covered_close.unwrap_or_else(|| {
+                    if lint_line_end.is_some_and(|line_end| end <= line_end.get()) {
+                        self.source_line_constraint(end, closing)
+                    } else {
+                        self.line_constraint(end, closing)
+                    }
+                });
                 closing_gap.write(writer, FlatSeparator::Empty, |writer| {
                     if line_comment {
                         writer.hard_line();

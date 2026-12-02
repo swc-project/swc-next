@@ -564,6 +564,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             key_mode: _,
             body_target: _,
         } = parameters;
+        let covered_line_start = match layout {
+            SignatureParameterLayout::CoveredLine(start) => Some(start),
+            _ => None,
+        };
         if let ParameterSource::PrivateEmpty = source {
             return self.format_remaining_verbatim(node.span(ast), writer);
         }
@@ -621,7 +625,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             Default::default()
         };
-        let protect_runtime_items = lint.protect_items;
+        let protect_runtime_items = covered_line_start.is_some() || lint.protect_items;
         let opening = first
             .map(|entry| entry.span.start)
             .or_else(|| {
@@ -636,7 +640,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             })
             .filter(|_| protect_runtime_items)
             .and_then(|first| {
-                if lint.owns_marker {
+                if covered_line_start.is_some() {
+                    let first = self
+                        .source_comments_in_range(Span::new(content.start, first))
+                        .first()
+                        .map_or(first, |comment| comment.span.start);
+                    self.lint_gap_constraint(content.start, first)
+                } else if lint.owns_marker {
                     self.lint_list_opening_constraint(Span::new(content.start, first))
                 } else {
                     self.lint_opening_constraint(content.start, first)
@@ -708,8 +718,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             .between(Span::new(end, span.start))?
                             .first()
                             .map_or(span.start, |comment| comment.span.start);
-                        let constraint =
+                        let mut constraint =
                             self.source_separator_constraint(end, next, transition.as_ref());
+                        if covered_line_start.is_some()
+                            && constraint == LineConstraint::Unconstrained
+                        {
+                            constraint = self.lint_gap_constraint(end, next).unwrap_or(constraint);
+                        }
                         match (frame, separator) {
                             (ParameterFrame::Fixed, Separator::Line | Separator::EmptyLine) => {
                                 constraint.write(writer, FlatSeparator::Space, Writer::space);
@@ -752,34 +767,36 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     if protect_runtime_items {
                         self.protect_runtime_item(&mut item);
-                        if terminal_lint_owner == Some(span)
-                            && let RuntimeParameter::Callable(CallableParameter::Formal(formal)) =
-                                parameter.node
-                            && let Some(init) = formal.initializer(ast)
-                            && let ExprData::ParenthesizedExpression(pair) = ast.expr_data(init)
-                            && self.has_line_directive_in(Span::new(
-                                init.span(ast).start,
-                                pair.expression(ast).span(ast).start,
-                            ))
-                        {
-                            // Unwrapping the initializer must not put its next-line marker
-                            // after the value that shares the signature's closing line.
-                            item.set_leading_mode(ContentMode::Verbatim);
-                        }
                     }
-                    let hug = if has_previous { None } else { hugged_parameter };
-                    let prepared = if has_previous {
+                    let tail = if (has_previous || !hug)
+                        && let Some(start) = covered_line_start
+                        && span.start < start
+                        && start < span.end
+                    {
+                        self.format_covered_parameter(parameter, start, item.mode, writer)?;
+                        item.set_leading_mode(ContentMode::Verbatim);
                         None
                     } else {
-                        first_parameter.take()
+                        let hug = if has_previous { None } else { hugged_parameter };
+                        let prepared = if has_previous {
+                            None
+                        } else {
+                            first_parameter.take()
+                        };
+                        self.format_runtime_parameter(parameter, item.mode, hug, prepared, writer)?
                     };
-                    let tail =
-                        self.format_runtime_parameter(parameter, item.mode, hug, prepared, writer)?;
                     if next.is_none() && private_boundary.is_none() {
                         let source_closing = DelimitedClose::Terminal(
                             self.terminal_close_boundary(content, || Some((span, end))),
                         );
-                        closing = if protect_runtime_items
+                        closing = if covered_line_start.is_some() {
+                            let end = tail.as_ref().map_or(span.end, |tail| tail.source_end);
+                            let end = self
+                                .source_comments_in_range(Span::new(end, content.end))
+                                .last()
+                                .map_or(end, |comment| comment.span.end);
+                            DelimitedClose::Fixed(self.source_line_constraint(end, content.end))
+                        } else if protect_runtime_items
                             && source_closing.constraint(self, span.end, content.end)
                                 == LineConstraint::Unconstrained
                         {
@@ -847,9 +864,50 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         match layout {
             SignatureParameterLayout::Shared => write(writer),
-            SignatureParameterLayout::Independent => writer.group(false, write),
+            SignatureParameterLayout::Independent | SignatureParameterLayout::CoveredLine(_) => {
+                writer.group(false, write)
+            }
             SignatureParameterLayout::Forced => writer.group(true, write),
         }
+    }
+
+    #[cold]
+    fn format_covered_parameter(
+        &mut self,
+        entry: RuntimeParameterEntry,
+        line_start: u32,
+        mode: ContentMode,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        let span = entry.span;
+        if mode == ContentMode::Formatted
+            && let Some(gap) = self.covered_parameter_opening(entry, line_start)
+        {
+            self.format_remaining_verbatim(Span::new(span.start, gap.start), writer)?;
+            return writer.indent(|writer| {
+                writer.hard_line();
+                self.format_remaining_verbatim(Span::new(gap.end, span.end), writer)
+            });
+        }
+        self.format_remaining_verbatim(span, writer)
+    }
+
+    fn covered_parameter_opening(
+        &self,
+        entry: RuntimeParameterEntry,
+        line_start: u32,
+    ) -> Option<Span> {
+        let ast = self.ast;
+        let RuntimeParameter::Callable(CallableParameter::Formal(parameter)) = entry.node else {
+            return None;
+        };
+        let ExprData::ObjectExpression(object) = ast.expr_data(parameter.initializer(ast)?) else {
+            return None;
+        };
+        if self.has_suppression_in(entry.span) {
+            return None;
+        }
+        self.covered_first_property_gap(object, line_start)
     }
 
     fn format_runtime_parameter(

@@ -1,5 +1,7 @@
 //! Immutable source-line coverage for line-scoped lint directives.
 
+use std::num::NonZeroU32;
+
 use swc_next_ecma_ast::{Comment, Span};
 
 use super::Formatter;
@@ -284,6 +286,14 @@ impl LintLineCoverage {
             .is_some_and(|line| line.span.start < span.end)
     }
 
+    #[cold]
+    fn touches_gap(&self, start: u32, end: u32) -> bool {
+        let first = self.lines.partition_point(|line| line.span.end <= start);
+        self.lines
+            .get(first)
+            .is_some_and(|line| line.span.start <= end)
+    }
+
     fn covered_line_at(&self, offset: u32) -> Option<CoveredLine> {
         let first = self.lines.partition_point(|line| line.span.end <= offset);
         self.lines
@@ -390,6 +400,76 @@ impl Formatter<'_, '_> {
 
     pub(super) fn lint_line_at(&self, offset: u32) -> Option<Span> {
         self.source_directive_lines().line_at(offset)
+    }
+
+    /// A child on a covered line owns the trailing same-line marker inside it.
+    pub(super) fn trailing_lint_line_start(&self, child: Span) -> Option<u32> {
+        let line = self.source_directive_lines().covered_line_at(child.start)?;
+        let marker = line.marker?;
+        (!line.from_next_line && child.start <= marker.start && marker.end <= child.end)
+            .then_some(line.span.start)
+    }
+
+    /// Include the following token's start when resolving physical line ownership.
+    #[inline]
+    pub(super) fn lint_gap_is_covered(&self, start: u32, end: u32) -> bool {
+        let lines = self.source_directive_lines();
+        start <= end
+            && lines
+                .lines
+                .first()
+                .is_some_and(|line| line.span.start <= end)
+            && lines.lines.last().is_some_and(|line| start < line.span.end)
+            && lines.touches_gap(start, end)
+    }
+
+    #[inline]
+    pub(super) fn lint_gap_constraint(&self, start: u32, end: u32) -> Option<LineConstraint> {
+        self.lint_gap_is_covered(start, end)
+            .then(|| self.source_line_constraint(start, end))
+    }
+
+    /// A directive targeting the header keyword owns that header's physical line.
+    #[inline]
+    pub(super) fn lint_header_line_end(&self, keyword_end: u32) -> Option<NonZeroU32> {
+        let lines = self.source_directive_lines();
+        if lines
+            .effective
+            .as_ref()
+            .is_none_or(|directives| !directives.has_next_line)
+        {
+            return None;
+        }
+        let line = lines.covered_line_at(keyword_end.checked_sub(1)?)?;
+        if line.from_next_line {
+            NonZeroU32::new(line.span.end)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn lint_control_header_line_end(
+        &self,
+        keyword_end: u32,
+        body_start: u32,
+    ) -> Option<NonZeroU32> {
+        let line = self
+            .source_directive_lines()
+            .covered_line_at(keyword_end.checked_sub(1)?)?;
+        if line.from_next_line {
+            return NonZeroU32::new(line.span.end);
+        }
+        let marker = line.marker.filter(|marker| body_start < marker.start)?;
+        let gap = self
+            .source(Span::new(body_start, marker.start))
+            .strip_prefix('{')?;
+        if !gap
+            .chars()
+            .all(super::source::is_source_horizontal_whitespace)
+        {
+            return None;
+        }
+        NonZeroU32::new(line.span.end)
     }
 
     /// The marker between a method key and its opening parenthesis belongs to

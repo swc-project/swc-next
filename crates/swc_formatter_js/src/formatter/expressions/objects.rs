@@ -18,6 +18,7 @@ use crate::formatter::comments::{
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 
 use crate::formatter::literals::StringContext;
+use crate::formatter::source::{is_source_horizontal_whitespace, is_source_whitespace};
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{
     FormatError, QuoteProperties, QuoteStyle, TrailingCommas,
@@ -247,6 +248,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
+    /// Reindenting a covered first property may change its leading whitespace
+    /// while preserving every source token and physical line.
+    pub(in crate::formatter) fn covered_first_property_gap(
+        &self,
+        object: ObjectExpression,
+        line_start: u32,
+    ) -> Option<Span> {
+        let ast = self.ast;
+        let opening = object.span(ast).start + 1;
+        let first: ObjectPropertyKind = ast.get_node_in_sub_range(object.properties(ast).first()?);
+        let first = first.span(ast).start;
+        if line_start <= opening || first < line_start {
+            return None;
+        }
+        let before = self.source(Span::new(opening, line_start));
+        let indent = self.source(Span::new(line_start, first));
+        if !before.chars().all(is_source_whitespace)
+            || !indent.chars().all(is_source_horizontal_whitespace)
+        {
+            return None;
+        }
+        let before_break = before
+            .strip_suffix("\r\n")
+            .or_else(|| before.strip_suffix(['\r', '\n']))?;
+        Some(Span::new(opening + before_break.len() as u32, first))
+    }
+
     pub(super) fn format_object(
         &mut self,
         object: ObjectExpression,
@@ -413,7 +441,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } => {
                 writer.text("{");
                 let end = writer.indent(|writer| {
-                    self.opening_line_constraint(content).write(
+                    let first_start = first.span(ast).start;
+                    let gap = Span::new(content.start, first_start);
+                    let leading = self.comments.between(gap)?;
+                    let opening = self
+                        .lint_opening_constraint(content.start, first_start)
+                        .unwrap_or_else(|| self.opening_line_constraint(content));
+                    opening.write(
                         writer,
                         if self.options.bracket_spacing {
                             FlatSeparator::Space
@@ -422,9 +456,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         },
                         |writer| self.object_brace_line(writer),
                     );
-                    let leading = self
-                        .comments
-                        .between(Span::new(content.start, first.span(ast).start))?;
                     let mut leading = leading;
                     let mut following_mode = None;
                     let mut properties = remaining
@@ -528,10 +559,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             });
                             let trailing_comma =
                                 self.options.trailing_commas != TrailingCommas::None;
+                            let covered_close = terminal
+                                && self
+                                    .lint_closing_constraint(property_span.end, content.end)
+                                    .is_some();
+                            let source_comma =
+                                covered_close && self.find_source_token(gap, ",").is_some();
                             let write_comma = |writer: &mut Writer<'ast>| {
-                                if !terminal {
+                                if !terminal || source_comma {
                                     writer.text(",");
-                                } else if trailing_comma {
+                                } else if !covered_close && trailing_comma {
                                     writer.if_break(",");
                                 }
                             };
@@ -549,16 +586,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 write_comma(writer);
                             }
                             if !terminal {
-                                let constraint = self.line_constraint(
-                                    boundary.separator.start,
-                                    boundary.separator.end,
+                                let source = boundary.separator;
+                                // The previous token or comment may end at the covered line's edge.
+                                let covered = self.lint_gap_is_covered(
+                                    source.start.saturating_sub(1),
+                                    source.end,
                                 );
+                                let constraint = if covered {
+                                    self.source_line_constraint(source.start, source.end)
+                                } else {
+                                    self.line_constraint(source.start, source.end)
+                                };
                                 constraint.write(writer, FlatSeparator::Space, Writer::line);
                                 if constraint == LineConstraint::Unconstrained
-                                    && self.next_line_is_empty(
-                                        boundary.separator.start,
-                                        boundary.separator.end,
-                                    )
+                                    && self.next_line_is_empty(source.start, source.end)
                                 {
                                     writer.hard_line();
                                 }
@@ -609,15 +650,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         property = next;
                     }
                 })?;
-                self.line_constraint(end, content.end).write(
-                    writer,
-                    if self.options.bracket_spacing {
-                        FlatSeparator::Space
-                    } else {
-                        FlatSeparator::Empty
-                    },
-                    |writer| self.object_brace_line(writer),
-                );
+                self.lint_closing_constraint(end, content.end)
+                    .unwrap_or_else(|| self.line_constraint(end, content.end))
+                    .write(
+                        writer,
+                        if self.options.bracket_spacing {
+                            FlatSeparator::Space
+                        } else {
+                            FlatSeparator::Empty
+                        },
+                        |writer| self.object_brace_line(writer),
+                    );
                 writer.text("}");
                 Ok(())
             }
@@ -981,7 +1024,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let colon = Span::new(colon_start, colon_start + 1);
         let count = comments.partition_point(|comment| comment.span.end <= colon.start);
-        let (before, after) = comments.split_at(count);
+        let before = &comments[..count];
         let key_trailing = if property.computed(self.ast) {
             &inspected[..inside_count + count]
         } else {
@@ -1058,8 +1101,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
+        let value_separator = || {
+            self.lint_gap_constraint(colon.end, value_start)
+                .unwrap_or_else(|| self.line_constraint(colon.end, value_start))
+        };
         if comments.is_empty() && release_source.is_none() {
-            boundary.value.separator = self.line_constraint(colon.end, value_start);
+            boundary.value.separator = value_separator();
             return Ok(boundary);
         }
         let key_covered =
@@ -1086,14 +1133,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         if boundary.comments.is_empty() {
-            boundary.value.separator = self.line_constraint(colon.end, value_start);
+            boundary.value.separator = value_separator();
             return Ok(boundary);
         }
+        let after = &boundary.comments[count..];
+        let covers_value = after.iter().any(|comment| {
+            comment.span.end <= boundary.value_start
+                && self.is_next_line_directive(comment.span)
+                && self.source_line_breaks(comment.span.end, boundary.value_start) == 1
+        });
         // Both packet paths must preserve the covered key's preceding directive.
-        if relocatable {
+        if relocatable && !covers_value {
             let before_packet = self.property_packet(before, key_end, colon.start);
-            let after_packet =
-                self.property_packet(&boundary.comments[count..], colon.end, boundary.value_start);
+            let after_packet = self.property_packet(after, colon.end, boundary.value_start);
             if !key_covered || before_packet.header.is_empty() && after_packet.header.is_empty() {
                 self.prepare_ordinary_property_packets(&mut boundary, before_packet, after_packet);
                 return Ok(boundary);

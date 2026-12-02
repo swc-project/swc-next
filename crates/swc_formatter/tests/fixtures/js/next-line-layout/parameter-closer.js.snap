@@ -8,26 +8,26 @@ read(  missing  ))) { return arg; }
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 function probe(
-  arg = (// eslint-disable-next-line no-undef
-read(  missing  ))) { return arg; }
+  arg = // eslint-disable-next-line no-undef
+    read(missing)) { return arg; }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 function probe(
-  arg = (// eslint-disable-next-line no-undef
-read(  missing  ))) { return arg }
+  arg = // eslint-disable-next-line no-undef
+    read(missing)) { return arg }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 function probe(
-  arg = (// eslint-disable-next-line no-undef
-read(  missing  ))) { return arg; }
+  arg = // eslint-disable-next-line no-undef
+    read(missing)) { return arg; }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 function probe(
-  arg = (// eslint-disable-next-line no-undef
-read(  missing  ))) { return arg }
+  arg = // eslint-disable-next-line no-undef
+    read(missing)) { return arg }

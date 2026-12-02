@@ -1,0 +1,44 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const flags = {
+  // eslint-disable-next-line no-undef
+  enabled: isEnabled &&
+    flag,
+};
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"always"}
+---------- Output ----------
+const flags = {
+  // eslint-disable-next-line no-undef
+  enabled: isEnabled &&
+    flag,
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+const flags = {
+  // eslint-disable-next-line no-undef
+  enabled: isEnabled &&
+    flag,
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const flags = {
+  // eslint-disable-next-line no-undef
+  enabled: isEnabled &&
+    flag,
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const flags = {
+  // eslint-disable-next-line no-undef
+  enabled: isEnabled &&
+    flag,
+}

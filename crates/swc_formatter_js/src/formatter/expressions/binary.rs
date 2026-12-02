@@ -323,6 +323,7 @@ enum OperandBoundary<'ast> {
     Constrained {
         constraint: LineConstraint,
         inline: bool,
+        local_line_breaks: bool,
         mode: ContentMode,
     },
     Comments {
@@ -1628,7 +1629,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let source_comments = self.source_comments_in_range(boundary);
         let comments = self.comments.between(boundary)?;
         let operator = entry.binary.operator.as_str();
-        if entry.suppression.is_some()
+        // The last token still belongs to the covered line when its end is exclusive.
+        let within_covered_gap = self.lint_gap_is_covered(left_end.saturating_sub(1), right_start);
+        let source_placement = entry.suppression.is_some() || within_covered_gap;
+        let local_line_breaks = within_covered_gap && entry.suppression.is_none();
+        if source_placement
             || self.diagnostic_line_is_sensitive(left_end)
             || self.diagnostic_line_is_sensitive(right_start)
             || source_comments
@@ -1661,19 +1666,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let (before, after) = comments.split_at(split);
             self.format_comment_run(before, CommentRunLayout::SourceAfter(left_end), writer)?;
             let previous = before.last().map_or(left_end, |comment| comment.span.end);
-            let constraint = if entry.suppression.is_some() {
+            let constraint = if source_placement {
                 self.source_line_constraint(previous, operator_start)
             } else {
                 self.line_constraint_after_comments(before, left_end, operator_start)
             };
-            constraint.write(writer, FlatSeparator::Space, Writer::space);
+            Self::write_binary_line_constraint(
+                constraint,
+                local_line_breaks,
+                writer,
+                Writer::space,
+            );
             writer.text(operator);
             self.format_comment_run(after, CommentRunLayout::SourceAfter(operator_end), writer)?;
             let previous = after
                 .last()
                 .map_or(operator_end, |comment| comment.span.end);
             return Ok(OperandBoundary::Constrained {
-                constraint: if entry.suppression.is_some() {
+                constraint: if source_placement {
                     self.source_line_constraint(previous, right_start)
                 } else if after
                     .last()
@@ -1684,6 +1694,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.line_constraint_after_comments(after, operator_end, right_start)
                 },
                 inline,
+                local_line_breaks,
                 mode,
             });
         }
@@ -1872,15 +1883,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) {
         match boundary {
             OperandBoundary::Constrained {
-                constraint, inline, ..
+                constraint,
+                inline,
+                local_line_breaks,
+                ..
             } => {
-                constraint.write(writer, FlatSeparator::Space, |writer| {
-                    if *inline {
-                        writer.space();
-                    } else {
-                        writer.line();
-                    }
-                });
+                Self::write_binary_line_constraint(
+                    *constraint,
+                    *local_line_breaks,
+                    writer,
+                    |writer| {
+                        if *inline {
+                            writer.space();
+                        } else {
+                            writer.line();
+                        }
+                    },
+                );
             }
             OperandBoundary::Inline => writer.space(),
             OperandBoundary::Break => writer.line(),
@@ -1888,6 +1907,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 OperandLayout::Inline => writer.space(),
                 OperandLayout::Break | OperandLayout::IndentedInline => writer.line(),
             },
+        }
+    }
+
+    fn write_binary_line_constraint<'a>(
+        constraint: LineConstraint,
+        local_line_breaks: bool,
+        writer: &mut Writer<'a>,
+        default: impl FnOnce(&mut Writer<'a>),
+    ) {
+        if local_line_breaks && let LineConstraint::NewLine(count) = constraint {
+            // Keep the source line within the operands without moving their head.
+            writer.hard_line_without_break_parent();
+            if count == 2 {
+                writer.hard_line_without_break_parent();
+            }
+        } else {
+            constraint.write(writer, FlatSeparator::Space, default);
         }
     }
 

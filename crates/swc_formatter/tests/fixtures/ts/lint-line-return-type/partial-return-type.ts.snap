@@ -1,0 +1,44 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+export default (
+  node: Node,
+): ExtremelyLongFirstReturnType | ExtremelyLongSecondReturnType => { // eslint-disable-line no-restricted-syntax
+  return node;
+};
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+export default (
+  node: Node,
+): ExtremelyLongFirstReturnType | ExtremelyLongSecondReturnType => { // eslint-disable-line no-restricted-syntax
+  return node;
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+export default (
+  node: Node,
+): ExtremelyLongFirstReturnType | ExtremelyLongSecondReturnType => { // eslint-disable-line no-restricted-syntax
+  return node
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+export default (
+  node: Node,
+): ExtremelyLongFirstReturnType | ExtremelyLongSecondReturnType => { // eslint-disable-line no-restricted-syntax
+  return node;
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+export default (
+  node: Node,
+): ExtremelyLongFirstReturnType | ExtremelyLongSecondReturnType => { // eslint-disable-line no-restricted-syntax
+  return node
+}

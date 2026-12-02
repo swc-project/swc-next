@@ -1,0 +1,71 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+result =
+  fallback ||
+  // eslint-disable-next-line no-undef
+  valid() ? request('success')() : request('error')();
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+result =
+  fallback ||
+  // eslint-disable-next-line no-undef
+  valid() ? request('success')() : request('error')();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+result =
+  fallback ||
+  // eslint-disable-next-line no-undef
+  valid() ? request('success')() : request('error')()
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+result =
+  fallback ||
+  // eslint-disable-next-line no-undef
+  valid() ? request('success')() : request('error')();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":8}
+---------- Output ----------
+result =
+  fallback ||
+  // eslint-disable-next-line no-undef
+  valid() ? request('success')() : request('error')();
+
+---------- Options ----------
+{"indentStyle":"space","indentWidth":4,"lineWidth":20}
+---------- Output ----------
+result =
+    fallback ||
+    // eslint-disable-next-line no-undef
+    valid() ? request('success')() : request('error')();
+
+---------- Options ----------
+{"indentStyle":"tab","indentWidth":4,"lineWidth":20}
+---------- Output ----------
+result =
+	fallback ||
+	// eslint-disable-next-line no-undef
+	valid() ? request('success')() : request('error')();
+
+---------- Options ----------
+{"indentStyle":"space","indentWidth":1,"lineWidth":20}
+---------- Output ----------
+result =
+ fallback ||
+ // eslint-disable-next-line no-undef
+ valid() ? request('success')() : request('error')();
+
+---------- Options ----------
+{"indentStyle":"space","lineEnding":"crlf","lineWidth":80}
+---------- Output ----------
+result =
+  fallback ||
+  // eslint-disable-next-line no-undef
+  valid() ? request('success')() : request('error')();

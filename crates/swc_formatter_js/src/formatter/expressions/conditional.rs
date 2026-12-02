@@ -13,6 +13,7 @@ use super::{
 };
 use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
+    PreparedCommentAdjacency,
 };
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
@@ -208,6 +209,12 @@ enum DeferredConditionalTail<'ast> {
         previous_count: usize,
         boundary_start: u32,
     },
+}
+
+struct ConditionalOperatorHead<'ast> {
+    comments: &'ast [Comment],
+    source_end: u32,
+    adjacency: PreparedCommentAdjacency,
 }
 
 /// The source packet is partitioned before any of its comments are emitted.
@@ -568,16 +575,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             write_test(writer)?
         };
-        let question = self.resolve_conditional_boundary(
+        let (question, mut tail) = self.resolve_conditional_boundary(
             question,
             &consequent,
             tail,
             default_before_operator,
             false,
-            writer,
         )?;
+        let question_head = if chain.is_jsx() {
+            None
+        } else {
+            self.split_conditional_operator_head(&mut tail)
+        };
+        self.format_conditional_tail(&tail, writer)?;
         let options = self.options;
         let write_branches = |writer: &mut Writer<'ast>| {
+            if let Some(head) = question_head {
+                self.format_comment_run_after(
+                    head.comments,
+                    CommentRunLayout::SourceAfter(head.source_end),
+                    head.adjacency,
+                    writer,
+                )?;
+            }
             let colon = self.format_conditional_branch(
                 ConditionalBranch {
                     operand: consequent,
@@ -590,14 +610,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 chain,
                 writer,
                 |formatter, tail, enclosed, writer| {
-                    formatter.resolve_conditional_boundary(
+                    let (boundary, tail) = formatter.resolve_conditional_boundary(
                         colon,
                         &alternate,
                         tail.pending,
                         default_before_operator,
                         enclosed,
-                        writer,
-                    )
+                    )?;
+                    formatter.format_conditional_tail(&tail, writer)?;
+                    Ok(boundary)
                 },
             )?;
             self.format_deferred_conditional_tail(&colon.deferred_tail, writer)?;
@@ -659,7 +680,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source: None,
         };
         let sensitive = self.diagnostic_range_is_sensitive(span);
-        if comments.is_empty() && !sensitive {
+        let keeps_lint_line = self.lint_gap_is_covered(span.start, span.end);
+        if comments.is_empty() && !sensitive && !keeps_lint_line {
             return Ok(boundary);
         }
         let source_operator =
@@ -725,7 +747,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Only a complete opening-only packet can use lexical placement. Real
         // operator coverage and all other bound heads keep their source boundary.
         let binding = previous_binding.combine(following_binding);
-        let binding = if sensitive && !opening_only {
+        let binding = if keeps_lint_line || sensitive && !opening_only {
             CommentBinding::SourceBound
         } else {
             binding
@@ -733,7 +755,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let previous_end = before.last().map_or(span.start, |comment| comment.span.end);
         let next_start = after.first().map_or(span.end, |comment| comment.span.start);
         let trailing = suppression.as_ref().map_or(&[][..], |run| run.previous);
-        let mut before_operator = self.line_constraint(previous_end, operator_start);
+        let operator_gap = |start, end| {
+            if keeps_lint_line {
+                self.source_line_constraint(start, end)
+            } else {
+                self.line_constraint(start, end)
+            }
+        };
+        let mut before_operator = operator_gap(previous_end, operator_start);
         if previous_mode == ContentMode::Verbatim
             && self
                 .ignored_expression_retained_parentheses(
@@ -777,7 +806,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }),
                 suppression,
                 before_operator,
-                after_operator: self.line_constraint(operator_start + 1, next_start),
+                after_operator: operator_gap(operator_start + 1, next_start),
             }),
             ..boundary
         })
@@ -901,8 +930,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         tail: Option<ExpressionTail<'ast>>,
         default_before_operator: LineConstraint,
         enclosed: bool,
-        writer: &mut Writer<'ast>,
-    ) -> Result<ResolvedConditionalBoundary<'ast>, FormatError> {
+    ) -> Result<(ResolvedConditionalBoundary<'ast>, ConditionalTail<'ast>), FormatError> {
         let source = boundary.source.as_ref();
         let source_end = tail.map_or(boundary.source_range.start, |tail| tail.source_end);
         let comments = if source_end < boundary.source_range.start {
@@ -1105,18 +1133,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )
         };
         self.comments.claim(pending)?;
-        self.format_conditional_tail(&tail, writer)?;
-        Ok(ResolvedConditionalBoundary {
-            operator: boundary.operator,
-            leading,
-            content,
-            annotation,
-            next_binding,
-            next_mode,
-            before_operator,
-            after_operator,
-            deferred_tail,
-        })
+        Ok((
+            ResolvedConditionalBoundary {
+                operator: boundary.operator,
+                leading,
+                content,
+                annotation,
+                next_binding,
+                next_mode,
+                before_operator,
+                after_operator,
+                deferred_tail,
+            },
+            tail,
+        ))
     }
 
     fn conditional_trailing_comment_count(
@@ -1158,6 +1188,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             trailing.len()
         }
+    }
+
+    fn split_conditional_operator_head(
+        &self,
+        tail: &mut ConditionalTail<'ast>,
+    ) -> Option<ConditionalOperatorHead<'ast>> {
+        let ConditionalTail::Whole {
+            comments,
+            source_end,
+        } = tail
+        else {
+            return None;
+        };
+        // A packet beginning on its own line shares the operator's indentation.
+        let first = comments
+            .iter()
+            .position(|comment| self.layout_position_starts_line(comment.span.start))?;
+        let (previous, comments_in_head) = comments.split_at(first);
+        *comments = previous;
+        Some(ConditionalOperatorHead {
+            comments: comments_in_head,
+            source_end: previous.last().map_or(*source_end, |last| last.span.end),
+            adjacency: PreparedCommentAdjacency::after_comments(previous),
+        })
     }
 
     fn format_conditional_tail(
@@ -1699,15 +1753,17 @@ mod tests {
             let closing = Span::new(pair.expression(ast).span(ast).end, pair.span(ast).end);
             let tail = formatter.capture_expression_tail(closing, None).unwrap();
             let mut writer = Writer::new(formatter.allocator);
-            let boundary = formatter
+            let (boundary, tail) = formatter
                 .resolve_conditional_boundary(
                     prepared.colon,
                     &prepared.alternate,
                     tail,
                     LineConstraint::Unconstrained,
                     false,
-                    &mut writer,
                 )
+                .unwrap();
+            formatter
+                .format_conditional_tail(&tail, &mut writer)
                 .unwrap();
             let output = writer.finish().print(Default::default());
             assert!(!output.contains("first"));
