@@ -11,6 +11,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 {
   // first
+
   /* second */
 }
 
@@ -19,6 +20,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 {
   // first
+
   /* second */
 }
 
@@ -27,5 +29,6 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 {
   // first
+
   /* second */
 }

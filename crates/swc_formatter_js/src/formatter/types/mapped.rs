@@ -431,7 +431,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let Some((last, rest)) = head.comments.split_last() else {
             return Ok(());
         };
-        self.format_comment_run(rest, CommentRunLayout::CanonicalDangling, writer)?;
+        self.format_comment_run(rest, CommentRunLayout::Lines, writer)?;
         if !rest.is_empty() {
             writer.hard_line();
         }

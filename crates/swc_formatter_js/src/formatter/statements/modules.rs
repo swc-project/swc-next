@@ -648,7 +648,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.comments.claim(comments)?;
                 writer.text("export");
                 writer.space();
-                self.format_comment_run(comments, CommentRunLayout::CanonicalDangling, writer)?;
+                self.format_comment_run(comments, CommentRunLayout::Lines, writer)?;
                 if comments
                     .last()
                     .is_some_and(|comment| comment.kind == CommentKind::Line)

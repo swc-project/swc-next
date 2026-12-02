@@ -11,6 +11,7 @@ function f(){ // first
 ---------- Output ----------
 function f() {
   // first
+
   /* second */
 }
 
@@ -19,6 +20,7 @@ function f() {
 ---------- Output ----------
 function f() {
   // first
+
   /* second */
 }
 
@@ -27,5 +29,6 @@ function f() {
 ---------- Output ----------
 function f() {
   // first
+
   /* second */
 }

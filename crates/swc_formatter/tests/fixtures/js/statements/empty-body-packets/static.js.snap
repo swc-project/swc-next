@@ -12,6 +12,7 @@ class C { static { // first
 class C {
   static {
     // first
+
     /* second */
   }
 }
@@ -22,6 +23,7 @@ class C {
 class C {
   static {
     // first
+
     /* second */
   }
 }
@@ -32,6 +34,7 @@ class C {
 class C {
   static {
     // first
+
     /* second */
   }
 }

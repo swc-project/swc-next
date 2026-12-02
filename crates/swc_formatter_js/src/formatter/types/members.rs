@@ -383,7 +383,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .comment_binding(comments, content, None)
                 .allows_relocation(None);
             let comment_layout = if can_relocate {
-                CommentRunLayout::CanonicalDangling
+                CommentRunLayout::Lines
             } else {
                 CommentRunLayout::Source
             };

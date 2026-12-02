@@ -3,14 +3,14 @@ formatter * prettier 3.10.1 * js
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
 Fixture files: 859
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 1029/1094 (94.06%)
-Snapshot matched: 1029/1094
+Passed: 1032/1094 (94.33%)
+Snapshot matched: 1032/1094
 AST parity: 1094/1094
 AST mismatched: 0/1094
 AST format errors: 0/1094
-Mismatched: 65/1094
+Mismatched: 62/1094
 Known mismatches: 34/1094
-Unclassified mismatches: 31/1094
+Unclassified mismatches: 28/1094
 Format errors: 0/1094
 Panicked: 0/1094
 Not idempotent: 0/1094
@@ -228,7 +228,6 @@ Unsupported option sets: 16
 - js/binary-math/parens.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/class-comment/superclass.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/comments-closure-typecast/nullish-coalescing.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/comments/dangling-blank-lines.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
 - js/comments/dangling_for.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
 - js/comments/try.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
 - js/comments/while-like/switch.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
@@ -242,7 +241,6 @@ Unsupported option sets: 16
 - js/import-sync/comments.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/import-sync/long-module-name.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/import-sync/trailing-comma.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/last-argument-expansion/edge_case.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/method-chain/issue-18523.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/nullish-coalescing/array-chain.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/top-level-await/test.cjs: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent

@@ -11,6 +11,7 @@ const f = () => { // first
 ---------- Output ----------
 const f = () => {
   // first
+
   /* second */
 };
 
@@ -19,6 +20,7 @@ const f = () => {
 ---------- Output ----------
 const f = () => {
   // first
+
   /* second */
 }
 
@@ -27,5 +29,6 @@ const f = () => {
 ---------- Output ----------
 const f = () => {
   // first
+
   /* second */
 }

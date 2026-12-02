@@ -379,9 +379,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         leading_line &= source_end != gap.start;
+        // A line comment owns its trailing horizontal whitespace. The borrowed
+        // source span must cover the same comment the cursor will claim.
         let last = comments
             .last()
-            .filter(|comment| comment.span.end == source_end);
+            .filter(|comment| source_end <= comment.span.end);
+        if let Some(comment) = last {
+            source_end = comment.span.end;
+        }
         let constraint = match following {
             DelimitedFollowing::Node | DelimitedFollowing::ModuleSpecifier if last.is_some() => {
                 self.source_line_constraint(source_end, gap.end)
