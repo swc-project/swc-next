@@ -7,7 +7,7 @@ interface I { a: 1 /* @ts-ignore */; b: 2 }
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 interface I {
-  a: 1 /* @ts-ignore */; b: 2; }
+  a: 1 /* @ts-ignore */; b: 2 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}

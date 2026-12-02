@@ -278,6 +278,23 @@ enum MemberClosing {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    pub(super) fn type_member_separator_at_close(
+        separator: MemberSeparator,
+        closing: CommentGap,
+    ) -> MemberSeparator {
+        if matches!(
+            (separator, closing),
+            (
+                MemberSeparator::IfBreak,
+                CommentGap::Source(LineConstraint::SameLine)
+            )
+        ) {
+            MemberSeparator::Omit
+        } else {
+            separator
+        }
+    }
+
     pub(super) fn type_body_expands(&self, opening_end: u32, first_start: u32) -> bool {
         self.line_breaks(opening_end, first_start) != 0
     }
@@ -521,6 +538,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             next.is_some(),
                             required_separator || prepared.anchors_directive,
                         )
+                    };
+                    let separator = if let MemberGap::Formatted { trailing, .. } = &gap {
+                        Self::type_member_separator_at_close(separator, trailing.gap())
+                    } else {
+                        separator
                     };
                     let continuation_width = if prepared.before_separator.is_none()
                         && matches!(&gap, MemberGap::Formatted { trailing, .. } if trailing.is_empty())

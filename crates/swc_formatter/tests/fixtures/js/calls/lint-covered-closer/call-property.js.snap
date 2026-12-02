@@ -1,0 +1,26 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+config = {
+  // eslint-disable-next-line no-prototype-builtins
+  k: someObject.hasOwnProperty(someKeyName, anotherKeyName, thirdArgument, fourthArgument, fifth),
+  z: 1,
+};
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40}
+---------- Output ----------
+config = {
+  // eslint-disable-next-line no-prototype-builtins
+  k: someObject.hasOwnProperty(someKeyName, anotherKeyName, thirdArgument, fourthArgument, fifth),
+  z: 1,
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed","trailingCommas":"none"}
+---------- Output ----------
+config = {
+  // eslint-disable-next-line no-prototype-builtins
+  k: someObject.hasOwnProperty(someKeyName, anotherKeyName, thirdArgument, fourthArgument, fifth),
+  z: 1
+}

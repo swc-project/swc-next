@@ -5,7 +5,7 @@ use super::comments::{
     CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, SourceSeparatorTransition,
 };
 use super::diagnostics::{FlatSeparator, LineConstraint};
-use super::expressions::arguments::{ArgumentLayout, FollowingItem, Separator};
+use super::expressions::arguments::{ArgumentLayout, DelimitedClose, FollowingItem, Separator};
 use super::expressions::assignment::{AssignmentBoundary, InitializerSource, RhsLayout};
 use super::expressions::objects::{PropertyKeyContext, PropertyKeyQuoting};
 use super::expressions::targets::{PreparedTarget, SimpleTarget};
@@ -1242,7 +1242,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         )?;
                         item.set_leading_mode(slot.mode);
                         let tail = formatter.format_binding_value(slot.value, item.mode, writer)?;
-                        formatter.finish_delimited_item(item, tail, writer)
+                        formatter.finish_delimited_item_with_closing(
+                            item,
+                            tail,
+                            DelimitedClose::Source,
+                            writer,
+                        )
                     },
                     writer,
                 )?;
@@ -1361,7 +1366,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     } else {
                         self.format_binding_property(property, quoting, writer)?
                     };
-                    let boundary = self.finish_delimited_item(item, tail, writer)?;
+                    let boundary = self.finish_delimited_item_with_closing(
+                        item,
+                        tail,
+                        DelimitedClose::Source,
+                        writer,
+                    )?;
                     end = boundary.end;
                     separator = boundary.separator;
                     transition = boundary.transition;

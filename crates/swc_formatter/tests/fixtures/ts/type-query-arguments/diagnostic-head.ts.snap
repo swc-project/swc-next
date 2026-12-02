@@ -24,7 +24,7 @@ declare function f<
 >(): void;
 type C = typeof f<
   // @ts-expect-error
-  <T,>(v: Missing,) => T
+  <T>(v: Missing) => T
 >;
 
 ---------- Options ----------
@@ -35,7 +35,7 @@ declare function f<
 >(): void
 type C = typeof f<
   // @ts-expect-error
-  <T,>(v: Missing,) => T
+  <T>(v: Missing) => T
 >
 
 ---------- Options ----------
@@ -47,7 +47,7 @@ declare function f<
 type C =
   typeof f<
     // @ts-expect-error
-    <T,>(v: Missing,) => T
+    <T>(v: Missing) => T
   >
 
 ---------- Options ----------

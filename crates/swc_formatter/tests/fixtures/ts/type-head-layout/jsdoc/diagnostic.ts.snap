@@ -11,7 +11,7 @@ B | C> = 1;
 type A<
   T extends
     // @ts-ignore
-    B | C,> = 1;
+    B | C> = 1;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
@@ -19,7 +19,7 @@ type A<
 type A<
 	T extends
 		// @ts-ignore
-		B | C,> = 1;
+		B | C> = 1;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
@@ -27,7 +27,7 @@ type A<
 type A<
   T extends
     // @ts-ignore
-    B | C,> = 1;
+    B | C> = 1;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -35,4 +35,4 @@ type A<
 type A<
   T extends
     // @ts-ignore
-    B | C,> = 1
+    B | C> = 1

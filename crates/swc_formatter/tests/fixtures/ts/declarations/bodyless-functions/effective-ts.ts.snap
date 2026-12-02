@@ -8,13 +8,13 @@ function f(x: Missing): void;
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
 // @ts-expect-error
-function f(x: Missing,): void;
+function f(x: Missing): void;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-function f(x: Missing,): void
+function f(x: Missing): void
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}

@@ -1,0 +1,39 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+foo(
+  alpha,
+  // eslint-disable-next-line comma-dangle
+  gamma,);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"always"}
+---------- Output ----------
+foo(
+  alpha,
+  // eslint-disable-next-line comma-dangle
+  gamma,);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+foo(
+  alpha,
+  // eslint-disable-next-line comma-dangle
+  gamma,)
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+foo(
+  alpha,
+  // eslint-disable-next-line comma-dangle
+  gamma,);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+foo(
+  alpha,
+  // eslint-disable-next-line comma-dangle
+  gamma,)

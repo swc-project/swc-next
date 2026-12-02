@@ -11,10 +11,11 @@ use crate::formatter::comments::{
     CommentBinding, CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail,
 };
 use crate::formatter::diagnostics::{FlatSeparator, LineConstraint};
+use crate::formatter::member_separator::{MemberBody, MemberSeparator};
 use crate::formatter::source::SourceKeywordSpacing;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
-    FormatError, Semicolons,
+    FormatError,
     document::{BodyOpening, GroupRequest, Writer},
 };
 
@@ -942,22 +943,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             MappedTail::Formatted { before, after } => (before, after),
         };
-        if after.is_none() && self.options.semicolons == Semicolons::Always {
-            writer.if_break(";");
+        let closing = after.as_ref().unwrap_or(&before).gap();
+        let separator = Self::type_member_separator_at_close(
+            MemberSeparator::select(
+                MemberBody::TypeLiteral,
+                self.options.semicolons,
+                false,
+                false,
+            ),
+            closing,
+        );
+        if after.is_none() {
+            separator.write(writer);
         }
         self.format_comment_boundary(&before, writer)?;
-        if after.is_some() {
-            before.gap().write(writer, FlatSeparator::Empty, |_| {});
-            if self.options.semicolons == Semicolons::Always {
-                writer.if_break(";");
-            }
-        }
         if let Some(after) = after {
+            before.gap().write(writer, FlatSeparator::Empty, |_| {});
+            separator.write(writer);
             self.format_comment_boundary(&after, writer)?;
-            Ok(Some(after.gap()))
-        } else {
-            Ok(Some(before.gap()))
         }
+        Ok(Some(closing))
     }
 
     fn mapped_body_line(&self, writer: &mut Writer<'ast>) {
