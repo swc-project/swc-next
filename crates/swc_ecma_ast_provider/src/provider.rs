@@ -216,6 +216,13 @@ unsafe extern "C" fn ast_node_kind(ctx: &OwnedAst, node: u32) -> NodeKind {
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn ast_kind_slots(ctx: &OwnedAst) -> u64 {
+    let (table, len) = storage::kind_slots(unsafe { ctx.ast() });
+    // The addresses are offsets within the live box exposed by the handle.
+    pack(table.addr() as u32, len.addr() as u32)
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn ast_span(ctx: &OwnedAst, node: u32) -> u64 {
     unsafe { ctx.ast() }.span(NodeId::from_raw(node)).encode()
 }
