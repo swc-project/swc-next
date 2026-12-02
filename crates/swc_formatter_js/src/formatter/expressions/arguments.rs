@@ -26,7 +26,6 @@ use crate::{
     document::{FlatFragment, Fragment, Writer},
 };
 use callback::TestCallback;
-use layout::SelectedArgument;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, CallExpression, Comment, CommentKind, Expr,
     ExprData, GetSpan, Span, SubRange,
@@ -120,11 +119,6 @@ pub(super) struct SourceArguments<'ast> {
     pub(super) jsx_call: Option<CallExpression>,
     pub(super) binary_indent: OperandIndent,
     pub(super) constructor: bool,
-}
-
-struct ArgumentPunctuation {
-    operator: Option<Span>,
-    opening: u32,
 }
 
 fn argument_opening_gap(prefix_start: u32, first: Option<Span>, end: u32) -> Span {
@@ -627,7 +621,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             argument.span(ast)
         });
         let gap = argument_opening_gap(callee.span(ast).end, first, end);
-        self.source_argument_punctuation(gap, access, &[]).is_some()
+        match access {
+            AccessKind::Ordinary => self.find_token(gap, &[], "(").is_some(),
+            AccessKind::Optional => self.source_optional_argument_opening(gap, &[]).is_some(),
+        }
     }
 
     /// A packet moves into an empty call only if that prefix can own it again.
@@ -646,23 +643,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && self.source_cast_head(callee).is_none()
     }
 
-    fn source_argument_punctuation(
+    fn source_optional_argument_opening(
         &self,
         gap: Span,
-        access: AccessKind,
         comments: &[Comment],
-    ) -> Option<ArgumentPunctuation> {
-        let operator = match access {
-            AccessKind::Ordinary => None,
-            AccessKind::Optional => {
-                let start = self.find_token(gap, comments, "?.")?;
-                Some(Span::new(start, start + 2))
-            }
-        };
-        let opening_start = operator.map_or(gap.start, |operator| operator.end);
-        let opening_gap = Span::new(opening_start, gap.end);
-        let opening = self.find_token(opening_gap, comments, "(")?;
-        Some(ArgumentPunctuation { operator, opening })
+    ) -> Option<(Span, u32)> {
+        let start = self.find_token(gap, comments, "?.")?;
+        let operator = Span::new(start, start + 2);
+        let opening = self.find_token(Span::new(operator.end, gap.end), comments, "(")?;
+        Some((operator, opening))
     }
 
     fn prepare_source_arguments(
@@ -684,9 +673,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         });
         let first_span = first.map(|argument| argument.node.span(ast));
         let gap = argument_opening_gap(prefix_start, first_span, end);
-        let boundary_comments = self.source_comments_in_range(gap);
-        let ArgumentPunctuation { operator, opening } =
-            self.source_argument_punctuation(gap, access, boundary_comments)?;
+        let (operator, opening, boundary_comments) = match access {
+            AccessKind::Ordinary => {
+                let (opening, comments) = self.source_delimiter(gap, b'(')?;
+                (None, opening, comments)
+            }
+            AccessKind::Optional => {
+                let comments = self.source_comments_in_range(gap);
+                let (operator, opening) = self.source_optional_argument_opening(gap, comments)?;
+                (Some(operator), opening, comments)
+            }
+        };
         let prefix_count = boundary_comments.partition_point(|comment| comment.span.end <= opening);
         let prefix_comments = &boundary_comments[..prefix_count];
         let (prefix, mut callee_mode) = match operator {
@@ -1239,13 +1236,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<FormattedArguments<'ast>, FormatError> {
         let ast = self.ast;
-        let items = list
-            .arguments
+        let arguments = list.arguments;
+        let end = list.delimiters.end - 1;
+        let format = |formatter: &mut Self| {
+            formatter.format_source_argument_list(list, tail, recording, writer)
+        };
+        // The comparison guard resolves a speculative type argument list that
+        // spans multiple values across commas.
+        if arguments.len() < 2 {
+            return format(self);
+        }
+        let items = arguments
             .iter()
             .map(|id| Some(ast.get_node_in_sub_range(id)));
-        self.with_comparison_list(items, list.delimiters.end - 1, |formatter| {
-            formatter.format_source_argument_list(list, tail, recording, writer)
-        })
+        self.with_comparison_list(items, end, format)
     }
 
     fn format_source_argument_list(
@@ -1503,10 +1507,39 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             DelimitedClose::Terminal(closing)
         };
-        let format_selected = |formatter: &mut Self,
-                               selected: SelectedArgument,
-                               mut recording: Option<&mut ChainRecording<'ast>>,
-                               writer: &mut Writer<'ast>| {
+        let hugs_collection = || {
+            source_opening.is_none()
+                && arguments.len() == 1
+                && first.is_some_and(|argument| match ast.argument_data(argument.node) {
+                    ArgumentData::Expr(expression) => {
+                        self.sole_collection_argument_can_hug(expression)
+                    }
+                    ArgumentData::SpreadElement(_) => false,
+                })
+                && !self.source_has_comment_in_range(content)
+                && !self.diagnostic_range_is_sensitive(content)
+        };
+        let can_select =
+            !fixed_frame && !expand && coverage.is_none_or(|lines| !lines.blocks_selection);
+        // A sole collection already hugs a covered opener in its ordinary frame.
+        let covered_hug = (can_select && covered_opening.is_some()).then(hugs_collection);
+        let can_select = can_select && covered_hug != Some(true);
+        let formatted = first_mode == ContentMode::Formatted
+            && callee_mode == ContentMode::Formatted
+            && prefix_mode == ContentMode::Formatted;
+        let mut selected = None;
+        if can_select && formatted {
+            selected = self.select_argument_layout(arguments);
+        }
+        // Protected content keeps its ordinary hugging layout before considering
+        // a selected argument. Unprotected content tries selection first.
+        let hugged = selected.is_none()
+            && (fixed_frame || covered_hug.unwrap_or_else(hugs_collection))
+            && coverage.is_none_or(|lines| lines.opening.is_none() && lines.closing.is_none());
+        if can_select && !formatted && !hugged {
+            selected = self.select_argument_layout(arguments);
+        }
+        if let Some(selected) = selected {
             let write = |formatter: &mut Self, covered_opening| {
                 formatter.format_selected_arguments(
                     SelectedArgumentSequence {
@@ -1535,9 +1568,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             let expansion = match covered_opening {
                 Some(constraint) => {
-                    formatter.with_call_argument_lines(callee_span.end, opening, constraint, write)
+                    self.with_call_argument_lines(callee_span.end, opening, constraint, write)
                 }
-                None => write(formatter, None),
+                None => write(self, None),
             }?;
             if let (Some(recording), Some(expansion)) = (recording, expansion) {
                 recording.candidate = Some(CallArgumentAlternative {
@@ -1545,44 +1578,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     expansion,
                 });
             }
-            Ok(FormattedArguments {
+            return Ok(FormattedArguments {
                 tail: None,
                 has_outside_prefix,
-            })
-        };
-        let hugs_collection = || {
-            source_opening.is_none()
-                && arguments.len() == 1
-                && first.is_some_and(|argument| match ast.argument_data(argument.node) {
-                    ArgumentData::Expr(expression) => {
-                        self.sole_collection_argument_can_hug(expression)
-                    }
-                    ArgumentData::SpreadElement(_) => false,
-                })
-                && !self.source_has_comment_in_range(content)
-                && !self.diagnostic_range_is_sensitive(content)
-        };
-        let can_select = !fixed_frame
-            && !expand
-            // A sole collection already hugs a covered opener in its ordinary frame.
-            && (covered_opening.is_none() || !hugs_collection())
-            && coverage.is_none_or(|lines| !lines.blocks_selection);
-        let formatted_selection = can_select
-            && first_mode == ContentMode::Formatted
-            && callee_mode == ContentMode::Formatted
-            && prefix_mode == ContentMode::Formatted;
-        if formatted_selection && let Some(selected) = self.select_argument_layout(arguments) {
-            return format_selected(self, selected, recording, writer);
-        }
-        let hugged = fixed_frame || hugs_collection();
-        let hugged = hugged
-            && coverage.is_none_or(|lines| lines.opening.is_none() && lines.closing.is_none());
-        if can_select
-            && !formatted_selection
-            && !hugged
-            && let Some(selected) = self.select_argument_layout(arguments)
-        {
-            return format_selected(self, selected, recording, writer);
+            });
         }
         let layout = ArgumentListLayout {
             content,
@@ -1989,7 +1988,7 @@ mod tests {
     use swc_next_ecma_ast::{ExprData, GetSpan, Span};
 
     use super::{
-        CallArgumentFrame, CallFrameRole, FollowingItem, SelectedArgument, with_call_claims,
+        CallArgumentFrame, CallFrameRole, FollowingItem, layout::SelectedArgument, with_call_claims,
     };
     use crate::document::Writer;
     use crate::formatter::expressions::{ExpressionContext, ExpressionPosition, StringStatement};
