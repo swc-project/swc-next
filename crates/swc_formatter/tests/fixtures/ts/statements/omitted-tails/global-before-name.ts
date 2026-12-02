@@ -1,0 +1,2 @@
+(global);
+(source).read();

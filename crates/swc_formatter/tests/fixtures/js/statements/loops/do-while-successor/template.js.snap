@@ -1,0 +1,19 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+do x(); while (a);
+`ordinary`.trim();
+---------- Options ----------
+{"indentStyle":"space","semicolons":"always"}
+---------- Output ----------
+do x();
+while (a);
+`ordinary`.trim();
+
+---------- Options ----------
+{"indentStyle":"space","semicolons":"as-needed"}
+---------- Output ----------
+do x()
+while (a)
+;`ordinary`.trim()

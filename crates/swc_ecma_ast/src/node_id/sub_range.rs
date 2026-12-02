@@ -177,6 +177,7 @@ impl<T: SubRangeNode> SubRange<T> {
     }
 }
 
+#[derive(Clone)]
 pub struct SubRangeIterator<T> {
     cur: ExtraDataId,
     end: ExtraDataId,

@@ -71,7 +71,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_ts_module_reference(reference, reference_mode, writer)?;
         let punctuation = self.module_leaf_punctuation(span, reference_span.end, None, punctuation);
         let mut printed = self.finish_statement(reference_span.end, None, punctuation, writer)?;
-        printed.boundary = printed.boundary.type_declaration();
+        printed.boundary = printed.boundary.grammar_end();
         Ok(printed)
     }
 
@@ -258,7 +258,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let punctuation =
             self.module_leaf_punctuation(node.span(ast), name_span.end, None, punctuation);
         let mut printed = self.finish_statement(name_span.end, None, punctuation, writer)?;
-        printed.boundary = printed.boundary.type_declaration();
+        printed.boundary = printed.boundary.grammar_end();
         Ok(printed)
     }
 

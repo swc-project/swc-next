@@ -24723,6 +24723,36 @@
         "prettierNative": "// prettier-ignore\nf(a)\n"
       }
     ],
+    "js/ignore-coverage/do-while/following-target.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "do {\n  work()\n} while (active)\n// prettier-ignore\n[  1  ].map(render)\n",
+        "prettierNative": "do {\n  work()\n} while (active)\n// prettier-ignore\n;[  1  ].map(render)\n"
+      }
+    ],
+    "js/ignore-coverage/do-while/preceding-target.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "do work(  1 ); while (active); // prettier-ignore\n[1].map(render);\n",
+        "prettierNative": "do work(  1 ); while (active) // prettier-ignore\n[1].map(render);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "do work(  1 ); while (active) // prettier-ignore\n[1].map(render)\n",
+        "prettierNative": "do work(  1 ); while (active) // prettier-ignore\n;[1].map(render)\n"
+      }
+    ],
     "js/ignore-coverage/expression-scope/input.js": [
       {
         "options": {
@@ -31943,6 +31973,17 @@
         },
         "swcPlugin": "if /* Header */ ( ready ) { show( 1 ); } // prettier-ignore\nelse  show( 2 )\n;\n[1].forEach(show)\n",
         "prettierNative": "if /* Header */ ( ready ) { show( 1 ); } // prettier-ignore\nelse  show( 2 )\n;[1].forEach(show)\n"
+      }
+    ],
+    "js/statements/if/ignored-boundaries/ignored-parenthesized-sibling.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "if (ready) refresh();\n// prettier-ignore\n(service).update(   state )\n",
+        "prettierNative": "if (ready) refresh()\n// prettier-ignore\n;(service).update(   state )\n"
       }
     ],
     "js/statements/if/ignored-boundaries/source-terminator.js": [
@@ -50039,6 +50080,37 @@
         "prettierNative": "a\n/* prettier-ignore */ ;<any>b  +  c\n"
       }
     ],
+    "ts/statements/ignored-asi-gap/loop-diagnostic.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "declare const ready: boolean\ndeclare function run(): void\n\nwhile (ready) run();\n// prettier-ignore\n// @ts-expect-error\n([ 1 ]).missing()\n",
+        "prettierNative": "declare const ready: boolean\ndeclare function run(): void\n\nwhile (ready) run()\n// prettier-ignore\n// @ts-expect-error\n;([ 1 ]).missing()\n"
+      }
+    ],
+    "ts/statements/ignored-asi-gap/omitted-empty-before-ignore.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "import alias = require;\n(load)();\n; // prettier-ignore\nfinish()\n",
+        "prettierNative": "import alias = require\n;(load)() // prettier-ignore\nfinish()\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "import alias = require;\n(load)();\n; // prettier-ignore\nfinish();\n",
+        "prettierNative": "import alias = require;\n(load)(); // prettier-ignore\nfinish();\n"
+      }
+    ],
     "ts/statements/ignored-string-barriers/ts-declare-module.ts": [
       {
         "options": {
@@ -50386,6 +50458,39 @@
         "prettierNative": "global\n{\n  f()\n}\n"
       }
     ],
+    "ts/statements/omitted-tails/global-before-export.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "global;\nexport { ready }\n",
+        "prettierNative": "global\nexport { ready }\n"
+      }
+    ],
+    "ts/statements/omitted-tails/global-before-name.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "global;\nsource.read()\n",
+        "prettierNative": "global\nsource.read()\n"
+      }
+    ],
+    "ts/statements/omitted-tails/global-in-loop.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "while (ready) global;\n{\n  run()\n}\n",
+        "prettierNative": "while (ready) global\n{\n  run()\n}\n"
+      }
+    ],
     "ts/statements/omitted-tails/import-equals-before-conditional.ts": [
       {
         "options": {
@@ -50546,6 +50651,66 @@
         },
         "swcPlugin": "function* mask() {\n  // prettier-ignore\n  low = value  <<  count;\n  high = bits << typeof (yield read<T>);\n}\n",
         "prettierNative": "function* mask() {\n  // prettier-ignore\n  low = value  <<  count;\n  high = bits << (typeof (yield read<T>));\n}\n"
+      }
+    ],
+    "ts/statements/shift-asi/await-generic-call.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high = value << count;\nawait read(make<string>())\n",
+        "prettierNative": "const high = value << count\nawait read(make<string>())\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high =\n  value << count;\nawait read(\n  make<string>(),\n)\n",
+        "prettierNative": "const high =\n  value << count\nawait read(\n  make<string>(),\n)\n"
+      }
+    ],
+    "ts/statements/shift-asi/call-argument.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high = value << count;\nread(make<T>())\n",
+        "prettierNative": "const high = value << count\nread(make<T>())\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high =\n  value << count;\nread(make<T>())\n",
+        "prettierNative": "const high =\n  value << count\nread(make<T>())\n"
+      }
+    ],
+    "ts/statements/shift-asi/chained-generic-call.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high = value << count;\nread(make<T>()).then(done)\n",
+        "prettierNative": "const high = value << count\nread(make<T>()).then(done)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high =\n  value << count;\nread(\n  make<T>(),\n).then(done)\n",
+        "prettierNative": "const high =\n  value << count\nread(\n  make<T>(),\n).then(done)\n"
       }
     ],
     "ts/statements/shift-asi/comparison.ts": [
@@ -50744,6 +50909,26 @@
         },
         "swcPlugin": "const low =\n  value << count;\ncached =\n  /* prettier-ignore */ typeof (read<T>)\n",
         "prettierNative": "const low =\n  value << count\ncached =\n  /* prettier-ignore */ typeof (read<T>)\n"
+      }
+    ],
+    "ts/statements/shift-asi/qualified-generic-call.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high = value << count;\nread(make<Api.Box<string>>())\n",
+        "prettierNative": "const high = value << count\nread(make<Api.Box<string>>())\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const high =\n  value << count;\nread(\n  make<\n    Api.Box<string>\n  >(),\n)\n",
+        "prettierNative": "const high =\n  value << count\nread(\n  make<\n    Api.Box<string>\n  >(),\n)\n"
       }
     ],
     "ts/statements/static-header/decorated-first/input.ts": [

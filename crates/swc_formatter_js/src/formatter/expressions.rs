@@ -28,8 +28,8 @@ mod unary;
 use self::chains::FluentChainEligibility;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrayExpression, ArrowFunctionExpression, Ast, CallExpression, Expr,
-    ExprData, GetSpan, IdentifierReference, ObjectExpression, SequenceExpression, Span, TsType,
-    UnaryOperator, UpdateOperator,
+    ExprData, FormalParameterItemData, FormalParameterPatternData, GetSpan, IdentifierReference,
+    ObjectExpression, SequenceExpression, Span, TsType, UnaryOperator, UpdateOperator,
 };
 use swc_next_ecma_parser::{TokenReader, TokenTag};
 
@@ -222,6 +222,7 @@ enum ExpressionHead {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::formatter) enum ExpressionOpening {
     AsiContinuation,
+    Identifier,
     New,
     Other,
 }
@@ -1049,17 +1050,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    fn identifier_opening(&self, spelling: &str) -> ExpressionOpening {
+        let token = TokenReader::new(self.ast.allocator(), spelling, self.ast.source_type())
+            .read(0)
+            .map(|token| token.tag());
+        // TypeScript scans the import-source keyword as an identifier.
+        match token {
+            Some(TokenTag::Identifier | TokenTag::Source) => ExpressionOpening::Identifier,
+            _ => ExpressionOpening::Other,
+        }
+    }
+
     pub(super) fn expression_needs_asi_guard(
         &self,
         expression: Expr,
         context: ExpressionContext<'ast>,
     ) -> Result<bool, FormatError> {
         Ok(self
-            .expression_statement_opening(expression, context)?
+            .expression_statement_opening::<false>(expression, context)?
             .needs_asi_guard())
     }
 
-    pub(super) fn expression_statement_opening(
+    /// Probe an identifier only for boundaries where TypeScript's declaration
+    /// lookahead distinguishes an identifier token from a contextual keyword.
+    pub(super) fn expression_statement_opening<const IDENTIFIERS: bool>(
         &self,
         mut expression: Expr,
         mut context: ExpressionContext<'ast>,
@@ -1079,7 +1093,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     continue;
                 }
                 data if context.is_verbatim() => {
-                    return Ok(self.copied_expression_opening(expression, data, context));
+                    return Ok(
+                        self.copied_expression_opening::<IDENTIFIERS>(expression, data, context)
+                    );
                 }
                 ExprData::ParenthesizedExpression(pair) => {
                     self.parenthesized_content_for_position(pair, context.position)
@@ -1105,18 +1121,38 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     target.statement_head_operand(context.with_content_mode(mode))
                 }
                 ExprData::ArrowFunctionExpression(arrow) => {
-                    return Ok(self.source_arrow(arrow)?.opening().statement_opening());
+                    let opening = self.source_arrow(arrow)?.opening();
+                    if IDENTIFIERS && opening == arrows::ArrowOpening::Identifier {
+                        let ast = self.ast;
+                        let Some(id) = arrow.params(ast).items(ast).first() else {
+                            return Ok(ExpressionOpening::Other);
+                        };
+                        let parameter = ast.get_node_in_sub_range(id);
+                        if let FormalParameterItemData::FormalParameter(parameter) =
+                            ast.formal_parameter_item_data(parameter)
+                            && let FormalParameterPatternData::BindingIdentifier(name) =
+                                ast.formal_parameter_pattern_data(parameter.pattern(ast))
+                        {
+                            return Ok(self.identifier_opening(ast.get_utf8(name.name(ast))));
+                        }
+                    }
+                    return Ok(opening.statement_opening());
                 }
                 _ => match self.printed_operand_head_step(data, context)? {
                     ExpressionHeadStep::Operand(child, next) => Some((child, next)),
                     ExpressionHeadStep::Verbatim(owner) => {
-                        return Ok(self.copied_expression_opening(
+                        return Ok(self.copied_expression_opening::<IDENTIFIERS>(
                             owner,
                             self.ast.expr_data(owner),
                             context.with_content_mode(ContentMode::Verbatim),
                         ));
                     }
                     ExpressionHeadStep::Leaf => {
+                        if IDENTIFIERS && let ExprData::IdentifierReference(name) = data {
+                            return Ok(
+                                self.identifier_opening(self.ast.get_utf8(name.name(self.ast)))
+                            );
+                        }
                         return Ok(self.formatted_expression_opening(data));
                     }
                 },
@@ -1130,17 +1166,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn copied_expression_opening(
+    fn copied_expression_opening<const IDENTIFIERS: bool>(
         &self,
         expression: Expr,
         data: ExprData,
         context: ExpressionContext<'ast>,
     ) -> ExpressionOpening {
-        self.verbatim_expression_opening(
+        let opening = self.verbatim_expression_opening(
             expression,
             context,
             self.verbatim_expression_is_parenthesized(data, context),
-        )
+        );
+        if IDENTIFIERS && opening == ExpressionOpening::Other {
+            self.identifier_opening(self.source(expression.span(self.ast)))
+        } else {
+            opening
+        }
     }
 
     /// Follow the operand selected for printing, including flattened or protected heads.

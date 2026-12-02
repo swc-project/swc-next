@@ -3,9 +3,10 @@
 //! list can consume another binding (and its default) across a line break.
 
 use swc_next_ecma_ast::{
-    ArrowFunctionBodyData, AssignmentOperator, Ast, BinaryOperator, BindingPatternData, ClassBody,
-    DeclData, Expr, ExprData, FunctionBody, GetSpan, JsxElement, JsxFragment, StmtData, TsType,
-    TsTypeAssertion, TsTypeParameterDeclaration, TsTypeParameterInstantiation, UnaryOperator,
+    ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, AssignmentOperator, Ast,
+    BinaryOperator, BindingPatternData, CallExpression, ClassBody, DeclData, Expr, ExprData,
+    FunctionBody, GetSpan, JsxElement, JsxFragment, StmtData, TsType, TsTypeAssertion, TsTypeData,
+    TsTypeNameData, TsTypeParameterDeclaration, TsTypeParameterInstantiation, UnaryOperator,
     VariableDeclaration, Visit, VisitWith,
 };
 
@@ -234,6 +235,38 @@ fn expression_lookahead(
             ExprData::TsNonNullExpression(node) => node.expression(ast),
             ExprData::TsAsExpression(node) => node.expression(ast),
             ExprData::TsSatisfiesExpression(node) => node.expression(ast),
+            ExprData::CallExpression(node) if may_have_angle && !node.optional(ast) => {
+                let callee = node.callee(ast);
+                let callee = if mode == Some(ContentMode::Formatted)
+                    && matches!(ast.expr_data(callee), ExprData::ParenthesizedExpression(_))
+                {
+                    formatter.expression_content(callee).expression
+                } else {
+                    callee
+                };
+                match ast.expr_data(callee) {
+                    // A bare callee can be read as another type parameter. A
+                    // following member or call cannot undo this earlier prefix.
+                    ExprData::IdentifierReference(_) => {
+                        return if call_arguments_have_angle(ast, node) {
+                            ClosingAngle
+                        } else {
+                            Ends
+                        };
+                    }
+                    ExprData::MemberExpression(_) | ExprData::CallExpression(_) => {
+                        tail = Ends;
+                        callee
+                    }
+                    _ => return Ends,
+                }
+            }
+            ExprData::AwaitExpression(node) => {
+                // In this speculative parse, the contextual await token can
+                // precede the same runtime call prefix as a bare statement.
+                tail = Ends;
+                node.argument(ast)
+            }
             ExprData::YieldExpression(node) => match node.argument(ast) {
                 Some(argument) => argument,
                 None => return tail,
@@ -274,34 +307,114 @@ fn expression_lookahead(
     }
 }
 
-/// Inspect actual syntax tokens. Strings, comments, and the contents of a
-/// nested function body cannot close the speculative type argument.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AngleContext {
+    Operand,
+    CallArguments,
+}
+
 fn operand_has_angle(ast: &Ast<'_>, expr: Expr) -> bool {
-    let mut search = ClosingAngleSearch {
-        ast,
-        pending: Vec::new(),
-        found: false,
-    };
-    let mut node = ExpressionOrType::Expression(expr);
-    loop {
-        match node {
-            ExpressionOrType::Expression(expr) => expr.visit_children_with(&mut search),
-            ExpressionOrType::Type(ty) => ty.visit_children_with(&mut search),
+    ClosingAngleSearch::new(ast, AngleContext::Operand).contains(expr)
+}
+
+fn call_arguments_have_angle(ast: &Ast<'_>, call: CallExpression) -> bool {
+    let mut search = ClosingAngleSearch::new(ast, AngleContext::CallArguments);
+    for id in call.arguments(ast).iter() {
+        let argument = match ast.argument_data(ast.get_node_in_sub_range(id)) {
+            ArgumentData::Expr(argument) => argument,
+            ArgumentData::SpreadElement(node) => node.argument(ast),
+        };
+        if matches!(ast.expr_data(argument), ExprData::StringLiteral(_)) {
+            // A quoted runtime argument ends this recovery path before any
+            // later arguments can contribute a closing angle.
+            return false;
         }
-        if search.found {
+        if search.contains(argument) {
             return true;
         }
-        let Some(next) = search.pending.pop() else {
-            return false;
-        };
-        node = next;
     }
+    false
 }
 
 struct ClosingAngleSearch<'ast, 'source> {
     ast: &'ast Ast<'source>,
+    context: AngleContext,
     pending: Vec<ExpressionOrType>,
     found: bool,
+}
+
+impl<'ast, 'source> ClosingAngleSearch<'ast, 'source> {
+    fn new(ast: &'ast Ast<'source>, context: AngleContext) -> Self {
+        Self {
+            ast,
+            context,
+            pending: Vec::new(),
+            found: false,
+        }
+    }
+
+    /// Find a possible closer in syntax, skipping strings, comments and bodies.
+    fn contains(&mut self, expr: Expr) -> bool {
+        let mut node = ExpressionOrType::Expression(expr);
+        loop {
+            match node {
+                ExpressionOrType::Expression(expr) => expr.visit_children_with(self),
+                ExpressionOrType::Type(ty) => ty.visit_children_with(self),
+            }
+            if self.found {
+                return true;
+            }
+            let Some(next) = self.pending.pop() else {
+                return false;
+            };
+            node = next;
+        }
+    }
+
+    fn visit_recovery_type_arguments(&mut self, mut node: TsTypeParameterInstantiation) {
+        let mut has_outer_close = false;
+        loop {
+            let mut types = node.params(self.ast).iter();
+            let Some(last) = types.next_back() else {
+                return;
+            };
+            let last = self.ast.get_node_in_sub_range(last);
+            let nested = match self.ast.ts_type_data(last) {
+                TsTypeData::TsTypeReference(reference) => {
+                    let nested = reference.type_arguments(self.ast);
+                    if nested.is_some()
+                        && matches!(
+                            self.ast.ts_type_name_data(reference.type_name(self.ast)),
+                            TsTypeNameData::TsQualifiedName(_)
+                        )
+                    {
+                        // A qualified name can complete the recovery before
+                        // the consecutive closing angles disambiguate it.
+                        self.found = true;
+                        return;
+                    }
+                    nested
+                }
+                _ => None,
+            };
+            if nested.is_none() && !has_outer_close {
+                self.found = true;
+                return;
+            }
+            // In a chain of closing angles, a following `>` prevents TS from
+            // committing the speculative parse. An unrelated earlier angle
+            // (for example `make<Box<T>, Box<U>>()`) can still close it.
+            for ty in types {
+                self.visit_ts_type(self.ast.get_node_in_sub_range(ty));
+            }
+            let Some(nested) = nested else {
+                self.visit_ts_type(last);
+                return;
+            };
+            has_outer_close = true;
+            node = nested;
+        }
+    }
 }
 
 impl<'source> Visit<'source> for ClosingAngleSearch<'_, 'source> {
@@ -317,8 +430,26 @@ impl<'source> Visit<'source> for ClosingAngleSearch<'_, 'source> {
         self.pending.push(ExpressionOrType::Type(ty));
     }
 
-    fn visit_ts_type_parameter_instantiation(&mut self, _: TsTypeParameterInstantiation) {
-        self.found = true;
+    fn visit_ts_type_parameter_instantiation(&mut self, node: TsTypeParameterInstantiation) {
+        if self.context == AngleContext::CallArguments {
+            self.visit_recovery_type_arguments(node);
+        } else {
+            self.found = true;
+        }
+    }
+    fn visit_arrow_function_expression(&mut self, node: ArrowFunctionExpression) {
+        if self.context == AngleContext::CallArguments {
+            if let Some(parameters) = node.type_parameters(self.ast) {
+                self.visit_ts_type_parameter_declaration(parameters);
+            }
+        } else {
+            node.visit_children_with(self);
+        }
+    }
+    fn visit_call_expression(&mut self, node: CallExpression) {
+        if self.context == AngleContext::Operand || !node.optional(self.ast) {
+            node.visit_children_with(self);
+        }
     }
     fn visit_ts_type_parameter_declaration(&mut self, _: TsTypeParameterDeclaration) {
         self.found = true;

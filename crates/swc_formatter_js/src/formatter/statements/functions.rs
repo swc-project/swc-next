@@ -46,7 +46,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if enclosing_prefix || self.bodyless_empty_parameters_are_verbatim(&source) {
             let span = node.span(ast);
             self.format_remaining_verbatim(span, writer)?;
-            return Ok(StatementBoundary::TypeDeclarationEnd {
+            return Ok(StatementBoundary::GrammarEnd {
                 end: span.end,
                 has_terminator: self.source(span).ends_with(';'),
             }
@@ -95,7 +95,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             (content_end, tail)
         };
         let mut printed = self.finish_statement(content_end, tail, punctuation, writer)?;
-        printed.boundary = printed.boundary.type_declaration();
+        printed.boundary = printed.boundary.grammar_end();
         Ok(printed)
     }
 

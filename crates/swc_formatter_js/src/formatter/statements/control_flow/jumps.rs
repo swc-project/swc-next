@@ -34,6 +34,21 @@ enum LabeledContent {
     },
 }
 
+struct LabelSourceHeader<'ast> {
+    span: Span,
+    colon: u32,
+    comments: &'ast [Comment],
+}
+
+impl<'ast> LabelSourceHeader<'ast> {
+    fn split_comments(&self) -> (&'ast [Comment], &'ast [Comment]) {
+        let split = self
+            .comments
+            .partition_point(|comment| comment.span.end <= self.colon);
+        self.comments.split_at(split)
+    }
+}
+
 impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(in crate::formatter::statements) fn format_jump_statement(
         &mut self,
@@ -104,10 +119,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.ast.stmt_data(node.body(self.ast)),
                 StmtData::LabeledStatement(_)
             )
-            || self
-                .comments
-                .first()
-                .is_none_or(|comment| comment.span.start >= span.end)
+            || !self.source_has_comment_in_range(span)
         {
             return self.format_labeled_contents(
                 node,
@@ -120,7 +132,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let (head, prefix) = self.prepare_label_chain_head(node)?;
         let outer = self.label_chain_head.replace(head);
         let result = (|| {
-            self.comments.claim(prefix)?;
+            let prefix = self.comments.claim_pending(prefix)?;
             if !prefix.is_empty() {
                 if controlled
                     || prefix.iter().any(|&comment| {
@@ -146,6 +158,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         result
     }
 
+    fn prepare_label_source_header(
+        &self,
+        node: LabeledStatement,
+    ) -> Result<LabelSourceHeader<'ast>, FormatError> {
+        let ast = self.ast;
+        let span = Span::new(
+            node.label(ast).span(ast).end,
+            node.body(ast).span(ast).start,
+        );
+        let comments = self.source_comments_in_range(span);
+        let colon = self
+            .find_token(span, comments, ":")
+            .ok_or_else(|| self.unsupported("label colon boundary", node))?;
+        Ok(LabelSourceHeader {
+            span,
+            colon,
+            comments,
+        })
+    }
+
     fn prepare_label_chain_head(
         &self,
         node: LabeledStatement,
@@ -164,15 +196,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut current = node;
         let mut prefix_end = start;
         let end = loop {
-            let label = current.label(ast);
             let statement = current.body(ast);
-            let head = Span::new(label.span(ast).end, statement.span(ast).start);
-            let comments = self.comments.in_range(head);
-            let colon = self
-                .find_token(head, comments, ":")
-                .ok_or_else(|| self.unsupported("label colon boundary", current))?;
-            let split = comments.partition_point(|comment| comment.span.end <= colon);
-            let (before, after) = comments.split_at(split);
+            let header = self.prepare_label_source_header(current)?;
+            let head = header.span;
+            let colon = header.colon;
+            let (before, after) = header.split_comments();
             let (expression, declaration) = match ast.stmt_data(statement) {
                 StmtData::ExpressionStatement(node) => (Some(node.expression(ast)), false),
                 StmtData::Declaration(node) => {
@@ -219,7 +247,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 span: Span::new(start, end),
                 retain_headers: false,
             },
-            self.comments.in_range(Span::new(start, prefix_end)),
+            self.source_comments_in_range(Span::new(start, prefix_end)),
         ))
     }
 
@@ -270,23 +298,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let label = node.label(ast);
         let statement = node.body(ast);
-        let head = Span::new(label.span(ast).end, statement.span(ast).start);
-        let comments = self.comments.in_range(head);
+        let header = self.prepare_label_source_header(node)?;
+        let head = header.span;
+        let colon = header.colon;
         let chain = self
             .label_chain_head
             .filter(|chain| chain.contains(node.span(ast).start));
-        let token_comments = if chain.is_some() {
-            self.source_comments_in_range(head)
-        } else {
-            comments
-        };
-        let colon = self
-            .find_token(head, token_comments, ":")
-            .ok_or_else(|| self.unsupported("label colon boundary", node))?;
         let LabeledContent::Children {
             label: label_mode,
             body: body_mode,
-        } = self.labeled_content(comments, colon, head.end)
+        } = self.labeled_content(header.comments, colon, head.end)
         else {
             let span = node.span(ast);
             let content = self.statement_content(StatementItem::Statement(statement));
@@ -317,8 +338,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text(":");
             return self.format_controlled_body(body, writer);
         }
-        let split = comments.partition_point(|comment| comment.span.end <= colon);
-        let (before, after) = comments.split_at(split);
+        let (before, after) = header.split_comments();
         let (expression, declaration) = match ast.stmt_data(statement) {
             StmtData::ExpressionStatement(node) => (Some(node.expression(ast)), false),
             StmtData::Declaration(node) => {
@@ -343,8 +363,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .allows_relocation(None);
         let before_boundary = self.prepare_comment_boundary(before, head.start, colon);
         // Claim the complete movable prefix once; both owners retain their borrowed views.
+        let before = self.comments.pending_suffix(before);
+        let after = self.comments.pending_suffix(after);
         if move_after {
-            self.comments.claim(comments)?;
+            self.comments.claim_pending(header.comments)?;
             body.leading = &[];
         } else if move_before {
             self.comments.claim(before)?;
@@ -352,7 +374,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if move_before {
             self.format_comment_run(before, CommentRunLayout::Leading(colon), writer)?;
         }
-        if move_after {
+        if move_after && !after.is_empty() {
             if controlled
                 || after.iter().any(|&comment| {
                     matches!(
@@ -369,7 +391,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .is_some_and(|comment| self.comment_run_ends_line(*comment, head.end))
                 {
                     writer.hard_line();
-                } else if !after.is_empty() {
+                } else {
                     writer.space();
                 }
             }
@@ -500,5 +522,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::formatter::assert_output_after_claims;
+
+    #[test]
+    fn label_header_comments() {
+        assert_output_after_claims(
+            "outer /* : */ : inner: /* prettier-ignore */ read(  item  );",
+            "read(  item  )",
+        );
+        assert_output_after_claims(
+            "outer: /* first */\n inner /* : */ : break outer;",
+            "break outer;",
+        );
+        assert_output_after_claims(
+            r"outer: \u0069nner /* prettier-ignore */ : read(item);",
+            r"\u0069nner",
+        );
     }
 }

@@ -325,6 +325,26 @@ impl PreparedStatement<'_> {
                 .as_ref()
                 .is_some_and(|tail| tail.suppression.current == ContentMode::Verbatim)
     }
+
+    fn needs_suppression_frontier(
+        &self,
+        ast: &Ast<'_>,
+        previous_tail: Option<&StatementAnnotationTail<'_>>,
+    ) -> bool {
+        let StatementItem::Statement(node) = self.item else {
+            return false;
+        };
+        if self.has_verbatim_mode(previous_tail) {
+            return false;
+        }
+        match ast.stmt_data(node) {
+            StmtData::ExpressionStatement(_) => true,
+            StmtData::Declaration(node) if ast.is_ts() => {
+                matches!(ast.decl_data(node), DeclData::VariableDeclaration(_))
+            }
+            _ => false,
+        }
+    }
 }
 
 enum StatementMode {
@@ -473,7 +493,7 @@ impl StatementItem {
         }
     }
 
-    fn tail_syntax(mut self, ast: &Ast<'_>) -> Option<ExpressionOrType> {
+    fn terminal_statement(mut self, ast: &Ast<'_>) -> Self {
         // Only the final unbraced body reaches the enclosing statement boundary.
         while let Self::Statement(statement) = self {
             let next = match ast.stmt_data(statement) {
@@ -493,7 +513,16 @@ impl StatementItem {
             };
             self = Self::Statement(next);
         }
-        if let Self::Statement(statement) = self {
+        self
+    }
+
+    fn is_do_while(self, ast: &Ast<'_>) -> bool {
+        matches!(self, Self::Statement(node) if matches!(ast.stmt_data(node), StmtData::DoWhileStatement(_)))
+    }
+
+    fn tail_syntax(self, ast: &Ast<'_>) -> Option<ExpressionOrType> {
+        let terminal = self.terminal_statement(ast);
+        if let Self::Statement(statement) = terminal {
             let expression = match ast.stmt_data(statement) {
                 StmtData::ExpressionStatement(node) => Some(node.expression(ast)),
                 StmtData::ReturnStatement(node) => node.argument(ast),
@@ -511,7 +540,7 @@ impl StatementItem {
                 return Some(ExpressionOrType::Expression(expression));
             }
         }
-        match ast.decl_data(self.declaration(ast)?) {
+        match ast.decl_data(terminal.declaration(ast)?) {
             DeclData::TsTypeAliasDeclaration(node) => {
                 Some(ExpressionOrType::Type(node.type_annotation(ast)))
             }
@@ -593,8 +622,8 @@ enum StatementBoundary {
         end: u32,
         has_terminator: bool,
     },
-    /// The real type declaration closes before a following expression on a new line.
-    TypeDeclarationEnd {
+    /// Grammar closes the statement before the following token.
+    GrammarEnd {
         end: u32,
         has_terminator: bool,
     },
@@ -640,15 +669,16 @@ impl StatementBoundary {
             | Self::Semicolon { end, .. }
             | Self::SourceTerminator { end, .. }
             | Self::SourceEnd { end, .. }
-            | Self::TypeDeclarationEnd { end, .. } => end,
+            | Self::GrammarEnd { end, .. } => end,
         }
     }
 
     fn has_terminator(self) -> bool {
         match self {
             Self::Hashbang { .. } | Self::Semicolon { .. } | Self::SourceTerminator { .. } => true,
-            Self::SourceEnd { has_terminator, .. }
-            | Self::TypeDeclarationEnd { has_terminator, .. } => has_terminator,
+            Self::SourceEnd { has_terminator, .. } | Self::GrammarEnd { has_terminator, .. } => {
+                has_terminator
+            }
         }
     }
 
@@ -662,10 +692,10 @@ impl StatementBoundary {
 
     fn guards_expression(self) -> bool {
         // An empty body's semicolon does not consume the next printed head's guard.
-        // Source packets and type declarations retain their own grammar closure.
+        // Source packets and grammar-closed statements guard the next head.
         matches!(
             self,
-            Self::TypeDeclarationEnd { .. }
+            Self::GrammarEnd { .. }
                 | Self::SourceTerminator { .. }
                 | Self::SourceEnd {
                     has_terminator: true,
@@ -683,19 +713,19 @@ impl StatementBoundary {
                 end,
                 has_terminator,
             },
-            Self::TypeDeclarationEnd { has_terminator, .. } => Self::TypeDeclarationEnd {
+            Self::GrammarEnd { has_terminator, .. } => Self::GrammarEnd {
                 end,
                 has_terminator,
             },
         }
     }
 
-    fn type_declaration(self) -> Self {
+    fn grammar_end(self) -> Self {
         match self {
             Self::SourceEnd {
                 end,
                 has_terminator,
-            } => Self::TypeDeclarationEnd {
+            } => Self::GrammarEnd {
                 end,
                 has_terminator,
             },
@@ -705,7 +735,7 @@ impl StatementBoundary {
 
     fn with_source_packet(self, end: u32) -> Self {
         match self {
-            Self::TypeDeclarationEnd { .. } => Self::TypeDeclarationEnd {
+            Self::GrammarEnd { .. } => Self::GrammarEnd {
                 end,
                 has_terminator: true,
             },
@@ -720,7 +750,7 @@ impl StatementBoundary {
 impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn format_statement_sequence(
         &mut self,
-        mut statements: std::iter::Peekable<impl Iterator<Item = StatementItem>>,
+        mut statements: std::iter::Peekable<impl Iterator<Item = StatementItem> + Clone>,
         span: Span,
         kind: StatementSequenceKind<'ast>,
         writer: &mut Writer<'ast>,
@@ -738,7 +768,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn format_statement_sequence_with_lines(
         &mut self,
-        mut statements: std::iter::Peekable<impl Iterator<Item = StatementItem>>,
+        mut statements: std::iter::Peekable<impl Iterator<Item = StatementItem> + Clone>,
         span: Span,
         kind: StatementSequenceKind<'ast>,
         has_lint_lines: bool,
@@ -767,7 +797,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             _ => None,
         };
         let mut previous = hashbang_end.map(|end| StatementBoundary::Hashbang { end });
-        let check_shifts = ast.is_ts() && self.options.semicolons == Semicolons::AsNeeded;
+        let as_needed = self.options.semicolons == Semicolons::AsNeeded;
+        let check_shifts = ast.is_ts() && as_needed;
         let mut shift = boundary::ShiftContinuation::default();
         let mut closing_gap = None;
         let header_barrier = match kind {
@@ -907,6 +938,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if check_shifts && previous.is_some_and(StatementBoundary::has_terminator) {
                 shift = boundary::ShiftContinuation::default();
             }
+            let mut after_next = statements.peek().copied();
+            if as_needed
+                && self.has_suppression
+                && after_next.is_some_and(|item| item.empty(ast).is_some())
+                && pending.as_ref().is_some_and(|next| {
+                    next.needs_suppression_frontier(ast, prepared.annotation_tail.as_ref())
+                })
+            {
+                // The following statement's suppression tail extends past omitted empty owners.
+                after_next = self.next_retained_statement(statements.clone(), preparation);
+            }
             let StatementEnding {
                 punctuation,
                 continuation: source_candidate,
@@ -914,7 +956,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } = StatementGap {
                 current: &prepared,
                 next: pending.as_ref(),
-                after_next: statements.peek().copied(),
+                after_next,
                 sequence_end: span.end,
                 kind,
             }
@@ -1439,6 +1481,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok((end, following_gap))
     }
 
+    #[cold]
+    fn next_retained_statement(
+        &self,
+        mut statements: std::iter::Peekable<impl Iterator<Item = StatementItem>>,
+        mut preparation: StatementPreparation,
+    ) -> Option<StatementItem> {
+        while let Some(item) = statements.next() {
+            let Some(empty) = item.empty(self.ast) else {
+                return Some(item);
+            };
+            let span = empty.span(self.ast);
+            let gap_start = preparation.end;
+            self.advance_statement_source_line(span, statements.peek().copied(), &mut preparation);
+            if self.empty_statement_retention(span, gap_start, &preparation)
+                != StatementRetention::OmitEmpty
+            {
+                return Some(item);
+            }
+            // An omitted empty statement preserves the directive prologue state.
+        }
+        None
+    }
+
     fn prepare_sequence_statement(
         &self,
         item: StatementItem,
@@ -1456,32 +1521,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let gap_start = preparation.end;
         self.advance_statement_source_line(span, following, preparation);
-        let empty = item.empty(self.ast);
-        let retention = if empty.is_some() {
-            // Only direct statement gaps can contain this owner's leading packet.
-            // Descendant comments belong to the preceding child's own sequence.
-            let leading = self.source_comments_in_range(Span::new(gap_start, span.start));
-            if preparation.source_line.coverage_retains_empty()
-                || !self
-                    .empty_statement_binding(leading, span)
-                    .allows_relocation(None)
-                || self.diagnostic_lines.owns_statement_terminator(span.end)
-            {
-                StatementRetention::BoundEmpty
-            } else if !preparation.source_line.owns() && preparation.header_barrier != Some(span) {
-                StatementRetention::OmitEmpty
-            } else {
-                StatementRetention::Keep
-            }
+        let empty = item.empty(self.ast).is_some();
+        let retention = if empty {
+            self.empty_statement_retention(span, gap_start, preparation)
         } else {
             StatementRetention::Keep
         };
-        let annotation_tail =
-            if (self.has_target_annotations || self.has_suppression) && empty.is_none() {
-                self.prepare_statement_annotation_tail(item, span, following)
-            } else {
-                None
-            };
+        let annotation_tail = if (self.has_target_annotations || self.has_suppression) && !empty {
+            self.prepare_statement_annotation_tail(item, span, following)
+        } else {
+            None
+        };
         PreparedStatement {
             item,
             span,
@@ -1493,6 +1543,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             annotation_tail,
             retention,
             prologue: preparation.prologue.before(item, retention),
+        }
+    }
+
+    #[cold]
+    fn empty_statement_retention(
+        &self,
+        span: Span,
+        gap_start: u32,
+        preparation: &StatementPreparation<'_>,
+    ) -> StatementRetention {
+        // Only direct statement gaps can contain this owner's leading packet.
+        // Descendant comments belong to the preceding child's own sequence.
+        let leading = self.source_comments_in_range(Span::new(gap_start, span.start));
+        if preparation.source_line.coverage_retains_empty()
+            || !self
+                .empty_statement_binding(leading, span)
+                .allows_relocation(None)
+            || self.diagnostic_lines.owns_statement_terminator(span.end)
+        {
+            StatementRetention::BoundEmpty
+        } else if !preparation.source_line.owns() && preparation.header_barrier != Some(span) {
+            StatementRetention::OmitEmpty
+        } else {
+            StatementRetention::Keep
         }
     }
 
@@ -1990,9 +2064,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 end: span.end,
                 has_terminator: self.statement_source_terminator(span).is_some(),
             };
-            return Ok(self
-                .statement_declaration_boundary(statement, boundary)
-                .into());
+            return Ok(self.statement_grammar_boundary(statement, boundary).into());
         }
         if mode == ContentMode::Formatted
             && let Some(decorators) = decorators
@@ -2147,7 +2219,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             StmtData::DoWhileStatement(node) if mode == ContentMode::Formatted => {
                 let _scope = self.recursion_scope(node)?;
-                self.format_do_while_statement(node, punctuation, writer)
+                let mut printed = self.format_do_while_statement(node, punctuation, writer)?;
+                if matches!(
+                    layout.source_candidate,
+                    ContinuationBoundary::Following {
+                        kind: FollowingSyntax::ExpressionStatement {
+                            mode: ContentMode::Verbatim,
+                            ..
+                        },
+                        ..
+                    }
+                ) {
+                    // A guard here would become an empty statement and move the
+                    // ignore off the retained expression on reparse.
+                    printed.boundary = self.statement_grammar_boundary(statement, printed.boundary);
+                }
+                Ok(printed)
             }
             StmtData::ForStatement(node) if mode == ContentMode::Formatted => {
                 let _scope = self.recursion_scope(node)?;
@@ -2245,19 +2332,36 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     source_fence,
                     writer,
                 )?;
-                printed.boundary = self.statement_declaration_boundary(statement, printed.boundary);
+                printed.boundary = self.statement_grammar_boundary(statement, printed.boundary);
                 Ok(printed)
             }
         }
     }
 
-    fn statement_declaration_boundary(
+    fn statement_grammar_boundary(
         &self,
         statement: Stmt,
         boundary: StatementBoundary,
     ) -> StatementBoundary {
-        if StatementItem::Statement(statement).closes_type_declaration(self.ast) {
-            boundary.type_declaration()
+        let item = StatementItem::Statement(statement);
+        if item.closes_type_declaration(self.ast) {
+            return boundary.grammar_end();
+        }
+        let terminal = item.terminal_statement(self.ast);
+        // The grammar of do-while allows the separator to be absent even
+        // before a token that could otherwise extend a preceding expression.
+        // Keep a source fence that already starts a different line.
+        if terminal.is_do_while(self.ast)
+            && self
+                .statement_source_terminator(terminal.span(self.ast))
+                .is_none_or(|terminator| {
+                    self.source_line_breaks(
+                        self.statement_content_end(terminal),
+                        terminator.start(),
+                    ) == 0
+                })
+        {
+            boundary.grammar_end()
         } else {
             boundary
         }
