@@ -92,10 +92,6 @@ impl Word {
         }
     }
 
-    fn write(self, prose: &Prose<'_>, writer: &mut Writer<'_>) {
-        write_inline_lines(writer, &self.value(&prose.buffer), prose.alignment);
-    }
-
     fn liquid_needs_following_word(self, buffer: &str) -> bool {
         let text = self.text(buffer).trim_end();
         if !text.ends_with('}') {
@@ -341,9 +337,16 @@ impl<'a> Prose<'a> {
     }
 
     fn text(&mut self, text: &str) {
-        if !normalized_spaces(text) {
-            self.normalize_text(text);
-            return;
+        match text_spacing(text) {
+            TextSpacing::Unbroken => {
+                self.append(text, Fragment::Text);
+                return;
+            }
+            TextSpacing::Irregular => {
+                self.normalize_text(text);
+                return;
+            }
+            TextSpacing::Spaced => {}
         }
         let body = text.strip_prefix(' ').unwrap_or(text);
         if self.wrap == ProseWrap::Preserve {
@@ -706,6 +709,15 @@ impl<'a> Formatter<'a, '_, '_> {
                 writer,
             );
         }
+        // All words share the same text buffer. Borrow their slices from a single
+        // arena copy when there are no literal newlines to expand.
+        let flat_text = memchr::memchr2(b'\r', b'\n', prose.buffer.as_bytes())
+            .is_none()
+            .then(|| self.context.allocator().alloc_str(&prose.buffer));
+        let write_word = |part: &Word, writer: &mut Writer<'a>| match flat_text {
+            Some(text) => writer.text(part.value(text)),
+            None => write_inline_lines(writer, &part.value(&prose.buffer), prose.alignment),
+        };
         if wrap == ProseWrap::Always && prose.words.len() > 1 {
             writer.fill(|writer| {
                 let mut parts = prose.words.iter().peekable();
@@ -714,14 +726,14 @@ impl<'a> Formatter<'a, '_, '_> {
                         writer.fill_entry(|writer| write_separator(writer, part.before));
                     }
                     writer.fill_entry(|writer| {
-                        part.write(&prose, writer);
+                        write_word(part, writer);
                         // A Markdown hard break belongs to the content being
                         // laid out, like a newline inside an inline node.
                         while let Some(part) =
                             parts.next_if(|part| part.before >= Separation::ExplicitLine)
                         {
                             write_separator(writer, part.before);
-                            part.write(&prose, writer);
+                            write_word(part, writer);
                         }
                     });
                 }
@@ -729,7 +741,7 @@ impl<'a> Formatter<'a, '_, '_> {
         } else {
             for part in &prose.words {
                 write_separator(writer, part.before);
-                part.write(&prose, writer);
+                write_word(part, writer);
             }
         }
         self.prose_buffers = ProseBuffers {
@@ -1251,9 +1263,20 @@ fn write_code_span(
     prose.atom(&marker);
 }
 
+enum TextSpacing {
+    Unbroken,
+    Spaced,
+    Irregular,
+}
+
 fn normalized_spaces(text: &str) -> bool {
+    !matches!(text_spacing(text), TextSpacing::Irregular)
+}
+
+fn text_spacing(text: &str) -> TextSpacing {
     let (blocks, tail) = text.as_bytes().as_chunks::<16>();
     let mut previous_space = false;
+    let mut has_space = false;
     for block in blocks {
         let bytes = u8x16::from_array(*block);
         let line_or_tab = bytes.simd_eq(u8x16::splat(b'\t'))
@@ -1261,17 +1284,23 @@ fn normalized_spaces(text: &str) -> bool {
             | bytes.simd_eq(u8x16::splat(b'\n'));
         let spaces = bytes.simd_eq(u8x16::splat(b' ')).to_bitmask();
         if line_or_tab.any() || spaces & ((spaces << 1) | u64::from(previous_space)) != 0 {
-            return false;
+            return TextSpacing::Irregular;
         }
+        has_space |= spaces != 0;
         previous_space = spaces & (1 << 15) != 0;
     }
     for &byte in tail {
         if matches!(byte, b'\t' | b'\r' | b'\n') || previous_space && byte == b' ' {
-            return false;
+            return TextSpacing::Irregular;
         }
         previous_space = byte == b' ';
+        has_space |= previous_space;
     }
-    true
+    if has_space {
+        TextSpacing::Spaced
+    } else {
+        TextSpacing::Unbroken
+    }
 }
 
 fn label_whitespace_is_normalized(label: &str) -> bool {

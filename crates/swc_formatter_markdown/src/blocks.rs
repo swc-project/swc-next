@@ -326,7 +326,13 @@ impl<'a> Formatter<'a, '_, '_> {
             return;
         }
 
-        writer.text("#".repeat(usize::from(heading.level)));
+        let level = usize::from(heading.level);
+        if let Some(marker) = "######".get(..level) {
+            writer.text(marker);
+        } else {
+            // An edited AST can request more markers than the parser accepts.
+            writer.text("#".repeat(level));
+        }
         let Some(last) = children.last() else {
             return;
         };

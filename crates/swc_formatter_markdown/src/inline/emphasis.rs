@@ -265,15 +265,15 @@ impl<'a> EmphasisScope<'a> {
         children: &[Inline],
         pair: &Pair<'a>,
     ) -> bool {
-        let (before, after) = neighbors(nodes, index);
-        if [before, after].into_iter().flatten().any(is_pair) {
-            return false;
-        }
         let nested = children
             .iter()
             .any(|n| is_pair(n) || matches!(n.kind, InlineKind::Delete(_)));
         if !nested && pair.original == pair.preferred {
             return true;
+        }
+        let (before, after) = neighbors(nodes, index);
+        if [before, after].into_iter().flatten().any(is_pair) {
+            return false;
         }
         let (left, right) = (pair.left, pair.right);
         let literals = || {
