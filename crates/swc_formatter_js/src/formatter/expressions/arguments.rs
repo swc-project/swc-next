@@ -1517,7 +1517,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || source_opening.is_none()
                 && arguments.len() == 1
                 && first.is_some_and(|argument| match ast.argument_data(argument.node) {
-                    ArgumentData::Expr(expression) => self.call_argument_is_collection(expression),
+                    ArgumentData::Expr(expression) => {
+                        self.sole_collection_argument_can_hug(expression)
+                    }
                     ArgumentData::SpreadElement(_) => false,
                 })
                 && self.comments.in_range(content).is_empty()

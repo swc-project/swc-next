@@ -1,0 +1,18 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const FormFieldContext = React.createContext<FormFieldContextValue>({} satisfies FormFieldContextValue);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const FormFieldContext = React.createContext<FormFieldContextValue>(
+  {} satisfies FormFieldContextValue,
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const FormFieldContext = React.createContext<FormFieldContextValue>(
+  {} satisfies FormFieldContextValue,
+)

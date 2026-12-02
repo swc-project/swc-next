@@ -91,7 +91,7 @@ pub(super) enum CallbackBody<'a> {
 #[derive(Clone, Copy)]
 pub(super) enum GroupedSignature<'a> {
     Independent(Fragment<'a>),
-    /// Retain named signature groups while fitting the head in the call.
+    /// Fit the signature in the call with its named groups intact.
     CallFit(Fragment<'a>),
     Flat(FlatFragment<'a>),
 }
@@ -498,9 +498,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     CallbackBody::Retained(body),
                     normal,
                     ExpressionOutput::closed(None),
-                    independent
-                        || constructor && sole_argument
-                        || shape == Some(CallbackParameterShape::Other),
+                    independent || constructor || shape == Some(CallbackParameterShape::Other),
                 )
             }
         };
@@ -508,14 +506,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             layout.write(writer, |writer| writer.write_fragment(normal));
             Ok::<_, FormatError>(())
         })?;
-        let retain_signature = sole_argument
-            && !signature.preferred_breaks()
-            && !signature.has_intrinsic_lines()
-            && signature.try_flat().is_none();
+        // A signature with a required break needs the ordinary argument layout.
+        // The call can measure optional breaks even when a flat view would erase
+        // the named groups that own them.
+        let call_fit = if signature.preferred_breaks() {
+            None
+        } else if let Some(flat) = signature.try_flat() {
+            Some(GroupedSignature::Flat(flat))
+        } else {
+            (!signature.has_intrinsic_lines()).then_some(GroupedSignature::CallFit(signature))
+        };
         // Without runtime parameters, the generic list owns the signature's
         // optional breaks. Otherwise the call candidate fits the whole head,
         // while the callback body remains free to expand.
-        let independent_parameterless_head = retain_signature
+        let independent_parameterless_head = sole_argument
+            && matches!(call_fit, Some(GroupedSignature::CallFit(_)))
             && match callback.kind {
                 CallbackKind::Arrow(arrow) => {
                     let parameters = arrow.params(self.ast);
@@ -540,10 +545,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 Some(GroupedSignature::Independent(signature))
             }
-            _ if selected.role == CallbackRole::Last && retain_signature => {
-                Some(GroupedSignature::CallFit(signature))
-            }
-            _ => signature.try_flat().map(GroupedSignature::Flat),
+            _ => call_fit,
         };
         Ok((
             CallbackRecording::Formatted(RecordedCallback {

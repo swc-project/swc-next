@@ -1,0 +1,30 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const result = x.cc(({ a }) => (b) => {}).props(1);
+const values = [read(({ a }) => (b) => {}), 1];
+const other = [read(({ a }) => (b) => { use(a, b); }), 1];
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const result = x.cc(({ a }) => (b) => {}).props(1);
+const values = [read(({ a }) => (b) => {}), 1];
+const other = [
+  read(({ a }) => (b) => {
+    use(a, b);
+  }),
+  1,
+];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const result = x.cc(({ a }) => (b) => {}).props(1)
+const values = [read(({ a }) => (b) => {}), 1]
+const other = [
+  read(({ a }) => (b) => {
+    use(a, b)
+  }),
+  1,
+]

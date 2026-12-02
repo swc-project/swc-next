@@ -1,0 +1,83 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+listen(event, (a: {
+  b: string }, c: number) => { use(a, c); });
+listen((a = {
+  b: 1 }, c) => use(a, c));
+listen((a, c): {
+  b: number } => { return { b: a + c }; });
+listen((a: {
+  b: string }) => { use(a); });
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+listen(
+  event,
+  (
+    a: {
+      b: string;
+    },
+    c: number,
+  ) => {
+    use(a, c);
+  },
+);
+listen(
+  (
+    a = {
+      b: 1,
+    },
+    c,
+  ) => use(a, c),
+);
+listen(
+  (
+    a,
+    c,
+  ): {
+    b: number;
+  } => {
+    return { b: a + c };
+  },
+);
+listen((a: { b: string }) => {
+  use(a);
+});
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+listen(
+  event,
+  (
+    a: {
+      b: string
+    },
+    c: number,
+  ) => {
+    use(a, c)
+  },
+)
+listen(
+  (
+    a = {
+      b: 1,
+    },
+    c,
+  ) => use(a, c),
+)
+listen(
+  (
+    a,
+    c,
+  ): {
+    b: number
+  } => {
+    return { b: a + c }
+  },
+)
+listen((a: { b: string }) => {
+  use(a)
+})

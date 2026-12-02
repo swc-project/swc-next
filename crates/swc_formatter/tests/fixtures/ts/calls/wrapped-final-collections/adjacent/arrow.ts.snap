@@ -1,0 +1,22 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+f(() => {}, [key1xxxxxxx, key2xxxxxxx, key3xxxxxxx] as T);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40}
+---------- Output ----------
+f(() => {}, [
+  key1xxxxxxx,
+  key2xxxxxxx,
+  key3xxxxxxx,
+] as T);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+f(() => {}, [
+  key1xxxxxxx,
+  key2xxxxxxx,
+  key3xxxxxxx,
+] as T)
