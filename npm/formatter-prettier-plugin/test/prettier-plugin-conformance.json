@@ -2687,6 +2687,139 @@
         "prettierNative": "class C {\n  // eslint-disable-next-line no-magic-numbers\n  [aaaaaaaaaaaaaaaaaaaa +\n  bbbbbbbbbbbbbbbbbbbb] =\n    42;\n}\n"
       }
     ],
+    "js/classes/lint-coverage/method-bodies/accessor.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "class Entry {\n  // eslint-disable-next-line class-methods-use-this\n  get value() { return { a: 1 }; }\n}\n",
+        "prettierNative": "class Entry {\n  // eslint-disable-next-line class-methods-use-this\n  get value() {\n    return { a: 1 };\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class Entry {\n  // eslint-disable-next-line class-methods-use-this\n  get value() { return { a: 1 } }\n}\n",
+        "prettierNative": "class Entry {\n  // eslint-disable-next-line class-methods-use-this\n  get value() {\n    return { a: 1 }\n  }\n}\n"
+      }
+    ],
+    "js/classes/lint-coverage/method-bodies/after-brace.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "class Entry {\n  update(first, second) /* header */ { // eslint-disable-line class-methods-use-this\n    /* body */\n    if (first) {\n      run(second);\n    }\n  }\n}\n",
+        "prettierNative": "class Entry {\n  update(\n    first,\n    second,\n  ) /* header */ {\n    // eslint-disable-line class-methods-use-this\n    /* body */\n    if (first) {\n      run(second);\n    }\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class Entry {\n  update(first, second) /* header */ { // eslint-disable-line class-methods-use-this\n    /* body */\n    if (first) {\n      run(second)\n    }\n  }\n}\n",
+        "prettierNative": "class Entry {\n  update(\n    first,\n    second,\n  ) /* header */ {\n    // eslint-disable-line class-methods-use-this\n    /* body */\n    if (first) {\n      run(second)\n    }\n  }\n}\n"
+      }
+    ],
+    "js/classes/lint-coverage/method-bodies/computed-key.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "class Entry {\n  // eslint-disable-next-line no-restricted-syntax\n  [\n    resolveKey(\n      \"entry property\",\n    )\n  ](value) {\n    return value;\n  }\n}\n",
+        "prettierNative": "class Entry {\n  // eslint-disable-next-line no-restricted-syntax\n  [resolveKey(\n    \"entry property\",\n  )](value) {\n    return value;\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class Entry {\n  // eslint-disable-next-line no-restricted-syntax\n  [\n    resolveKey(\n      \"entry property\",\n    )\n  ](value) {\n    return value\n  }\n}\n",
+        "prettierNative": "class Entry {\n  // eslint-disable-next-line no-restricted-syntax\n  [resolveKey(\n    \"entry property\",\n  )](value) {\n    return value\n  }\n}\n"
+      }
+    ],
+    "js/classes/lint-coverage/method-bodies/constructor.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "class Entry {\n  // eslint-disable-next-line max-params\n  constructor(first, second, third, fourth) {\n    if (first) {\n      this.value =\n        second;\n    }\n  }\n}\n",
+        "prettierNative": "class Entry {\n  // eslint-disable-next-line max-params\n  constructor(\n    first,\n    second,\n    third,\n    fourth,\n  ) {\n    if (first) {\n      this.value =\n        second;\n    }\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class Entry {\n  // eslint-disable-next-line max-params\n  constructor(first, second, third, fourth) {\n    if (first) {\n      this.value =\n        second\n    }\n  }\n}\n",
+        "prettierNative": "class Entry {\n  // eslint-disable-next-line max-params\n  constructor(\n    first,\n    second,\n    third,\n    fourth,\n  ) {\n    if (first) {\n      this.value =\n        second\n    }\n  }\n}\n"
+      }
+    ],
+    "js/classes/lint-coverage/method-bodies/diff.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "class Diff {\n  // eslint-disable-next-line @typescript-eslint/no-unused-vars\n  castInput(value, options) {\n    return value;\n  }\n}\n",
+        "prettierNative": "class Diff {\n  // eslint-disable-next-line @typescript-eslint/no-unused-vars\n  castInput(\n    value,\n    options,\n  ) {\n    return value;\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class Diff {\n  // eslint-disable-next-line @typescript-eslint/no-unused-vars\n  castInput(value, options) {\n    return value\n  }\n}\n",
+        "prettierNative": "class Diff {\n  // eslint-disable-next-line @typescript-eslint/no-unused-vars\n  castInput(\n    value,\n    options,\n  ) {\n    return value\n  }\n}\n"
+      }
+    ],
+    "js/classes/lint-coverage/method-bodies/modifier.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "class Entry {\n  // eslint-disable-next-line no-restricted-syntax\n  static /* modifier */\n  async update(\n    value,\n  ) {\n    this.value =\n      value;\n  }\n}\n",
+        "prettierNative": "class Entry {\n  // eslint-disable-next-line no-restricted-syntax\n  static async /* modifier */\n  update(value) {\n    this.value =\n      value;\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class Entry {\n  // eslint-disable-next-line no-restricted-syntax\n  static /* modifier */\n  async update(\n    value,\n  ) {\n    this.value =\n      value\n  }\n}\n",
+        "prettierNative": "class Entry {\n  // eslint-disable-next-line no-restricted-syntax\n  static async /* modifier */\n  update(value) {\n    this.value =\n      value\n  }\n}\n"
+      }
+    ],
+    "js/classes/lint-coverage/method-bodies/static.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "class Entry {\n  // eslint-disable-next-line no-restricted-syntax\n  static /* header */\n  {\n    /* body */\n    register();\n  }\n}\n",
+        "prettierNative": "class Entry {\n  // eslint-disable-next-line no-restricted-syntax\n  static {\n    /* header */\n    /* body */\n    register();\n  }\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class Entry {\n  // eslint-disable-next-line no-restricted-syntax\n  static /* header */\n  {\n    /* body */\n    register()\n  }\n}\n",
+        "prettierNative": "class Entry {\n  // eslint-disable-next-line no-restricted-syntax\n  static {\n    /* header */\n    /* body */\n    register()\n  }\n}\n"
+      }
+    ],
     "js/classes/lint-coverage/opening-line.js": [
       {
         "options": {
@@ -2898,22 +3031,14 @@
         "prettierNative": "class C {\n  static {\n    /* header */ /** @type {number} */ let value = \"x\";\n  }\n}\n"
       }
     ],
-    "js/classes/superclass-assignment-nested-comment.js": [
+    "js/classes/superclass-calls/member-boundary.js": [
       {
         "options": {
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "Result = class\n  extends (\n    make({\n      // note\n    })\n  ) {};\n",
-        "prettierNative": "Result = class extends (\n  make({\n    // note\n  })\n) {};\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "Result = class\n  extends (\n    make({\n      // note\n    })\n  ) {};\n",
-        "prettierNative": "Result = class extends (\n  make({\n    // note\n  })\n) {};\n"
+        "swcPlugin": "class Result\n  extends factory // Build with the default configuration.\n    .create() {}\n",
+        "prettierNative": "class Result extends factory // Build with the default configuration.\n  .create() {}\n"
       },
       {
         "options": {
@@ -2921,36 +3046,8 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "Result = class\n  extends (\n    make({\n      // note\n    })\n  ) {}\n",
-        "prettierNative": "Result = class extends (\n  make({\n    // note\n  })\n) {}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "Result = class\n  extends (\n    make({\n      // note\n    })\n  ) {}\n",
-        "prettierNative": "Result = class extends (\n  make({\n    // note\n  })\n) {}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "tab",
-          "indentWidth": 2
-        },
-        "swcPlugin": "Result = class\n\textends (\n\t\tmake({\n\t\t\t// note\n\t\t})\n\t) {};\n",
-        "prettierNative": "Result = class extends (\n\tmake({\n\t\t// note\n\t})\n) {};\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "quoteProperties": "preserve",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "Result = class\n  extends (\n    make({\n      // note\n    })\n  ) {}\n",
-        "prettierNative": "Result = class extends (\n  make({\n    // note\n  })\n) {}\n"
+        "swcPlugin": "class Result\n  extends factory // Build with the default configuration.\n    .create() {}\n",
+        "prettierNative": "class Result extends factory // Build with the default configuration.\n  .create() {}\n"
       }
     ],
     "js/classes/superclass-inline-tail.js": [

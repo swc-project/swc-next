@@ -1,0 +1,26 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+class Todo extends Schema.Class<Todo>("Todo")({
+  /** The id. */
+  id: Schema.Number,
+  title: Schema.String,
+}) {}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+class Todo extends Schema.Class<Todo>("Todo")({
+  /** The id. */
+  id: Schema.Number,
+  title: Schema.String,
+}) {}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+class Todo extends Schema.Class<Todo>("Todo")({
+  /** The id. */
+  id: Schema.Number,
+  title: Schema.String,
+}) {}

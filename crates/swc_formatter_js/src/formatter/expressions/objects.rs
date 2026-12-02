@@ -733,14 +733,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         if property.method(ast) || property.kind(ast) != PropertyKind::Init {
             let header = self.source_method_header(
-                super::super::functions::MethodOwner::Object(property),
+                super::super::functions::MethodOwner::Object {
+                    property,
+                    has_coverage,
+                },
                 quoting,
             )?;
-            if has_coverage && let Some(span) = header.covered_signature_span(self) {
-                self.format_covered_object_method_header(header, span, writer)?;
-            } else {
-                self.format_method_header(header, writer)?;
-            }
+            self.format_method_header(header, writer)?;
             return Ok(None);
         }
         if property.shorthand(ast) {
