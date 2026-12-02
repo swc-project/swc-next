@@ -10,11 +10,11 @@ import clip = require;
 ---------- Output ----------
 import clip = require;
 // eslint-disable-next-line no-unused-expressions
-("fs") + extra;
+"fs" + extra;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-import clip = require;
+import clip = require
 // eslint-disable-next-line no-unused-expressions
-("fs") + extra;
+"fs" + extra

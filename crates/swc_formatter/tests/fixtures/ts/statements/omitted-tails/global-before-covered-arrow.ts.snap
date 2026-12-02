@@ -10,11 +10,11 @@ item => consume(item);
 ---------- Output ----------
 global;
 // eslint-disable-next-line no-unused-expressions
-item => consume(item);
+(item) => consume(item);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-global;
+global
 // eslint-disable-next-line no-unused-expressions
-item => consume(item);
+;(item) => consume(item)

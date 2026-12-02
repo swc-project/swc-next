@@ -1,0 +1,20 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+if (ready)
+// eslint-disable-next-line no-undef
+;[item].map(check); finish();
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+if (ready)
+// eslint-disable-next-line no-undef
+;[item].map(check); finish();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+if (ready)
+// eslint-disable-next-line no-undef
+;[item].map(check); finish();

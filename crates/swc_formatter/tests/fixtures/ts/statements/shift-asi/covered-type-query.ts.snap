@@ -10,7 +10,7 @@ cached = typeof read<T>;
 ---------- Output ----------
 const low = value << count
 // eslint-disable-next-line no-unused-expressions
-cached = typeof read<T>;
+cached = typeof read<T>
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
@@ -18,7 +18,7 @@ cached = typeof read<T>;
 const low =
   value << count
 // eslint-disable-next-line no-unused-expressions
-cached = typeof read<T>;
+cached = typeof read<T>
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}

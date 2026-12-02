@@ -19,7 +19,7 @@ switch (value) {
     break;
   default: {
     // eslint-disable-next-line no-undef
-    fallback(  2 );
+    fallback(2);
     finish(3);
   }
 }
@@ -33,7 +33,7 @@ switch (value) {
     break
   default: {
     // eslint-disable-next-line no-undef
-    fallback(  2 );
+    fallback(2)
     finish(3)
   }
 }
@@ -47,7 +47,7 @@ switch (value) {
     break;
   default: {
     // eslint-disable-next-line no-undef
-    fallback(  2 );
+    fallback(2);
     finish(3);
   }
 }
@@ -61,7 +61,7 @@ switch (value) {
     break
   default: {
     // eslint-disable-next-line no-undef
-    fallback(  2 );
+    fallback(2)
     finish(3)
   }
 }

@@ -19,7 +19,7 @@ function f(
 function f(
   cb = () => {
     // eslint-disable-next-line no-undef
-    missing(); }) { body }
+    missing() }) { body }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
@@ -35,4 +35,4 @@ function f(
 function f(
   cb = () => {
     // eslint-disable-next-line no-undef
-    missing(); }) { body }
+    missing() }) { body }

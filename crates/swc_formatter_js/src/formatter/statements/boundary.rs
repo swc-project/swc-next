@@ -71,13 +71,13 @@ impl FollowingSyntax {
         else {
             return Ok(false);
         };
-        let mode = match printing {
-            StatementPrinting::Formatted | StatementPrinting::FlatOrSource => {
-                ContentMode::Formatted
-            }
-            StatementPrinting::Suppressed | StatementPrinting::SourceLine => ContentMode::Verbatim,
-        };
-        expression_opens_with(formatter, expression, string_statement, mode, expected)
+        expression_opens_with(
+            formatter,
+            expression,
+            string_statement,
+            printing.preferred_mode(),
+            expected,
+        )
     }
 }
 
@@ -106,24 +106,14 @@ impl PreparedStatement<'_> {
         string_statement: StringStatement,
     ) -> Result<(), FormatError> {
         let ast = formatter.ast;
-        let StatementItem::Statement(node) = self.item else {
-            return Ok(());
-        };
-        let StmtData::ExpressionStatement(node) = ast.stmt_data(node) else {
+        let Some(expression) = self.item.expression(ast) else {
             return Ok(());
         };
         let Some(expected) = previous.contextual_successor(ast) else {
             return Ok(());
         };
-        let opens = |mode| {
-            expression_opens_with(
-                formatter,
-                node.expression(ast),
-                string_statement,
-                mode,
-                expected,
-            )
-        };
+        let opens =
+            |mode| expression_opens_with(formatter, expression, string_statement, mode, expected);
         // A flat candidate and its source fallback must agree about a separator
         // that the preceding statement has already emitted.
         if opens(ContentMode::Formatted).ok() != Some(opens(ContentMode::Verbatim)?) {
@@ -296,16 +286,12 @@ impl<'ast> StatementGap<'_, 'ast> {
                 && (formatter.ast.is_ts()
                     || formatter.has_suppression
                     || self.current.annotation_tail.is_some())
-                && let StatementItem::Statement(node) = next.item
-                && let StmtData::ExpressionStatement(node) = formatter.ast.stmt_data(node)
+                && let Some(expression) = next.item.expression(formatter.ast)
             {
                 return Some(FollowingSyntax::ExpressionStatement {
-                    expression: node.expression(formatter.ast),
+                    expression,
                     string_statement: self.kind.string_statement(),
-                    printing: next.effective_printing(
-                        self.following_mode(formatter, next) == ContentMode::Verbatim,
-                        formatter.ast,
-                    ),
+                    printing: self.following_printing(formatter, next),
                 });
             }
             return Some(FollowingSyntax::Statement);
@@ -320,18 +306,16 @@ impl<'ast> StatementGap<'_, 'ast> {
         .then_some(FollowingSyntax::Keyword)
     }
 
-    fn following_mode(
+    fn following_printing(
         &self,
         formatter: &Formatter<'ast, '_>,
         next: &PreparedStatement<'ast>,
-    ) -> ContentMode {
-        if next.has_verbatim_mode(self.current.annotation_tail.as_ref())
-            || formatter.has_suppression && self.following_tail_is_verbatim(formatter, next)
-        {
-            ContentMode::Verbatim
-        } else {
-            ContentMode::Formatted
-        }
+    ) -> StatementPrinting {
+        next.effective_printing(
+            next.has_verbatim_mode(self.current.annotation_tail.as_ref())
+                || formatter.has_suppression && self.following_tail_is_verbatim(formatter, next),
+            formatter.ast,
+        )
     }
 
     fn following_tail_is_verbatim(
