@@ -4358,7 +4358,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     };
 
                 if self.current_token.tag() == TokenTag::Spread {
-                    let parameter = self.parse_formal_parameter_rest(kind, decorators)?;
+                    let parameter =
+                        self.parse_formal_parameter_rest(kind, decorators, parameter_start)?;
                     rest = Some(parameter);
                     let comma_end = self.current_token.end();
                     if self.eat(TokenTag::Comma)?
@@ -4606,9 +4607,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         &mut self,
         kind: FormalParameterKind,
         decorators: SubRange<Decorator>,
+        start: u32,
     ) -> Option<FormalParameterRest> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Spread);
-        let start = self.current_token.start();
         self.advance()?;
         let argument = if kind == FormalParameterKind::Signature {
             self.with_type_binding_context(Self::parse_formal_parameter_pattern)
@@ -15133,6 +15134,13 @@ fn strip_parenthesized_nodes(ast: &mut Ast<'_>, comments: &mut [Comment]) {
                     inner = parenthesized.type_annotation(ast);
                 }
                 inner.node_id()
+            }
+            NodeKindData::TsTypePredicate(predicate) => {
+                if let Some(annotation) = predicate.type_annotation(ast) {
+                    let inner_span = annotation.type_annotation(ast).span(ast);
+                    annotation.set_span(ast, inner_span);
+                }
+                continue;
             }
             _ => continue,
         };
