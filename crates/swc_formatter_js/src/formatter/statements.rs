@@ -27,9 +27,9 @@ use super::Formatter;
 use super::comments::{
     CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, SourceCommentText,
 };
+use super::comments::{PunctuationDestination, PunctuationTail};
 use super::coverage::{gap_is_covered, ranges_in};
 use super::decorators::StatementDecorators;
-use super::expressions::assignment::{DeferredOperatorTail, OperatorTailDestination};
 use super::expressions::{
     ExpressionContext, ExpressionPosition, ExpressionStart, StringStatement, TailBoundary,
 };
@@ -162,7 +162,7 @@ struct StatementLayout {
     empty_block: EmptyBlock,
     control_header: Option<Span>,
     source_candidate: ContinuationBoundary,
-    operator_tail_destination: OperatorTailDestination,
+    punctuation_destination: PunctuationDestination,
 }
 
 pub(super) struct StatementSequence {
@@ -620,10 +620,10 @@ enum StatementPunctuation {
 }
 
 impl StatementPunctuation {
-    fn operator_tail_destination(self) -> OperatorTailDestination {
+    fn punctuation_destination(self) -> PunctuationDestination {
         match self {
-            Self::Canonical(_) => OperatorTailDestination::Terminator,
-            Self::Source(_) | Self::SourcePacket => OperatorTailDestination::Local,
+            Self::Canonical(_) => PunctuationDestination::Terminator,
+            Self::Source(_) | Self::SourcePacket => PunctuationDestination::Local,
         }
     }
 
@@ -666,7 +666,7 @@ enum StatementBoundary {
 struct PrintedStatement<'ast> {
     boundary: StatementBoundary,
     pending: Option<ExpressionTail<'ast>>,
-    operator_tail: Option<&'ast DeferredOperatorTail<'ast>>,
+    punctuation_tail: Option<&'ast PunctuationTail<'ast>>,
 }
 
 impl PrintedStatement<'_> {
@@ -689,7 +689,7 @@ impl From<StatementBoundary> for PrintedStatement<'_> {
         Self {
             boundary,
             pending: None,
-            operator_tail: None,
+            punctuation_tail: None,
         }
     }
 }
@@ -1193,12 +1193,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             empty_block: EmptyBlock::Expanded,
                             control_header: None,
                             source_candidate,
-                            operator_tail_destination: if source_packet.is_none()
+                            punctuation_destination: if source_packet.is_none()
                                 && annotation_tail.is_none()
                             {
-                                punctuation.operator_tail_destination()
+                                punctuation.punctuation_destination()
                             } else {
-                                OperatorTailDestination::Local
+                                PunctuationDestination::Local
                             },
                         };
                         if flat_source {
@@ -1724,7 +1724,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer,
                 )
             },
-            |printed| printed.pending.is_none() && printed.operator_tail.is_none(),
+            |printed| printed.pending.is_none() && printed.punctuation_tail.is_none(),
         );
         if let Ok((mut printed, true)) = formatted {
             let end = printed.boundary.end();
@@ -1789,12 +1789,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ExpressionContext::at(ExpressionPosition::Statement(layout.string_statement))
                     .with_expression_start(layout.start)
                     .with_tail_boundary(punctuation.tail_boundary())
-                    .with_operator_tail_destination(layout.operator_tail_destination)
+                    .with_punctuation_destination(layout.punctuation_destination)
                     .with_content_mode(mode),
                 writer,
             )?;
             if matches!(content, StatementMode::SourceLine) {
-                if output.pending.is_some() || output.operator_tail.is_some() {
+                if output.pending.is_some() || output.punctuation_tail.is_some() {
                     return Err(self.unsupported("covered statement expression tail", statement));
                 }
                 self.format_verbatim(Span::new(expression.span(self.ast).end, span.end), writer)?;
@@ -1821,10 +1821,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_expression_tail(Some(suffix), writer)?;
                 tail = None;
             }
-            return self.finish_statement_with_operator_tail(
+            return self.finish_statement_with_punctuation_tail(
                 content_end,
                 tail,
-                output.operator_tail,
+                output.punctuation_tail,
                 punctuation,
                 writer,
             );
@@ -1893,6 +1893,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let output = self.format_restricted_argument(
                     keyword_end,
                     argument,
+                    layout.punctuation_destination,
                     |writer| writer.text("return"),
                     writer,
                 )?;
@@ -1902,9 +1903,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     span,
                     &output,
                 );
-                self.finish_statement(
+                self.finish_statement_with_punctuation_tail(
                     argument.span(self.ast).end,
                     output.pending,
+                    output.punctuation_tail,
                     punctuation,
                     writer,
                 )
@@ -1915,6 +1917,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let output = self.format_restricted_argument(
                     span.start + "throw".len() as u32,
                     argument,
+                    layout.punctuation_destination,
                     |writer| writer.text("throw"),
                     writer,
                 )?;
@@ -1924,9 +1927,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     span,
                     &output,
                 );
-                self.finish_statement(
+                self.finish_statement_with_punctuation_tail(
                     argument.span(self.ast).end,
                     output.pending,
+                    output.punctuation_tail,
                     punctuation,
                     writer,
                 )
@@ -1937,7 +1941,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     mode,
                     punctuation,
                     layout.source_candidate,
-                    layout.operator_tail_destination,
+                    layout.punctuation_destination,
                     writer,
                 ),
             StmtData::ImportDeclaration(node) if mode == ContentMode::Formatted => {
@@ -1948,7 +1952,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     node,
                     punctuation,
                     layout.source_candidate,
-                    layout.operator_tail_destination,
+                    layout.punctuation_destination,
                     writer,
                 ),
             StmtData::TsExportAssignment(node) if mode == ContentMode::Formatted => {
@@ -2182,14 +2186,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         punctuation: StatementPunctuation,
         writer: &mut Writer<'ast>,
     ) -> Result<PrintedStatement<'ast>, FormatError> {
-        self.finish_statement_with_operator_tail(content_end, tail, None, punctuation, writer)
+        self.finish_statement_with_punctuation_tail(content_end, tail, None, punctuation, writer)
     }
 
-    fn finish_statement_with_operator_tail(
+    fn finish_statement_with_punctuation_tail(
         &mut self,
         content_end: u32,
         tail: Option<ExpressionTail<'ast>>,
-        operator_tail: Option<&'ast DeferredOperatorTail<'ast>>,
+        punctuation_tail: Option<&'ast PunctuationTail<'ast>>,
         punctuation: StatementPunctuation,
         writer: &mut Writer<'ast>,
     ) -> Result<PrintedStatement<'ast>, FormatError> {
@@ -2205,7 +2209,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     has_terminator: false,
                 },
                 pending: None,
-                operator_tail,
+                punctuation_tail,
             });
         }
         if let StatementPunctuation::Source(terminator) = punctuation {
@@ -2248,7 +2252,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(PrintedStatement {
                 boundary,
                 pending: None,
-                operator_tail,
+                punctuation_tail,
             });
         }
         if matches!(
@@ -2266,7 +2270,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ),
             },
             pending: tail,
-            operator_tail,
+            punctuation_tail,
         })
     }
 
@@ -2275,7 +2279,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         printed: PrintedStatement<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<StatementBoundary, FormatError> {
-        debug_assert!(printed.operator_tail.is_none());
+        debug_assert!(printed.punctuation_tail.is_none());
         let end = printed
             .pending
             .as_ref()

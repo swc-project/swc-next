@@ -32104,23 +32104,6 @@
     "js/return-throw-comment-envelope/covered-tail/inactive.js": [
       {
         "options": {
-          "lineWidth": 30,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "function readSettings() {\n  return (\n    cachedSettingsFromPreviousServerResponse ||\n    readSettingsFromCurrentServerResponse()\n  ); /* c8 ignore note */\n}\n",
-        "prettierNative": "function readSettings() {\n  return (\n    cachedSettingsFromPreviousServerResponse ||\n    readSettingsFromCurrentServerResponse() /* c8 ignore note */\n  );\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 30,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "function readSettings() {\n  return (\n    cachedSettingsFromPreviousServerResponse ||\n    readSettingsFromCurrentServerResponse()\n  ) /* c8 ignore note */\n}\n",
-        "prettierNative": "function readSettings() {\n  return (\n    cachedSettingsFromPreviousServerResponse ||\n    readSettingsFromCurrentServerResponse() /* c8 ignore note */\n  )\n}\n"
-      },
-      {
-        "options": {
           "lineWidth": 120,
           "indentStyle": "space"
         },
@@ -32145,6 +32128,16 @@
         },
         "swcPlugin": "function readSettings() {\n  return (\n    cachedSettingsFromPreviousServerResponse ||\n    readSettingsFromCurrentServerResponse() /* c8 ignore next */\n  )\n}\n",
         "prettierNative": "function readSettings() {\n  return cachedSettingsFromPreviousServerResponse || readSettingsFromCurrentServerResponse() /* c8 ignore next */\n}\n"
+      }
+    ],
+    "js/return-throw-comment-envelope/covered-tail/surrounding-comments.js": [
+      {
+        "options": {
+          "lineWidth": 120,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function* settings() {\n  yield cachedSettings || readCurrentSettings(); /* fallback */ /* result */\n}\n",
+        "prettierNative": "function* settings() {\n  yield cachedSettings || readCurrentSettings() /* fallback */; /* result */\n}\n"
       }
     ],
     "js/return-throw-comment-envelope/covered-tail/throw.js": [
@@ -32550,6 +32543,36 @@
         },
         "swcPlugin": "unknown(); class C { /* eslint-disable-line no-undef */ value = Missing; }\n",
         "prettierNative": "unknown();\nclass C {\n  /* eslint-disable-line no-undef */ value = Missing;\n}\n"
+      }
+    ],
+    "js/statement-source-lines/covered-close/initializer.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 30,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function settings() {\n  const current =\n    cachedSettings ||\n    readCurrentSettings() /* c8 ignore next */;\n}\n",
+        "prettierNative": "function settings() {\n  const current =\n    cachedSettings ||\n    readCurrentSettings() /* c8 ignore next */\n}\n"
+      }
+    ],
+    "js/statement-source-lines/covered-close/return.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 30
+        },
+        "swcPlugin": "function settings() {\n  return (\n    cachedSettings ||\n    readCurrentSettings() /* c8 ignore next */);\n}\n",
+        "prettierNative": "function settings() {\n  return (\n    cachedSettings ||\n    readCurrentSettings() /* c8 ignore next */\n  );\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 30,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function settings() {\n  return (\n    cachedSettings ||\n    readCurrentSettings() /* c8 ignore next */);\n}\n",
+        "prettierNative": "function settings() {\n  return (\n    cachedSettings ||\n    readCurrentSettings() /* c8 ignore next */\n  )\n}\n"
       }
     ],
     "js/statement-source-lines/fallback/input.js": [

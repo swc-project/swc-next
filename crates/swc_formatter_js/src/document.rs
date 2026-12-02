@@ -84,7 +84,10 @@ pub(crate) trait WriterExt<'a> {
     ) -> Result<T, E>;
 }
 
-fn record<'a>(writer: &mut Writer<'a>, write: impl FnOnce(&mut Writer<'a>)) -> Fragment<'a> {
+pub(crate) fn record<'a>(
+    writer: &mut Writer<'a>,
+    write: impl FnOnce(&mut Writer<'a>),
+) -> Fragment<'a> {
     let (fragment, ()) = writer
         .record_with_value(|writer| {
             write(writer);

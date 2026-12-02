@@ -78,7 +78,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let start = printed.boundary.end();
         if omitted.is_none()
             && printed.pending.is_none()
-            && printed.operator_tail.is_none()
+            && printed.punctuation_tail.is_none()
             && self
                 .comments
                 .first_between(Span::new(start, limit))?
@@ -104,12 +104,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
 
         let comments = selected.comments;
-        if let Some(operator) = printed.operator_tail.take() {
+        if let Some(operator) = printed.punctuation_tail.take() {
             let completion = (!comments.is_empty()).then_some(ExpressionTail {
                 source_end: selected.released_from.unwrap_or(start),
                 comments,
             });
-            self.format_operator_tail_with_pending(operator, completion, writer)?;
+            self.format_punctuation_tail_with_pending(operator, completion, writer)?;
         } else if let Some(last) = comments.last() {
             self.comments.claim(comments)?;
             if let Some(start) = selected.released_from {

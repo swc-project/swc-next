@@ -18,7 +18,8 @@ use super::{
 use crate::formatter::bindings::BindingInitializerOwner;
 use crate::formatter::comments::{
     CommentBinding, CommentCursor, CommentOpening, CommentRunLayout, ExpressionTail,
-    HeadGapPlacement, NodeHead, PreparedCommentAdjacency, PreparedHeadGap, PreparedHeadGaps,
+    HeadGapPlacement, NodeHead, PreparedHeadGap, PreparedHeadGaps, PunctuationDestination,
+    PunctuationTail,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::PreparedItem;
@@ -26,7 +27,7 @@ use crate::formatter::suppression::{ContentMode, DelimitedFollowing, Suppression
 use crate::formatter::types::generics::CallTypeArgumentLayout;
 use crate::{
     FormatError,
-    document::{Fragment, GroupId, GroupRequest, Writer},
+    document::{Fragment, GroupRequest, Writer},
 };
 use swc_next_ecma_ast::{
     AssignmentExpression, AssignmentTarget, AssignmentTargetData, Comment, CommentKind, Expr,
@@ -61,43 +62,6 @@ impl<'content> AssignmentRhs<'content> {
 pub(in crate::formatter) enum AssignmentParent {
     Statement,
     Nested,
-}
-
-/// The real parent boundary that will print a claimed ordinary operator suffix.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::formatter) enum OperatorTailDestination {
-    Local,
-    Terminator,
-    ForHeader,
-    ControlledBody,
-}
-
-/// A claimed suffix borrowed until its requested punctuation owner is reached.
-pub(in crate::formatter) struct DeferredOperatorTail<'ast> {
-    comments: &'ast [Comment],
-    destination: OperatorTailDestination,
-    flat_group: Option<GroupId>,
-    text: Fragment<'ast>,
-}
-
-impl<'ast> DeferredOperatorTail<'ast> {
-    pub(in crate::formatter) fn comments(&self) -> &'ast [Comment] {
-        self.comments
-    }
-
-    pub(in crate::formatter) fn destination(&self) -> OperatorTailDestination {
-        self.destination
-    }
-
-    pub(in crate::formatter) fn flat_group(&self) -> Option<GroupId> {
-        self.flat_group
-    }
-}
-
-#[derive(Default)]
-pub(in crate::formatter) struct PreparedOperatorTailCompletion<'ast> {
-    pub(in crate::formatter) prefix: Option<ExpressionTail<'ast>>,
-    pub(in crate::formatter) following: Option<ExpressionTail<'ast>>,
 }
 
 #[derive(Clone, Copy)]
@@ -274,7 +238,7 @@ pub(in crate::formatter) struct AssignmentBoundary<'ast> {
     head_placement: HeadPlacement<'ast>,
     enclose_moved_head: bool,
     value_tail_operator_prefix: bool,
-    operator_tail_destination: OperatorTailDestination,
+    punctuation_destination: PunctuationDestination,
     prepared_unary_operand: Option<&'ast super::unary::PreparedUnaryOperand<'ast>>,
     released_source: Option<&'ast PreparedReleasedRhsPair>,
 }
@@ -296,11 +260,11 @@ impl<'ast> AssignmentBoundary<'ast> {
         self.value_tail_operator_prefix
     }
 
-    pub(in crate::formatter) fn with_operator_tail_destination(
+    pub(in crate::formatter) fn with_punctuation_destination(
         mut self,
-        destination: OperatorTailDestination,
+        destination: PunctuationDestination,
     ) -> Self {
-        self.operator_tail_destination = destination;
+        self.punctuation_destination = destination;
         self
     }
 
@@ -636,7 +600,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_source_tail_owner(SourceTailOwner::Enclosure)
             .with_tail_owner(context.tail_owner)
             .with_tail_boundary(context.tail_boundary)
-            .with_operator_tail_destination(context.operator_tail_destination)
+            .with_punctuation_destination(context.punctuation_destination)
             .with_decorated_function_call(decorated_function);
         let rhs = self.assignment_rhs(right, &content);
         let boundary = self.assignment_value_boundary(&target, &rhs, right_context)?;
@@ -759,7 +723,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     AssignmentLayout::Chain => RhsLayout::Fluid,
                 };
-                tail.operator_tail =
+                tail.punctuation_tail =
                     self.format_operator_comment_tail(&boundary, rhs_layout, right, writer)?;
                 return Ok(tail);
             }
@@ -999,7 +963,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         layout: RhsLayout,
         right: Fragment<'ast>,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<&'ast DeferredOperatorTail<'ast>>, FormatError> {
+    ) -> Result<Option<&'ast PunctuationTail<'ast>>, FormatError> {
         let Some((line, prefix)) = boundary.trailing.split_last() else {
             writer.write_fragment(right);
             return Ok(None);
@@ -1016,17 +980,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Ok::<_, FormatError>(())
         })?;
         if matches!(layout, RhsLayout::NeverBreakAfterOperator)
-            && boundary.operator_tail_destination != OperatorTailDestination::Local
+            && boundary.punctuation_destination != PunctuationDestination::Local
         {
             writer.space();
             writer.write_fragment(prefix);
             writer.write_fragment(right);
-            return Ok(Some(self.allocator.alloc(DeferredOperatorTail {
-                comments: &boundary.trailing[boundary.trailing.len() - 1..],
-                destination: boundary.operator_tail_destination,
-                flat_group: None,
-                text: suffix,
-            })));
+            return Ok(Some(self.allocator.alloc(PunctuationTail::operator_line(
+                &boundary.trailing[boundary.trailing.len() - 1..],
+                boundary.punctuation_destination,
+                None,
+                suffix,
+            ))));
         }
         let write_suffix = |opening: CommentOpening, writer: &mut Writer<'ast>| {
             writer.group(false, |writer| {
@@ -1059,8 +1023,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.write_fragment(fallback);
             return Ok(None);
         };
-        let deferred =
-            boundary.operator_tail_destination == OperatorTailDestination::ControlledBody;
+        let deferred = boundary.punctuation_destination == PunctuationDestination::ControlledBody;
         let (flat, ()) = writer.record_with_value(|writer| {
             writer.space();
             writer.write_flat_fragment(prefix);
@@ -1077,94 +1040,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if deferred {
             let group = writer.next_group_id();
             writer.write_group_with_states(GroupRequest::Auto, Some(group), flat, fallback, &[]);
-            return Ok(Some(self.allocator.alloc(DeferredOperatorTail {
-                comments: &boundary.trailing[boundary.trailing.len() - 1..],
-                destination: boundary.operator_tail_destination,
-                flat_group: Some(group),
-                text: suffix,
-            })));
+            return Ok(Some(self.allocator.alloc(PunctuationTail::operator_line(
+                &boundary.trailing[boundary.trailing.len() - 1..],
+                boundary.punctuation_destination,
+                Some(group),
+                suffix,
+            ))));
         }
         writer.write_alternatives(&[flat], fallback);
         Ok(None)
-    }
-
-    pub(in crate::formatter) fn format_deferred_operator_tail(
-        &self,
-        tail: &DeferredOperatorTail<'ast>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<PreparedCommentAdjacency, FormatError> {
-        debug_assert!(tail.destination() != OperatorTailDestination::Local);
-        debug_assert!(tail.flat_group().is_none());
-        writer.line_suffix_boundary();
-        CommentOpening::Needed.line_suffix(writer, |writer| writer.write_fragment(tail.text));
-        Ok(PreparedCommentAdjacency::after_comments(tail.comments()))
-    }
-
-    pub(in crate::formatter) fn format_deferred_operator_head(
-        &self,
-        tail: &DeferredOperatorTail<'ast>,
-        next_start: u32,
-        writer: &mut Writer<'ast>,
-    ) {
-        let comment = tail.comments[0];
-        writer.line_suffix_boundary();
-        writer.write_fragment(tail.text);
-        self.prepare_leading_comment_gap(comment.span, comment.kind, next_start, true)
-            .gap
-            .constraint()
-            .write_breakable(writer, FlatSeparator::Space);
-    }
-
-    pub(in crate::formatter) fn prepare_operator_tail_completion(
-        &self,
-        pending: Option<ExpressionTail<'ast>>,
-    ) -> PreparedOperatorTailCompletion<'ast> {
-        if let Some(tail) = pending {
-            let mut end = tail.source_end;
-            let count = tail
-                .comments
-                .iter()
-                .take_while(|comment| {
-                    let inline = comment.kind == CommentKind::Block
-                        && self.line_breaks(end, comment.span.start) == 0;
-                    if inline {
-                        end = comment.span.end;
-                    }
-                    inline
-                })
-                .count();
-            PreparedOperatorTailCompletion {
-                prefix: (count != 0).then_some(ExpressionTail {
-                    source_end: tail.source_end,
-                    comments: &tail.comments[..count],
-                }),
-                following: (count != tail.comments.len()).then_some(ExpressionTail {
-                    source_end: end,
-                    comments: &tail.comments[count..],
-                }),
-            }
-        } else {
-            PreparedOperatorTailCompletion::default()
-        }
-    }
-
-    /// Value-owned inline blocks precede the displaced line suffix; later
-    /// comments follow its completed adjacency at this punctuation boundary.
-    pub(in crate::formatter) fn format_operator_tail_with_pending(
-        &mut self,
-        operator: &DeferredOperatorTail<'ast>,
-        pending: Option<ExpressionTail<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<PreparedCommentAdjacency, FormatError> {
-        let completion = self.prepare_operator_tail_completion(pending);
-        self.format_expression_tail(completion.prefix, writer)?;
-        let pending = completion.following;
-        let adjacency = self.format_deferred_operator_tail(operator, writer)?;
-        let following = pending
-            .as_ref()
-            .map(|tail| PreparedCommentAdjacency::after_comments(tail.comments));
-        self.format_expression_tail_after(pending, adjacency, writer)?;
-        Ok(following.unwrap_or(adjacency))
     }
 
     #[inline(always)]
@@ -1849,7 +1733,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 head_placement: HeadPlacement::in_scope(context.head_placement.scope),
                 enclose_moved_head: false,
                 value_tail_operator_prefix: false,
-                operator_tail_destination: context.operator_tail_destination,
+                punctuation_destination: context.punctuation_destination,
                 prepared_unary_operand: None,
                 released_source: None,
             };

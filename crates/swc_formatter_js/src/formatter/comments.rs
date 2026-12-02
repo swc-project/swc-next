@@ -3,10 +3,12 @@
 mod annotations;
 mod array;
 mod cursor;
+mod punctuation;
 
 pub(super) use annotations::{CommentRoles, FileCommentAnalysis};
 pub(super) use array::ArrayCommentOwner;
 pub(super) use cursor::{CommentCursor, comments_in_range};
+pub(super) use punctuation::{PunctuationDestination, PunctuationTail};
 
 use swc_next_ecma_ast::{Comment, CommentKind, Span};
 

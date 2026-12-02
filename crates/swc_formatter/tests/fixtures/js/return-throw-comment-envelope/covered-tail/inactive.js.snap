@@ -14,8 +14,8 @@ function readSettings() {
 function readSettings() {
   return (
     cachedSettingsFromPreviousServerResponse ||
-    readSettingsFromCurrentServerResponse()
-  ); /* c8 ignore note */
+    readSettingsFromCurrentServerResponse() /* c8 ignore note */
+  );
 }
 
 ---------- Options ----------
@@ -24,8 +24,8 @@ function readSettings() {
 function readSettings() {
   return (
     cachedSettingsFromPreviousServerResponse ||
-    readSettingsFromCurrentServerResponse()
-  ) /* c8 ignore note */
+    readSettingsFromCurrentServerResponse() /* c8 ignore note */
+  )
 }
 
 ---------- Options ----------

@@ -646,7 +646,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(ExpressionOutput {
             pending: output.pending,
             right_edge: output.right_edge,
-            operator_tail: None,
+            punctuation_tail: None,
         })
     }
 

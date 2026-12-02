@@ -3958,7 +3958,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let parenthesize = self.expression_is_parenthesized(data, context);
         if parenthesize {
             context = context
-                .with_operator_tail_destination(super::assignment::OperatorTailDestination::Local)
+                .with_punctuation_destination(
+                    crate::formatter::comments::PunctuationDestination::Local,
+                )
                 .with_body_opening(BodyOpening::Plain);
         }
         if parenthesize
@@ -4123,7 +4125,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Ok(ExpressionOutput {
                 pending: output.pending,
                 right_edge: output.right_edge,
-                operator_tail: output.operator_tail,
+                punctuation_tail: output.punctuation_tail,
             })
         }
     }
