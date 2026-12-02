@@ -255,47 +255,41 @@ impl PreparedTarget {
 
 /// Only walks the owner's gaps; complete target and comment bodies are excluded.
 struct TargetGap<'a> {
-    source: &'a str,
+    remaining: &'a str,
     comments: &'a [Comment],
-    position: u32,
     end: u32,
 }
 
 impl TargetGap<'_> {
+    fn position(&self) -> u32 {
+        self.end - self.remaining.len() as u32
+    }
+
     fn skip_trivia(&mut self) {
         loop {
-            if let Some((comment, rest)) = self.comments.split_first()
-                && comment.span.start == self.position
-            {
-                self.position = comment.span.end;
-                self.comments = rest;
-                continue;
-            }
-            let remaining = &self.source[self.position as usize..self.end as usize];
-            let Some(character) = remaining.chars().next() else {
-                break;
+            self.remaining = self.remaining.trim_start_matches(is_source_whitespace);
+            let Some((comment, rest)) = self.comments.split_first() else {
+                return;
             };
-            if !is_source_whitespace(character) {
-                break;
+            let position = self.position();
+            if comment.span.start != position {
+                return;
             }
-            self.position += character.len_utf8() as u32;
+            self.remaining = &self.remaining[(comment.span.end - position) as usize..];
+            self.comments = rest;
         }
     }
 
     fn consume(&mut self, token: &str) -> Option<Span> {
         self.skip_trivia();
-        let remaining = &self.source[self.position as usize..self.end as usize];
-        if !remaining.starts_with(token) {
-            return None;
-        }
-        let start = self.position;
-        self.position += token.len() as u32;
-        Some(Span::new(start, self.position))
+        let start = self.position();
+        self.remaining = self.remaining.strip_prefix(token)?;
+        Some(Span::new(start, start + token.len() as u32))
     }
 
     fn finished(&mut self) -> bool {
         self.skip_trivia();
-        self.position == self.end
+        self.remaining.is_empty()
     }
 }
 
@@ -568,9 +562,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn target_gap(&self, span: Span) -> TargetGap<'_> {
         TargetGap {
-            source: self.ast.source(),
-            comments: self.source_comments_in_range(span),
-            position: span.start,
+            remaining: self.source(span),
+            comments: if span.start == span.end {
+                &[]
+            } else {
+                self.source_comments_in_range(span)
+            },
             end: span.end,
         }
     }
