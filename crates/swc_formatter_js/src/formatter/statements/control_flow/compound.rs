@@ -8,7 +8,7 @@ use crate::formatter::comments::CommentRunLayout;
 use crate::formatter::diagnostics::FlatSeparator;
 use crate::formatter::statements::{
     BodySource, EmptyBlock, Formatter, IncomingStatement, PrintedStatement, StatementBodyLeading,
-    StatementItem, StatementPunctuation,
+    StatementItem, StatementPunctuation, statement_gap_is_covered,
 };
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{FormatError, document::Writer};
@@ -197,19 +197,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         gap: &mut CompoundGap<'ast>,
         body: &mut CompoundBlock<'ast>,
+        coverage: &[Span],
     ) -> bool {
         let Some(start) = self.block_leading_start(*gap) else {
             return false;
         };
-        self.transfer_block_leading_from(gap, start, body)
-    }
-
-    fn transfer_block_leading_from(
-        &self,
-        gap: &mut CompoundGap<'ast>,
-        start: usize,
-        body: &mut CompoundBlock<'ast>,
-    ) -> bool {
         if gap.retains_source()
             || body.mode == ContentMode::Verbatim
             || !body.leading.comments().is_empty()
@@ -225,13 +217,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .iter()
             .map(|id| self.ast.get_node_in_sub_range(id))
             .find(|&node| StatementItem::Statement(node).is_nonempty(self.ast));
-        if target.is_none() && self.has_suppression {
-            let span = body.node.span(self.ast);
-            if self.source_content_mode(Span::new(span.start + 1, span.end - 1))
-                == ContentMode::Verbatim
-            {
+        let span = body.node.span(self.ast);
+        if !coverage.is_empty() {
+            let target_start = target.map_or(span.end - 1, |node| {
+                self.sequence_statement_start(StatementItem::Statement(node))
+            });
+            // A source-owned opening prints before the target's leading comments.
+            // Keep exterior comments outside that opening to preserve source order.
+            if statement_gap_is_covered(coverage, Span::new(span.start + 1, target_start)) {
                 return false;
             }
+        }
+        if target.is_none()
+            && self.has_suppression
+            && self.source_content_mode(Span::new(span.start + 1, span.end - 1))
+                == ContentMode::Verbatim
+        {
+            return false;
         }
         body.leading = StatementBodyLeading::new(&gap.comments[start..], target);
         gap.comments = &gap.comments[..start];
@@ -252,6 +254,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 control_header: body.control_header,
             },
             body.mode,
+            &[],
             writer,
         )
     }

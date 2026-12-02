@@ -11,7 +11,7 @@ case value: { // eslint-disable-line no-undef
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 switch (a) {
-case value: { // eslint-disable-line no-undef
-  break;
-}
+  case value: { // eslint-disable-line no-undef
+    break;
+  }
 }

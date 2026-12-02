@@ -1,0 +1,25 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+switch (value) {
+  /* first */
+  /* second */
+
+  case 1:
+    first();
+  default:
+    fallback();
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+switch (value) {
+  /* first */
+  /* second */
+
+  case 1:
+    first();
+  default:
+    fallback();
+}

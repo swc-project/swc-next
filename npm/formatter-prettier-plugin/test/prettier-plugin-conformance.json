@@ -5021,7 +5021,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "switch (a) {\ncase value: { // eslint-disable-line no-undef\n  break;\n}\n}\n",
+        "swcPlugin": "switch (a) {\n  case value: { // eslint-disable-line no-undef\n    break;\n  }\n}\n",
         "prettierNative": "switch (a) {\n  case value: {\n    // eslint-disable-line no-undef\n    break;\n  }\n}\n"
       }
     ],
@@ -5031,8 +5031,18 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "switch (a) {\ncase 1: /* eslint-disable-next-line no-undef */\nfoo(); bar();\n}\n",
+        "swcPlugin": "switch (a) {\n  case 1: /* eslint-disable-next-line no-undef */\n    foo(); bar();\n}\n",
         "prettierNative": "switch (a) {\n  case 1 /* eslint-disable-next-line no-undef */:\n    foo();\n    bar();\n}\n"
+      }
+    ],
+    "js/control-flow-packets/case-first-lint.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "switch (value) {\n  /* eslint-disable-next-line no-undef */\n  case missing: run();\n}\n",
+        "prettierNative": "switch (value) {\n  /* eslint-disable-next-line no-undef */\n  case missing:\n    run();\n}\n"
       }
     ],
     "js/control-flow-packets/case-gap-lint.js": [
@@ -5041,7 +5051,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "switch (a) {\ncase 1: b(); /* eslint-disable-line no-undef */ case 2: c();\n}\n",
+        "swcPlugin": "switch (a) {\n  case 1: b(); /* eslint-disable-line no-undef */ case 2: c();\n}\n",
         "prettierNative": "switch (a) {\n  case 1:\n    b();\n  /* eslint-disable-line no-undef */ case 2:\n    c();\n}\n"
       }
     ],
@@ -5121,6 +5131,761 @@
         },
         "swcPlugin": "/* eslint-disable-line no-unused-labels */ label: f();\n",
         "prettierNative": "/* eslint-disable-line no-unused-labels */\nlabel: f();\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/adjacent-cases.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (value) {\n  case 0:\n    prepare(1); /* eslint-disable-line no-undef */ case missing: run(2);\n  default:\n    clean(3);\n}\n",
+        "prettierNative": "switch (value) {\n  case 0:\n    prepare(1);\n  /* eslint-disable-line no-undef */ case missing:\n    run(2);\n  default:\n    clean(3);\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (value) {\n  case 0:\n    prepare(1); /* eslint-disable-line no-undef */ case missing: run(2)\n  default:\n    clean(3)\n}\n",
+        "prettierNative": "switch (value) {\n  case 0:\n    prepare(1)\n  /* eslint-disable-line no-undef */ case missing:\n    run(2)\n  default:\n    clean(3)\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (value) {\n  case 0:\n    prepare(1); /* eslint-disable-line no-undef */ case missing: run(2);\n  default:\n    clean(3);\n}\n",
+        "prettierNative": "switch (value) {\n  case 0:\n    prepare(1);\n  /* eslint-disable-line no-undef */ case missing:\n    run(2);\n  default:\n    clean(3);\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (value) {\n  case 0:\n    prepare(1); /* eslint-disable-line no-undef */ case missing: run(2)\n  default:\n    clean(3)\n}\n",
+        "prettierNative": "switch (value) {\n  case 0:\n    prepare(1)\n  /* eslint-disable-line no-undef */ case missing:\n    run(2)\n  default:\n    clean(3)\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/block-body.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (value) {\n  case 0:\n    clean(1);\n    break;\n  default: {\n    // eslint-disable-next-line no-undef\n    fallback(  2 );\n    finish(3);\n  }\n}\n",
+        "prettierNative": "switch (value) {\n  case 0:\n    clean(1);\n    break;\n  default: {\n    // eslint-disable-next-line no-undef\n    fallback(2);\n    finish(3);\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (value) {\n  case 0:\n    clean(1)\n    break\n  default: {\n    // eslint-disable-next-line no-undef\n    fallback(  2 );\n    finish(3)\n  }\n}\n",
+        "prettierNative": "switch (value) {\n  case 0:\n    clean(1)\n    break\n  default: {\n    // eslint-disable-next-line no-undef\n    fallback(2)\n    finish(3)\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (value) {\n  case 0:\n    clean(1);\n    break;\n  default: {\n    // eslint-disable-next-line no-undef\n    fallback(  2 );\n    finish(3);\n  }\n}\n",
+        "prettierNative": "switch (value) {\n  case 0:\n    clean(1);\n    break;\n  default: {\n    // eslint-disable-next-line no-undef\n    fallback(2);\n    finish(3);\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (value) {\n  case 0:\n    clean(1)\n    break\n  default: {\n    // eslint-disable-next-line no-undef\n    fallback(  2 );\n    finish(3)\n  }\n}\n",
+        "prettierNative": "switch (value) {\n  case 0:\n    clean(1)\n    break\n  default: {\n    // eslint-disable-next-line no-undef\n    fallback(2)\n    finish(3)\n  }\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/case-test.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (value) {\n  case /* eslint-disable-next-line no-undef */\n    missing:\n    run(3);\n  default:\n    fallback(2);\n}\n",
+        "prettierNative": "switch (value) {\n  case /* eslint-disable-next-line no-undef */\n  missing:\n    run(3);\n  default:\n    fallback(2);\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (value) {\n  case /* eslint-disable-next-line no-undef */\n    missing:\n    run(3)\n  default:\n    fallback(2)\n}\n",
+        "prettierNative": "switch (value) {\n  case /* eslint-disable-next-line no-undef */\n  missing:\n    run(3)\n  default:\n    fallback(2)\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (value) {\n  case /* eslint-disable-next-line no-undef */\n    missing:\n    run(3);\n  default:\n    fallback(2);\n}\n",
+        "prettierNative": "switch (value) {\n  case /* eslint-disable-next-line no-undef */\n  missing:\n    run(3);\n  default:\n    fallback(2);\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (value) {\n  case /* eslint-disable-next-line no-undef */\n    missing:\n    run(3)\n  default:\n    fallback(2)\n}\n",
+        "prettierNative": "switch (value) {\n  case /* eslint-disable-next-line no-undef */\n  missing:\n    run(3)\n  default:\n    fallback(2)\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/coverage-blank-target.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    setup(0);\n    ;\n    /* c8 ignore next 2 */\n\n\n    recover(1);\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    setup(0);\n    /* c8 ignore next 2 */\n\n    recover(1);\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    setup(0);\n    ;\n    /* c8 ignore next 2 */\n\n\n    recover(1)\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    setup(0)\n    /* c8 ignore next 2 */\n\n    recover(1)\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    setup(0);\n    ;\n    /* c8 ignore next 2 */\n\n\n    recover(1);\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    setup(0);\n    /* c8 ignore next 2 */\n\n    recover(1);\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    setup(0);\n    ;\n    /* c8 ignore next 2 */\n\n\n    recover(1)\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    setup(0)\n    /* c8 ignore next 2 */\n\n    recover(1)\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/coverage-block-closing-gap.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 3 */\n      work();\n\n    }\n    finish();\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 3 */\n      work();\n    }\n    finish();\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 3 */\n      work();\n\n    }\n    finish()\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 3 */\n      work()\n    }\n    finish()\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 3 */\n      work();\n\n    }\n    finish();\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 3 */\n      work();\n    }\n    finish();\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 3 */\n      work();\n\n    }\n    finish()\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 3 */\n      work()\n    }\n    finish()\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/coverage-block-dangling-gap.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 6 */\n      work();\n\n\n      // note\n\n    }\n    finish();\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 6 */\n      work();\n\n      // note\n    }\n    finish();\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 6 */\n      work();\n\n\n      // note\n\n    }\n    finish()\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 6 */\n      work()\n\n      // note\n    }\n    finish()\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 6 */\n      work();\n\n\n      // note\n\n    }\n    finish();\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 6 */\n      work();\n\n      // note\n    }\n    finish();\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 6 */\n      work();\n\n\n      // note\n\n    }\n    finish()\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 6 */\n      work()\n\n      // note\n    }\n    finish()\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/coverage-block-leading-case.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (x) {\n  case 0: // explanation\n  {\n    /* c8 ignore next 2 */\n    work();\n    finish();\n  }\n}\n",
+        "prettierNative": "switch (x) {\n  case 0: { // explanation\n    /* c8 ignore next 2 */\n    work();\n    finish();\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0: // explanation\n  {\n    /* c8 ignore next 2 */\n    work();\n    finish();\n  }\n}\n",
+        "prettierNative": "switch (x) {\n  case 0: { // explanation\n    /* c8 ignore next 2 */\n    work()\n    finish()\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (x) {\n  case 0: // explanation\n  {\n    /* c8 ignore next 2 */\n    work();\n    finish();\n  }\n}\n",
+        "prettierNative": "switch (x) {\n  case 0: { // explanation\n    /* c8 ignore next 2 */\n    work();\n    finish();\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0: // explanation\n  {\n    /* c8 ignore next 2 */\n    work();\n    finish();\n  }\n}\n",
+        "prettierNative": "switch (x) {\n  case 0: { // explanation\n    /* c8 ignore next 2 */\n    work()\n    finish()\n  }\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/coverage-block-leading-default.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (x) {\n  case -1:\n    break;\n  default: // explanation\n  {\n    /* c8 ignore next 2 */\n    work();\n    finish();\n  }\n}\n",
+        "prettierNative": "switch (x) {\n  case -1:\n    break;\n  default: {\n    // explanation\n    /* c8 ignore next 2 */\n    work();\n    finish();\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case -1:\n    break\n  default: // explanation\n  {\n    /* c8 ignore next 2 */\n    work();\n    finish();\n  }\n}\n",
+        "prettierNative": "switch (x) {\n  case -1:\n    break\n  default: {\n    // explanation\n    /* c8 ignore next 2 */\n    work()\n    finish()\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (x) {\n  case -1:\n    break;\n  default: // explanation\n  {\n    /* c8 ignore next 2 */\n    work();\n    finish();\n  }\n}\n",
+        "prettierNative": "switch (x) {\n  case -1:\n    break;\n  default: {\n    // explanation\n    /* c8 ignore next 2 */\n    work();\n    finish();\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case -1:\n    break\n  default: // explanation\n  {\n    /* c8 ignore next 2 */\n    work();\n    finish();\n  }\n}\n",
+        "prettierNative": "switch (x) {\n  case -1:\n    break\n  default: {\n    // explanation\n    /* c8 ignore next 2 */\n    work()\n    finish()\n  }\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/coverage-block-opening-gap.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 4 */\n\n\n\n      work();\n    }\n    finish();\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 4 */\n\n      work();\n    }\n    finish();\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 4 */\n\n\n\n      work();\n    }\n    finish()\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 4 */\n\n      work()\n    }\n    finish()\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 4 */\n\n\n\n      work();\n    }\n    finish();\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 4 */\n\n      work();\n    }\n    finish();\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 4 */\n\n\n\n      work();\n    }\n    finish()\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    {\n      /* c8 ignore next 4 */\n\n      work()\n    }\n    finish()\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/coverage-case-block.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (x) {\n  case 0: {\n    /* c8 ignore next 2 */\n    work(first, second, third);\n    finish();\n  }\n}\n",
+        "prettierNative": "switch (x) {\n  case 0: {\n    /* c8 ignore next 2 */\n    work(\n      first,\n      second,\n      third,\n    );\n    finish();\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0: {\n    /* c8 ignore next 2 */\n    work(first, second, third);\n    finish();\n  }\n}\n",
+        "prettierNative": "switch (x) {\n  case 0: {\n    /* c8 ignore next 2 */\n    work(\n      first,\n      second,\n      third,\n    )\n    finish()\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0: {\n    /* c8 ignore next 2 */\n    work(first, second, third);\n    finish();\n  }\n}\n",
+        "prettierNative": "switch (x) {\n  case 0: {\n    /* c8 ignore next 2 */\n    work(first, second, third)\n    finish()\n  }\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/coverage-closing-indent.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function kind(x) {\n  switch (x) {\n    case 1:\n      /* c8 ignore next */\n      return \"one\";\n  }\n}\n",
+        "prettierNative": "function kind(x) {\n  switch (x) {\n    case 1:\n      /* c8 ignore next */\n      return \"one\"\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function kind(x) {\n  switch (x) {\n    case 1:\n      /* c8 ignore next */\n      return \"one\";\n  }\n}\n",
+        "prettierNative": "function kind(x) {\n  switch (x) {\n    case 1:\n      /* c8 ignore next */\n      return \"one\"\n  }\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/coverage-consequent-gaps.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    setup(1);\n    /* c8 ignore next 6 */\n\n\n    work(first, second, third);\n\n\n    finish();\n    recover(2);\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    setup(1);\n    /* c8 ignore next 6 */\n\n    work(\n      first,\n      second,\n      third,\n    );\n\n    finish();\n    recover(2);\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    setup(1)\n    /* c8 ignore next 6 */\n\n\n    work(first, second, third);\n\n\n    finish();\n    recover(2)\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    setup(1)\n    /* c8 ignore next 6 */\n\n    work(\n      first,\n      second,\n      third,\n    )\n\n    finish()\n    recover(2)\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    setup(1);\n    /* c8 ignore next 6 */\n\n\n    work(first, second, third);\n\n\n    finish();\n    recover(2);\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    setup(1);\n    /* c8 ignore next 6 */\n\n    work(first, second, third);\n\n    finish();\n    recover(2);\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    setup(1)\n    /* c8 ignore next 6 */\n\n\n    work(first, second, third);\n\n\n    finish();\n    recover(2)\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    setup(1)\n    /* c8 ignore next 6 */\n\n    work(first, second, third)\n\n    finish()\n    recover(2)\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/coverage-consequents.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    /* c8 ignore next 2 */\n    work(first, second, third);\n    finish();\n  default:\n    recover(\n      first,\n      second,\n      third,\n    );\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    /* c8 ignore next 2 */\n    work(\n      first,\n      second,\n      third,\n    );\n    finish();\n  default:\n    recover(\n      first,\n      second,\n      third,\n    );\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    /* c8 ignore next 2 */\n    work(first, second, third);\n    finish();\n  default:\n    recover(\n      first,\n      second,\n      third,\n    )\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    /* c8 ignore next 2 */\n    work(\n      first,\n      second,\n      third,\n    )\n    finish()\n  default:\n    recover(\n      first,\n      second,\n      third,\n    )\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    /* c8 ignore next 2 */\n    work(first, second, third);\n    finish();\n  default:\n    recover(first, second, third)\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    /* c8 ignore next 2 */\n    work(first, second, third)\n    finish()\n  default:\n    recover(first, second, third)\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/coverage-counted.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (value) {\n  /* c8 ignore next 2 */\n  case 1: work( 2 ); break;\n  case 2: cover( 3 ); break;\n  default:\n    fmt(4);\n}\n",
+        "prettierNative": "switch (value) {\n  /* c8 ignore next 2 */\n  case 1:\n    work(2);\n    break;\n  case 2:\n    cover(3);\n    break;\n  default:\n    fmt(4);\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (value) {\n  /* c8 ignore next 2 */\n  case 1: work( 2 ); break;\n  case 2: cover( 3 ); break;\n  default:\n    fmt(4)\n}\n",
+        "prettierNative": "switch (value) {\n  /* c8 ignore next 2 */\n  case 1:\n    work(2)\n    break\n  case 2:\n    cover(3)\n    break\n  default:\n    fmt(4)\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (value) {\n  /* c8 ignore next 2 */\n  case 1: work( 2 ); break;\n  case 2: cover( 3 ); break;\n  default:\n    fmt(4);\n}\n",
+        "prettierNative": "switch (value) {\n  /* c8 ignore next 2 */\n  case 1:\n    work(2);\n    break;\n  case 2:\n    cover(3);\n    break;\n  default:\n    fmt(4);\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (value) {\n  /* c8 ignore next 2 */\n  case 1: work( 2 ); break;\n  case 2: cover( 3 ); break;\n  default:\n    fmt(4)\n}\n",
+        "prettierNative": "switch (value) {\n  /* c8 ignore next 2 */\n  case 1:\n    work(2)\n    break\n  case 2:\n    cover(3)\n    break\n  default:\n    fmt(4)\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/coverage-empty-separator.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    setup(0);\n    /* c8 ignore next 1 */\n    ;\n    recover(1);\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    setup(0);\n    /* c8 ignore next 1 */\n    recover(1);\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    setup(0);\n    /* c8 ignore next 1 */\n    ;\n    recover(1)\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    setup(0)\n    /* c8 ignore next 1 */\n    recover(1)\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    setup(0);\n    /* c8 ignore next 1 */\n    ;\n    recover(1);\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    setup(0);\n    /* c8 ignore next 1 */\n    recover(1);\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    setup(0);\n    /* c8 ignore next 1 */\n    ;\n    recover(1)\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    setup(0)\n    /* c8 ignore next 1 */\n    recover(1)\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/coverage-following-case-comment.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    /* c8 ignore next 4 */\n    work();\n  case 1:\n    // explanation\n    finish();\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    /* c8 ignore next 4 */\n    work()\n  case 1:\n    // explanation\n    finish()\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    /* c8 ignore next 4 */\n    work();\n  case 1:\n    // explanation\n    finish();\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    /* c8 ignore next 4 */\n    work()\n  case 1:\n    // explanation\n    finish()\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/coverage-label-indent.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function kind(x) {\n  switch (x) {\n    case 1:\n      /* c8 ignore next */\n      return \"one\";\n    default:\n      return \"other\"\n  }\n}\n",
+        "prettierNative": "function kind(x) {\n  switch (x) {\n    case 1:\n      /* c8 ignore next */\n      return \"one\"\n    default:\n      return \"other\"\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function kind(x) {\n  switch (x) {\n    case 1:\n      /* c8 ignore next */\n      return \"one\";\n    default:\n      return \"other\"\n  }\n}\n",
+        "prettierNative": "function kind(x) {\n  switch (x) {\n    case 1:\n      /* c8 ignore next */\n      return \"one\"\n    default:\n      return \"other\"\n  }\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/coverage-next-label.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    /* c8 ignore next */\n    prepare(); case 1: run();\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    /* c8 ignore next */\n    prepare();\n  case 1:\n    run();\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    /* c8 ignore next */\n    prepare(); case 1: run();\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    /* c8 ignore next */\n    prepare()\n  case 1:\n    run()\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    /* c8 ignore next */\n    prepare(); case 1: run();\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    /* c8 ignore next */\n    prepare();\n  case 1:\n    run();\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) {\n  case 0:\n    /* c8 ignore next */\n    prepare(); case 1: run();\n}\n",
+        "prettierNative": "switch (x) {\n  case 0:\n    /* c8 ignore next */\n    prepare()\n  case 1:\n    run()\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/empty-covered-switch.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (x) { // eslint-disable-line no-undef\n}\n",
+        "prettierNative": "switch (x) {\n  // eslint-disable-line no-undef\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) { // eslint-disable-line no-undef\n}\n",
+        "prettierNative": "switch (x) {\n  // eslint-disable-line no-undef\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (x) { // eslint-disable-line no-undef\n}\n",
+        "prettierNative": "switch (x) {\n  // eslint-disable-line no-undef\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (x) { // eslint-disable-line no-undef\n}\n",
+        "prettierNative": "switch (x) {\n  // eslint-disable-line no-undef\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/inline-next-line.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "function report(mode) {\n  switch (mode) {\n    case 0: /* eslint-disable-next-line no-undef */ this.prepare(); break;\n    default: missing();\n  }\n}\n",
+        "prettierNative": "function report(mode) {\n  switch (mode) {\n    case 0:\n      /* eslint-disable-next-line no-undef */ this.prepare();\n      break;\n    default:\n      missing();\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function report(mode) {\n  switch (mode) {\n    case 0: /* eslint-disable-next-line no-undef */ this.prepare(); break;\n    default: missing()\n  }\n}\n",
+        "prettierNative": "function report(mode) {\n  switch (mode) {\n    case 0:\n      /* eslint-disable-next-line no-undef */ this.prepare()\n      break\n    default:\n      missing()\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "function report(mode) {\n  switch (mode) {\n    case 0: /* eslint-disable-next-line no-undef */ this.prepare(); break;\n    default: missing();\n  }\n}\n",
+        "prettierNative": "function report(mode) {\n  switch (mode) {\n    case 0:\n      /* eslint-disable-next-line no-undef */ this.prepare();\n      break;\n    default:\n      missing();\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function report(mode) {\n  switch (mode) {\n    case 0: /* eslint-disable-next-line no-undef */ this.prepare(); break;\n    default: missing()\n  }\n}\n",
+        "prettierNative": "function report(mode) {\n  switch (mode) {\n    case 0:\n      /* eslint-disable-next-line no-undef */ this.prepare()\n      break\n    default:\n      missing()\n  }\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/next-line-case-block.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (value) {\n  case 0:\n    // eslint-disable-next-line no-undef\n    { missing(); }\n}\n",
+        "prettierNative": "switch (value) {\n  case 0: // eslint-disable-next-line no-undef\n  {\n    missing();\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (value) {\n  case 0:\n    // eslint-disable-next-line no-undef\n    { missing() }\n}\n",
+        "prettierNative": "switch (value) {\n  case 0: // eslint-disable-next-line no-undef\n  {\n    missing()\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (value) {\n  case 0:\n    // eslint-disable-next-line no-undef\n    { missing(); }\n}\n",
+        "prettierNative": "switch (value) {\n  case 0: // eslint-disable-next-line no-undef\n  {\n    missing();\n  }\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (value) {\n  case 0:\n    // eslint-disable-next-line no-undef\n    { missing() }\n}\n",
+        "prettierNative": "switch (value) {\n  case 0: // eslint-disable-next-line no-undef\n  {\n    missing()\n  }\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/next-line-leading-semicolon.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (k) {\n  default:\n    // eslint-disable-next-line no-undef\n    ;[legacyGlobal].forEach(report)\n}\n",
+        "prettierNative": "switch (k) {\n  default:\n    // eslint-disable-next-line no-undef\n    [\n      legacyGlobal,\n    ].forEach(report);\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (k) {\n  default:\n    // eslint-disable-next-line no-undef\n    ;[legacyGlobal].forEach(report)\n}\n",
+        "prettierNative": "switch (k) {\n  default:\n    // eslint-disable-next-line no-undef\n    ;[\n      legacyGlobal,\n    ].forEach(report)\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (k) {\n  default:\n    // eslint-disable-next-line no-undef\n    ;[legacyGlobal].forEach(report)\n}\n",
+        "prettierNative": "switch (k) {\n  default:\n    // eslint-disable-next-line no-undef\n    [legacyGlobal].forEach(report);\n}\n"
+      }
+    ],
+    "js/control-flow-packets/switch-diagnostic-lines/switch-open.js": [
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24
+        },
+        "swcPlugin": "switch (missing) { /* eslint-disable-line no-undef */\n  case ready:\n    run(1);\n}\n",
+        "prettierNative": "switch (\n  missing /* eslint-disable-line no-undef */\n) {\n  case ready:\n    run(1);\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 24,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (missing) { /* eslint-disable-line no-undef */\n  case ready:\n    run(1)\n}\n",
+        "prettierNative": "switch (\n  missing /* eslint-disable-line no-undef */\n) {\n  case ready:\n    run(1)\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80
+        },
+        "swcPlugin": "switch (missing) { /* eslint-disable-line no-undef */\n  case ready:\n    run(1);\n}\n",
+        "prettierNative": "switch (missing /* eslint-disable-line no-undef */) {\n  case ready:\n    run(1);\n}\n"
+      },
+      {
+        "options": {
+          "indentStyle": "space",
+          "lineWidth": 80,
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "switch (missing) { /* eslint-disable-line no-undef */\n  case ready:\n    run(1)\n}\n",
+        "prettierNative": "switch (missing /* eslint-disable-line no-undef */) {\n  case ready:\n    run(1)\n}\n"
       }
     ],
     "js/control-flow/body-tail/unicode-do-keyword.js": [

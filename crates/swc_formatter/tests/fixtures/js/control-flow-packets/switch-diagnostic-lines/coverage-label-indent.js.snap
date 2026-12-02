@@ -1,0 +1,64 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function kind(x) {
+    switch (x) {
+        case 1:
+            /* c8 ignore next */
+            return "one";
+        default:
+            return "other";
+    }
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24}
+---------- Output ----------
+function kind(x) {
+  switch (x) {
+    case 1:
+      /* c8 ignore next */
+      return "one";
+    default:
+      return "other";
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+function kind(x) {
+  switch (x) {
+    case 1:
+      /* c8 ignore next */
+      return "one";
+    default:
+      return "other"
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+function kind(x) {
+  switch (x) {
+    case 1:
+      /* c8 ignore next */
+      return "one";
+    default:
+      return "other";
+  }
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+function kind(x) {
+  switch (x) {
+    case 1:
+      /* c8 ignore next */
+      return "one";
+    default:
+      return "other"
+  }
+}

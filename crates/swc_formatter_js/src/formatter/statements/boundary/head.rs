@@ -37,7 +37,7 @@ impl StatementStart {
             terminate_previous: false,
         };
         if formatter.options.semicolons == Semicolons::AsNeeded {
-            let mut guarded = line.incoming;
+            let mut guarded = line.follows_lint_line();
             if let Some((boundary, constraint)) = preceding {
                 start.terminate_previous = constraint == LineConstraint::SameLine
                     && !boundary.has_terminator()
