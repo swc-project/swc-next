@@ -92,6 +92,10 @@ pub fn is_table_delimiter_row(line: &str) -> bool {
     table_alignments(line).all(|cell| cell.is_some())
 }
 
+pub(super) fn is_delimiter_start(first: Option<u8>) -> bool {
+    matches!(first, Some(b'-' | b':' | b'|'))
+}
+
 pub(super) fn header(source: &str, header: SourceLine, delimiter: SourceLine) -> Option<Header> {
     let delimiter = visible(source, delimiter)?.content.text(source);
     let header = visible(source, header)?.content;

@@ -673,7 +673,8 @@ impl<'a> Parser<'a> {
                 text_start = next;
                 p = next;
             } else {
-                p += self.input.text[p..end].chars().next().unwrap().len_utf8();
+                // Only ASCII start bytes reach the token dispatch above.
+                p += 1;
             }
         }
         if text_start < end {

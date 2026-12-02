@@ -497,7 +497,7 @@ impl ContainerScan {
                     self.leaf = OpenLeaf::Table;
                     return ContainerLine::None;
                 }
-                ParagraphContinuation::End => {}
+                ParagraphContinuation::End(_) => {}
             },
             _ => {}
         }

@@ -323,18 +323,14 @@ impl<'a> Parser<'a> {
         while let Some(&line) = lines.get(n) {
             match paragraph_continuation(source, lines[n - 1], line) {
                 ParagraphContinuation::Text => {}
-                ParagraphContinuation::End => {
-                    // A candidate Liquid or math opener needs the rest of the
-                    // projected lines to distinguish a block from inline text.
-                    let rest = &lines[n..];
-                    match line.first_content_byte(source) {
-                        Some(b'{') if liquid.block(source, rest, start + n).is_none() => {}
-                        Some(b'$')
-                            if self.options.dialect == Dialect::Extended
-                                && self.math_delimiters(rest).is_none() => {}
-                        _ => break,
-                    }
-                }
+                // Only these two openers need the remaining projected lines
+                // to distinguish a block from inline text.
+                ParagraphContinuation::End(Some(b'{'))
+                    if liquid.block(source, &lines[n..], start + n).is_none() => {}
+                ParagraphContinuation::End(Some(b'$'))
+                    if self.options.dialect == Dialect::Extended
+                        && self.math_delimiters(&lines[n..]).is_none() => {}
+                ParagraphContinuation::End(_) => break,
                 ParagraphContinuation::Heading(level, closing) => {
                     let children = paragraph_inline(source, &lines[..n], self.inline_options());
                     return (
@@ -588,7 +584,7 @@ pub(crate) fn list_marker(source: &str, line: SourceLine) -> Option<Marker> {
 }
 enum ParagraphContinuation {
     Text,
-    End,
+    End(Option<u8>),
     Heading(u8, Span),
     Table(table::Header),
 }
@@ -603,10 +599,10 @@ fn paragraph_continuation(
         && let Some((level, marker)) = setext(source, line)
     {
         ParagraphContinuation::Heading(level, marker)
-    } else if !continues_paragraph(source, line) {
-        ParagraphContinuation::End
+    } else if first.is_none() || !continues_paragraph(source, line) {
+        ParagraphContinuation::End(first)
     } else if !line.lazy
-        && matches!(first, Some(b'-' | b':' | b'|'))
+        && table::is_delimiter_start(first)
         && let Some(header) = table::header(source, previous, line)
     {
         ParagraphContinuation::Table(header)
@@ -636,6 +632,9 @@ impl SourceLine {
     /// Whether dedenting both lines and writing explicit container prefixes would
     /// turn this paragraph continuation into a table delimiter.
     pub fn normalization_opens_table(self, source: &str, previous: SourceLine) -> bool {
+        if !table::is_delimiter_start(self.first_content_byte(source)) {
+            return false;
+        }
         let indent = self.indent(source);
         let previous_indent = previous.indent(source);
         if !self.lazy && indent < 4 && previous_indent < 4 {
@@ -737,10 +736,11 @@ fn definition_continuation(source: &str, line: SourceLine, following: Option<Sou
     continues_paragraph(source, line)
         && setext(source, line).is_none()
         && !following.is_some_and(|next| {
-            matches!(
-                paragraph_continuation(source, line, next),
-                ParagraphContinuation::Table(_)
-            )
+            table::is_delimiter_start(next.first_content_byte(source))
+                && matches!(
+                    paragraph_continuation(source, line, next),
+                    ParagraphContinuation::Table(_)
+                )
         })
 }
 
@@ -809,14 +809,8 @@ fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Defini
     if destination.is_empty() {
         return None;
     }
-    let (used, title) = definition_title(
-        source,
-        lines[0],
-        &mut input,
-        destination.end,
-        n,
-        continuation,
-    )?;
+    let (used, title) =
+        definition_title(source, lines, &mut input, destination.end, n, continuation)?;
     Some((
         used,
         Definition {
@@ -832,7 +826,7 @@ fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Defini
 
 fn definition_title<'a>(
     source: &'a str,
-    first: SourceLine,
+    lines: &[SourceLine],
     input: &mut inline::Input<'a>,
     destination_end: usize,
     mut used: usize,
@@ -842,15 +836,14 @@ fn definition_title<'a>(
     // Only a title starting on a later line can fail without rejecting the definition.
     let fallback = (start == input.text.len()).then_some((used, None));
     let limit = if fallback.is_some() {
-        let Some(line) = continuation(used).filter(|line| {
-            line.first_content_byte(source)
-                .and_then(link::title_closer)
-                .is_some()
+        let Some(line) = lines.get(used).and_then(|line| {
+            link::title_closer(line.first_content_byte(source)?)?;
+            continuation(used)
         }) else {
             return fallback;
         };
         let limit = used + DEFINITION_LOOKAHEAD;
-        input.push_line(source, first, line);
+        input.push_line(source, lines[0], line);
         used += 1;
         start = link::skip_space(input.text.as_bytes(), start);
         limit
@@ -874,7 +867,7 @@ fn definition_title<'a>(
         let Some(line) = following.next() else {
             return fallback;
         };
-        input.push_line(source, first, line);
+        input.push_line(source, lines[0], line);
         used += 1;
     }
 }
