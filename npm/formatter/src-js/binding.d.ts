@@ -5,3 +5,6 @@ export declare function printDocBufferSync(buffer: Uint8Array, options: Uint8Arr
 
 /** Internal binding API and binary protocol, not covered by semver. Use a matching SWC Next wrapper. */
 export declare function printDocBufferWithCursorSync(buffer: Uint8Array, options: Uint8Array): Uint8Array
+
+/** Prints a range Doc using the original source line's prefix and indentation. */
+export declare function printRangeDocBufferSync(buffer: Uint8Array, linePrefix: string, indent: string, options: Uint8Array): string

@@ -9,7 +9,11 @@ const components = {
   transformer: ["index"],
   "core-browser": ["index"],
   formatter: ["index", "document"],
-  "formatter-prettier-plugin": ["javascript/index", "markdown/index"],
+  "formatter-prettier-plugin": [
+    "javascript/index",
+    "javascript/native",
+    "markdown/index",
+  ],
 };
 
 const pifeHint = "@swc-next-pife-(start|end)";

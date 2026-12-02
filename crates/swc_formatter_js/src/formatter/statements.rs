@@ -35,6 +35,7 @@ use super::expressions::{
 };
 use super::line_layout::{FlatSeparator, LineConstraint};
 use super::literals::StringContext;
+use super::range::StatementRange;
 use super::source::is_source_whitespace;
 use super::suppression::ContentMode;
 use crate::{FormatError, Semicolons, document::Writer};
@@ -820,14 +821,51 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     /// Coverage is scoped to this sequence, including its closing brace when it has one.
     fn format_statement_sequence_with_lines(
         &mut self,
-        mut statements: std::iter::Peekable<impl Iterator<Item = StatementItem> + Clone>,
+        statements: std::iter::Peekable<impl Iterator<Item = StatementItem> + Clone>,
         span: Span,
         kind: StatementSequenceKind<'ast>,
         has_lint_lines: bool,
         coverage: &[Span],
         writer: &mut Writer<'ast>,
     ) -> Result<StatementSequence, FormatError> {
+        if self.range.is_some() {
+            self.write_statement_sequence::<true>(
+                statements,
+                span,
+                kind,
+                has_lint_lines,
+                coverage,
+                writer,
+            )
+        } else {
+            self.write_statement_sequence::<false>(
+                statements,
+                span,
+                kind,
+                has_lint_lines,
+                coverage,
+                writer,
+            )
+        }
+    }
+
+    fn write_statement_sequence<const RANGE: bool>(
+        &mut self,
+        mut statements: std::iter::Peekable<impl Iterator<Item = StatementItem> + Clone>,
+        span: Span,
+        kind: StatementSequenceKind<'ast>,
+        has_lint_lines: bool,
+        coverage: &[Span],
+        outer_writer: &mut Writer<'ast>,
+    ) -> Result<StatementSequence, FormatError> {
         let ast = self.ast;
+        let mut range = if RANGE {
+            self.range
+                .as_mut()
+                .and_then(|range| range.in_sequence(span))
+        } else {
+            None
+        };
         let coverage_end = coverage.last().map(|range| range.end);
         let incoming = match kind {
             StatementSequenceKind::Block { incoming, .. }
@@ -934,6 +972,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 });
             }
             let following = pending.as_ref().map(|next| next.span.start);
+            let outside_range = range
+                .as_ref()
+                .is_some_and(|range| !range.intersects(statement_span));
+            let range_start = range
+                .as_ref()
+                .is_some_and(|range| range.starts(statement_span));
+            let range_end = range
+                .as_ref()
+                .is_some_and(|range| range.ends(statement_span, following));
             let omitted = omitted.map(|statements| {
                 self.prepare_omitted_statement_tail(
                     statement_span.end,
@@ -979,6 +1026,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .as_ref()
                     .is_some_and(|tail| tail.modes.current == ContentMode::Verbatim);
             let printing = prepared.effective_printing(protected, ast);
+            if RANGE && protected {
+                self.preserve_range_in(statement_span);
+            }
             let mode = printing.fallback_mode();
             let flat_source = printing == StatementPrinting::FlatOrSource;
             // For a command on a preceding line, the surrounding statement
@@ -1029,7 +1079,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 None
             };
             let StatementEnding {
-                punctuation,
+                mut punctuation,
                 continuation: source_candidate,
                 source_packet,
             } = StatementGap {
@@ -1048,6 +1098,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 suppression_tail.as_ref(),
                 &mut shift,
             )?;
+            if range_end {
+                punctuation =
+                    punctuation.before_unformatted(self, statement_span, pending.as_ref(), kind)?;
+            }
             if mode == ContentMode::Verbatim
                 && statement.empty(ast).is_some()
                 && (protected || source_line.mode != StatementSourceLineMode::Coverage)
@@ -1065,7 +1119,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     source_gap.unwrap_or_else(|| self.line_constraint(boundary.end(), next_start));
                 (boundary, constraint)
             });
-            let start = boundary::StatementStart::resolve(
+            let mut start = boundary::StatementStart::resolve(
                 self,
                 preceding,
                 source_line,
@@ -1074,8 +1128,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 mode,
                 leading,
             )?;
+            if range_start && let Some(previous) = previous {
+                start.after_unformatted(previous);
+            }
             let expression_start = start.expression;
             if let Some((boundary, constraint)) = preceding {
+                let writer = StatementRange::writer(range.as_mut(), outer_writer);
                 // A leading block comment can start on the marker's line and
                 // end on the target's. Its placement does not require an ASI separator.
                 let constraint = if constraint == LineConstraint::Unconstrained
@@ -1125,6 +1183,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 StatementItem::Statement(node) => body_leading.take_for(node),
                 StatementItem::Directive(_) => &[],
             };
+            if range_start {
+                let start = transferred
+                    .first()
+                    .map_or(next_start, |comment| comment.span.start.min(next_start));
+                range.as_mut().unwrap().begin(start, self.allocator);
+            }
+            let writer = StatementRange::writer(range.as_mut(), outer_writer);
             if !transferred.is_empty() {
                 self.format_comment_run(
                     transferred,
@@ -1162,12 +1227,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 gap_end: leading.last().map(|_| statement_span.start),
             };
             let mut printed = match statement {
-                StatementItem::Directive(_) if source_line.owns() => {
+                // The surrounding sequence still owns the gaps and comments. A sibling
+                // outside the selection only contributes its original statement boundary.
+                _ if outside_range
+                    || matches!(statement, StatementItem::Directive(_)) && source_line.owns() =>
+                {
                     self.format_node_head(head, expression_start, writer)?;
                     self.format_verbatim(statement_span, writer)?;
-                    StatementBoundary::SourceEnd {
+                    let boundary = StatementBoundary::SourceEnd {
                         end: statement_span.end,
                         has_terminator: self.statement_source_terminator(statement_span).is_some(),
+                    };
+                    match statement {
+                        StatementItem::Statement(node) => {
+                            self.statement_grammar_boundary(node, boundary)
+                        }
+                        StatementItem::Directive(_) => boundary,
                     }
                     .into()
                 }
@@ -1338,6 +1413,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 omitted.as_ref().filter(|_| source_packet.is_none()),
                 writer,
             )?;
+            if range_end {
+                let end = statement_span
+                    .end
+                    .max(printed.boundary.end())
+                    .max(self.comments.claimed_end());
+                range
+                    .as_mut()
+                    .unwrap()
+                    .finish(end, outer_writer, self.range.as_mut().unwrap());
+            }
             if let Some(LineConstraint::NewLine(required)) = following_gap
                 && let Some(next) = pending.as_mut()
             {
@@ -1353,6 +1438,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             closing_gap = following_gap;
             previous_omitted_gap = omitted.map(|tail| tail.source_gap);
         }
+        let writer = outer_writer;
         let layout = match (previous, kind) {
             (
                 None,
