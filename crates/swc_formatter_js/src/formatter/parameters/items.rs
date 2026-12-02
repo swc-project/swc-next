@@ -14,7 +14,7 @@ use crate::formatter::bindings::{
     BindingGroup, DefaultCommentPlacement, DefaultOwner, InitializerLayout,
 };
 use crate::formatter::comments::{CommentRunLayout, ExpressionTail, NodeHead};
-use crate::formatter::decorators::DecoratorLayout;
+use crate::formatter::decorators::{DecoratorLayout, DecoratorPrefix};
 use crate::formatter::expressions::ExpressionContext;
 use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::PreparedAnnotation;
@@ -626,9 +626,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )?,
                 node.pattern(ast).span(ast).start,
             ),
-            RuntimeParameter::Callable(CallableParameter::Rest(node)) => {
-                (self.prepare_decorated_rest_parameter(node)?, native.start)
-            }
+            RuntimeParameter::Callable(CallableParameter::Rest(node)) => (
+                self.prepare_decorated_rest_parameter(node)?,
+                node.argument(ast).span(ast).start,
+            ),
             RuntimeParameter::Property(node) => (
                 self.prepare_constructor_parameter_item(node)?,
                 node.parameter(ast).span(ast).start,
@@ -780,10 +781,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn prepare_rest_parameter_head(&self, rest: FormalParameterRest) -> RestParameterHead<'ast> {
         let argument = BindingPattern::from(rest.argument(self.ast));
-        let comments = self.source_comments_in_range(Span::new(
-            rest.span(self.ast).start + 3,
-            argument.span(self.ast).start,
-        ));
+        let native = rest.span(self.ast);
+        let argument_start = argument.span(self.ast).start;
+        let dots_start = DecoratorPrefix::new(self.ast, rest.decorators(self.ast), native)
+            .and_then(|prefix| {
+                self.decorator_core_start(prefix, native, argument_start)
+                    .ok()
+            })
+            .unwrap_or(native.start);
+        let comments = self.source_comments_in_range(Span::new(dots_start + 3, argument_start));
         RestParameterHead {
             argument,
             comments,
