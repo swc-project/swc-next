@@ -7,11 +7,15 @@ use quote::{format_ident, quote};
 use crate::{
     AST_CRATE_PATH,
     output::{RawOutput, RustOutput, output_path},
-    schema::{AstType, Schema, TypeId},
-    util::safe_ident,
+    schema::{AstType, FieldLocation, Schema, TypeId},
+    util::{
+        extra_data_unit_count, generate_extra_data_to_field, generate_field_to_extra_data,
+        safe_ident,
+    },
 };
 
 use super::ast_node::concrete_node_kinds;
+use super::ast_payload::payload_member;
 
 pub fn ast_visitor(schema: &Schema) -> RawOutput {
     let mut visit_functions = TokenStream::new();
@@ -59,6 +63,21 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
                 let mut field_loads = TokenStream::new();
                 let mut visit_children = TokenStream::new();
                 let mut visit_mut_children = TokenStream::new();
+                let has_visited_extra =
+                    ast.fields.iter().enumerate().any(|(field_index, field)| {
+                        should_visit_type(field.type_id, schema)
+                            && matches!(ast.layout.fields[field_index], FieldLocation::Extra { .. })
+                    });
+                let member = payload_member(ast);
+                if has_visited_extra {
+                    visit_mut_children.extend(quote! {
+                        let _extra_start = unsafe {
+                            swc_next_allocator::Idx::index(
+                                visitor.ast().nodes.data_unchecked(self.0).#member.extra_data_start
+                            )
+                        };
+                    });
+                }
 
                 for (field_index, field) in ast.fields.iter().enumerate() {
                     if !should_visit_type(field.type_id, schema) {
@@ -76,15 +95,69 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
                     visit_children.extend(quote! {
                         <#field_ty_ident as VisitWith<'a, V>>::visit_with(#field_value, visitor);
                     });
-                    visit_mut_children.extend(quote! {
-                        let field_value = self.#getter_name(visitor.ast());
-                        if let Some(field_value) = <#field_ty_ident as VisitMutWith<'a, V>>::visit_mut_with(
-                            field_value,
-                            visitor,
-                        ) {
-                            self.#setter_name(visitor.ast(), field_value);
-                        }
-                    });
+                    if let FieldLocation::Extra { index } = ast.layout.fields[field_index] {
+                        let unit_count = extra_data_unit_count(field_ty, schema);
+                        let data = if unit_count == 2 {
+                            quote!(ast.read_extra_data(offset))
+                        } else {
+                            quote!(ast.extra_data.get_unchecked(offset))
+                        };
+                        let read_expr = generate_extra_data_to_field(field_ty, data, schema);
+                        let write_back = if field.attrs.invalidates.is_empty() {
+                            let val_expr =
+                                generate_field_to_extra_data(field_ty, quote!(field_value), schema);
+                            if unit_count == 2 {
+                                quote! {
+                                    let ast = visitor.ast();
+                                    let offset = ExtraDataId::from_usize_unchecked(unsafe {
+                                        _extra_start.unchecked_add(#index)
+                                    });
+                                    unsafe {
+                                        ast.write_extra_data(offset, #val_expr);
+                                    }
+                                }
+                            } else {
+                                quote! {
+                                    let ast = visitor.ast();
+                                    let offset = ExtraDataId::from_usize_unchecked(unsafe {
+                                        _extra_start.unchecked_add(#index)
+                                    });
+                                    unsafe {
+                                        *ast.extra_data.get_unchecked_mut(offset) = #val_expr;
+                                    }
+                                }
+                            }
+                        } else {
+                            quote! {
+                                self.#setter_name(visitor.ast(), field_value);
+                            }
+                        };
+                        visit_mut_children.extend(quote! {
+                            let field_value = {
+                                let ast = visitor.ast();
+                                let offset = ExtraDataId::from_usize_unchecked(unsafe {
+                                    _extra_start.unchecked_add(#index)
+                                });
+                                unsafe { #read_expr }
+                            };
+                            if let Some(field_value) = <#field_ty_ident as VisitMutWith<'a, V>>::visit_mut_with(
+                                field_value,
+                                visitor,
+                            ) {
+                                #write_back
+                            }
+                        });
+                    } else {
+                        visit_mut_children.extend(quote! {
+                            let field_value = self.#getter_name(visitor.ast());
+                            if let Some(field_value) = <#field_ty_ident as VisitMutWith<'a, V>>::visit_mut_with(
+                                field_value,
+                                visitor,
+                            ) {
+                                self.#setter_name(visitor.ast(), field_value);
+                            }
+                        });
+                    }
                 }
 
                 visit_with_impls.extend(quote! {
