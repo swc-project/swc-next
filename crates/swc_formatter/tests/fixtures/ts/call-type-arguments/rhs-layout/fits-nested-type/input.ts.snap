@@ -6,13 +6,15 @@ const cb = vi.fn<Array<{ a: A; b: B; cxxx: C }>>();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
-const cb = vi.fn<
-  Array<{ a: A; b: B; cxxx: C }>
->();
+const cb =
+  vi.fn<
+    Array<{ a: A; b: B; cxxx: C }>
+  >();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
-const cb = vi.fn<
-  Array<{ a: A; b: B; cxxx: C }>
->()
+const cb =
+  vi.fn<
+    Array<{ a: A; b: B; cxxx: C }>
+  >()
