@@ -260,7 +260,7 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
                     wire::rich_indent_kind(tag).ok_or(DocumentBufferError::InvalidDocument)?,
                 ))
             }
-            15 | 16 | 27 | 28 => Op::Simple(tag),
+            15 | 16 | 27 | 28 | wire::TAB_INDENT_IF_BREAK => Op::Simple(tag),
             29 => {
                 stack.push(tag);
                 Op::Start(ScopeStart::Label(LabelId(r.word()?)))
@@ -469,6 +469,22 @@ fn make_conditional<'a>(
     flat: (Fragment<'a>, bool),
 ) -> Result<()> {
     context.require_fill_body(broken.1 || flat.1)?;
+    if matches!(target, ConditionTarget::Current) {
+        let text = match (broken.0.elements(), flat.0.elements()) {
+            ([Instruction::Text { source, width }], []) => Some(Instruction::text_if_break(
+                Text::from_parts(*source, *width),
+            )),
+            ([], [Instruction::Text { source, width }]) => Some(Instruction::TextIfFlat {
+                source: *source,
+                width: *width,
+            }),
+            _ => None,
+        };
+        if let Some(text) = text {
+            context.push(text);
+            return Ok(());
+        }
+    }
     let conditional = allocator.alloc(IfBreak {
         target,
         broken: broken.0,
@@ -817,6 +833,9 @@ fn build<'a>(
             Op::Simple(15) => context.push(Instruction::LineSuffixBoundary),
             Op::Simple(27) => context.push(Instruction::Trim),
             Op::Simple(28) => context.push(Instruction::Cursor),
+            Op::Simple(wire::TAB_INDENT_IF_BREAK) => {
+                context.push(Instruction::tab_indent_if_break())
+            }
             Op::Simple(16) => {
                 context.push(Instruction::BreakParent);
             }

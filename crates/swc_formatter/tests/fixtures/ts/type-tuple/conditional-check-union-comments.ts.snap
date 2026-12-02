@@ -1,0 +1,81 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+type Inline = [A, /* check */ V1 | V2 extends null ? Map<K, V> : undefined];
+type Trailing = [A, // separator
+  V1 | V2 extends null ? Map<K, V> : undefined
+];
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+type Inline = [A, /* check */ V1 | V2 extends null ? Map<K, V> : undefined];
+type Trailing = [
+  A, // separator
+  V1 | V2 extends null ? Map<K, V> : undefined,
+];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+type Inline = [
+  A,
+  /* check */
+    | V1
+    | V2 extends null
+    ? Map<K, V>
+    : undefined,
+];
+type Trailing = [
+  A, // separator
+    | V1
+    | V2 extends null
+    ? Map<K, V>
+    : undefined,
+];
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
+---------- Output ----------
+type Inline =
+  [
+    A,
+    /* check */
+      | V1
+      | V2 extends null
+      ? Map<
+          K,
+          V
+        >
+      : undefined,
+  ]
+type Trailing =
+  [
+    A, // separator
+      | V1
+      | V2 extends null
+      ? Map<
+          K,
+          V
+        >
+      : undefined,
+  ]
+
+---------- Options ----------
+{"indentStyle":"tab","lineEnding":"crlf","lineWidth":20,"trailingCommas":"none"}
+---------- Output ----------
+type Inline = [
+	A,
+	/* check */
+		| V1
+		| V2 extends null
+		? Map<K, V>
+		: undefined
+];
+type Trailing = [
+	A, // separator
+		| V1
+		| V2 extends null
+		? Map<K, V>
+		: undefined
+];

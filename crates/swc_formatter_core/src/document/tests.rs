@@ -4385,6 +4385,34 @@ fn fill_measurement_boundaries() {
     assert_eq!(nested_lines, "bb   \n\n ");
 }
 
+#[test]
+fn conditional_text_and_tab_indentation() {
+    let allocator = Allocator::new();
+    let options = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        ..PrintOptions::default()
+    };
+    let check = |write: fn(&mut Writer<'_>), expected| {
+        let document = || {
+            let mut writer = Writer::new(&allocator);
+            writer.indent(|writer| {
+                writer.align(2, |writer| {
+                    writer.hard_line();
+                    write(writer);
+                    writer.text("x");
+                });
+            });
+            writer.finish()
+        };
+        assert_eq!(document().print(options), expected);
+        let encoded = document().encode();
+        let decoded = Doc::decode(&allocator, &encoded).unwrap();
+        assert_eq!(decoded.print(options), expected);
+    };
+    check(|writer| writer.if_break("\t"), "\n\t  \tx");
+    check(|writer| writer.tab_indent_if_break(), "\n\t\t\tx");
+}
+
 fn remeasured_fill_continuation(depth: u8) -> String {
     let allocator = Allocator::new();
     let mut writer = Writer::new(&allocator);

@@ -1,0 +1,29 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+// @ts-expect-error
+const value = missing satisfies
+
+  | FirstLongTypeName<WithGeneric>
+  | SecondLongTypeName<WithGeneric>
+  | Third;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+// @ts-expect-error
+const value = missing satisfies
+
+  | FirstLongTypeName<WithGeneric>
+  | SecondLongTypeName<WithGeneric>
+  | Third;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+// @ts-expect-error
+const value = missing satisfies
+
+  | FirstLongTypeName<WithGeneric>
+  | SecondLongTypeName<WithGeneric>
+  | Third

@@ -93,6 +93,7 @@ pub(super) fn minimum_flat_line_width(
             I::EndIndent => {
                 indent = indent.map(|width| width.saturating_sub(bounds.indent_width));
             }
+            I::TabIfBreak { .. } => {}
             I::TextIfBreak { source, width } | I::TextIfFlat { source, width }
                 if Text::from_parts(source, width).is_single_line() => {}
             _ if seen => return Some(column),

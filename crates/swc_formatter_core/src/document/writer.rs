@@ -208,6 +208,13 @@ impl<'a> Writer<'a> {
         self.if_break_for(ConditionTarget::Current, text);
     }
 
+    /// Add one tab indentation level at a broken line's pending indent.
+    pub fn tab_indent_if_break(&mut self) {
+        let instruction = Instruction::tab_indent_if_break();
+        self.facts.observe(instruction);
+        self.elements.push(instruction);
+    }
+
     pub fn if_flat(&mut self, text: &'a str) {
         self.if_flat_for(ConditionTarget::Current, text);
     }
@@ -326,11 +333,14 @@ impl<'a> Writer<'a> {
 
     /// Reserves an identity before recording contents shared by layout alternatives.
     pub fn next_group_id(&mut self) -> GroupId {
-        self.group_count = self
-            .group_count
+        Self::reserve_group_id(&mut self.group_count)
+    }
+
+    fn reserve_group_id(count: &mut u32) -> GroupId {
+        *count = count
             .checked_add(1)
             .expect("document group count exceeds u32::MAX");
-        GroupId(super::NonZeroU32::new(self.group_count).expect("group identity is nonzero"))
+        GroupId(super::NonZeroU32::new(*count).expect("group identity is nonzero"))
     }
 
     pub fn group_with_id<T>(
@@ -362,6 +372,17 @@ impl<'a> Writer<'a> {
             request,
             outer_effect,
         }
+    }
+
+    /// Assigns an identity when a child needs to reference a group still open in this writer.
+    pub fn name_open_group(&mut self, scope: &GroupScope) -> GroupId {
+        let Instruction::StartGroup {
+            id, end_offset: 0, ..
+        } = &mut self.elements[scope.start]
+        else {
+            unreachable!("group scope must still be open");
+        };
+        *id.get_or_insert_with(|| Self::reserve_group_id(&mut self.group_count))
     }
 
     /// Closes the innermost open group and completes its cached break effect.

@@ -1,0 +1,32 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+class Component {
+  constructor(
+    // @ts-expect-error unresolved props
+    public value:
+      A | B | C = defaults,
+  ) {}
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+class Component {
+  constructor(
+    // @ts-expect-error unresolved props
+    public value:
+      A | B | C = defaults,
+  ) {}
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+class Component {
+  constructor(
+    // @ts-expect-error unresolved props
+    public value:
+      A | B | C = defaults,
+  ) {}
+}
