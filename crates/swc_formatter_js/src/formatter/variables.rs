@@ -14,6 +14,7 @@ use super::bindings::{
 };
 use super::comments::{CommentBinding, CommentRoles, ExpressionTail};
 use super::comments::{PunctuationDestination, PunctuationTail};
+use super::expressions::assignment::{RhsByLeft, RhsLayout};
 use super::expressions::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, ForInitializerGrammar, TailBoundary,
 };
@@ -380,26 +381,32 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             initializer_context,
         )?;
         let mut rhs_layout = self.ordinary_rhs_layout(&rhs, initializer_context, &boundary);
-        if left_mode == ContentMode::Formatted
-            && let Some(fixed_layout) =
-                self.fixed_left_rhs_layout(content.data, &boundary, rhs_layout)
-            && matches!(
-                ast.binding_pattern_data(left),
-                BindingPatternData::BindingIdentifier(_)
-            )
-        {
-            rhs_layout = fixed_layout;
-        }
-        let (group, rhs_layout) = if left_mode == ContentMode::Formatted {
-            self.binding_initializer_layout(
+        let mut rhs_by_left = None;
+        let group = if left_mode == ContentMode::Formatted {
+            let (group, keep_inline) = self.binding_initializer_layout(
                 left,
                 BindingInitializerOwner::Variable { annotation: None },
                 content.data,
                 &boundary,
-                rhs_layout,
-            )
+            );
+            if keep_inline {
+                rhs_layout = RhsLayout::NeverBreakAfterOperator;
+            } else if let Some(fixed_layout) =
+                self.fixed_left_rhs_layout(content.data, &boundary, rhs_layout)
+            {
+                if matches!(
+                    ast.binding_pattern_data(left),
+                    BindingPatternData::BindingIdentifier(_)
+                ) && boundary.before.is_empty()
+                {
+                    rhs_layout = fixed_layout;
+                } else {
+                    rhs_by_left = Some(RhsByLeft::InlineWhenFixed);
+                }
+            }
+            group
         } else {
-            (BindingGroup::Auto, rhs_layout)
+            BindingGroup::Auto
         };
         self.format_binding_initializer(
             PreparedBindingInitializer {
@@ -410,6 +417,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     boundary,
                     rhs_layout,
                 },
+                rhs_by_left,
                 left_mode,
                 context: initializer_context,
             },

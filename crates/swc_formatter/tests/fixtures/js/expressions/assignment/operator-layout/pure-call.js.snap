@@ -1,0 +1,58 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+var _privateField = /*#__PURE__*/ _class_private_field_loose_key("_privateField");
+exports._privateField = /*@__PURE__*/ _class_private_field_loose_key("_privateField");
+var _otherField = /*#__PURE__*/ _class_private_field_loose_key("_privateField", 1);
+
+class Example {
+  static _privateField = /*#__PURE__*/ _class_private_field_loose_key("_privateField");
+}
+
+const options = {
+  _privateFieldValue: /*#__PURE__*/ _class_private_field_loose_key("_privateField"),
+};
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+var _privateField =
+  /*#__PURE__*/ _class_private_field_loose_key("_privateField");
+exports._privateField =
+  /*@__PURE__*/ _class_private_field_loose_key("_privateField");
+var _otherField = /*#__PURE__*/ _class_private_field_loose_key(
+  "_privateField",
+  1,
+);
+
+class Example {
+  static _privateField =
+    /*#__PURE__*/ _class_private_field_loose_key("_privateField");
+}
+
+const options = {
+  _privateFieldValue:
+    /*#__PURE__*/ _class_private_field_loose_key("_privateField"),
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+var _privateField =
+  /*#__PURE__*/ _class_private_field_loose_key("_privateField")
+exports._privateField =
+  /*@__PURE__*/ _class_private_field_loose_key("_privateField")
+var _otherField = /*#__PURE__*/ _class_private_field_loose_key(
+  "_privateField",
+  1,
+)
+
+class Example {
+  static _privateField =
+    /*#__PURE__*/ _class_private_field_loose_key("_privateField")
+}
+
+const options = {
+  _privateFieldValue:
+    /*#__PURE__*/ _class_private_field_loose_key("_privateField"),
+}

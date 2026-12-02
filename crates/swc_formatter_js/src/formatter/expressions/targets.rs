@@ -140,7 +140,12 @@ impl TargetUse {
                 context.member_layout = MemberLayout::Tight;
                 ExpressionPosition::AssignmentTarget
             }
-            Self::UpdateOperand { .. } => ExpressionPosition::UpdateArgument,
+            Self::UpdateOperand { .. } => {
+                // The lookup is the update's operand. Only the whole RHS
+                // shares the initializer's terminal lookup policy.
+                context.member_layout = MemberLayout::Normal;
+                ExpressionPosition::UpdateArgument
+            }
             Self::PatternElement => ExpressionPosition::Nested,
             Self::IterationLeft => context.position,
         };

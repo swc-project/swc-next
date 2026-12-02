@@ -302,7 +302,7 @@ impl ChainParent {
 enum OperandLayout {
     Break,
     Inline,
-    IndentedInline,
+    IndentedInline { leading_after_operator: bool },
 }
 
 #[derive(Clone, Copy)]
@@ -374,7 +374,7 @@ impl OperandBoundary<'_> {
         matches!(
             self,
             Self::Comments {
-                layout: OperandLayout::IndentedInline,
+                layout: OperandLayout::IndentedInline { .. },
                 ..
             }
         )
@@ -981,7 +981,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return self.format_binary_right_operand(
                     &mut right_owner,
                     entry.binary.operator,
-                    &boundary,
+                    boundary,
                     context.tail_owner,
                     writer,
                 );
@@ -1033,7 +1033,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_binary_right_operand(
                     &mut right_owner,
                     entry.binary.operator,
-                    &boundary,
+                    boundary,
                     context.tail_owner,
                     writer,
                 )
@@ -1523,7 +1523,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_binary_right_operand(
                 &mut owner,
                 binary.operator,
-                &boundary,
+                boundary,
                 tail_owner,
                 writer,
             )
@@ -1546,11 +1546,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         owner: &mut OperandOwner,
         operator: BinaryOperatorKind,
-        boundary: &OperandBoundary<'ast>,
+        mut boundary: OperandBoundary<'ast>,
         tail_owner: TailOwner,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        let indents = boundary.indents();
         let mode = boundary.mode();
         let jsx = matches!(operator, BinaryOperatorKind::Logical(_))
             && mode == ContentMode::Formatted
@@ -1559,11 +1558,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 owner.prepare(self).content.data,
                 ExprData::JsxElement(_) | ExprData::JsxFragment(_)
             );
+        if jsx
+            && let OperandBoundary::Comments { layout, .. } = &mut boundary
+            && matches!(
+                *layout,
+                OperandLayout::IndentedInline {
+                    leading_after_operator: true
+                }
+            )
+        {
+            // The JSX pair owns the break and indent before its leading comments.
+            *layout = OperandLayout::Inline;
+        }
         let mut write_argument = |writer: &mut Writer<'ast>| {
             let opening = boundary.opening();
-            Self::format_binary_operand_separator(boundary, writer);
+            Self::format_binary_operand_separator(&boundary, writer);
             let mut write = |formatter: &mut Self, writer: &mut Writer<'ast>| {
-                formatter.format_binary_operand_comments(boundary, writer)?;
+                formatter.format_binary_operand_comments(&boundary, writer)?;
                 let context = ExpressionContext::at(ExpressionPosition::BinaryOperand {
                     operator,
                     side: OperandSide::Right,
@@ -1590,7 +1601,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             write(self, writer)
         };
-        if indents {
+        if boundary.indents() {
             writer.indent(write_argument)
         } else {
             write_argument(writer)
@@ -1874,18 +1885,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 OperandScope::Expression
             };
         }
-        self.comments.claim(comments)?;
-        let before_count = comments.partition_point(|comment| comment.span.end <= operator_start);
         // A real source target or resolved emitted owner keeps this exterior run
         // next to the operand's opener instead of before the operator.
-        let trailing_limit = if before_count < comments.len()
+        let trailing_limit = if split < source_comments.len()
             && (owner.scope == OperandScope::Enclosure || self.source_cast_head(right).is_some())
         {
-            before_count
+            split
         } else {
-            comments.len()
+            source_comments.len()
         };
-        let before_operator = &comments[..before_count];
+        let before_operator = &source_comments[..split];
         let retains_operator_gap = matches!(
             comparison_gap,
             Some(ComparisonOperatorGap::RetainCommentBoundary)
@@ -1893,18 +1902,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .iter()
             .position(|comment| comment.kind == CommentKind::Line)
             .is_some_and(|line| {
-                comments
+                source_comments
                     .get(line + 1)
                     .is_some_and(|next| next.span.end <= right.span(self.ast).start)
                     || self.comment_run_has_own_line_tail(before_operator, left_end)
             });
         let trailing_count = if retains_operator_gap {
-            before_count
+            split
         } else {
             let mut trailing_count = 0;
             let mut previous_end = left_end;
             let mut previous_is_line = false;
-            for (index, comment) in comments[..trailing_limit].iter().enumerate() {
+            for (index, comment) in source_comments[..trailing_limit].iter().enumerate() {
                 let is_line = comment.kind == CommentKind::Line;
                 let breaks = if previous_is_line || is_line {
                     self.source_line_breaks(previous_end, comment.span.start)
@@ -1916,11 +1925,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 previous_end = comment.span.end;
                 previous_is_line = is_line;
-                if index < before_count
+                if index < split
                     || is_line
                     || self.line_breaks(
                         comment.span.end,
-                        comments
+                        source_comments
                             .get(index + 1)
                             .map_or(right_start, |next| next.span.start),
                     ) != 0
@@ -1930,7 +1939,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             trailing_count
         };
-        let (trailing, leading) = comments.split_at(trailing_count);
+        let (source_trailing, source_leading) = source_comments.split_at(trailing_count);
+        let (source_before, source_after) =
+            source_leading.split_at(split.saturating_sub(trailing_count));
+        let layout = if !inline && !break_before {
+            OperandLayout::Break
+        } else if self.leading_comments_break(source_before, operator_start)
+            || self.leading_comments_break(source_after, right_start)
+        {
+            OperandLayout::IndentedInline {
+                leading_after_operator: source_before.is_empty() && !retains_operator_gap,
+            }
+        } else {
+            OperandLayout::Inline
+        };
+        let trailing = self.comments.pending_suffix(source_trailing);
+        let before = self.comments.pending_suffix(source_before);
+        let after = self.comments.pending_suffix(source_after);
+        self.comments.claim(comments)?;
         let trailing_layout = if retains_operator_gap {
             CommentRunLayout::SourceLineTail(left_end)
         } else {
@@ -1945,17 +1971,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.space();
         }
         writer.text(operator);
-        let leading_before = leading.partition_point(|comment| comment.span.end <= operator_start);
-        let (before, after) = leading.split_at(leading_before);
-        let layout = if !inline && !break_before {
-            OperandLayout::Break
-        } else if self.leading_comments_break(before, operator_start)
-            || self.leading_comments_break(after, right_start)
-        {
-            OperandLayout::IndentedInline
-        } else {
-            OperandLayout::Inline
-        };
         Ok(OperandBoundary::Comments {
             before,
             after,
@@ -1968,8 +1983,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && trailing
                     .last()
                     .is_some_and(|comment| comment.kind == CommentKind::Line)
-                && leading
+                && before
                     .iter()
+                    .chain(after)
                     .all(|comment| self.line_breaks(comment.span.start, comment.span.end) == 0)
             {
                 BodyOpening::AfterOperatorLine
@@ -2022,7 +2038,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             OperandBoundary::Break => writer.line(),
             OperandBoundary::Comments { layout, .. } => match layout {
                 OperandLayout::Inline => writer.space(),
-                OperandLayout::Break | OperandLayout::IndentedInline => writer.line(),
+                OperandLayout::Break | OperandLayout::IndentedInline { .. } => writer.line(),
             },
         }
     }

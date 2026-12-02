@@ -38,7 +38,7 @@ pub(in crate::formatter) use self::typescript::ExpressionTypeArguments;
 use self::arrays::{ArrayArgumentArity, RecordedArray, RecordedArrayArgument};
 use self::assignment::AssignmentParent;
 use self::binary::{BinaryLike, BinaryOperatorKind, OperandSide};
-use self::conditional::{ConditionalChain, ConditionalClosing, ConditionalEnvelope};
+use self::conditional::{ConditionalChain, ConditionalEnvelope};
 use self::objects::RecordedObject;
 use self::parentheses::{
     ExpressionContent, ExpressionEntry, OrdinaryExpressionEntry, PlannedExpressionEntry,
@@ -186,6 +186,14 @@ impl ExpressionStart {
     }
 }
 
+/// The immediate lookup token belongs to the member whose receiver is printed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MemberReceiverSuffix {
+    None,
+    Computed,
+    Static,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MemberChainLayout {
     Fluent,
@@ -197,6 +205,8 @@ enum MemberLayout {
     Normal,
     Tight,
     Rhs,
+    /// A direct lookup stays inline while fluent calls keep their chain groups.
+    RhsNonIdentifierTarget,
 }
 
 /// One lexical head discovery is shared by a call's callee and receiver path.
@@ -276,6 +286,8 @@ pub(super) enum OperandIndent {
     Auto,
     Expression,
     Parent,
+    /// An ordinary call argument also indents a conditional’s binary children.
+    CallArgument,
 }
 
 /// Optional breaks for a complete expression belong to its actual source line.
@@ -324,6 +336,24 @@ impl JsxCallbackContext {
 }
 
 #[derive(Clone, Copy)]
+enum ArgumentValueOwner {
+    Array,
+    Call,
+}
+
+impl ArgumentValueOwner {
+    fn context<'ast>(self, mode: ContentMode) -> ExpressionContext<'ast> {
+        let context = ExpressionContext::at(ExpressionPosition::Nested).with_content_mode(mode);
+        match self {
+            Self::Array => context,
+            Self::Call => context
+                .with_arrow_layout(arrows::ArrowLayout::Argument)
+                .with_operand_indent(OperandIndent::CallArgument),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(super) enum CallArgumentOwner {
     Ordinary,
     AngularTestWrapper(CallExpression),
@@ -367,9 +397,9 @@ pub(super) struct ExpressionContext<'ast> {
     emitted_head_binding: EmittedHeadBinding,
     expression_head: ExpressionHead,
     computed_receiver: Option<Expr>,
-    conditional_closing: ConditionalClosing,
     conditional_envelope: ConditionalEnvelope,
     conditional_chain: ConditionalChain,
+    member_suffix: MemberReceiverSuffix,
     member_layout: MemberLayout,
     member_chain_layout: MemberChainLayout,
     arrow_layout: arrows::ArrowLayout,
@@ -390,6 +420,14 @@ impl<'ast> ExpressionContext<'ast> {
                 | ExpressionPosition::MemberAssignmentObject
                 | ExpressionPosition::CallCallee { .. }
         )
+    }
+
+    fn is_computed_member_receiver(self) -> bool {
+        self.member_suffix == MemberReceiverSuffix::Computed
+            && matches!(
+                self.position,
+                ExpressionPosition::MemberObject(_) | ExpressionPosition::MemberAssignmentObject
+            )
     }
 
     pub(super) fn position(self) -> ExpressionPosition {
@@ -527,13 +565,13 @@ impl<'ast> ExpressionContext<'ast> {
                 _ => ExpressionHead::None,
             },
             computed_receiver: None,
+            member_suffix: MemberReceiverSuffix::None,
             member_layout: if matches!(position, ExpressionPosition::AssignmentRight(_)) {
                 MemberLayout::Rhs
             } else {
                 MemberLayout::Normal
             },
             member_chain_layout: MemberChainLayout::Fluent,
-            conditional_closing: ConditionalClosing::Inline,
             conditional_chain: ConditionalChain::Root,
             conditional_envelope: match position {
                 ExpressionPosition::AssignmentRight(_)
@@ -919,7 +957,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )
     }
 
-    pub(super) fn binary_grammar_pair_owns_indent(position: ExpressionPosition) -> bool {
+    pub(super) fn binary_grammar_pair_can_enclose(position: ExpressionPosition) -> bool {
         matches!(
             position,
             ExpressionPosition::UnaryArgument(_)
@@ -2254,17 +2292,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn format_argument_value(
         &mut self,
         argument: Argument,
+        owner: ArgumentValueOwner,
         mode: ContentMode,
-        arrow_layout: arrows::ArrowLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         match self.ast.argument_data(argument) {
             ArgumentData::Expr(expression) => self.format_expression_prepared_output(
                 expression,
                 None,
-                ExpressionContext::at(ExpressionPosition::Nested)
-                    .with_content_mode(mode)
-                    .with_arrow_layout(arrow_layout),
+                owner.context(mode),
                 writer,
             ),
             ArgumentData::SpreadElement(spread) => {

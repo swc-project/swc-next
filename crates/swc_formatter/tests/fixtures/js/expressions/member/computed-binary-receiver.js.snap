@@ -1,0 +1,72 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function find() {
+  const value = (firstCandidate || secondCandidate || fallback)[key];
+  (firstCandidate || secondCandidate || fallback)[key] = value;
+  return (firstIndex + secondIndex + lastIndex)?.[key];
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+function find() {
+  const value =
+    (firstCandidate ||
+      secondCandidate ||
+      fallback)[
+      key
+    ];
+  (firstCandidate ||
+    secondCandidate ||
+    fallback)[key] =
+    value;
+  return (firstIndex +
+    secondIndex +
+    lastIndex)?.[
+    key
+  ];
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40}
+---------- Output ----------
+function find() {
+  const value = (firstCandidate ||
+    secondCandidate ||
+    fallback)[key];
+  (firstCandidate ||
+    secondCandidate ||
+    fallback)[key] = value;
+  return (firstIndex +
+    secondIndex +
+    lastIndex)?.[key];
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+function find() {
+  const value = (firstCandidate || secondCandidate || fallback)[key];
+  (firstCandidate || secondCandidate || fallback)[key] = value;
+  return (firstIndex + secondIndex + lastIndex)?.[key];
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
+---------- Output ----------
+function find() {
+  const value =
+    (firstCandidate ||
+      secondCandidate ||
+      fallback)[key]
+  ;(firstCandidate ||
+    secondCandidate ||
+    fallback)[key] =
+    value
+  return (firstIndex +
+    secondIndex +
+    lastIndex)?.[
+    key
+  ]
+}

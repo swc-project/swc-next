@@ -1,0 +1,94 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const result = // fallback
+  config.get("key").value;
+
+result = // parse once
+  read();
+
+result // compare revision
+= data.revision;
+
+class View {
+  field = // fallback
+    state.current;
+}
+
+result = // explain method call
+  data.read();
+
+result = // explain fallback string
+  "fallback";
+
+result = // explain addition
+  left + right;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const result = // fallback
+  config.get("key").value;
+
+result = // parse once
+  read();
+
+result = // compare revision
+  data.revision;
+
+class View {
+  field = // fallback
+    state.current;
+}
+
+result = data.read(); // explain method call
+
+result = "fallback"; // explain fallback string
+
+result = left + right; // explain addition
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40}
+---------- Output ----------
+const result = // fallback
+  config.get("key").value;
+
+result = // parse once
+  read();
+
+result = // compare revision
+  data.revision;
+
+class View {
+  field = // fallback
+    state.current;
+}
+
+result = data.read(); // explain method call
+
+result = "fallback"; // explain fallback string
+
+result = left + right; // explain addition
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const result = // fallback
+  config.get("key").value
+
+result = // parse once
+  read()
+
+result = // compare revision
+  data.revision
+
+class View {
+  field = // fallback
+    state.current
+}
+
+result = data.read() // explain method call
+
+result = "fallback" // explain fallback string
+
+result = left + right // explain addition

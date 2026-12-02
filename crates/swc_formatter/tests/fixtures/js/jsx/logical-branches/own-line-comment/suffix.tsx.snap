@@ -1,0 +1,50 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const element = ready // Initial check.
+  ?? (
+    // Directly above this fragment.
+    <>
+      <Item />
+    </>
+  );
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"always"}
+---------- Output ----------
+const element = ready ?? ( // Initial check.
+  // Directly above this fragment.
+  <>
+    <Item />
+  </>
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
+---------- Output ----------
+const element = ready ?? ( // Initial check.
+  // Directly above this fragment.
+  <>
+    <Item />
+  </>
+)
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const element = ready ?? ( // Initial check.
+  // Directly above this fragment.
+  <>
+    <Item />
+  </>
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const element = ready ?? ( // Initial check.
+  // Directly above this fragment.
+  <>
+    <Item />
+  </>
+)

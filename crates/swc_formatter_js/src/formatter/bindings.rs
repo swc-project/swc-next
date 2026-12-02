@@ -5,7 +5,7 @@ use super::comments::{
     CommentBinding, CommentRunLayout, ExpressionTail, HeadGapPlacement, NodeHead,
     SourceSeparatorTransition,
 };
-use super::expressions::assignment::{AssignmentBoundary, InitializerSource, RhsLayout};
+use super::expressions::assignment::{AssignmentBoundary, InitializerSource, RhsByLeft, RhsLayout};
 use super::expressions::targets::{PreparedTarget, SimpleTarget};
 use super::expressions::{ExpressionContext, ExpressionOutput, ExpressionPosition};
 use super::line_layout::{FlatSeparator, LineConstraint};
@@ -111,11 +111,28 @@ pub(super) enum InitializerLayout<'ast> {
     },
 }
 
+impl<'ast> InitializerLayout<'ast> {
+    pub(super) fn write_left(
+        &mut self,
+        by_left: Option<RhsByLeft>,
+        writer: &mut Writer<'ast>,
+        left: impl FnOnce(&mut Writer<'ast>) -> Result<(), FormatError>,
+    ) -> Result<(), FormatError> {
+        if let (Self::Formatted { rhs_layout, .. }, Some(by_left)) = (self, by_left) {
+            *rhs_layout = by_left.write_left(writer, left)?;
+        } else {
+            left(writer)?;
+        }
+        Ok(())
+    }
+}
+
 pub(super) struct PreparedBindingInitializer<'ast> {
     pub(super) pattern: BindingPattern,
     pub(super) group: BindingGroup,
     pub(super) right: Expr,
     pub(super) layout: InitializerLayout<'ast>,
+    pub(super) rhs_by_left: Option<RhsByLeft>,
     pub(super) left_mode: ContentMode,
     pub(super) context: ExpressionContext<'ast>,
 }
@@ -386,16 +403,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    /// The initializer owns an unnested object's group when destructuring or an
-    /// arrow initializer should break the left side before the operator gap.
+    /// Prepare the binding group and whether its syntax requires an attached RHS.
+    /// An unnested object can defer its group to the enclosing initializer.
     pub(super) fn binding_initializer_layout(
         &self,
         pattern: BindingPattern,
         owner: BindingInitializerOwner,
         data: ExprData,
         boundary: &AssignmentBoundary<'ast>,
-        rhs_layout: RhsLayout,
-    ) -> (BindingGroup, RhsLayout) {
+    ) -> (BindingGroup, bool) {
         let can_break_left = || {
             !boundary.rhs_requires_line()
                 && boundary.trailing.is_empty()
@@ -411,22 +427,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && self.binding_annotation_breaks_left(annotation)
             && can_break_left()
         {
-            return (BindingGroup::Parent, RhsLayout::NeverBreakAfterOperator);
+            return (BindingGroup::Parent, true);
         }
         let ast = self.ast;
         let Some(object) = pattern.as_object_pattern(ast) else {
-            return (BindingGroup::Auto, rhs_layout);
+            return (BindingGroup::Auto, false);
         };
         let shape = self.object_binding_shape(object);
         let group = shape.group;
         if !can_break_left() {
-            return (group, rhs_layout);
+            return (group, false);
         }
         if boundary.mode == ContentMode::Verbatim {
             return if shape.complex {
-                (shape.left_group(), RhsLayout::NeverBreakAfterOperator)
+                (shape.left_group(), true)
             } else {
-                (group, rhs_layout)
+                (group, false)
             };
         }
         if let ExprData::AssignmentExpression(assignment) = data
@@ -435,20 +451,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ExprData::AssignmentExpression(_)
             )
         {
-            return (group, rhs_layout);
+            return (group, false);
         }
         if let ExprData::CallExpression(call) = data
             && self.is_require_callee(call.callee(ast))
         {
-            return (group, RhsLayout::NeverBreakAfterOperator);
+            return (group, true);
         }
         let arrow_variable = matches!(owner, BindingInitializerOwner::Variable { .. })
             && shape.nonempty
             && matches!(data, ExprData::ArrowFunctionExpression(_));
         if shape.complex || arrow_variable {
-            return (shape.left_group(), RhsLayout::NeverBreakAfterOperator);
+            return (shape.left_group(), true);
         }
-        (group, rhs_layout)
+        (group, false)
     }
 
     pub(super) fn bound_initializer_binding_group(&self, pattern: BindingPattern) -> BindingGroup {
@@ -863,6 +879,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         group: BindingGroup::Auto,
                         right,
                         layout,
+                        rhs_by_left: None,
                         left_mode,
                         context,
                     },
@@ -902,13 +919,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             pattern,
             group,
             right,
-            layout,
+            mut layout,
+            rhs_by_left,
             left_mode,
             context,
         } = initializer;
         group.with_initializer_group(writer, |writer| {
-            let tail = self.format_binding_pattern(pattern, group, left_mode, writer)?;
-            self.format_expression_tail(tail, writer)?;
+            layout.write_left(rhs_by_left, writer, |writer| {
+                let tail = self.format_binding_pattern(pattern, group, left_mode, writer)?;
+                self.format_expression_tail(tail, writer)
+            })?;
             let left_end = pattern.span(self.ast).end;
             self.format_initializer_right_with_raw_end(left_end, right, layout, context, writer)
         })

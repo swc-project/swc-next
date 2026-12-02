@@ -13,16 +13,17 @@ use super::parentheses::{
 use super::targets::SourceTarget;
 use super::{
     ExpressionContext, ExpressionHeadStep, ExpressionOutput, ExpressionPosition, Formatter,
-    HeadPlacement, SourceTailOwner,
+    HeadPlacement, MemberLayout, SourceTailOwner,
 };
 use crate::formatter::bindings::BindingInitializerOwner;
 use crate::formatter::comments::{
-    CommentBinding, CommentCursor, CommentOpening, CommentRunLayout, ExpressionTail,
+    CommentBinding, CommentCursor, CommentOpening, CommentRoles, CommentRunLayout, ExpressionTail,
     HeadGapPlacement, NodeHead, PreparedHeadGap, PreparedHeadGaps, PunctuationDestination,
     PunctuationTail,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::PreparedItem;
+use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::formatter::types::generics::CallTypeArgumentLayout;
 use crate::{
@@ -30,9 +31,8 @@ use crate::{
     document::{Fragment, GroupRequest, Writer},
 };
 use swc_next_ecma_ast::{
-    AssignmentExpression, AssignmentTarget, AssignmentTargetData, Comment, CommentKind, Expr,
-    ExprData, GetSpan, PropertyKeyData, SimpleAssignmentTargetData, Span, TaggedTemplateExpression,
-    UnaryExpression,
+    AssignmentExpression, Comment, CommentKind, Expr, ExprData, GetSpan, MemberExpression,
+    PropertyKeyData, Span, TaggedTemplateExpression, UnaryExpression,
 };
 use swc_next_formatter_core::PrintOptions;
 
@@ -70,6 +70,31 @@ pub(in crate::formatter) enum RhsLayout {
     BreakAfterOperator,
     NeverBreakAfterOperator,
     GenericCall(GenericCallContinuation),
+}
+
+/// An operator can keep its value attached when the left side supplies (or
+/// cannot supply) the break. Inspect the emitted left side only for these slots.
+#[derive(Clone, Copy)]
+pub(in crate::formatter) enum RhsByLeft {
+    InlineWhenFixed,
+    InlineWhenBreakable,
+}
+
+impl RhsByLeft {
+    pub(in crate::formatter) fn write_left<'ast>(
+        self,
+        writer: &mut Writer<'ast>,
+        left: impl FnOnce(&mut Writer<'ast>) -> Result<(), FormatError>,
+    ) -> Result<RhsLayout, FormatError> {
+        let (left, ()) = writer.record_with_value(left)?;
+        let can_break = left.can_break();
+        writer.write_fragment(left);
+        Ok(if can_break == matches!(self, Self::InlineWhenBreakable) {
+            RhsLayout::NeverBreakAfterOperator
+        } else {
+            RhsLayout::Fluid
+        })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -245,6 +270,7 @@ pub(in crate::formatter) struct AssignmentBoundary<'ast> {
     head_placement: HeadPlacement<'ast>,
     head_enclosure: AssignmentHeadEnclosure,
     value_tail_operator_prefix: bool,
+    keeps_operator_comment: bool,
     punctuation_destination: PunctuationDestination,
     prepared_unary_operand: Option<&'ast super::unary::PreparedUnaryOperand<'ast>>,
     released_source: Option<&'ast PreparedReleasedRhsPair>,
@@ -308,6 +334,14 @@ impl<'ast> AssignmentBoundary<'ast> {
                     || self.left_ends_in_line_comment()
             }
         }
+    }
+
+    pub(in crate::formatter) fn permits_left_layout(&self) -> bool {
+        self.mode == ContentMode::Formatted
+            && !self.rhs_requires_line()
+            && self.trailing.is_empty()
+            && !self.released_operand_is_verbatim
+            && !self.left_ends_in_line_comment()
     }
 
     fn rhs_starts_on_own_line(&self) -> bool {
@@ -530,10 +564,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let mut target = self.assignment_source_target(assignment)?;
         let right = assignment.right(self.ast);
-        let decorated_function = self
-            .assignment_target_is_module_exports(assignment.left(self.ast))
-            .then(|| self.decorated_function_call(right))
-            .flatten();
+        let simple = target
+            .simple()
+            .map(|target| self.ast.expr_data(target.expression()));
+        let identifier_target = matches!(simple, Some(ExprData::IdentifierReference(_)));
+        let decorated_function = match simple {
+            Some(ExprData::MemberExpression(member)) if self.is_module_exports_target(member) => {
+                self.decorated_function_call(right)
+            }
+            _ => None,
+        };
+        let parent = match context.position {
+            ExpressionPosition::Statement(_) => AssignmentParent::Statement,
+            _ => AssignmentParent::Nested,
+        };
+        let mut right_context = ExpressionContext::at(ExpressionPosition::AssignmentRight(parent))
+            .with_source_tail_owner(SourceTailOwner::Enclosure)
+            .with_tail_owner(context.tail_owner)
+            .with_tail_boundary(context.tail_boundary)
+            .with_decorated_function_call(decorated_function);
+        if !identifier_target {
+            right_context = right_context.with_member_layout(MemberLayout::RhsNonIdentifierTarget);
+        }
         if let Some(source) = self.assignment_suppression(&target, right) {
             if source.left == ContentMode::Formatted
                 && let Some(pattern) = target.binding()
@@ -561,17 +613,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.format_delimited_source_gap(source.gap, DelimitedFollowing::Node, writer)?;
                 gap.following
                     .write(writer, FlatSeparator::Space, Writer::space);
-                let parent = match context.position {
-                    ExpressionPosition::Statement(_) => AssignmentParent::Statement,
-                    _ => AssignmentParent::Nested,
-                };
-                let right_context =
-                    ExpressionContext::at(ExpressionPosition::AssignmentRight(parent))
-                        .with_source_tail_owner(SourceTailOwner::Enclosure)
-                        .with_content_mode(source.right)
-                        .with_tail_owner(context.tail_owner)
-                        .with_tail_boundary(context.tail_boundary)
-                        .with_decorated_function_call(decorated_function);
+                let right_context = right_context.with_content_mode(source.right);
                 match source.opening {
                     Some(opening) => self
                         .format_source_opening_packet(opening, right_context, writer)
@@ -611,35 +653,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let data = content.data;
         let operator = target.operator();
-        let parent = match context.position {
-            ExpressionPosition::Statement(_) => AssignmentParent::Statement,
-            _ => AssignmentParent::Nested,
-        };
-        let right_context = ExpressionContext::at(ExpressionPosition::AssignmentRight(parent))
-            .with_source_tail_owner(SourceTailOwner::Enclosure)
-            .with_tail_owner(context.tail_owner)
-            .with_tail_boundary(context.tail_boundary)
-            .with_punctuation_destination(context.punctuation_destination)
-            .with_decorated_function_call(decorated_function);
+        let right_context =
+            right_context.with_punctuation_destination(context.punctuation_destination);
         let rhs = self.assignment_rhs(right, &content);
         let boundary = self.assignment_value_boundary(&target, &rhs, right_context)?;
         let right_context = boundary.operand_context(right_context);
         let mut layout = self.assignment_layout(&rhs, context.position, right_context, &boundary);
         let binding = target.binding();
+        let mut keeps_rhs_inline = false;
         if let Some(pattern) = binding {
-            let group = match layout {
-                AssignmentLayout::Ordinary(rhs_layout) => {
-                    let (group, rhs_layout) = self.binding_initializer_layout(
-                        pattern,
-                        BindingInitializerOwner::Assignment,
-                        data,
-                        &boundary,
-                        rhs_layout,
-                    );
-                    layout = AssignmentLayout::Ordinary(rhs_layout);
-                    group
+            let group = if matches!(layout, AssignmentLayout::Ordinary(_)) {
+                let (group, inline) = self.binding_initializer_layout(
+                    pattern,
+                    BindingInitializerOwner::Assignment,
+                    data,
+                    &boundary,
+                );
+                if inline {
+                    layout = AssignmentLayout::Ordinary(RhsLayout::NeverBreakAfterOperator);
+                    keeps_rhs_inline = true;
                 }
-                _ => self.nested_binding_group(pattern),
+                group
+            } else {
+                self.nested_binding_group(pattern)
             };
             target.set_binding_group(group);
         }
@@ -667,25 +703,31 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             )
         };
-        let left = if matches!(layout, AssignmentLayout::Ordinary(RhsLayout::Fluid))
-            && matches!(
-                self.fixed_left_rhs_layout(data, &boundary, RhsLayout::Fluid),
-                Some(RhsLayout::NeverBreakAfterOperator)
-            ) {
-            let (left, ()) = writer.record_with_value(|writer| write_left(self, writer))?;
-            if !left.has_line_breaks() {
-                layout = AssignmentLayout::Ordinary(RhsLayout::NeverBreakAfterOperator);
+        let fixed = match layout {
+            AssignmentLayout::Ordinary(layout) if !keeps_rhs_inline => {
+                self.fixed_left_rhs_layout(data, &boundary, layout)
             }
-            Some(left)
-        } else {
-            None
+            _ => None,
         };
+        let fixed_identifier = identifier_target
+            && !target.has_retained_parentheses()
+            && assignment.span(self.ast).start == target.span().start
+            && boundary.before.is_empty();
         let write = |writer: &mut Writer<'ast>| {
-            if let Some(left) = left {
-                writer.write_fragment(left);
-            } else {
-                write_left(self, writer)?;
-            }
+            let layout = match fixed {
+                Some(layout) if fixed_identifier => {
+                    write_left(self, writer)?;
+                    AssignmentLayout::Ordinary(layout)
+                }
+                Some(_) => AssignmentLayout::Ordinary(
+                    RhsByLeft::InlineWhenFixed
+                        .write_left(writer, |writer| write_left(self, writer))?,
+                ),
+                None => {
+                    write_left(self, writer)?;
+                    layout
+                }
+            };
             boundary
                 .before_operator
                 .write(writer, FlatSeparator::Space, Writer::space);
@@ -955,18 +997,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(ControlFlow::Continue(content))
     }
 
-    fn assignment_target_is_module_exports(&self, target: AssignmentTarget) -> bool {
+    fn is_module_exports_target(&self, member: MemberExpression) -> bool {
         let ast = self.ast;
-        let AssignmentTargetData::SimpleAssignmentTarget(target) =
-            ast.assignment_target_data(target)
-        else {
-            return false;
-        };
-        let SimpleAssignmentTargetData::MemberExpression(member) =
-            ast.simple_assignment_target_data(target)
-        else {
-            return false;
-        };
         if member.computed(ast) || member.optional(ast) {
             return false;
         }
@@ -1000,6 +1032,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text(self.source(line.span).trim_end());
             Ok::<_, FormatError>(())
         })?;
+        let layout = if boundary.keeps_operator_comment {
+            RhsLayout::Fluid
+        } else {
+            layout
+        };
         if matches!(layout, RhsLayout::NeverBreakAfterOperator)
             && boundary.punctuation_destination != PunctuationDestination::Local
         {
@@ -1754,6 +1791,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 head_placement: HeadPlacement::in_scope(context.head_placement.scope),
                 head_enclosure: AssignmentHeadEnclosure::None,
                 value_tail_operator_prefix: false,
+                keeps_operator_comment: false,
                 punctuation_destination: context.punctuation_destination,
                 prepared_unary_operand: None,
                 released_source: None,
@@ -2031,6 +2069,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     boundary.before = &[];
                 }
                 boundary.trailing = tail;
+                // A released head or tail still belongs to its RHS frame.
+                // Declaration suffixes before the operator belong to the binding.
+                boundary.keeps_operator_comment = right_mode == ContentMode::Formatted
+                    && !release_candidate
+                    && tail
+                        .last()
+                        .is_some_and(|comment| comment.span.end <= value.start)
+                    && match context.position {
+                        ExpressionPosition::AssignmentRight(_) => true,
+                        ExpressionPosition::Initializer(_) => !left_tail,
+                        _ => false,
+                    }
+                    && self.rhs_keeps_operator_comment(rhs.content.data);
                 leading
             } else if promoted {
                 // The pending RHS packet still precedes this complete source run.
@@ -2445,8 +2496,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let data = self
             .source_parentheses_head_content(data, context.with_content_mode(boundary.mode))
             .data;
-        if matches!(data, ExprData::CallExpression(call)
-            if !call.optional(self.ast) && self.is_require_callee(call.callee(self.ast)))
+        if self.is_require_call(data)
             || matches!(
                 data,
                 ExprData::BooleanLiteral(_) | ExprData::NumericLiteral(_)
@@ -2540,20 +2590,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         boundary: &AssignmentBoundary<'ast>,
         layout: RhsLayout,
     ) -> Option<RhsLayout> {
-        if matches!(layout, RhsLayout::Fluid)
-            && boundary.mode == ContentMode::Formatted
-            && !boundary.rhs_requires_line()
-            && boundary.trailing.is_empty()
-            && !matches!(boundary.after_operator, LineConstraint::NewLine(_))
-            && (matches!(
-                data,
-                ExprData::TemplateLiteral(_) | ExprData::TaggedTemplateExpression(_)
-            ) || matches!(data, ExprData::Class(class) if class.decorators(self.ast).is_empty()))
-        {
-            Some(RhsLayout::NeverBreakAfterOperator)
-        } else {
-            None
-        }
+        let inline_if_fixed = match (layout, data) {
+            (
+                RhsLayout::NeverBreakAfterOperator,
+                ExprData::BooleanLiteral(_) | ExprData::NumericLiteral(_),
+            )
+            | (
+                RhsLayout::Fluid,
+                ExprData::TemplateLiteral(_) | ExprData::TaggedTemplateExpression(_),
+            ) => true,
+            (RhsLayout::Fluid, ExprData::Class(class)) => class.decorators(self.ast).is_empty(),
+            _ => false,
+        };
+        (inline_if_fixed && boundary.permits_left_layout())
+            .then_some(RhsLayout::NeverBreakAfterOperator)
     }
 
     /// Return the inspected operand unless the existing RHS rule requires an outer break.
@@ -2597,6 +2647,42 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Some(content)
     }
 
+    /// A lookup or a plain call in the value keeps the operator's comment on
+    /// its own line. Short method-call values can still carry an ordinary suffix.
+    fn rhs_keeps_operator_comment(&self, mut data: ExprData) -> bool {
+        let ast = self.ast;
+        let mut right_operands = Vec::new();
+        loop {
+            let child = match data {
+                ExprData::MemberExpression(_) => return true,
+                ExprData::CallExpression(call) => {
+                    let callee = call.callee(ast);
+                    if matches!(
+                        self.expression_data(callee),
+                        ExprData::IdentifierReference(_)
+                    ) && !self.is_require_callee(callee)
+                    {
+                        return true;
+                    }
+                    None
+                }
+                ExprData::ChainExpression(chain) => Some(chain.expression(ast)),
+                ExprData::TsNonNullExpression(non_null) => Some(non_null.expression(ast)),
+                ExprData::UnaryExpression(unary) => Some(unary.argument(ast)),
+                ExprData::AwaitExpression(awaited) => Some(awaited.argument(ast)),
+                ExprData::YieldExpression(yielded) => yielded.argument(ast),
+                _ => BinaryLike::from_data(data, ast).map(|binary| {
+                    right_operands.push(binary.right);
+                    binary.left
+                }),
+            };
+            let Some(next) = child.or_else(|| right_operands.pop()) else {
+                return false;
+            };
+            data = self.expression_data(next);
+        }
+    }
+
     /// Strings and compact member/call spines favor the enclosing operator break.
     /// Fluent chains retain their own operation and argument groups.
     fn assignment_right_prefers_operator_break(
@@ -2606,7 +2692,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> bool {
         if !content.head_is_framed
             && let Some(operand) = content.unary_operand
-            && !self.rhs_head_is_inspectable(prefix_start, operand)
+            && !self.rhs_head_is_inspectable(prefix_start, operand, false)
         {
             return false;
         }
@@ -2621,8 +2707,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let receiver = match data {
                 ExprData::UnaryExpression(unary) if !chain => {
                     let operand = self.expression_content(unary.argument(self.ast));
-                    if !self.rhs_head_is_inspectable(unary.span(self.ast).start, operand.expression)
-                    {
+                    if !self.rhs_head_is_inspectable(
+                        unary.span(self.ast).start,
+                        operand.expression,
+                        false,
+                    ) {
                         return false;
                     }
                     data = operand.data;
@@ -2644,7 +2733,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let covered_span = *outer_span.get_or_insert(call.span(self.ast));
                     if !content.head_is_framed
                         && content.unary_operand.is_none()
-                        && !self.rhs_head_is_inspectable(prefix_start, Expr::CallExpression(call))
+                        && !self.rhs_head_is_inspectable(
+                            prefix_start,
+                            Expr::CallExpression(call),
+                            !chain && !call.optional(self.ast),
+                        )
                     {
                         return false;
                     }
@@ -2670,7 +2763,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn rhs_head_is_inspectable(&self, start: u32, operand: Expr) -> bool {
+    fn rhs_head_is_inspectable(&self, start: u32, operand: Expr, whole_call: bool) -> bool {
         if !self.has_suppression
             && !self.has_target_annotations
             && !self.has_file_directives
@@ -2682,7 +2775,37 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Unary may generate a source pair around these comments on the next pass.
         let span = operand.span(self.ast);
         let comments = self.source_comments_in_range(Span::new(start, span.start));
-        self.expression_head_binding(comments, operand)
+        if self
+            .expression_head_binding(comments, operand)
             .allows_relocation(Some(span))
+        {
+            return true;
+        }
+        // An operator break moves a direct call and its leading packet as a
+        // unit. An intervening token or another bound annotation needs its own
+        // owner and cannot use that layout decision.
+        if !whole_call || !self.has_target_annotations {
+            return false;
+        }
+        let mut end = start;
+        for &comment in comments {
+            let roles = self.comment_roles(comment);
+            if comment.kind != CommentKind::Block
+                || !self
+                    .source(Span::new(end, comment.span.start))
+                    .chars()
+                    .all(is_source_whitespace)
+                || !(roles.is_empty()
+                    || roles == CommentRoles::OPTIMIZER
+                        && (self.source(comment.span).contains("#__PURE__")
+                            || self.source(comment.span).contains("@__PURE__")))
+            {
+                return false;
+            }
+            end = comment.span.end;
+        }
+        self.source(Span::new(end, span.start))
+            .chars()
+            .all(is_source_whitespace)
     }
 }

@@ -43,7 +43,7 @@ for (
         );
       }
       for (const value of "x" in
-        owner
+      owner
         ? values
         : []) {
         consume(
@@ -113,7 +113,7 @@ for (
         consume(key)
       }
       for (const value of "x" in
-        owner
+      owner
         ? values
         : []) {
         consume(

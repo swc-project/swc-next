@@ -363,6 +363,33 @@
         "prettierNative": "x = \"s\"; // c // @ts-ignore\ny;\n"
       }
     ],
+    "js/assignment-operator-comments/coverage-head.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function uncovered() {\n  const result = /* c8 ignore next */\n    missing.get(\"key\").value;\n  return result;\n}\n\nfunction covered() {\n  const result =\n    /* c8 ignore next */\n    missing.get(\"key\").value;\n  return result;\n}\n",
+        "prettierNative": "function uncovered() {\n  const result = /* c8 ignore next */ missing.get(\"key\").value;\n  return result;\n}\n\nfunction covered() {\n  const result =\n    /* c8 ignore next */\n    missing.get(\"key\").value;\n  return result;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function uncovered() {\n  const result = /* c8 ignore next */\n    missing.get(\"key\").value;\n  return result;\n}\n\nfunction covered() {\n  const result =\n    /* c8 ignore next */\n    missing.get(\"key\").value;\n  return result;\n}\n",
+        "prettierNative": "function uncovered() {\n  const result =\n    /* c8 ignore next */\n    missing.get(\"key\").value;\n  return result;\n}\n\nfunction covered() {\n  const result =\n    /* c8 ignore next */\n    missing.get(\"key\").value;\n  return result;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function uncovered() {\n  const result = /* c8 ignore next */\n    missing.get(\"key\").value\n  return result\n}\n\nfunction covered() {\n  const result =\n    /* c8 ignore next */\n    missing.get(\"key\").value\n  return result\n}\n",
+        "prettierNative": "function uncovered() {\n  const result = /* c8 ignore next */ missing.get(\"key\").value\n  return result\n}\n\nfunction covered() {\n  const result =\n    /* c8 ignore next */\n    missing.get(\"key\").value\n  return result\n}\n"
+      }
+    ],
     "js/assignment-operator-comments/declarator-comma.js": [
       {
         "options": {
@@ -7421,7 +7448,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "for (\n  const make =\n    () => {\n      for (\n        ;\n        \"x\" in\n        owner;\n        step =\n          \"x\" in\n          owner\n      ) {\n        break;\n      }\n      for (\n        let seen =\n          (\"x\" in\n          owner);\n        ;\n      ) {\n        break;\n      }\n      for (const key in \"x\" in\n      owner\n        ? owner\n        : {}) {\n        consume(\n          key,\n        );\n      }\n      for (const value of \"x\" in\n        owner\n        ? values\n        : []) {\n        consume(\n          value,\n        );\n      }\n      return (\n        (\"x\" in\n        owner)\n      );\n    };\n  false;\n) {}\n\"x\" in owner;\n",
+        "swcPlugin": "for (\n  const make =\n    () => {\n      for (\n        ;\n        \"x\" in\n        owner;\n        step =\n          \"x\" in\n          owner\n      ) {\n        break;\n      }\n      for (\n        let seen =\n          (\"x\" in\n          owner);\n        ;\n      ) {\n        break;\n      }\n      for (const key in \"x\" in\n      owner\n        ? owner\n        : {}) {\n        consume(\n          key,\n        );\n      }\n      for (const value of \"x\" in\n      owner\n        ? values\n        : []) {\n        consume(\n          value,\n        );\n      }\n      return (\n        (\"x\" in\n        owner)\n      );\n    };\n  false;\n) {}\n\"x\" in owner;\n",
         "prettierNative": "for (\n  const make =\n    () => {\n      for (\n        ;\n        (\"x\" in\n        owner);\n        step =\n          (\"x\" in\n          owner)\n      ) {\n        break;\n      }\n      for (\n        let seen =\n          (\"x\" in\n          owner);\n        ;\n      ) {\n        break;\n      }\n      for (const key in (\"x\" in\n      owner)\n        ? owner\n        : {}) {\n        consume(\n          key,\n        );\n      }\n      for (const value of (\"x\" in\n      owner)\n        ? values\n        : []) {\n        consume(\n          value,\n        );\n      }\n      return (\n        (\"x\" in\n        owner)\n      );\n    };\n  false;\n) {}\n\"x\" in owner;\n"
       },
       {
@@ -7439,7 +7466,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "for (\n  const make =\n    () => {\n      for (\n        ;\n        \"x\" in\n        owner;\n        step =\n          \"x\" in\n          owner\n      ) {\n        break\n      }\n      for (\n        let seen =\n          (\"x\" in\n          owner);\n        ;\n      ) {\n        break\n      }\n      for (const key in \"x\" in\n      owner\n        ? owner\n        : {}) {\n        consume(key)\n      }\n      for (const value of \"x\" in\n        owner\n        ? values\n        : []) {\n        consume(\n          value,\n        )\n      }\n      return (\n        (\"x\" in\n        owner)\n      )\n    };\n  false;\n) {}\n\"x\" in owner\n",
+        "swcPlugin": "for (\n  const make =\n    () => {\n      for (\n        ;\n        \"x\" in\n        owner;\n        step =\n          \"x\" in\n          owner\n      ) {\n        break\n      }\n      for (\n        let seen =\n          (\"x\" in\n          owner);\n        ;\n      ) {\n        break\n      }\n      for (const key in \"x\" in\n      owner\n        ? owner\n        : {}) {\n        consume(key)\n      }\n      for (const value of \"x\" in\n      owner\n        ? values\n        : []) {\n        consume(\n          value,\n        )\n      }\n      return (\n        (\"x\" in\n        owner)\n      )\n    };\n  false;\n) {}\n\"x\" in owner\n",
         "prettierNative": "for (\n  const make =\n    () => {\n      for (\n        ;\n        (\"x\" in\n        owner);\n        step =\n          (\"x\" in\n          owner)\n      ) {\n        break\n      }\n      for (\n        let seen =\n          (\"x\" in\n          owner);\n        ;\n      ) {\n        break\n      }\n      for (const key in (\"x\" in\n      owner)\n        ? owner\n        : {}) {\n        consume(key)\n      }\n      for (const value of (\"x\" in\n      owner)\n        ? values\n        : []) {\n        consume(\n          value,\n        )\n      }\n      return (\n        (\"x\" in\n        owner)\n      )\n    };\n  false;\n) {}\n\"x\" in owner\n"
       },
       {
@@ -17181,6 +17208,41 @@
         },
         "swcPlugin": "object // receiver\n[\n  // key\n  first // end\n]\n",
         "prettierNative": "object // receiver\n// key\n[\n  first // end\n]\n"
+      }
+    ],
+    "js/expressions/member/covered-binary-receiver.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const result = (/* c8 ignore next */\n  primary() +\n  secondary() +\n  fallback()\n)[key];\n",
+        "prettierNative": "const result =\n  /* c8 ignore next */\n  (primary() +\n    secondary() +\n    fallback())[\n    key\n  ];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const result = (/* c8 ignore next */\n  primary() + secondary() + fallback()\n)[key];\n",
+        "prettierNative": "const result = /* c8 ignore next */\n(primary() + secondary() + fallback())[\n  key\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const result = (/* c8 ignore next */\n  primary() + secondary() + fallback()\n)[key];\n",
+        "prettierNative": "const result = /* c8 ignore next */ (primary() + secondary() + fallback())[key];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const result = (/* c8 ignore next */\n  primary() +\n  secondary() +\n  fallback()\n)[key]\n",
+        "prettierNative": "const result =\n  /* c8 ignore next */\n  (primary() +\n    secondary() +\n    fallback())[key]\n"
       }
     ],
     "js/expressions/member/diagnostic-key.js": [
@@ -28867,6 +28929,44 @@
         },
         "swcPlugin": "function f() {\n  // eslint-disable-next-line no-undef\n  dispatch({ type: ACTION_TYPES.UPDATE_SETTINGS, payload: { theme, language },\n  });\n}\n",
         "prettierNative": "function f() {\n  // eslint-disable-next-line no-undef\n  dispatch({\n    type: ACTION_TYPES.UPDATE_SETTINGS,\n    payload: { theme, language },\n  });\n}\n"
+      }
+    ],
+    "js/nested-lint-statements/covered-operator-closer.js": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function f(ready) {\n  if (\n    ready\n    // eslint-disable-next-line no-undef -- test and body share this line\n    || missingTest) missingBody();\n}\n",
+        "prettierNative": "function f(ready) {\n  if (\n    ready ||\n    // eslint-disable-next-line no-undef -- test and body share this line\n    missingTest\n  )\n    missingBody();\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function f(ready) {\n  if (\n    ready\n    // eslint-disable-next-line no-undef -- test and body share this line\n    || missingTest) missingBody()\n}\n",
+        "prettierNative": "function f(ready) {\n  if (\n    ready ||\n    // eslint-disable-next-line no-undef -- test and body share this line\n    missingTest\n  )\n    missingBody()\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "function f(ready) {\n  if (\n    ready\n    // eslint-disable-next-line no-undef -- test and body share this line\n    || missingTest) missingBody();\n}\n",
+        "prettierNative": "function f(ready) {\n  if (\n    ready ||\n    // eslint-disable-next-line no-undef -- test and body share this line\n    missingTest\n  )\n    missingBody();\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function f(ready) {\n  if (\n    ready\n    // eslint-disable-next-line no-undef -- test and body share this line\n    || missingTest) missingBody()\n}\n",
+        "prettierNative": "function f(ready) {\n  if (\n    ready ||\n    // eslint-disable-next-line no-undef -- test and body share this line\n    missingTest\n  )\n    missingBody()\n}\n"
       }
     ],
     "js/nested-lint-statements/destructuring-defaults.js": [
@@ -57397,17 +57497,6 @@
         "prettierNative": "const result: LongerReference<\r\n\tOneMoreType\r\n> = /* prettier-ignore */ value => value;\r\n"
       }
     ],
-    "ts/type-generics/arrow-variable-parentheses.ts": [
-      {
-        "options": {
-          "lineWidth": 1,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const result: LongerReference<\n  OneMoreType\n> =\n  (\n    value,\n  ) =>\n    value\n",
-        "prettierNative": "const result: LongerReference<\n  OneMoreType\n> = (\n  value,\n) =>\n  value\n"
-      }
-    ],
     "ts/type-generics/arrow-variable-retained-annotation.ts": [
       {
         "options": {
@@ -57443,17 +57532,6 @@
         },
         "swcPlugin": "const result: (LongerReference<OneMoreType> /* annotation tail */) =\r\n\t(value) => value;\r\n",
         "prettierNative": "const result: LongerReference<\r\n\tOneMoreType\r\n> /* annotation tail */ = (\r\n\tvalue\r\n) => value;\r\n"
-      }
-    ],
-    "ts/type-generics/arrow-variable.ts": [
-      {
-        "options": {
-          "lineWidth": 1,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const result: LongerReference<\n  OneMoreType\n> =\n  (\n    value,\n  ) =>\n    value\n",
-        "prettierNative": "const result: LongerReference<\n  OneMoreType\n> = (\n  value,\n) =>\n  value\n"
       }
     ],
     "ts/type-generics/bound-layout/default-suffix.ts": [
