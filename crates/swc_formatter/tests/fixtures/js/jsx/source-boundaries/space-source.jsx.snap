@@ -71,8 +71,7 @@ const value4 = (<MissingPanel>{(
 ---------- Output ----------
 // @ts-ignore
 const value0 = (<MissingPanel>{" "}
-    {" "}
-    {uncoveredAfterSpace}
+    {" "}{uncoveredAfterSpace}
   </MissingPanel>
 );
 
@@ -109,15 +108,13 @@ const value4 = (<MissingPanel>{(
 ---------- Output ----------
 // @ts-ignore
 const value0 = (<MissingPanel>{" "}
-    {" "}
-    {uncoveredAfterSpace}
+    {" "}{uncoveredAfterSpace}
   </MissingPanel>
 );
 
 // @ts-ignore
 const value1 = (<MissingPanel>{coveredBeforeSpace}{" "}
-    {" "}
-    {uncoveredAfterSpace}
+    {" "}{uncoveredAfterSpace}
   </MissingPanel>
 );
 
@@ -191,15 +188,13 @@ const value4 = (<MissingPanel>{(
 ---------- Output ----------
 // @ts-ignore
 const value0 = (<MissingPanel>{" "}
-    {" "}
-    {uncoveredAfterSpace}
+    {" "}{uncoveredAfterSpace}
   </MissingPanel>
 );
 
 // @ts-ignore
 const value1 = (<MissingPanel>{coveredBeforeSpace}{" "}
-    {" "}
-    {uncoveredAfterSpace}
+    {" "}{uncoveredAfterSpace}
   </MissingPanel>
 );
 

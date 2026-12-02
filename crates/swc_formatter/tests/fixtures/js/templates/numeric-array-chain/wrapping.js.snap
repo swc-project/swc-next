@@ -1,0 +1,26 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const message = `The following image widths are available for this preview: ${[320, 640, 960].map(w => { return w + "px"; }).join(", ")}`;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const message = `The following image widths are available for this preview: ${[
+  320, 640, 960,
+]
+  .map((w) => {
+    return w + "px";
+  })
+  .join(", ")}`;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const message = `The following image widths are available for this preview: ${[
+  320, 640, 960,
+]
+  .map((w) => {
+    return w + "px"
+  })
+  .join(", ")}`

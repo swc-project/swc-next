@@ -10,8 +10,7 @@ const value=<MissingPanel>{" "}
 ---------- Output ----------
 // @ts-ignore
 const value = (<MissingPanel>{" "}
-    {" "}
-    {uncoveredAfterSpace}
+    {" "}{uncoveredAfterSpace}
   </MissingPanel>
 );
 

@@ -4461,6 +4461,25 @@ fn fill_measurement_boundaries() {
 
 #[test]
 fn fill_after_separator_break() {
+    let with_suffix = |width| {
+        flat_width_document(width, |writer| {
+            writer.fill(|writer| {
+                writer.fill_entry(|writer| writer.text("x"));
+                writer.fill_entry(Writer::hard_line);
+                writer.fill_entry(remeasured_group);
+                writer.fill_entry(|writer| {
+                    writer.if_break("...");
+                    writer.if_flat(" ");
+                    writer.soft_line();
+                });
+                writer.fill_entry(|writer| writer.text("word"));
+            });
+        })
+    };
+    assert_eq!(with_suffix(12), "x\n{\n  longName\n}...\nword");
+
+    assert_eq!(with_suffix(13), "x\n{longName}...\nword");
+
     let print = |forced| {
         flat_width_document(15, |writer| {
             writer.indent(|writer| {
@@ -6175,6 +6194,34 @@ fn logical_breaks_and_line_removal() {
         writer.write_group_with_states(GroupRequest::Auto, None, primary, primary, &[expanded]);
     });
     assert!(!document.will_break());
+}
+
+#[test]
+fn inline_projection_keeps_named_group_bindings() {
+    let allocator = Allocator::new();
+    let document = doc(&allocator, |writer| {
+        let primary = record(writer, |writer| {
+            writer.text("first");
+            writer.line();
+            writer.text("second");
+            writer.hard_line_without_break_parent();
+            writer.text("third");
+        });
+        let fallback = record(writer, |writer| writer.text("fallback"));
+        let id = writer.next_group_id();
+        let group = record(writer, |writer| {
+            writer.write_group_with_states(GroupRequest::Auto, Some(id), primary, fallback, &[]);
+        });
+        writer.write_inline_fragment(group);
+        writer.if_break_for(ConditionTarget::Group(id), "!");
+    });
+    let options = PrintOptions {
+        line_width: 4,
+        ..PrintOptions::default()
+    };
+    let bytes = document.encode();
+    let decoded = Doc::decode(&allocator, &bytes).unwrap();
+    assert_eq!(decoded.print(options), "first second\nthird!");
 }
 
 #[test]

@@ -1,0 +1,41 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function Note() {
+  return (
+    <p>
+      <Icon />
+      <a href="https://example.com/docs/xxxxxxxxxx">Read the documentation</a> for details.
+    </p>
+  );
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+function Note() {
+  return (
+    <p>
+      <Icon />
+      <a href="https://example.com/docs/xxxxxxxxxx">
+        Read the documentation
+      </a>{" "}
+      for details.
+    </p>
+  );
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+function Note() {
+  return (
+    <p>
+      <Icon />
+      <a href="https://example.com/docs/xxxxxxxxxx">
+        Read the documentation
+      </a>{" "}
+      for details.
+    </p>
+  )
+}
