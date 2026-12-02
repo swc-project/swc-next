@@ -334,11 +334,16 @@ impl MemberLookupLayout {
     }
 }
 
-impl SourceMember {
-    pub(super) fn key_is_verbatim(&self) -> bool {
-        self.key_mode == ContentMode::Verbatim
+impl PreparedMember<'_> {
+    pub(super) fn key_mode(&self) -> ContentMode {
+        match self {
+            Self::Verbatim(_) => ContentMode::Verbatim,
+            Self::Formatted(member) => member.key_mode,
+        }
     }
+}
 
+impl SourceMember {
     pub(super) fn operator_span(&self) -> Span {
         self.punctuation.operator()
     }

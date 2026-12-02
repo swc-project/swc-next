@@ -52800,6 +52800,41 @@
         "prettierNative": "send(a < b, x | (y > `raw`));\n"
       }
     ],
+    "ts/type-argument-expression-boundaries/comparison-lists/constructor-callee.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "record(\n  (a < b),\n  // prettier-ignore\n  cache[new (flag ? Id : Key)(id)] > (lo || hi),\n);\nrecord((a < b), cache[new (flag ? Id : Key)(id)] > (lo || hi));\nrecord((a < b), cache[new /* prettier-ignore */ (Key)(id)] > (lo || hi));\nrecord(\n  a < b,\n  // prettier-ignore\n  cache[new Key(id)] > (lo || hi),\n);\nrecord(a < b, cache[new Key(id)] > (lo || hi));\nrecord(a < b, cache[new (factory())(id)] > (lo || hi));\n",
+        "prettierNative": "record(\n  a < b,\n  // prettier-ignore\n  cache[new (flag ? Id : Key)(id)] > (lo || hi),\n);\nrecord(a < b, cache[new (flag ? Id : Key)(id)] > (lo || hi));\nrecord(a < b, cache[new /* prettier-ignore */ Key(id)] > (lo || hi));\nrecord(\n  a < b,\n  // prettier-ignore\n  cache[new Key(id)] > (lo || hi),\n);\nrecord(a < b, cache[new Key(id)] > (lo || hi));\nrecord(a < b, cache[new (factory())(id)] > (lo || hi));\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "record(\n  (a < b),\n  // prettier-ignore\n  cache[new (flag ? Id : Key)(id)] > (lo || hi),\n)\nrecord((a < b), cache[new (flag ? Id : Key)(id)] > (lo || hi))\nrecord((a < b), cache[new /* prettier-ignore */ (Key)(id)] > (lo || hi))\nrecord(\n  a < b,\n  // prettier-ignore\n  cache[new Key(id)] > (lo || hi),\n)\nrecord(a < b, cache[new Key(id)] > (lo || hi))\nrecord(a < b, cache[new (factory())(id)] > (lo || hi))\n",
+        "prettierNative": "record(\n  a < b,\n  // prettier-ignore\n  cache[new (flag ? Id : Key)(id)] > (lo || hi),\n)\nrecord(a < b, cache[new (flag ? Id : Key)(id)] > (lo || hi))\nrecord(a < b, cache[new /* prettier-ignore */ Key(id)] > (lo || hi))\nrecord(\n  a < b,\n  // prettier-ignore\n  cache[new Key(id)] > (lo || hi),\n)\nrecord(a < b, cache[new Key(id)] > (lo || hi))\nrecord(a < b, cache[new (factory())(id)] > (lo || hi))\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "record(\n  (a < b),\n  // prettier-ignore\n  cache[new (flag ? Id : Key)(id)] > (lo || hi),\n);\nrecord(\n  (a < b),\n  cache[\n    new (flag\n      ? Id\n      : Key)(id)\n  ] > (lo || hi),\n);\nrecord(\n  (a < b),\n  cache[\n    new /* prettier-ignore */ (\n      Key\n    )(id)\n  ] > (lo || hi),\n);\nrecord(\n  a < b,\n  // prettier-ignore\n  cache[new Key(id)] > (lo || hi),\n);\nrecord(\n  a < b,\n  cache[\n    new Key(id)\n  ] > (lo || hi),\n);\nrecord(\n  a < b,\n  cache[\n    new (factory())(\n      id,\n    )\n  ] > (lo || hi),\n);\n",
+        "prettierNative": "record(\n  a < b,\n  // prettier-ignore\n  cache[new (flag ? Id : Key)(id)] > (lo || hi),\n);\nrecord(\n  a < b,\n  cache[\n    new (flag\n      ? Id\n      : Key)(id)\n  ] > (lo || hi),\n);\nrecord(\n  a < b,\n  cache[\n    new /* prettier-ignore */ Key(\n      id,\n    )\n  ] > (lo || hi),\n);\nrecord(\n  a < b,\n  // prettier-ignore\n  cache[new Key(id)] > (lo || hi),\n);\nrecord(\n  a < b,\n  cache[\n    new Key(id)\n  ] > (lo || hi),\n);\nrecord(\n  a < b,\n  cache[\n    new (factory())(\n      id,\n    )\n  ] > (lo || hi),\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "tab"
+        },
+        "swcPlugin": "record(\n\t(a < b),\n\t// prettier-ignore\n\tcache[new (flag ? Id : Key)(id)] > (lo || hi),\n);\nrecord((a < b), cache[new (flag ? Id : Key)(id)] > (lo || hi));\nrecord((a < b), cache[new /* prettier-ignore */ (Key)(id)] > (lo || hi));\nrecord(\n\ta < b,\n\t// prettier-ignore\n\tcache[new Key(id)] > (lo || hi),\n);\nrecord(a < b, cache[new Key(id)] > (lo || hi));\nrecord(a < b, cache[new (factory())(id)] > (lo || hi));\n",
+        "prettierNative": "record(\n\ta < b,\n\t// prettier-ignore\n\tcache[new (flag ? Id : Key)(id)] > (lo || hi),\n);\nrecord(a < b, cache[new (flag ? Id : Key)(id)] > (lo || hi));\nrecord(a < b, cache[new /* prettier-ignore */ Key(id)] > (lo || hi));\nrecord(\n\ta < b,\n\t// prettier-ignore\n\tcache[new Key(id)] > (lo || hi),\n);\nrecord(a < b, cache[new Key(id)] > (lo || hi));\nrecord(a < b, cache[new (factory())(id)] > (lo || hi));\n"
+      }
+    ],
     "ts/type-argument-expression-boundaries/comparison-lists/for-sequence.ts": [
       {
         "options": {
@@ -53090,41 +53125,6 @@
         "prettierNative": "const ok = [\n\ti < n,\n\tj.k > // boundary\n\t\taVeryLongIdentifierNameThatForcesALineBreakAfterTheOperatorSomewhereHere,\n];\n"
       }
     ],
-    "ts/type-argument-expression-boundaries/comparison-lists/super-comparison.ts": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "class A extends B {\n  run() {\n    f((a < super.x), c > `t`);\n  }\n}\n",
-        "prettierNative": "class A extends B {\n  run() {\n    f(a < super.x, c > `t`);\n  }\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "class A extends B {\n  run() {\n    f((a < super.x), c > `t`)\n  }\n}\n",
-        "prettierNative": "class A extends B {\n  run() {\n    f(a < super.x, c > `t`)\n  }\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "class A extends B {\n  run() {\n    f(\n      (a < super.x),\n      c > `t`,\n    );\n  }\n}\n",
-        "prettierNative": "class A extends B {\n  run() {\n    f(\n      a < super.x,\n      c > `t`,\n    );\n  }\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "tab"
-        },
-        "swcPlugin": "class A extends B {\n\trun() {\n\t\tf((a < super.x), c > `t`);\n\t}\n}\n",
-        "prettierNative": "class A extends B {\n\trun() {\n\t\tf(a < super.x, c > `t`);\n\t}\n}\n"
-      }
-    ],
     "ts/type-argument-expression-boundaries/comparison-lists/type-operator-call.ts": [
       {
         "options": {
@@ -53158,6 +53158,41 @@
         },
         "swcPlugin": "check((i < limit), unique(value) > (min || fallback));\ncheck((i < limit), keyof(value) > (min || fallback));\ncheck((a < b), readonly(x) | (y > (lo || hi)));\n",
         "prettierNative": "check(i < limit, unique(value) > (min || fallback));\ncheck(i < limit, keyof(value) > (min || fallback));\ncheck(a < b, readonly(x) | (y > (lo || hi)));\n"
+      }
+    ],
+    "ts/type-argument-expression-boundaries/instantiation-operands/binding-default.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const {\n  label = (\n    /* cached */\n    cache?.read<T> // optional lookup\n  )?.name,\n} = data;\n",
+        "prettierNative": "const {\n  label = /* cached */\n  (cache?.read<T>) // optional lookup\n  ?.name,\n} = data;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const {\n  label = (\n    /* cached */\n    cache?.read<T> // optional lookup\n  )?.name,\n} = data\n",
+        "prettierNative": "const {\n  label = /* cached */\n  (cache?.read<T>) // optional lookup\n  ?.name,\n} = data\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const {\n  label = (\n    /* cached */\n    cache?.read<T> // optional lookup\n  )?.name,\n} = data;\n",
+        "prettierNative": "const {\n  label = /* cached */\n  (cache?.read<T>) // optional lookup\n  ?.name,\n} = data;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "tab"
+        },
+        "swcPlugin": "const {\n\tlabel = (\n\t\t/* cached */\n\t\tcache?.read<T> // optional lookup\n\t)?.name,\n} = data;\n",
+        "prettierNative": "const {\n\tlabel = /* cached */\n\t(cache?.read<T>) // optional lookup\n\t?.name,\n} = data;\n"
       }
     ],
     "ts/type-argument-expression-boundaries/instantiation-operands/ignored-instantiation-callee.ts": [

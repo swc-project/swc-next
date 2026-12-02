@@ -8,7 +8,7 @@ class A extends B { run() { f((a < super.x), c > `t`); } }
 ---------- Output ----------
 class A extends B {
   run() {
-    f((a < super.x), c > `t`);
+    f(a < super.x, c > `t`);
   }
 }
 
@@ -17,7 +17,7 @@ class A extends B {
 ---------- Output ----------
 class A extends B {
   run() {
-    f((a < super.x), c > `t`)
+    f(a < super.x, c > `t`)
   }
 }
 
@@ -27,7 +27,7 @@ class A extends B {
 class A extends B {
   run() {
     f(
-      (a < super.x),
+      a < super.x,
       c > `t`,
     );
   }
@@ -38,6 +38,6 @@ class A extends B {
 ---------- Output ----------
 class A extends B {
 	run() {
-		f((a < super.x), c > `t`);
+		f(a < super.x, c > `t`);
 	}
 }

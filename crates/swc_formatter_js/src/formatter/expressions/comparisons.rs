@@ -2,14 +2,13 @@
 
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionBodyData, BinaryExpression, BinaryOperator,
-    CallExpression, CommentKind, Expr, ExprData, GetSpan, MemberExpression, PropertyKeyData, Span,
-    UnaryOperator,
+    CallExpression, CommentKind, Expr, ExprData, GetSpan, MemberExpression, NewExpression,
+    PropertyKeyData, Span, UnaryOperator,
 };
 
 use swc_next_ecma_parser::{TokenReader, TokenTag};
 
 use super::binary::{BinaryLike, BinaryOperatorKind, OperandSide};
-use super::members::PreparedMember;
 use super::{ExpressionContext, ExpressionHeadStep, ExpressionPosition, Formatter};
 use crate::formatter::array_slots::array_slots;
 use crate::formatter::comments::CommentBinding;
@@ -25,6 +24,13 @@ pub(in crate::formatter) struct ComparisonList {
 pub(super) enum ComparisonOperatorGap {
     BreakBefore,
     RetainCommentBoundary,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ComparisonTypePosition {
+    ListItem,
+    Operand,
+    Query,
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
@@ -112,7 +118,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if let Some((less, _)) = self.list_comparison(item, OperandSide::Right, mode) {
                 angles += self.comparison_open_angles(less);
                 opening = Some(less);
-            } else if opening.is_some() && !self.comparison_type_spelling(item, mode) {
+            } else if opening.is_some()
+                && !self.comparison_type_spelling(item, mode, ComparisonTypePosition::ListItem)
+            {
                 opening = None;
                 angles = 0;
             }
@@ -139,7 +147,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 return None;
             }
-            if let Some(node) = self.comparison_at_list_edge(data, side, mode) {
+            if let Some(node) =
+                self.comparison_at_list_edge(data, side, mode, ComparisonTypePosition::ListItem)
+            {
                 return Some((node, mode));
             }
             if closing
@@ -205,6 +215,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         data: ExprData,
         side: OperandSide,
         mode: ContentMode,
+        position: ComparisonTypePosition,
     ) -> Option<BinaryExpression> {
         let ExprData::BinaryExpression(node) = data else {
             return None;
@@ -215,7 +226,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             OperandSide::Right if node.operator(ast) == BinaryOperator::LessThan => node.right(ast),
             _ => return None,
         };
-        self.comparison_type_spelling(operand, mode).then_some(node)
+        self.comparison_type_spelling(operand, mode, position)
+            .then_some(node)
     }
 
     fn closing_comparison_in_type_operators(
@@ -225,10 +237,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Option<(BinaryExpression, ContentMode)> {
         let ast = self.ast;
         let mut expression = Expr::BinaryExpression(binary);
+        let mut position = ComparisonTypePosition::ListItem;
         let mut following = Vec::new();
         loop {
             let data = self.expression_data(expression);
-            if let Some(node) = self.comparison_at_list_edge(data, OperandSide::Left, mode) {
+            if let Some(node) =
+                self.comparison_at_list_edge(data, OperandSide::Left, mode, position)
+            {
                 return Some((node, mode));
             }
             if let ExprData::BinaryExpression(binary) = data
@@ -249,10 +264,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else if let ExprData::ParenthesizedExpression(pair) = data {
                 expression = pair.expression(ast);
             } else {
-                if !self.comparison_type_spelling(expression, mode) {
+                if !self.comparison_type_spelling(expression, mode, position) {
                     return None;
                 }
                 (expression, mode) = following.pop()?;
+                position = ComparisonTypePosition::Operand;
             }
         }
     }
@@ -261,7 +277,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut angles = 1;
         while let ExprData::BinaryExpression(left) = self.expression_data(expression.left(self.ast))
             && left.operator(self.ast) == BinaryOperator::LessThan
-            && self.comparison_type_spelling(left.right(self.ast), ContentMode::Formatted)
+            && self.comparison_type_spelling(
+                left.right(self.ast),
+                ContentMode::Formatted,
+                ComparisonTypePosition::ListItem,
+            )
         {
             angles += 1;
             expression = left;
@@ -271,26 +291,34 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     // Recognize expression spellings that can also occupy a type argument.
     // Ordinary calls and arithmetic already rule out a speculative type list.
-    fn comparison_type_spelling(&self, mut expression: Expr, mode: ContentMode) -> bool {
+    fn comparison_type_spelling(
+        &self,
+        mut expression: Expr,
+        mode: ContentMode,
+        mut position: ComparisonTypePosition,
+    ) -> bool {
         let ast = self.ast;
-        // A type query takes a qualified name, while an import type takes a type argument.
-        let mut type_query = false;
         loop {
+            let type_query = position == ComparisonTypePosition::Query;
             match self.expression_data(expression) {
                 ExprData::IdentifierReference(_)
                 | ExprData::ThisExpression(_)
-                | ExprData::Super(_)
                 | ExprData::BooleanLiteral(_)
                 | ExprData::NullLiteral(_)
                 | ExprData::ArrayExpression(_)
                 | ExprData::TsInstantiationExpression(_) => return true,
+                // A type list cannot begin an item with `super`. TypeScript can
+                // still consume it where an operator already requires a type.
+                ExprData::Super(_) => return position != ComparisonTypePosition::ListItem,
                 ExprData::NumericLiteral(_)
                 | ExprData::BigIntLiteral(_)
                 | ExprData::StringLiteral(_)
                 | ExprData::TemplateLiteral(_)
                 | ExprData::ObjectExpression(_) => return !type_query,
-                ExprData::BinaryExpression(binary) if !type_query => {
-                    return comparison_type_operator(binary.operator(ast));
+                ExprData::BinaryExpression(binary)
+                    if !type_query && comparison_type_operator(binary.operator(ast)) =>
+                {
+                    expression = binary.left(ast);
                 }
                 ExprData::CallExpression(call) if !type_query => {
                     return self.comparison_type_operator_call(call);
@@ -301,7 +329,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     expression = member.object(ast);
                 }
                 ExprData::ImportExpression(import) => {
-                    type_query = false;
+                    position = ComparisonTypePosition::Operand;
                     expression = import.source(ast);
                 }
                 // TypeScript also reads JSDoc non-null types in speculative type arguments.
@@ -312,13 +340,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     else {
                         return false;
                     };
+                    position = ComparisonTypePosition::Operand;
                     expression = body;
                 }
                 ExprData::UnaryExpression(unary) if !type_query => {
                     expression = unary.argument(ast);
                     match unary.operator(ast) {
-                        UnaryOperator::Typeof => type_query = true,
-                        UnaryOperator::LogicalNot => {}
+                        UnaryOperator::Typeof => position = ComparisonTypePosition::Query,
+                        UnaryOperator::LogicalNot => position = ComparisonTypePosition::Operand,
                         UnaryOperator::Negate => {
                             return matches!(
                                 self.expression_data(expression),
@@ -369,16 +398,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             return match self.expression_data(index) {
                 ExprData::CallExpression(call) => self.comparison_type_operator_call(call),
-                // The formatted index spells an argument list even when the
-                // source contained a bare `new` expression.
                 ExprData::NewExpression(constructor) => {
-                    !self.new_has_source_arguments(constructor)
-                        && (mode == ContentMode::Verbatim
-                            || self.has_suppression
-                                && self.source_member(member).is_ok_and(|member| match member {
-                                    PreparedMember::Verbatim(_) => true,
-                                    PreparedMember::Formatted(member) => member.key_is_verbatim(),
-                                }))
+                    let key_mode = if mode == ContentMode::Formatted && self.has_suppression {
+                        self.source_member(member)
+                            .map_or(mode, |member| member.key_mode())
+                    } else {
+                        mode
+                    };
+                    self.comparison_constructor_index(constructor, key_mode)
                 }
                 ExprData::ChainExpression(_) => false,
                 _ => true,
@@ -391,6 +418,50 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExprData::ThisExpression(_) => type_query,
             _ => true,
         }
+    }
+
+    fn comparison_constructor_index(&self, constructor: NewExpression, mode: ContentMode) -> bool {
+        let ast = self.ast;
+        let callee = constructor.callee(ast);
+        // A copied bare constructor lacks the argument list that formatting would add.
+        if mode == ContentMode::Verbatim && !self.new_has_source_arguments(constructor) {
+            return true;
+        }
+        let callee_data = self.expression_data(callee);
+        // A parameter name cannot be followed by a call opener or a property dot.
+        match callee_data {
+            ExprData::CallExpression(call)
+                if call.type_arguments(ast).is_none()
+                    && call.callee(ast).as_identifier_reference(ast).is_some() =>
+            {
+                return false;
+            }
+            ExprData::MemberExpression(member)
+                if !member.computed(ast)
+                    && member.object(ast).as_identifier_reference(ast).is_some() =>
+            {
+                return false;
+            }
+            _ => {}
+        }
+        let callee_mode =
+            if mode == ContentMode::Formatted && self.has_suppression_in(constructor.span(ast)) {
+                self.source_constructor(constructor)
+                    .map_or(ContentMode::Verbatim, |source| source.callee_mode)
+            } else {
+                mode
+            };
+        // TypeScript can read a parenthesized callee as a constructor type's parameters,
+        // even when an argument list follows it.
+        if callee_mode == ContentMode::Verbatim {
+            return self.source(callee.span(ast)).starts_with('(');
+        }
+        let context = ExpressionContext::at(ExpressionPosition::NewCallee);
+        self.expression_is_parenthesized(callee_data, context)
+            || callee.as_parenthesized_expression(ast).is_some_and(|pair| {
+                self.source_parentheses_head_operand(pair, context)
+                    .is_none()
+            })
     }
 
     pub(in crate::formatter) fn comparison_requires_fence(
