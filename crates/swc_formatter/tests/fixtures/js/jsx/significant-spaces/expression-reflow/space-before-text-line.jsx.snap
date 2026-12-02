@@ -10,7 +10,7 @@ const x = <A>alpha{" "}
 ---------- Output ----------
 const x = (
   <A>
-    alpha{"  "}
+    alpha{" "}
      beta
   </A>
 );
@@ -20,7 +20,7 @@ const x = (
 ---------- Output ----------
 const x = (
   <A>
-    alpha{"  "}
+    alpha{" "}
      beta
   </A>
 );

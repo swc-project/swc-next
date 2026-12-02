@@ -30,17 +30,14 @@ pub(super) struct JsxChildrenLayout {
     grouped_text: bool,
     leading_space: Option<JsxLeadingSpace>,
     trailing_space: bool,
-    only_space: Option<usize>,
+    only_space: bool,
     single_quote: bool,
     fixed_line: bool,
 }
 
 #[derive(Clone, Copy)]
 enum JsxLeadingSpace {
-    Separator {
-        spaces: usize,
-        following: LineConstraint,
-    },
+    Separator(LineConstraint),
     Literal,
 }
 
@@ -54,15 +51,14 @@ impl JsxChildrenLayout {
     }
 
     pub(super) fn write<'ast>(&self, content: Fragment<'ast>, writer: &mut Writer<'ast>) {
-        if let Some(spaces) = self.only_space {
-            write_jsx_space(self.single_quote, spaces, None, self.space_layout(), writer);
+        if self.only_space {
+            write_jsx_space(self.single_quote, None, self.space_layout(), writer);
             return;
         }
         let write = |writer: &mut Writer<'ast>| {
-            if let Some(JsxLeadingSpace::Separator { spaces, following }) = self.leading_space {
+            if let Some(JsxLeadingSpace::Separator(following)) = self.leading_space {
                 write_jsx_space(
                     self.single_quote,
-                    spaces,
                     Some(following),
                     self.space_layout(),
                     writer,
@@ -150,7 +146,7 @@ struct JsxChildrenStream {
     contains_text: bool,
     seen_expression: bool,
     has_empty_line: bool,
-    reflow_text_edges: bool,
+    opaque_text_edges: bool,
 }
 
 impl JsxChildrenStream {
@@ -174,14 +170,14 @@ impl JsxChildrenStream {
                         starts_with_space,
                         ends_with_space,
                     };
-                    self.before(edge, source, formatter, writer);
+                    self.boundary(edge, source, formatter, writer);
                     let (entry, ()) = writer.fill_entry_with_handle(|writer| writer.text(text));
                     self.after(edge, source, entry);
                     self.contains_text = true;
                     meaningful = true;
                 }
                 JsxTextChunk::Separator(separator) => {
-                    meaningful |= matches!(separator, JsxSeparator::Space { .. });
+                    meaningful |= matches!(separator, JsxSeparator::Space);
                     self.separator(separator, source, formatter, writer);
                 }
             }
@@ -206,59 +202,28 @@ impl JsxChildrenStream {
         {
             return;
         }
-        if let Some((JsxSeparator::Space { spaces }, previous)) = self.pending
-            && matches!(separator, JsxSeparator::Space { .. })
+        if let Some((JsxSeparator::Space, previous)) = self.pending
+            && matches!(separator, JsxSeparator::Space)
             && matches!(
                 formatter.line_constraint(previous.end, source.start),
                 LineConstraint::NewLine(_)
             )
         {
             self.pending = None;
-            self.space_literal(spaces, previous, formatter, writer);
+            self.space_literal(previous, formatter, writer);
         }
         match (&mut self.pending, separator) {
-            (Some((JsxSeparator::Space { spaces }, span)), next) => {
-                if let JsxSeparator::Space { spaces: additional } = next {
-                    *spaces += additional;
-                    span.end = source.end;
-                }
+            (Some((JsxSeparator::Space, span)), JsxSeparator::Space) => {
+                span.end = source.end;
             }
+            (Some((JsxSeparator::Space, _)), _) => {}
             (pending, separator) => *pending = Some((separator, source)),
         }
-        self.contains_text |= matches!(separator, JsxSeparator::Space { .. });
-    }
-
-    fn before(
-        &mut self,
-        next: JsxContentEdge,
-        source: Span,
-        formatter: &Formatter<'_, '_>,
-        writer: &mut Writer<'_>,
-    ) {
-        self.flush_space_literal(formatter, writer);
-        self.boundary(next, source, formatter, writer);
-    }
-
-    fn flush_space_literal(&mut self, formatter: &Formatter<'_, '_>, writer: &mut Writer<'_>) {
-        if let Some((
-            JsxSeparator::Space {
-                spaces: spaces @ 2..,
-            }
-            | JsxSeparator::Words {
-                spaces: spaces @ 2..,
-                ..
-            },
-            source,
-        )) = self.pending
-        {
-            self.pending = None;
-            self.space_literal(spaces, source, formatter, writer);
-        }
+        self.contains_text |= matches!(separator, JsxSeparator::Space);
     }
 
     fn space_literal(
         &mut self,
-        spaces: usize,
         source: Span,
         formatter: &Formatter<'_, '_>,
         writer: &mut Writer<'_>,
@@ -270,7 +235,6 @@ impl JsxChildrenStream {
         let (entry, ()) = writer.fill_entry_with_handle(|writer| {
             write_jsx_space(
                 self.layout.single_quote,
-                spaces,
                 None,
                 JsxSpaceLayout::Explicit,
                 writer,
@@ -289,16 +253,13 @@ impl JsxChildrenStream {
     ) {
         let pending = self.pending.take();
         let Some((previous, previous_source, _)) = self.previous.as_ref() else {
-            let start = if let Some((JsxSeparator::Space { spaces }, space)) = pending {
-                self.layout.leading_space = Some(JsxLeadingSpace::Separator {
-                    spaces,
-                    following: jsx_line_constraint(
-                        formatter,
-                        space.end,
-                        source.start,
-                        next.starts_with_space(),
-                    ),
-                });
+            let start = if let Some((JsxSeparator::Space, space)) = pending {
+                self.layout.leading_space = Some(JsxLeadingSpace::Separator(jsx_line_constraint(
+                    formatter,
+                    space.end,
+                    source.start,
+                    next.starts_with_space(),
+                )));
                 space.start
             } else {
                 if matches!(next, JsxContentEdge::WhitespaceLiteral { .. }) {
@@ -321,14 +282,7 @@ impl JsxChildrenStream {
         let previous_end = previous_source.end;
         let touches_space = previous.ends_with_space() || next.starts_with_space();
         writer.fill_entry(|writer| match pending {
-            Some((JsxSeparator::Space { spaces }, space))
-            | Some((
-                JsxSeparator::Words {
-                    spaces: spaces @ 2..,
-                    ..
-                },
-                space,
-            )) => {
+            Some((JsxSeparator::Space, space)) => {
                 let before = jsx_line_constraint(
                     formatter,
                     previous_end,
@@ -347,15 +301,9 @@ impl JsxChildrenStream {
                 } else {
                     self.layout.space_layout()
                 };
-                write_jsx_space(
-                    self.layout.single_quote,
-                    spaces,
-                    Some(following),
-                    layout,
-                    writer,
-                );
+                write_jsx_space(self.layout.single_quote, Some(following), layout, writer);
             }
-            Some((JsxSeparator::Words { .. }, _)) => {
+            Some((JsxSeparator::Words, _)) => {
                 let constraint =
                     jsx_line_constraint(formatter, previous_end, source.start, touches_space);
                 constraint.write(writer, FlatSeparator::Space, |writer| writer.line());
@@ -388,8 +336,9 @@ impl JsxChildrenStream {
                                 single_character, ..
                             },
                         ) => {
-                            // Reflow must expose the same soft break on the next pass.
-                            let optional = !text_line || self.reflow_text_edges;
+                            // A space expression owns its own separator. An
+                            // unrelated text/child source line stays structural.
+                            let optional = !text_line || self.opaque_text_edges;
                             if single_character && (!self_closing || optional)
                                 || !self_closing && optional
                             {
@@ -429,14 +378,13 @@ impl JsxChildrenStream {
         formatter: &Formatter<'_, '_>,
         writer: &mut Writer<'_>,
     ) -> JsxChildrenLayout {
-        self.flush_space_literal(formatter, writer);
         if let Some((edge, ..)) = self.previous {
             self.layout.trailing_line = JsxBoundaryLine::for_text_edge(
                 edge.ends_with_space(),
                 matches!(self.pending, Some((JsxSeparator::TextLine, _))),
             );
         }
-        if let Some((JsxSeparator::Space { spaces }, source)) = self.pending {
+        if let Some((JsxSeparator::Space, source)) = self.pending {
             self.layout.source.get_or_insert(source).end = source.end;
             if let Some((edge, previous, entry)) = self.previous {
                 self.layout.trailing_space = true;
@@ -452,8 +400,7 @@ impl JsxChildrenStream {
                 let layout = if matches!(before, LineConstraint::NewLine(_)) {
                     JsxSpaceLayout::Explicit
                 } else {
-                    self.layout.group =
-                        (spaces == 1 && !self.layout.fixed_line).then(|| writer.next_group_id());
+                    self.layout.group = (!self.layout.fixed_line).then(|| writer.next_group_id());
                     self.layout
                         .group
                         .map_or(self.layout.space_layout(), |group| {
@@ -462,17 +409,17 @@ impl JsxChildrenStream {
                 };
                 writer.extend_fill_entry(entry, |writer| {
                     before.write(writer, FlatSeparator::Empty, |_| {});
-                    write_jsx_space(self.layout.single_quote, spaces, None, layout, writer);
+                    write_jsx_space(self.layout.single_quote, None, layout, writer);
                 });
             } else {
-                self.layout.only_space = Some(spaces);
+                self.layout.only_space = true;
                 self.layout.has_content = true;
             }
         }
         self.layout.grouped_text = self.contains_text
             && self.layout.leading_space.is_none()
             && !self.layout.trailing_space
-            && self.layout.only_space.is_none();
+            && !self.layout.only_space;
         self.layout
     }
 }
@@ -504,29 +451,21 @@ enum JsxSpaceLayout {
 
 fn write_jsx_space<'ast>(
     single_quote: bool,
-    spaces: usize,
     following: Option<LineConstraint>,
     layout: JsxSpaceLayout,
     writer: &mut Writer<'ast>,
 ) {
-    if spaces > 1 {
-        // Raw trailing spaces disappear at a physical JSX line boundary.
-        writer.text(if single_quote { "{'" } else { "{\"" });
-        writer.text(" ".repeat(spaces));
-        writer.text(if single_quote { "'}" } else { "\"}" });
+    let space = if single_quote { "{' '}" } else { "{\" \"}" };
+    if following.is_some_and(|boundary| matches!(boundary, LineConstraint::NewLine(_))) {
+        // Text space before a required line break has no JSX value.
+        writer.text(space);
     } else {
-        let space = if single_quote { "{' '}" } else { "{\" \"}" };
-        if following.is_some_and(|boundary| matches!(boundary, LineConstraint::NewLine(_))) {
-            // Text space before a required line break has no JSX value.
-            writer.text(space);
-        } else {
-            match layout {
-                JsxSpaceLayout::Explicit => writer.text(space),
-                JsxSpaceLayout::Fixed => writer.text(" "),
-                JsxSpaceLayout::Conditional(target) => {
-                    writer.if_break_for(target, space);
-                    writer.if_flat_for(target, " ");
-                }
+        match layout {
+            JsxSpaceLayout::Explicit => writer.text(space),
+            JsxSpaceLayout::Fixed => writer.text(" "),
+            JsxSpaceLayout::Conditional(target) => {
+                writer.if_break_for(target, space);
+                writer.if_flat_for(target, " ");
             }
         }
     }
@@ -545,7 +484,7 @@ struct JsxChildExpression {
 #[derive(Clone, Copy)]
 enum JsxChildExpressionKind {
     Expression,
-    Whitespace(usize),
+    Space,
     Template,
 }
 
@@ -590,7 +529,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let mut chunks =
                         JsxTextChunks::new(ast.get_utf8(text.value(ast)), text.span(ast));
                     prepared_text.extend(chunks.by_ref());
-                    stream.reflow_text_edges |= chunks.preserves_whitespace;
+                    stream.opaque_text_edges |= chunks.preserves_whitespace;
                 }
             }
         }
@@ -612,7 +551,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         matches!(expression.kind, JsxChildExpressionKind::Template)
                     });
                 if let Some(JsxChildExpression {
-                    kind: JsxChildExpressionKind::Whitespace(spaces),
+                    kind: JsxChildExpressionKind::Space,
                     ..
                 }) = expression.as_ref()
                 {
@@ -634,16 +573,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     }
                                 )
                         });
-                    if *spaces == 1 && !touches_text_space {
-                        stream.separator(
-                            JsxSeparator::Space { spaces: 1 },
-                            child.span(ast),
-                            self,
-                            writer,
-                        );
+                    if touches_text_space {
+                        stream.space_literal(child.span(ast), self, writer);
                     } else {
-                        stream.flush_space_literal(self, writer);
-                        stream.space_literal(*spaces, child.span(ast), self, writer);
+                        stream.separator(JsxSeparator::Space, child.span(ast), self, writer);
                     }
                     continue;
                 }
@@ -689,7 +622,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     nested_jsx,
                 };
                 let source = child.span(ast);
-                stream.before(edge, source, self, writer);
+                stream.boundary(edge, source, self, writer);
                 let ignored = previous_ignore
                     && matches!(
                         data,
@@ -777,9 +710,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 JsxChildExpressionKind::Template
             }
             ExprData::StringLiteral(literal)
-                if self
-                    .source_comments_in_range(container.span(self.ast))
-                    .is_empty()
+                if self.ast.get_wtf8(literal.value(self.ast)).as_str() == Some(" ")
+                    && self
+                        .source_comments_in_range(container.span(self.ast))
+                        .is_empty()
                     && !matches!(
                         self.line_constraint(
                             container.span(self.ast).start,
@@ -788,13 +722,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         LineConstraint::NewLine(_)
                     ) =>
             {
-                self.ast
-                    .get_wtf8(literal.value(self.ast))
-                    .as_str()
-                    .filter(|text| !text.is_empty() && text.bytes().all(|byte| byte == b' '))
-                    .map_or(JsxChildExpressionKind::Expression, |text| {
-                        JsxChildExpressionKind::Whitespace(text.len())
-                    })
+                JsxChildExpressionKind::Space
             }
             _ => JsxChildExpressionKind::Expression,
         };

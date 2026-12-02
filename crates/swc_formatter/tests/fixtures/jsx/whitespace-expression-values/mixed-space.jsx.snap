@@ -1,0 +1,54 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const view = <p>{amount}{"  "}per{" "}unit</p>;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const view = (
+  <p>
+    {amount}
+    {"  "}per unit
+  </p>
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
+---------- Output ----------
+const view = (
+  <p>
+    {amount}
+    {'  '}per unit
+  </p>
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":12}
+---------- Output ----------
+const view =
+  (
+    <p>
+      {
+        amount
+      }
+      {"  "}
+      per{" "}
+      unit
+    </p>
+  );
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":12,"quoteStyle":"single"}
+---------- Output ----------
+const view =
+  (
+    <p>
+      {
+        amount
+      }
+      {'  '}
+      per{' '}
+      unit
+    </p>
+  );

@@ -8,8 +8,7 @@ const x=<div>gamma {" "}<i/></div>;
 ---------- Output ----------
 const x = (
   <div>
-    gamma{"  "}
-    <i />
+    gamma <i />
   </div>
 );
 
@@ -18,7 +17,7 @@ const x = (
 ---------- Output ----------
 const x = (
   <div>
-    gamma{"  "}
+    gamma{" "}
     <i />
   </div>
 );
@@ -28,7 +27,7 @@ const x = (
 ---------- Output ----------
 const x = (
   <div>
-    gamma{'  '}
+    gamma{' '}
     <i />
   </div>
 );

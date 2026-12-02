@@ -88,6 +88,10 @@ trait ProbeKind {
         false
     }
 
+    fn line_break_fits(&self) -> bool {
+        true
+    }
+
     fn layout_dependency(&mut self) -> bool {
         false
     }
@@ -235,6 +239,12 @@ impl ProbeKind for FillProbe<'_> {
 
     fn line(&mut self, pending_line: bool) -> bool {
         pending_line && self.checkpoint_only()
+    }
+
+    fn line_break_fits(&self) -> bool {
+        // A forced break in a separator ends the pair just as a soft
+        // separator that cannot fit does. Its next item gets a fresh mode.
+        self.completed_entries.is_multiple_of(2)
     }
 
     fn layout_dependency(&mut self) -> bool {
@@ -1577,7 +1587,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                 | Instruction::NormalLiteralLine
                 | Instruction::LiteralLine
                 | Instruction::LiteralLineOnly
-                | Instruction::LiteralLineAtCurrentIndent => return true,
+                | Instruction::LiteralLineAtCurrentIndent => return kind.line_break_fits(),
                 Instruction::StartGroup {
                     request,
                     effect,

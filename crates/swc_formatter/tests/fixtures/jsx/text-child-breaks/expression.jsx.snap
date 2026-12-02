@@ -1,0 +1,28 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+x = <p>{aaaaa}Done. <b>bold</b> x</p>;
+---------- Options ----------
+{"indentStyle":"space","indentWidth":2,"lineWidth":15,"semicolons":"always"}
+---------- Output ----------
+x = (
+  <p>
+    {aaaaa}
+    Done.{" "}
+    <b>bold</b>{" "}
+    x
+  </p>
+);
+
+---------- Options ----------
+{"indentStyle":"space","indentWidth":2,"lineWidth":15,"semicolons":"as-needed"}
+---------- Output ----------
+x = (
+  <p>
+    {aaaaa}
+    Done.{" "}
+    <b>bold</b>{" "}
+    x
+  </p>
+)

@@ -4,8 +4,8 @@ use swc_next_ecma_ast::Span;
 
 #[derive(Clone, Copy)]
 pub(super) enum JsxSeparator {
-    Words { spaces: usize },
-    Space { spaces: usize },
+    Words,
+    Space,
     TextLine,
     Newline { empty_line: bool },
 }
@@ -31,7 +31,6 @@ pub(super) enum JsxTextChunk<'ast> {
 struct JsxTextGap {
     len: usize,
     line_breaks: u8,
-    has_tab: bool,
 }
 
 impl JsxTextGap {
@@ -39,20 +38,14 @@ impl JsxTextGap {
         let mut len = 0;
         let mut line_breaks = 0_u8;
         let mut previous_cr = false;
-        let mut has_tab = false;
         for &byte in source.iter().take_while(|&&byte| is_jsx_whitespace(byte)) {
             len += 1;
             if byte == b'\r' || byte == b'\n' && !previous_cr {
                 line_breaks = (line_breaks + 1).min(2);
             }
             previous_cr = byte == b'\r';
-            has_tab |= byte == b'\t';
         }
-        Self {
-            len,
-            line_breaks,
-            has_tab,
-        }
+        Self { len, line_breaks }
     }
 }
 
@@ -79,9 +72,8 @@ impl<'ast> JsxTextChunks<'ast> {
         let (_, source) = self.advance(gap.len);
         let trailing = self.remaining.is_empty();
         let separator = match (leading, trailing, gap.line_breaks) {
-            (false, false, 0) => JsxSeparator::Words { spaces: gap.len },
-            (false, false, _) => JsxSeparator::Words { spaces: 1 },
-            (_, _, 0) => JsxSeparator::Space { spaces: gap.len },
+            (false, false, _) => JsxSeparator::Words,
+            (_, _, 0) => JsxSeparator::Space,
             (true, true, breaks) => JsxSeparator::Newline {
                 empty_line: breaks == 2,
             },
@@ -120,11 +112,9 @@ impl<'ast> Iterator for JsxTextChunks<'ast> {
                 continue;
             }
             let gap = JsxTextGap::scan(&bytes[end..]);
-            // A break inside this horizontal run would trim its significant
-            // spaces and tabs. Give the fill one entry for the whole word.
+            // Keep an opaque whitespace edge in the same fill entry.
             if gap.line_breaks == 0
-                && (gap.has_tab
-                    || ends_with_space
+                && (ends_with_space
                     || jsx_text_starts_with_edge_space(&self.remaining[end + gap.len..]))
             {
                 self.preserves_whitespace = true;
@@ -194,5 +184,5 @@ fn jsx_numeric_space_prefix(text: &[u8]) -> Option<usize> {
 pub(super) fn jsx_text_may_need_edge_protection(text: &str) -> bool {
     !text.is_ascii()
         || text.contains("&#")
-        || memchr::memchr3(b'\t', b'\x0b', b'\x0c', text.as_bytes()).is_some()
+        || memchr::memchr2(b'\x0b', b'\x0c', text.as_bytes()).is_some()
 }

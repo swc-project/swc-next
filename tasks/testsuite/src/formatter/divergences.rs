@@ -115,11 +115,7 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
     },
     Divergence {
         reason: "Preserve the original rendered JSX text",
-        fixtures: &[
-            fixture("js/unicode/nbsp-jsx.js", DEFAULT),
-            fixture("jsx/escape/nbsp.js", DEFAULT),
-            fixture("jsx/text-wrap/test.js", DEFAULT),
-        ],
+        fixtures: &[fixture("js/unicode/nbsp-jsx.js", DEFAULT)],
     },
     Divergence {
         reason: "Keep closing-tag line comments inside JSX",

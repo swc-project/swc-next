@@ -1,0 +1,30 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const button = (
+  <button>
+    {icon}
+    Save{" "}
+    <kbd>Ctrl+S</kbd>
+  </button>
+);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+const button = (
+  <button>
+    {icon}
+    Save <kbd>Ctrl+S</kbd>
+  </button>
+);
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const button = (
+  <button>
+    {icon}
+    Save <kbd>Ctrl+S</kbd>
+  </button>
+)

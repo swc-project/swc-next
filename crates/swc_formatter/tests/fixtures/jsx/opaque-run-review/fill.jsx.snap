@@ -19,6 +19,7 @@ const a2 = (
 ---------- Output ----------
 const a2 = (
   <div>
-    gamma{"  "}<i>delta</i> &amp;
+    gamma{"  "}
+    <i>delta</i> &amp;
   </div>
 );

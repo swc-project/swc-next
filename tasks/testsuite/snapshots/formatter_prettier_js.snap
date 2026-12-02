@@ -3,13 +3,13 @@ formatter * prettier 3.10.1 * js
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
 Fixture files: 859
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 1033/1094 (94.42%)
-Snapshot matched: 1033/1094
+Passed: 1035/1094 (94.61%)
+Snapshot matched: 1035/1094
 AST parity: 1094/1094
 AST mismatched: 0/1094
 AST format errors: 0/1094
-Mismatched: 61/1094
-Known mismatches: 34/1094
+Mismatched: 59/1094
+Known mismatches: 32/1094
 Unclassified mismatches: 27/1094
 Format errors: 0/1094
 Panicked: 0/1094
@@ -208,8 +208,6 @@ Unsupported option sets: 16
 ## Preserve the original rendered JSX text
 
 - js/unicode/nbsp-jsx.js (default options)
-- jsx/escape/nbsp.js (default options)
-- jsx/text-wrap/test.js (default options)
 
 ## Preserve which lines TypeScript diagnostic directives cover
 
