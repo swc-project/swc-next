@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use arrayvec::ArrayVec;
-use memchr::memchr3;
+use memchr::{memchr, memchr3};
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::*;
 
@@ -5526,22 +5526,22 @@ impl Printer<'_> {
 }
 
 fn is_legal_comment(ast: &Ast, comment: Comment) -> bool {
-    let value = ast
-        .get_utf8(comment.value(ast.source().as_bytes()))
-        .as_bytes();
-    if ast
-        .source()
-        .as_bytes()
+    let source = ast.source().as_bytes();
+    if source
         .get(comment.span.start as usize..comment.span.start as usize + 3)
         .is_some_and(|prefix| prefix == b"/*!" || prefix == b"//!")
     {
         return true;
     }
 
-    value.iter().enumerate().any(|(index, &byte)| {
-        byte == b'@'
-            && value
-                .get(index..)
-                .is_some_and(|rest| rest.starts_with(b"@license") || rest.starts_with(b"@preserve"))
-    })
+    let value = ast.get_utf8(comment.value(source)).as_bytes();
+    let mut offset = 0;
+    while let Some(pos) = memchr(b'@', &value[offset..]) {
+        let rest = &value[offset + pos + 1..];
+        if rest.starts_with(b"license") || rest.starts_with(b"preserve") {
+            return true;
+        }
+        offset += pos + 1;
+    }
+    false
 }
