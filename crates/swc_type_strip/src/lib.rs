@@ -8,8 +8,8 @@ use std::borrow::Cow;
 use edit::{EditPlan, FixedSubstitution};
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 use swc_next_ecma_ast::{
-    Accessibility, ArrowFunctionExpression, Ast, BinaryExpression, CallExpression, ChainExpression,
-    Class, ClassElement, Decl, DeclData, Decorator, Directive, DoWhileStatement,
+    Accessibility, ArrowFunctionExpression, Ast, AstCtx, BinaryExpression, CallExpression,
+    ChainExpression, Class, ClassElement, Decl, DeclData, Decorator, Directive, DoWhileStatement,
     ExportAllDeclaration, ExportDefaultDeclaration, ExportNamedDeclaration, Expr, ExprData,
     ForInStatement, ForOfStatement, ForStatement, FormalParameter, FunctionBody, GetSpan,
     IfStatement, ImportDeclaration, ImportOrExportKind, JsxAttribute, JsxChild, JsxClosingElement,
@@ -178,51 +178,103 @@ pub struct StripResult<'source> {
 /// unchanged with an error diagnostic.
 #[cfg_attr(feature = "benchmarking", inline(never))]
 pub fn strip_types(source: &str, options: Options) -> StripResult<'_> {
+    let allocator = Allocator::default();
+    strip(&allocator, source, options).result
+}
+
+/// Output of [`strip_types_in`]: the [`StripResult`] and the parsed AST.
+pub struct StripOutput<'source, 'alloc> {
+    /// Same result as [`strip_types`] returns for the input.
+    pub result: StripResult<'source>,
+    /// AST of the input that was stripped.
+    ///
+    /// The AST is not changed by stripping, so it is the AST of the input, not of
+    /// [`StripResult::code`]. It is `None` on unsupported [`Lang`] variants, which
+    /// are not parsed. If [`Self::has_parse_errors`] is `true`, it is recovery
+    /// output.
+    pub ast: Option<AstCtx<'alloc>>,
+    /// Whether the parser reported diagnostics.
+    ///
+    /// These diagnostics are in [`StripResult::diagnostics`] together with the
+    /// diagnostic for syntax that cannot be erased.
+    pub has_parse_errors: bool,
+}
+
+/// Same as [`strip_types`], but allocates the AST in `allocator` and returns it.
+///
+/// Use this function to inspect the AST of `source` after stripping, without a
+/// second parse.
+pub fn strip_types_in<'source: 'alloc, 'alloc>(
+    allocator: &'alloc Allocator,
+    source: &'source str,
+    options: Options,
+) -> StripOutput<'source, 'alloc> {
+    strip(allocator, source, options)
+}
+
+#[inline(always)]
+fn strip<'source: 'alloc, 'alloc>(
+    allocator: &'alloc Allocator,
+    source: &'source str,
+    options: Options,
+) -> StripOutput<'source, 'alloc> {
     if !matches!(options.lang, Lang::Ts | Lang::Tsx) {
-        return StripResult {
-            code: Cow::Borrowed(source),
-            diagnostics: vec![Diagnostic::error(UNSUPPORTED_LANG_MESSAGE, Span::new(0, 0))],
-            unsupported_syntax: None,
+        return StripOutput {
+            result: StripResult {
+                code: Cow::Borrowed(source),
+                diagnostics: vec![Diagnostic::error(UNSUPPORTED_LANG_MESSAGE, Span::new(0, 0))],
+                unsupported_syntax: None,
+            },
+            ast: None,
+            has_parse_errors: false,
         };
     }
 
-    let allocator = Allocator::default();
-    let parse = Parser::init(&allocator, source, options.into(), NoTokenParserConfig).parse();
+    let parse = Parser::init(allocator, source, options.into(), NoTokenParserConfig).parse();
     #[cfg(feature = "benchmarking")]
     let parse = benchmark_parse_boundary(parse);
     let ParseReturn {
-        ast,
+        ast: ast_ctx,
         mut diagnostics,
         ..
     } = parse;
-    // SAFETY: The eraser only reads handles obtained from this AST.
-    let ast = unsafe { ast.ast() };
+    let has_parse_errors = !diagnostics.is_empty();
 
-    let program = ast.root_program();
-    let mut eraser = TypeEraser {
-        ast,
-        tokens: TokenCursor::new(&allocator, source, options.into()),
-        restricted_argument: None,
-        edits: EditPlan::default(),
-        diagnostic: None,
-        unsupported_syntax: None,
-        item_context: ItemContext::default(),
-        expr_frames: ArenaVec::new_in(&allocator),
+    let (edits, diagnostic, unsupported_syntax) = {
+        // SAFETY: The eraser only reads handles obtained from this AST.
+        let ast = unsafe { ast_ctx.ast() };
+
+        let program = ast.root_program();
+        let mut eraser = TypeEraser {
+            ast,
+            tokens: TokenCursor::new(allocator, source, options.into()),
+            restricted_argument: None,
+            edits: EditPlan::default(),
+            diagnostic: None,
+            unsupported_syntax: None,
+            item_context: ItemContext::default(),
+            expr_frames: ArenaVec::new_in(allocator),
+        };
+        program.visit_with(&mut eraser);
+        let TypeEraser {
+            edits,
+            diagnostic,
+            unsupported_syntax,
+            ..
+        } = eraser;
+        (edits, diagnostic, unsupported_syntax)
     };
-    program.visit_with(&mut eraser);
-    let TypeEraser {
-        edits,
-        diagnostic,
-        unsupported_syntax,
-        ..
-    } = eraser;
     diagnostics.extend(diagnostic);
     diagnostics.sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
 
-    StripResult {
-        code: edits.render(source),
-        diagnostics,
-        unsupported_syntax,
+    StripOutput {
+        result: StripResult {
+            code: edits.render(source),
+            diagnostics,
+            unsupported_syntax,
+        },
+        ast: Some(ast_ctx),
+        has_parse_errors,
     }
 }
 
