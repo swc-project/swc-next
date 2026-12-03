@@ -650,9 +650,12 @@ impl Compressor {
         self.candidates.constant_bindings.contains(binding)
             || self.candidates.moved.declarators.contains(binding)
             || self.candidates.unused.contains(binding)
-                && declarator
-                    .init(ast)
-                    .is_none_or(|expr| !may_have_side_effects(ast, expr))
+                && declarator.init(ast).is_none_or(|expr| {
+                    // The analysis treats the reads that are replaced with
+                    // constants as constants too; see `Reduction::container`.
+                    let replaced = |node: NodeId| self.candidates.replaced.contains(node);
+                    !effects::may_have_side_effects_with(ast, expr, &replaced)
+                })
     }
 
     fn global(&mut self, ast: &mut Ast<'_>, node: Expr) -> Option<Expr> {
