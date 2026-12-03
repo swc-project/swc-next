@@ -284,10 +284,7 @@ pub(super) fn compress(ast: &mut AstCtx<'_>, options: CompressOptions, mangle: b
         statement_list: StatementList::default(),
         effects: Cell::default(),
         function_tail: Vec::new(),
-        truthy_contexts: IdSet::default(),
-        and_operands: IdSet::default(),
-        unused_values: IdSet::default(),
-        negated_operands: IdSet::default(),
+        contexts: FxHashMap::default(),
     };
     let _ = program.traverse_mut_with(&mut compressor, &mut TraverseMutCtx::new(ast, ()));
 }
@@ -325,15 +322,10 @@ struct Compressor {
     effects: Cell<Vec<Expr>>,
     /// Buffer of `compress_function_tail`.
     function_tail: Vec<Stmt>,
-    /// Expressions whose values are used only for their truthiness, or not
-    /// at all; see `booleans`.
-    truthy_contexts: IdSet<NodeId>,
-    /// Truthiness positions where `a || b` needs parentheses.
-    and_operands: IdSet<NodeId>,
-    /// Expressions whose values are not used.
-    unused_values: IdSet<NodeId>,
-    /// Operands of `!`.
-    negated_operands: IdSet<NodeId>,
+    /// How open expressions use their values; see `booleans`. An entry is
+    /// added when the parent is entered and removed when the expression is
+    /// left, so the map holds few entries.
+    contexts: FxHashMap<NodeId, booleans::Flags>,
 }
 
 /// A `"u" < typeof a` comparison of a local `var` binding.

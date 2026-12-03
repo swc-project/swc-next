@@ -25,6 +25,17 @@ use super::{
     value::{Value, skip_parentheses},
 };
 
+/// Bits of `Compressor::contexts`.
+pub(super) type Flags = u8;
+/// Only the truthiness of the value is used.
+const TRUTHY: Flags = 1;
+/// The value is not used.
+const UNUSED: Flags = 2;
+/// A truthiness position where `a || b` needs parentheses.
+const AND_OPERAND: Flags = 4;
+/// The operand of `!`.
+const NEGATED: Flags = 8;
+
 /// How the value of an expression is used.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Context {
@@ -75,15 +86,28 @@ impl Compressor {
     /// Marks the operands of an expression whose values are used only for
     /// their truthiness, or not at all.
     pub(super) fn mark_expression_contexts(&mut self, ast: &Ast<'_>, node: Expr) {
-        let truthy = self.truthy_contexts.contains(node.node_id());
-        let unused = self.unused_values.contains(node.node_id());
-        match ast.expr_data(node) {
+        let data = ast.expr_data(node);
+        if !matches!(
+            data,
+            ExprData::UnaryExpression(_)
+                | ExprData::ConditionalExpression(_)
+                | ExprData::LogicalExpression(_)
+                | ExprData::SequenceExpression(_)
+        ) {
+            return;
+        }
+        let flags = if self.contexts.is_empty() {
+            0
+        } else {
+            self.contexts.get(&node.node_id()).copied().unwrap_or(0)
+        };
+        let truthy = flags & TRUTHY != 0;
+        let unused = flags & UNUSED != 0;
+        match data {
             ExprData::UnaryExpression(unary)
                 if unary.operator(ast) == UnaryOperator::LogicalNot =>
             {
-                self.mark_truthy(ast, unary.argument(ast));
-                self.negated_operands
-                    .insert(skip_parentheses(ast, unary.argument(ast)).node_id());
+                self.mark(ast, unary.argument(ast), TRUTHY | NEGATED);
             }
             ExprData::ConditionalExpression(conditional) => {
                 self.mark_truthy(ast, conditional.test(ast));
@@ -127,36 +151,49 @@ impl Compressor {
         }
     }
 
+    /// Adds `flags` to the context of `expr`. Only the expressions that
+    /// read their context are marked.
+    fn mark(&mut self, ast: &Ast<'_>, expr: Expr, flags: Flags) {
+        let expr = skip_parentheses(ast, expr);
+        let reads = match ast.expr_data(expr) {
+            ExprData::UnaryExpression(unary) => unary.operator(ast) == UnaryOperator::LogicalNot,
+            ExprData::ConditionalExpression(_)
+            | ExprData::LogicalExpression(_)
+            | ExprData::SequenceExpression(_) => true,
+            _ => false,
+        };
+        if reads {
+            *self.contexts.entry(expr.node_id()).or_default() |= flags;
+        }
+    }
+
     fn mark_truthy(&mut self, ast: &Ast<'_>, expr: Expr) {
-        self.truthy_contexts
-            .insert(skip_parentheses(ast, expr).node_id());
+        self.mark(ast, expr, TRUTHY);
     }
 
     /// Marks a position whose value is not used.
     fn mark_unused(&mut self, ast: &Ast<'_>, expr: Expr) {
-        self.mark_truthy(ast, expr);
-        self.unused_values
-            .insert(skip_parentheses(ast, expr).node_id());
+        self.mark(ast, expr, TRUTHY | UNUSED);
     }
 
     /// Marks a truthiness position where `a || b` needs parentheses.
     fn mark_and_operand(&mut self, ast: &Ast<'_>, expr: Expr) {
-        self.and_operands
-            .insert(skip_parentheses(ast, expr).node_id());
+        self.mark(ast, expr, AND_OPERAND);
     }
 
-    /// Returns whether only the truthiness of `node` is used, and whether
-    /// `a || b` would need parentheses in its place, and forgets both.
+    /// Returns how the value of `node` is used, and forgets it.
     pub(super) fn exit_contexts(&mut self, node: Expr) -> Context {
-        let truthy = self.truthy_contexts.remove(node.node_id());
-        let and_operand = self.and_operands.remove(node.node_id());
-        let unused = self.unused_values.remove(node.node_id());
-        let negated = self.negated_operands.remove(node.node_id());
+        if self.contexts.is_empty() {
+            return Context::default();
+        }
+        let flags = self.contexts.remove(&node.node_id()).unwrap_or(0);
+        let truthy = flags & TRUTHY != 0;
+        let negated = flags & NEGATED != 0;
         Context {
             truthy,
-            unused,
+            unused: flags & UNUSED != 0,
             negated,
-            or_safe: truthy && !and_operand && !negated,
+            or_safe: truthy && flags & AND_OPERAND == 0 && !negated,
         }
     }
 
