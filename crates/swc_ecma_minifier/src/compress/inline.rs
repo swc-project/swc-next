@@ -710,9 +710,13 @@ fn function_of(
         return Err(Found::Never);
     }
     let init = folded(ast, context, init);
-    // The declarator must run before every statement that follows it.
+    // The declarator must run before every statement that follows it. A
+    // `var` declaration can join the top level when a branch is decided.
     let dominates = match holder.kind(ast) {
-        VariableKind::Var => declarations.top_level.contains(holder.node_id()),
+        VariableKind::Var if !declarations.top_level.contains(holder.node_id()) => {
+            return Err(Found::NotYet);
+        }
+        VariableKind::Var => true,
         // A `case` can jump past the declaration.
         VariableKind::Let | VariableKind::Const => {
             ast.node_kind(semantic.scope(scope).node) != NodeKind::SwitchStatement

@@ -126,6 +126,9 @@ enum BranchDecision {
 /// statement that follows it.
 #[derive(Clone, Copy)]
 struct InlineCandidate {
+    /// The `var` declaration that holds the declarator, which must be in
+    /// `Declarations::top_level`.
+    holder: Option<NodeId>,
     span: Span,
     symbol: SymbolId,
     binding: NodeId,
@@ -143,9 +146,15 @@ pub(super) struct Declarations {
     declarators: FxHashMap<NodeId, Option<(VariableDeclarator, VariableDeclaration)>>,
     /// Declarations in loop heads, which are not statements.
     loop_heads: IdSet<NodeId>,
-    /// `var` declarations directly in a function body or a program, which
-    /// run before any statement that follows them.
+    /// `var` declarations directly in a function body or a program, or in
+    /// a block or a kept branch of an `if` that runs whenever such a
+    /// statement would, which run before any statement that follows them.
+    /// The traversal joins these blocks and branches into the enclosing
+    /// list, so a repeated pass sees the same declarations at the top level.
     pub(super) top_level: IdSet<NodeId>,
+    /// `if` statements that run whenever a statement of a function body or a
+    /// program would. The branch that a constant test keeps does too.
+    top_level_ifs: IdSet<NodeId>,
     /// `if`, `while`, and `for` statements, and conditional and logical
     /// expressions, whose tests may become constant.
     branches: Vec<NodeId>,
@@ -294,15 +303,52 @@ impl Declarations {
             .is_some_and(|&start| start < span.end)
     }
 
-    /// Records the `var` declarations of a function body or a program.
+    /// Records the `var` declarations and `if` statements of a function
+    /// body or a program, and of the blocks in it.
     fn top_level_vars(&mut self, ast: &Ast<'_>, body: SubRange<Stmt>) {
         for id in body.iter() {
-            if let StmtData::Declaration(declaration) = ast.stmt_data(ast.get_node_in_sub_range(id))
-                && let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
-                && declaration.kind(ast) == VariableKind::Var
-            {
-                self.top_level.insert(declaration.node_id());
+            self.top_level_statement(ast, ast.get_node_in_sub_range(id), &FxHashMap::default());
+        }
+    }
+
+    /// Records the `var` declarations and `if` statements of a statement
+    /// that runs whenever a statement of a function body or a program would.
+    /// `branches` holds the decided `if` statements, whose kept branches run
+    /// too. Returns whether it records a declaration.
+    fn top_level_statement(
+        &mut self,
+        ast: &Ast<'_>,
+        statement: Stmt,
+        branches: &FxHashMap<NodeId, bool>,
+    ) -> bool {
+        match ast.stmt_data(statement) {
+            StmtData::Declaration(declaration) => match ast.decl_data(declaration) {
+                DeclData::VariableDeclaration(declaration)
+                    if declaration.kind(ast) == VariableKind::Var =>
+                {
+                    self.top_level.insert(declaration.node_id())
+                }
+                _ => false,
+            },
+            // A labeled block can end early.
+            StmtData::BlockStatement(block) => {
+                let mut changed = false;
+                for id in block.body(ast).iter() {
+                    changed |=
+                        self.top_level_statement(ast, ast.get_node_in_sub_range(id), branches);
+                }
+                changed
             }
+            StmtData::IfStatement(if_statement) => {
+                self.top_level_ifs.insert(statement.node_id());
+                let kept = match branches.get(&statement.node_id()) {
+                    Some(true) => Some(if_statement.consequent(ast)),
+                    Some(false) => if_statement.alternate(ast),
+                    None => None,
+                };
+                kept.is_some_and(|kept| self.top_level_statement(ast, kept, branches))
+            }
+            _ => false,
         }
     }
 
@@ -442,9 +488,10 @@ impl Reduction {
         // it.
         let mut removed_references = usize::MAX;
         loop {
-            if options.dead_code {
-                reduction.decide_branches(ast, context, &mut declarations);
-            }
+            // A kept branch can move `var` declarations to the top level,
+            // where they can be inlined.
+            let joined =
+                options.dead_code && reduction.decide_branches(ast, context, &mut declarations);
             if options.unused {
                 reduction.remove_unused(ast, context, &declarations);
             }
@@ -452,11 +499,11 @@ impl Reduction {
             if options.reduce_funcs {
                 reduction.update_moved(ast, context, &declarations);
             }
-            if !options.reduce_vars || reduction.removed_count == removed_references {
+            if !options.reduce_vars || reduction.removed_count == removed_references && !joined {
                 break;
             }
             removed_references = reduction.removed_count;
-            if !reduction.inline(ast, context) {
+            if !reduction.inline(ast, context, &declarations) {
                 break;
             }
         }
@@ -826,18 +873,24 @@ impl Reduction {
             let Some(init) = declarator.init(ast) else {
                 continue;
             };
-            let dominates = match holder.kind(ast) {
-                VariableKind::Var => declarations.top_level.contains(holder.node_id()),
+            // A `var` declaration can join the top level when a branch is
+            // decided.
+            let (dominates, var_holder) = match holder.kind(ast) {
+                VariableKind::Var => (true, Some(holder.node_id())),
                 // A `case` can jump past the declaration.
                 VariableKind::Let | VariableKind::Const => {
                     let scope = semantic.scope(declaration.scope);
-                    ast.node_kind(scope.node) != NodeKind::SwitchStatement
-                        && !declarations.blocks_function(ast, entry.symbol.name)
+                    (
+                        ast.node_kind(scope.node) != NodeKind::SwitchStatement
+                            && !declarations.blocks_function(ast, entry.symbol.name),
+                        None,
+                    )
                 }
-                _ => false,
+                _ => (false, None),
             };
             if dominates {
                 self.inline_candidates.push(InlineCandidate {
+                    holder: var_holder,
                     span: ast.span(declarator.node_id()),
                     symbol: entry.id,
                     binding: declaration.node,
@@ -853,19 +906,28 @@ impl Reduction {
 
     /// Inlines bindings that hold a constant for every read outside removed
     /// code. Returns whether a binding was inlined.
-    fn inline(&mut self, ast: &mut Ast<'_>, context: &Context<'_, '_>) -> bool {
+    fn inline(
+        &mut self,
+        ast: &mut Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) -> bool {
         let semantic = context.semantic;
         let mut changed = false;
         let candidates = std::mem::take(&mut self.inline_candidates);
         for candidate in &candidates {
             let InlineCandidate {
+                holder,
                 span,
                 symbol,
                 binding,
                 scope,
                 init,
             } = *candidate;
-            if self.removed_symbols.contains(symbol) || self.inlined_symbols.contains(symbol) {
+            if self.removed_symbols.contains(symbol)
+                || self.inlined_symbols.contains(symbol)
+                || holder.is_some_and(|holder| !declarations.top_level.contains(holder))
+            {
                 continue;
             }
             // Cheap checks first: most initializers are not constant.
@@ -909,13 +971,14 @@ impl Reduction {
     }
 
     /// Decides the branches whose tests became constant, and removes the
-    /// code that they skip.
+    /// code that they skip. Returns whether a kept branch adds `var`
+    /// declarations to the top level.
     fn decide_branches(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &mut Declarations,
-    ) {
+    ) -> bool {
         let mut pending = std::mem::take(&mut self.pending_branches);
         let mut decided = Vec::new();
         pending.retain(|&node| match self.branch(ast, context, node) {
@@ -927,12 +990,12 @@ impl Reduction {
             }
         });
         self.pending_branches = pending;
+        let mut joined = false;
         let mut ready = std::mem::take(&mut self.ready);
         for (node, first, dead) in decided {
-            match ast.kind_data(node) {
-                NodeKindData::IfStatement(_)
-                | NodeKindData::WhileStatement(_)
-                | NodeKindData::ForStatement(_) => {}
+            let statement = match ast.kind_data(node) {
+                NodeKindData::IfStatement(statement) => Some(Stmt::IfStatement(statement)),
+                NodeKindData::WhileStatement(_) | NodeKindData::ForStatement(_) => None,
                 _ => {
                     self.branches.insert(node, first);
                     for span in dead.into_iter().flatten() {
@@ -940,7 +1003,7 @@ impl Reduction {
                     }
                     continue;
                 }
-            }
+            };
             // A function declaration in a removed branch is hoisted, so
             // the traversal keeps the statement.
             if dead
@@ -954,8 +1017,14 @@ impl Reduction {
             for span in dead.into_iter().flatten() {
                 self.remove_dead(ast, context.semantic, span, &mut ready);
             }
+            if let Some(statement) = statement
+                && declarations.top_level_ifs.contains(node)
+            {
+                joined |= declarations.top_level_statement(ast, statement, &self.branches);
+            }
         }
         self.ready = ready;
+        joined
     }
 
     /// What the traversal does with the branch at `node`; see
@@ -1192,15 +1261,19 @@ pub(super) fn reads_follow(
                 current = target.scope;
                 continue;
             }
-            if scope.parent == Some(declaration_scope)
-                && let NodeKindData::Function(function) = ast.kind_data(scope.node)
-                && function.function_type(ast) == FunctionType::FunctionDeclaration
-            {
-                return false;
-            }
             let Some(parent) = scope.parent else {
                 return false;
             };
+            // A function declaration is hoisted to the start of the scope
+            // that holds it, which can be before the declarator, as for a
+            // `var` in a block.
+            if let NodeKindData::Function(function) = ast.kind_data(scope.node)
+                && function.function_type(ast) == FunctionType::FunctionDeclaration
+                && (parent == declaration_scope
+                    || contains(ast.span(semantic.scope(parent).node), span))
+            {
+                return false;
+            }
             current = parent;
         }
         position >= span.end
