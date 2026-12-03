@@ -1,5 +1,6 @@
 //! Rewrites of comparisons: `typeof` comparisons with `"undefined"`, strict
-//! equality between operands of the same type, and negated comparisons.
+//! equality between operands of the same type, negated comparisons, and
+//! operand order.
 
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
@@ -9,7 +10,7 @@ use swc_next_ecma_ast::{
 use super::{
     Compressor, TypeofRewrite, is_undefined_string,
     types::{PrimitiveType, primitive_type},
-    value::skip_parentheses,
+    value::{Value, skip_parentheses},
 };
 
 impl Compressor {
@@ -86,6 +87,31 @@ impl Compressor {
         if left.is_some() && left == primitive_type(ast, binary.right(ast)) {
             binary.set_operator(ast, operator);
         }
+    }
+}
+
+/// Moves a constant compared with a `typeof` result to the left, as in
+/// `typeof a == "b"` to `"b" == typeof a`. This matches the `"u" < typeof a`
+/// form and compresses better. Moving other constants to the left, as in
+/// `a === null` to `null === a`, made the gzip output of the benchmark
+/// scripts larger.
+///
+/// Evaluating a constant has no effect, so the order of the operands is not
+/// observable.
+pub(super) fn order_operands(ast: &mut Ast<'_>, binary: BinaryExpression) {
+    if !matches!(
+        binary.operator(ast),
+        BinaryOperator::Equal
+            | BinaryOperator::NotEqual
+            | BinaryOperator::StrictEqual
+            | BinaryOperator::StrictNotEqual
+    ) {
+        return;
+    }
+    let (left, right) = (binary.left(ast), binary.right(ast));
+    if is_typeof(ast, left) && Value::of(ast, right).is_some() {
+        binary.set_left(ast, right);
+        binary.set_right(ast, left);
     }
 }
 

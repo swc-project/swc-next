@@ -1236,6 +1236,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         }
         if self.options.comparisons {
             self.loosen_equality(ctx.ast, node);
+            comparisons::order_operands(ctx.ast, node);
         }
         TraverseAction::Continue
     }

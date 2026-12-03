@@ -1,1 +1,1 @@
-function f(){var n;return typeof n=="undefined"}
+function f(){var n;return"undefined"==typeof n}

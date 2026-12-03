@@ -35,7 +35,9 @@ pub struct CompressOptions {
     /// Shorten comparisons: `===` to `==` when both operands have the same
     /// type, as in `typeof a === "b"` and `"a" === (b ? "c" : "d")`, and
     /// `!(a == b)` to `a != b`. `!(a < b)` becomes `a >= b` only when both
-    /// operands are strings. Enabled by default.
+    /// operands are strings. A constant compared with a `typeof` result
+    /// moves to the left, as in `"b" == typeof a`, which compresses better.
+    /// Enabled by default.
     pub comparisons: bool,
     /// Rewrite `if` statements whose branches are expressions or returns
     /// as expressions, such as `if (a) b()` to `a && b()`, `if (a) b(); else
