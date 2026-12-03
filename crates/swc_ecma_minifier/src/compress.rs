@@ -688,6 +688,26 @@ impl Compressor {
             &self.candidates.local_references,
             async_generator,
             list,
+            false,
+        )
+    }
+
+    /// Compresses the statement list of a function body, a program, or a
+    /// class static block, whose function declarations are initialized when
+    /// the scope is entered.
+    fn compress_scope_list(
+        &mut self,
+        ast: &mut Ast<'_>,
+        list: SubRange<Stmt>,
+    ) -> Option<SubRange<Stmt>> {
+        let async_generator = self.async_generator();
+        self.statement_list.compress(
+            ast,
+            &self.options,
+            &self.candidates.local_references,
+            async_generator,
+            list,
+            self.options.hoist_funs,
         )
     }
 
@@ -956,7 +976,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             rewrite.binary.set_operator(ctx.ast, operator);
         }
         let ast = &mut *ctx.ast;
-        if let Some(body) = self.compress_list(ast, node.body(ast)) {
+        if let Some(body) = self.compress_scope_list(ast, node.body(ast)) {
             node.set_body(ast, body);
         }
         TraverseAction::Continue
@@ -1107,7 +1127,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         {
             node.set_body(ast, body);
         }
-        if let Some(body) = self.compress_list(ast, node.body(ast)) {
+        if let Some(body) = self.compress_scope_list(ast, node.body(ast)) {
             node.set_body(ast, body);
         }
         if self.options.if_return
@@ -1217,7 +1237,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<StaticBlock> {
         let ast = &mut *ctx.ast;
-        if let Some(body) = self.compress_list(ast, node.body(ast)) {
+        if let Some(body) = self.compress_scope_list(ast, node.body(ast)) {
             node.set_body(ast, body);
         }
         self.exit_function_scope();

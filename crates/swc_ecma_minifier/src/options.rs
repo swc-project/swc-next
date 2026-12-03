@@ -76,6 +76,11 @@ pub struct CompressOptions {
     pub evaluate: bool,
     /// Shorten unshadowed global constants. Enabled by default.
     pub global_defs: bool,
+    /// Move a function declaration in a function body, a program, or a
+    /// class static block before the expression statements and declarations
+    /// that precede it, so they can join the statements after it. Function
+    /// declarations in blocks are kept in place. Enabled by default.
+    pub hoist_funs: bool,
     /// Shorten returns: `if (a) return b; return c` to `return a ? b : c`,
     /// and `return void 0` to `return`. Remove a `return;` that ends a
     /// function and a `continue;` that ends a loop body, and move the
@@ -152,6 +157,7 @@ impl Default for CompressOptions {
             dead_code: true,
             evaluate: true,
             global_defs: true,
+            hoist_funs: true,
             if_return: true,
             join_vars: true,
             loops: true,
@@ -179,6 +185,7 @@ impl CompressOptions {
             dead_code: false,
             evaluate: false,
             global_defs: false,
+            hoist_funs: false,
             if_return: false,
             join_vars: false,
             loops: false,

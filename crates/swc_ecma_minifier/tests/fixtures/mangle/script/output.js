@@ -1,1 +1,1 @@
-var kept=1;function api(t){return t+kept}
+function api(t){return t+kept}var kept=1;

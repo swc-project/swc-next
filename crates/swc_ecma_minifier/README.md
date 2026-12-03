@@ -14,8 +14,9 @@ this assumes that the program does not replace them. It shortens loops, such
 as `while (true)` to `for (;;)`, and moves a leading `if (a) break;` into the
 loop test. It also joins adjacent statements: expression statements with the
 comma operator and declarations of the same kind, and it removes empty
-statements and unneeded blocks. It changes `const` declarations that nothing
-assigns to `let`. Mangling shortens the names of local bindings, reuses names
+statements and unneeded blocks. Function declarations move before the
+statements they separate, and `const` declarations that nothing assigns
+change to `let`. Mangling shortens the names of local bindings, reuses names
 in inner scopes that do not reference the outer binding, and builds names
 from the characters the rest of the code uses most, which compresses better;
 top-level names are kept.

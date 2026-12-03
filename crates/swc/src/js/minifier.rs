@@ -68,6 +68,8 @@ pub struct JsCompressConfig {
     pub evaluate: Option<bool>,
     /// Shorten unshadowed global constants.
     pub global_defs: Option<bool>,
+    /// Move function declarations before the statements they separate.
+    pub hoist_funs: Option<bool>,
     /// Shorten conditional returns and remove redundant trailing returns.
     pub if_return: Option<bool>,
     /// Join adjacent declarations of the same kind.
@@ -106,6 +108,7 @@ impl From<JsCompressConfig> for CompressOptions {
             dead_code: options.dead_code.unwrap_or(defaults.dead_code),
             evaluate: options.evaluate.unwrap_or(defaults.evaluate),
             global_defs: options.global_defs.unwrap_or(defaults.global_defs),
+            hoist_funs: options.hoist_funs.unwrap_or(defaults.hoist_funs),
             if_return: options.if_return.unwrap_or(defaults.if_return),
             join_vars: options.join_vars.unwrap_or(defaults.join_vars),
             loops: options.loops.unwrap_or(defaults.loops),

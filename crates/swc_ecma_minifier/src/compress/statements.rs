@@ -38,6 +38,9 @@ pub(super) struct StatementList {
     /// Whether the list is in an async generator; see `join_returns`.
     async_generator: bool,
     changed: bool,
+    /// Whether function declarations of the list move before an open run;
+    /// see `compress`.
+    hoist_functions: bool,
 }
 
 impl StatementList {
@@ -52,6 +55,16 @@ impl StatementList {
     /// `local_references` are references to local bindings; see
     /// `Branches`. `async_generator` is whether the list is in an async
     /// generator.
+    ///
+    /// With `hoist_functions`, for the list of a function body, a program,
+    /// or a class static block, a function declaration moves before the
+    /// expression statements and declarations that precede it, up to the
+    /// previous function declaration, so they can join the statements after
+    /// it. Such a declaration is initialized when the scope is entered, so
+    /// its statement does nothing, and declarations of the same name keep
+    /// their order. A function declaration in a block is not moved: outside
+    /// strict code, its statement copies the function to the enclosing
+    /// function scope.
     pub(super) fn compress(
         &mut self,
         ast: &mut Ast<'_>,
@@ -59,7 +72,9 @@ impl StatementList {
         local_references: &IdSet<NodeId>,
         async_generator: bool,
         list: SubRange<Stmt>,
+        hoist_functions: bool,
     ) -> Option<SubRange<Stmt>> {
+        self.hoist_functions = hoist_functions;
         if !options.blocks
             && !options.sequences
             && !options.join_vars
@@ -94,6 +109,22 @@ impl StatementList {
         statement: Stmt,
     ) {
         match ast.stmt_data(statement) {
+            StmtData::Declaration(declaration)
+                if self.hoist_functions
+                    && matches!(ast.decl_data(declaration), DeclData::Function(_)) =>
+            {
+                let mut index = self.statements.len();
+                while index > 0 && joins(ast, options, self.statements[index - 1]) {
+                    index -= 1;
+                }
+                if index != self.statements.len()
+                    || self.expression_run.is_some()
+                    || self.declaration_run.is_some()
+                {
+                    self.changed = true;
+                }
+                self.statements.insert(index, statement);
+            }
             StmtData::EmptyStatement(_) if options.blocks => {
                 self.changed = true;
             }
@@ -359,6 +390,20 @@ fn for_init_declaration(
             Some(Some(declaration))
         }
         _ => None,
+    }
+}
+
+/// Whether `statement` is an expression statement or a declaration that a
+/// run of `sequences` or `join_vars` can join.
+fn joins(ast: &Ast<'_>, options: &CompressOptions, statement: Stmt) -> bool {
+    match ast.stmt_data(statement) {
+        StmtData::ExpressionStatement(_) => options.sequences,
+        StmtData::Declaration(declaration) => {
+            options.join_vars
+                && matches!(ast.decl_data(declaration), DeclData::VariableDeclaration(declaration)
+                    if joinable(ast, declaration))
+        }
+        _ => false,
     }
 }
 

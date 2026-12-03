@@ -117,6 +117,7 @@ fn minifier_options(config: &Map<String, Value>) -> MinifierOptions {
             dead_code: option("dead_code"),
             evaluate: option("evaluate"),
             global_defs: config.get("ie8").and_then(Value::as_bool) != Some(true),
+            hoist_funs: option("hoist_funs"),
             if_return: option("if_return"),
             join_vars: option("join_vars"),
             loops: option("loops") && !expression,
