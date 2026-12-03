@@ -32,7 +32,7 @@ pub unsafe fn transform_sync(
 #[napi(
     js_name = "transformSync",
     ts_args_type = "source: Uint8Array, sourceUtf16Len: number, options: Uint8Array",
-    ts_return_type = "string | Uint8Array"
+    ts_return_type = "string | [string, string] | Uint8Array"
 )]
 /// Internal binding API and binary protocol, not covered by semver. Use a matching SWC Next wrapper.
 ///
@@ -43,12 +43,7 @@ pub unsafe fn transform_sync(
     source: swc_next_bridge::NativeBytes<'_>,
     source_utf16_len: u32,
     options: swc_next_bridge::NativeBytes<'_>,
-) -> napi::Result<
-    napi::bindgen_prelude::Either<
-        <String as swc_next_bridge::NativeAbi>::Abi,
-        napi::bindgen_prelude::Buffer,
-    >,
-> {
+) -> napi::Result<swc_next::js::transformer::bridge::NodeTransformOutput> {
     unsafe {
         swc_next::js::transformer::bridge::transform_to_node_output(
             &env,

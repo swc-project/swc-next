@@ -18,7 +18,7 @@ export interface JsOutput {
   diagnostics: Diagnostic[];
 }
 
-/** Decode either the native code-only string or a packed native/Wasm result.
+/** Decode a native fast-path result or a packed native/Wasm buffer.
  * Internal API/format, not covered by semver. Use a matching SWC Next binding.
  */
-export declare function decodeJsOutput(output: string | Uint8Array): JsOutput;
+export declare function decodeJsOutput(output: string | [string, string] | Uint8Array): JsOutput;
