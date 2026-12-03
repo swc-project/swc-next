@@ -62,6 +62,10 @@ struct Candidates {
     /// Reads that cannot throw and whose removal cannot make a declaration
     /// removable.
     pure_reads: IdSet<NodeId>,
+    /// Reads of bindings declared in functions and not visible to dynamic
+    /// lookup. Reading such a binding again right after a read cannot
+    /// throw or run code.
+    local_reads: IdSet<NodeId>,
     /// Reads in `globals` or `inlined`, which most reads are not.
     replaced: IdSet<NodeId>,
     renames: Renames,
@@ -72,6 +76,7 @@ impl Candidates {
         let mut candidates = Self::default();
         if !options.global_defs
             && !options.comparisons
+            && !options.conditionals
             && !options.pristine_globals
             && !options.reduce_vars
             && !options.side_effects
@@ -175,6 +180,12 @@ impl Candidates {
                 NameResolution::Resolved(symbol) => {
                     if let Some(&binding) = local_vars.get(symbol) {
                         candidates.typeofs.insert(reference.node, binding);
+                    }
+                    if options.conditionals
+                        && reference.flags.is_read_only()
+                        && in_function.contains(symbol)
+                    {
+                        candidates.local_reads.insert(reference.node);
                     }
                 }
                 _ => {}
@@ -667,7 +678,7 @@ impl Compressor {
 
     fn compress_list(&mut self, ast: &mut Ast<'_>, list: SubRange<Stmt>) -> Option<SubRange<Stmt>> {
         self.statement_list
-            .compress(ast, &self.options, &self.candidates.pure_reads, list)
+            .compress(ast, &self.options, &self.candidates.local_reads, list)
     }
 
     /// Compresses a block that `exit_block_statement` left to the node that

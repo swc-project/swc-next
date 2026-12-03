@@ -131,12 +131,13 @@ impl Compressor {
             }
             return Some(self.fold_built(ast, choice));
         }
-        // `drop_value` removes a constant branch whose value is unused.
-        let rewrite = !(context.unused && self.options.side_effects);
-        if rewrite
-            && let Some(expr) =
-                self.branches()
-                    .rewrite(ast, span, [test, consequent, alternate], context.truthy)
+        let branches = Branches {
+            // `drop_value` removes a constant branch whose value is unused.
+            booleans: self.options.booleans && !(context.unused && self.options.side_effects),
+            ..self.branches()
+        };
+        if let Some(expr) =
+            branches.rewrite(ast, span, [test, consequent, alternate], context.truthy)
         {
             return Some(expr);
         }
@@ -145,10 +146,8 @@ impl Compressor {
         }
         let test = negate(ast, test, true);
         // The negated test can make a constant branch removable.
-        if rewrite
-            && let Some(expr) =
-                self.branches()
-                    .rewrite(ast, span, [test, alternate, consequent], context.truthy)
+        if let Some(expr) =
+            branches.rewrite(ast, span, [test, alternate, consequent], context.truthy)
         {
             return Some(expr);
         }
@@ -160,7 +159,7 @@ impl Compressor {
     pub(super) fn branches(&self) -> Branches<'_> {
         Branches {
             booleans: self.options.booleans,
-            pure_reads: &self.candidates.pure_reads,
+            local_reads: &self.candidates.local_reads,
         }
     }
 

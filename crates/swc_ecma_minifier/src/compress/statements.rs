@@ -46,12 +46,13 @@ impl StatementList {
     /// moved into a following `if`, `return`, `throw`, `switch`, or `for`
     /// statement. With `join_vars`, adjacent declarations of the same kind
     /// are joined, and `var` declarations move into a following `for` loop.
-    /// `pure_reads` are reads that `join_returns` may drop.
+    /// `local_reads` are reads that `join_returns` may drop when they repeat
+    /// a read.
     pub(super) fn compress(
         &mut self,
         ast: &mut Ast<'_>,
         options: &CompressOptions,
-        pure_reads: &IdSet<NodeId>,
+        local_reads: &IdSet<NodeId>,
         list: SubRange<Stmt>,
     ) -> Option<SubRange<Stmt>> {
         if !options.blocks
@@ -65,7 +66,7 @@ impl StatementList {
         debug_assert!(self.statements.is_empty() && !self.changed);
         let branches = Branches {
             booleans: options.booleans,
-            pure_reads,
+            local_reads,
         };
         for id in list.iter() {
             let statement = ast.get_node_in_sub_range(id);

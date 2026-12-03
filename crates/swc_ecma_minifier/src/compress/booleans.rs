@@ -225,8 +225,9 @@ impl Compressor {
 pub(super) struct Branches<'a> {
     /// Rewrite a constant branch; see `boolean_branch`.
     pub(super) booleans: bool,
-    /// Reads that may be removed; see `read_branch`.
-    pub(super) pure_reads: &'a IdSet<NodeId>,
+    /// Reads that may be removed after a read of the same binding; see
+    /// `read_branch`.
+    pub(super) local_reads: &'a IdSet<NodeId>,
 }
 
 impl Branches<'_> {
@@ -246,23 +247,35 @@ impl Branches<'_> {
         {
             return Some(expr);
         }
-        read_branch(ast, self.pure_reads, span, test, consequent, alternate)
+        read_branch(ast, self.local_reads, span, test, consequent, alternate)
     }
 }
 
 /// Rewrites `a ? a : b` as `a || b`, and `a ? b : a` as `a && b`, for a
-/// read `a` in `pure_reads`. The second read of `a` is removed.
+/// read `a` in `local_reads`; the second read of `a` is removed, and it
+/// cannot throw or run code after the first one. Also rewrites
+/// `a ? b || c : c` as `a && b || c`.
 fn read_branch(
     ast: &mut Ast<'_>,
-    pure_reads: &IdSet<NodeId>,
+    local_reads: &IdSet<NodeId>,
     span: Span,
     test: Expr,
     consequent: Expr,
     alternate: Expr,
 ) -> Option<Expr> {
-    let (operator, other) = if same_read(ast, pure_reads, test, consequent) {
+    // `a ? b || c : c` is `a && b || c`: `c` is read once, at the same
+    // point, either way.
+    if let ExprData::LogicalExpression(logical) = ast.expr_data(skip_parentheses(ast, consequent))
+        && logical.operator(ast) == LogicalOperator::Or
+        && same_name(ast, logical.right(ast), alternate)
+    {
+        let left = logical.left(ast);
+        let guarded = chain(ast, span, test, left, LogicalOperator::And);
+        return Some(chain(ast, span, guarded, alternate, LogicalOperator::Or));
+    }
+    let (operator, other) = if same_read(ast, local_reads, test, consequent) {
         (LogicalOperator::Or, alternate)
-    } else if same_read(ast, pure_reads, test, alternate) {
+    } else if same_read(ast, local_reads, test, alternate) {
         (LogicalOperator::And, consequent)
     } else {
         return None;
@@ -270,18 +283,23 @@ fn read_branch(
     Some(chain(ast, span, test, other, operator))
 }
 
-/// Whether `left` and `right` are reads of the same binding that cannot
-/// throw or run code.
-fn same_read(ast: &Ast<'_>, pure_reads: &IdSet<NodeId>, left: Expr, right: Expr) -> bool {
+/// Whether `left` and `right` are reads of the same local binding.
+fn same_read(ast: &Ast<'_>, local_reads: &IdSet<NodeId>, left: Expr, right: Expr) -> bool {
     let (left, right) = (skip_parentheses(ast, left), skip_parentheses(ast, right));
-    let (ExprData::IdentifierReference(a), ExprData::IdentifierReference(b)) =
-        (ast.expr_data(left), ast.expr_data(right))
-    else {
+    local_reads.contains(left.node_id())
+        && local_reads.contains(right.node_id())
+        && same_name(ast, left, right)
+}
+
+/// Whether `left` and `right` are references to the same name.
+fn same_name(ast: &Ast<'_>, left: Expr, right: Expr) -> bool {
+    let (ExprData::IdentifierReference(a), ExprData::IdentifierReference(b)) = (
+        ast.expr_data(skip_parentheses(ast, left)),
+        ast.expr_data(skip_parentheses(ast, right)),
+    ) else {
         return false;
     };
-    pure_reads.contains(left.node_id())
-        && pure_reads.contains(right.node_id())
-        && ast.get_utf8(a.name(ast)) == ast.get_utf8(b.name(ast))
+    ast.get_utf8(a.name(ast)) == ast.get_utf8(b.name(ast))
 }
 
 /// Rewrites `test ? consequent : alternate` with a constant branch as a
