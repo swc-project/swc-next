@@ -1,1 +1,1 @@
-function f(a){{let a=1;var b=2;use(a,b)}(function(a=1){var b;use(a,b)})();try{}catch([a=1]){let b=2;use(a,b)}return a}
+function f(t){{let t=1;var e=2;use(t,e)}(function(t=1){var e;use(t,e)})();try{}catch([t=1]){let e=2;use(t,e)}return t}

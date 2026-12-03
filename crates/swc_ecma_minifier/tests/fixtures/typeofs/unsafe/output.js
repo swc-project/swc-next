@@ -1,1 +1,1 @@
-var global;function f(a){use(typeof missing=="undefined",typeof global=="undefined",typeof a=="undefined",typeof b=="undefined");let b}
+var global;function f(e){use(typeof missing=="undefined",typeof global=="undefined",typeof e=="undefined",typeof n=="undefined");let n}

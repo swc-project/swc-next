@@ -1,1 +1,1 @@
-function f(a,b,c){return[a,b,c]}
+function f(n,r,t){return[n,r,t]}

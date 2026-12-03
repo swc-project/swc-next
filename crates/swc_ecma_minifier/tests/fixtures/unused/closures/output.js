@@ -1,1 +1,1 @@
-function f(){let a=1;return()=>a}
+function f(){let n=1;return()=>n}

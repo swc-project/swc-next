@@ -1,1 +1,1 @@
-function f(){use(a);var a=1;return a}function g(){if(x)var a=1;return a}function h(){use(1)}
+function f(){use(n);var n=1;return n}function g(){if(x)var n=1;return n}function h(){use(1)}

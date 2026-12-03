@@ -1,1 +1,1 @@
-function f(__proto__,a){return{__proto__,value:a}}
+function f(__proto__,_){return{__proto__,value:_}}

@@ -5,8 +5,9 @@
 //! symbols that occur in its scope, so an inner name never captures a
 //! reference to an outer one, while inner scopes reuse the names of outer
 //! bindings they do not reference. The most frequently used slots get the
-//! shortest names. Generated names avoid every name that is not mangled, so
-//! they never capture a global or an unmangled binding either.
+//! shortest names, made of the characters that the rest of the output uses
+//! most. Generated names avoid every name that is not mangled, so they never
+//! capture a global or an unmangled binding either.
 
 use std::cmp::Reverse;
 
@@ -40,21 +41,84 @@ const RESERVED: &str = "do if in for let new try var case else enum eval null th
     public return static switch typeof default extends finally package private continue \
     debugger function arguments interface protected implements instanceof";
 
-const FIRST: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ$_";
-const REST: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ$_0123456789";
+/// The characters that can start a name, in default order.
+const FIRST: &[u8; 54] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ$_";
+/// The characters that can continue a name, in default order.
+const REST: &[u8; 64] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ$_0123456789";
 
-/// Returns the `index`th name in order of length. The first character varies
-/// fastest.
-fn name(mut index: usize) -> String {
-    let mut name = String::new();
-    name.push(char::from(FIRST[index % FIRST.len()]));
-    index /= FIRST.len();
-    while index > 0 {
-        index -= 1;
-        name.push(char::from(REST[index % REST.len()]));
-        index /= REST.len();
+/// The characters of generated names, ordered so that frequent names use the
+/// characters that the rest of the output uses most. Output with fewer
+/// distinct characters compresses better.
+struct Alphabet {
+    first: [u8; 54],
+    rest: [u8; 64],
+}
+
+impl Alphabet {
+    /// Orders the characters by `frequencies`, most frequent first. Ties keep
+    /// the default order.
+    fn new(frequencies: &[i64; 256]) -> Self {
+        let mut rest = *REST;
+        rest.sort_by_key(|&char| Reverse(frequencies[usize::from(char)]));
+        let mut first = *FIRST;
+        let mut chars = rest.iter().filter(|char| !char.is_ascii_digit());
+        first.fill_with(|| *chars.next().unwrap());
+        Self { first, rest }
     }
-    name
+
+    /// Returns the `index`th name in order of length. The first character
+    /// varies fastest.
+    fn name(&self, mut index: usize) -> String {
+        let mut name = String::new();
+        name.push(char::from(self.first[index % self.first.len()]));
+        index /= self.first.len();
+        while index > 0 {
+            index -= 1;
+            name.push(char::from(self.rest[index % self.rest.len()]));
+            index /= self.rest.len();
+        }
+        name
+    }
+}
+
+/// The size of a block of source text sampled for character frequencies.
+const SAMPLE_BLOCK: usize = 4096;
+/// The number of sampled blocks above which blocks are skipped.
+const SAMPLE_BLOCKS: usize = 256;
+
+/// Estimates how often each character occurs in the output from the source
+/// text without the names of mangled symbols (`renamed_chars`). Comments,
+/// whitespace, and punctuation are counted too; they hardly change the order
+/// of the name characters.
+fn char_frequencies(ast: &Ast<'_>, renamed_chars: &[i64; 256]) -> [i64; 256] {
+    let source = ast.source().as_bytes();
+    // Only the order matters, so a large source is sampled: one block of
+    // every `stride`, scaled back up.
+    let blocks = source.len().div_ceil(SAMPLE_BLOCK);
+    let stride = blocks.div_ceil(SAMPLE_BLOCKS).max(1);
+    // Separate tables avoid a dependency between repeated bytes.
+    let mut tables = [[0u32; 256]; 4];
+    for block in source.chunks(SAMPLE_BLOCK).step_by(stride) {
+        let (chunks, remainder) = block.as_chunks::<4>();
+        for chunk in chunks {
+            for (table, &byte) in tables.iter_mut().zip(chunk) {
+                table[usize::from(byte)] += 1;
+            }
+        }
+        for &byte in remainder {
+            tables[0][usize::from(byte)] += 1;
+        }
+    }
+    let mut frequencies = [0i64; 256];
+    for table in &tables {
+        for (frequency, &count) in frequencies.iter_mut().zip(table) {
+            *frequency += i64::from(count) * stride as i64;
+        }
+    }
+    for (frequency, renamed) in frequencies.iter_mut().zip(renamed_chars) {
+        *frequency -= renamed;
+    }
+    frequencies
 }
 
 impl Renames {
@@ -89,6 +153,8 @@ impl Renames {
             marks: vec![KEPT; scopes.parents.len()],
             symbols: Lists::new(scopes.parents.len()),
         };
+        // The characters of the mangled names in the source text.
+        let mut renamed_chars = [0i64; 256];
         for entry in semantic.iter_symbols() {
             let id = entry.id;
             let home = semantic.scope_of_symbol(id);
@@ -102,6 +168,9 @@ impl Renames {
                 reserved.insert(name);
                 continue;
             };
+            for &byte in name {
+                renamed_chars[usize::from(byte)] += i64::from(count);
+            }
             // The name of a function expression is declared first but takes a
             // slot last, so that it does not shift the parameters.
             let last = entry
@@ -164,8 +233,9 @@ impl Renames {
             }
         }
 
+        let alphabet = Alphabet::new(&char_frequencies(ast, &renamed_chars));
         let generated: Vec<String> = (0..)
-            .map(name)
+            .map(|index| alphabet.name(index))
             .filter(|name| !reserved.contains(name.as_bytes()))
             .take(frequencies.len())
             .collect();
@@ -435,16 +505,31 @@ fn mark_occurrences(
 
 #[cfg(test)]
 mod tests {
-    use super::name;
+    use super::Alphabet;
 
     #[test]
     fn names() {
-        assert_eq!(name(0), "a");
-        assert_eq!(name(53), "_");
-        assert_eq!(name(54), "aa");
-        assert_eq!(name(55), "ba");
-        assert_eq!(name(54 + 54), "ab");
-        assert_eq!(name(54 + 54 * 64 - 1), "_9");
-        assert_eq!(name(54 + 54 * 64), "aaa");
+        let alphabet = Alphabet::new(&[0; 256]);
+        assert_eq!(alphabet.name(0), "a");
+        assert_eq!(alphabet.name(53), "_");
+        assert_eq!(alphabet.name(54), "aa");
+        assert_eq!(alphabet.name(55), "ba");
+        assert_eq!(alphabet.name(54 + 54), "ab");
+        assert_eq!(alphabet.name(54 + 54 * 64 - 1), "_9");
+        assert_eq!(alphabet.name(54 + 54 * 64), "aaa");
+    }
+
+    #[test]
+    fn frequencies() {
+        let mut frequencies = [0; 256];
+        frequencies[usize::from(b'e')] = 3;
+        frequencies[usize::from(b'1')] = 2;
+        frequencies[usize::from(b't')] = 1;
+        let alphabet = Alphabet::new(&frequencies);
+        assert_eq!(alphabet.name(0), "e");
+        assert_eq!(alphabet.name(1), "t");
+        assert_eq!(alphabet.name(2), "a");
+        assert_eq!(alphabet.name(54), "ee");
+        assert_eq!(alphabet.name(54 + 54), "e1");
     }
 }

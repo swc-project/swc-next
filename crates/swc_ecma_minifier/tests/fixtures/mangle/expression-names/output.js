@@ -1,1 +1,1 @@
-function f(){const a=function a(){return a},b=class a{method(){return a}};return[a,b]}
+function f(){const n=function n(){return n},t=class n{method(){return n}};return[n,t]}

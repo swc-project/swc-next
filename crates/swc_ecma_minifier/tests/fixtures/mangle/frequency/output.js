@@ -1,1 +1,1 @@
-function f(a,b){return b+b+b+a}
+function f(n,r){return r+r+r+n}
