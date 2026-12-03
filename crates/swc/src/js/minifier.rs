@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
+
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Diagnostic, Severity};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
-use swc_next_ecma_minifier::{CompressOptions, Minifier, MinifierOptions};
+use swc_next_ecma_minifier::{CompressOptions, DefineValue, Minifier, MinifierOptions};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
 
@@ -66,6 +68,10 @@ pub struct JsCompressConfig {
     pub const_to_let: Option<bool>,
     /// Remove code that a constant condition never runs.
     pub dead_code: Option<bool>,
+    /// Constants that replace reads of global names and property chains,
+    /// such as `{ "process.env.NODE_ENV": "production" }`. Values are `null`,
+    /// booleans, numbers, or strings. Defaults to none.
+    pub defines: Option<BTreeMap<String, DefineValue>>,
     /// Replace calls of global `console` methods with `undefined`, without
     /// evaluating their arguments. Defaults to false.
     pub drop_console: Option<bool>,
@@ -73,7 +79,8 @@ pub struct JsCompressConfig {
     pub drop_debugger: Option<bool>,
     /// Fold constant expressions when the result is shorter.
     pub evaluate: Option<bool>,
-    /// Shorten unshadowed global constants.
+    /// Shorten the unshadowed global constants `undefined`, `Infinity`, and
+    /// `NaN`.
     pub global_defs: Option<bool>,
     /// Move function declarations before the statements they separate.
     pub hoist_funs: Option<bool>,
@@ -129,6 +136,7 @@ impl From<JsCompressConfig> for CompressOptions {
             conditionals: options.conditionals.unwrap_or(defaults.conditionals),
             const_to_let: options.const_to_let.unwrap_or(defaults.const_to_let),
             dead_code: options.dead_code.unwrap_or(defaults.dead_code),
+            defines: options.defines.unwrap_or(defaults.defines),
             drop_console: options.drop_console.unwrap_or(defaults.drop_console),
             drop_debugger: options.drop_debugger.unwrap_or(defaults.drop_debugger),
             evaluate: options.evaluate.unwrap_or(defaults.evaluate),

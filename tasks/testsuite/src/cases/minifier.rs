@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -6,7 +7,7 @@ use std::{
 use jwalk::WalkDir;
 use serde_json::{Map, Value};
 use swc_next_ecma_ast::{Lang, SourceType};
-use swc_next_ecma_minifier::{CompressOptions, MinifierOptions};
+use swc_next_ecma_minifier::{CompressOptions, DefineValue, MinifierOptions};
 
 use super::{Case, MinifierCase, fixtures};
 use crate::util::read_optional;
@@ -119,6 +120,7 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
             conditionals: option("conditionals") && !expression,
             const_to_let: option("const_to_let"),
             dead_code: option("dead_code"),
+            defines: defines(config.get("global_defs")),
             // Terser and SWC disable `drop_console` even with `defaults`.
             drop_console: matches!(config.get("drop_console"), Some(value) if value != &Value::Bool(false)),
             drop_debugger: option("drop_debugger"),
@@ -156,6 +158,28 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
         }),
         mangle: false,
     }
+}
+
+/// Terser's `global_defs` entries whose values are primitive constants.
+/// Entries that define code, written with an `@` prefix, are skipped.
+fn defines(value: Option<&Value>) -> BTreeMap<String, DefineValue> {
+    let Some(Value::Object(entries)) = value else {
+        return BTreeMap::new();
+    };
+    entries
+        .iter()
+        .filter(|(key, _)| !key.starts_with('@'))
+        .filter_map(|(key, value)| {
+            let value = match value {
+                Value::Null => DefineValue::Null,
+                Value::Bool(value) => DefineValue::Boolean(*value),
+                Value::Number(value) => DefineValue::Number(value.as_f64()?),
+                Value::String(value) => DefineValue::String(value.clone()),
+                _ => return None,
+            };
+            Some((key.clone(), value))
+        })
+        .collect()
 }
 
 /// The strings of a JSON array, or nothing for another value.

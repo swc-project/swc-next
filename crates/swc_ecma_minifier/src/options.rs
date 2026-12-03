@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// AST optimization options. These do not control code generation.
@@ -91,6 +93,14 @@ pub struct CompressOptions {
     /// `while (0) a()`. `var` names declared in removed code are kept.
     /// Enabled by default.
     pub dead_code: bool,
+    /// Constants that replace reads of unshadowed global names and of static
+    /// property chains on them, such as `DEBUG` or `process.env.NODE_ENV`.
+    /// A read is replaced when the traversal visits it, so folding and
+    /// dead-code removal see the constant in the same pass, as in terser's
+    /// `global_defs`. Writes, `delete` operands, and chains with an optional
+    /// link are kept. A definition of `undefined`, `Infinity`, or `NaN`
+    /// takes precedence over `global_defs`. Empty by default.
+    pub defines: BTreeMap<String, DefineValue>,
     /// Replace calls of the unshadowed global `console`'s methods, such as
     /// `console.log(a)` and `console.log.call(console, a)`, with `void 0`.
     /// The arguments are not evaluated, as in terser and swc. Disabled by
@@ -102,7 +112,9 @@ pub struct CompressOptions {
     /// `"a" + "b"` to `"ab"`, when the result prints shorter. Enabled by
     /// default.
     pub evaluate: bool,
-    /// Shorten unshadowed global constants. Enabled by default.
+    /// Shorten the unshadowed global constants `undefined`, `Infinity`, and
+    /// `NaN`. User-defined constants are set with `defines`. Enabled by
+    /// default.
     pub global_defs: bool,
     /// Move a function declaration in a function body, a program, or a
     /// class static block before the expression statements and declarations
@@ -233,6 +245,7 @@ impl Default for CompressOptions {
             conditionals: true,
             const_to_let: true,
             dead_code: true,
+            defines: BTreeMap::new(),
             drop_console: false,
             drop_debugger: true,
             evaluate: true,
@@ -269,6 +282,7 @@ impl CompressOptions {
             conditionals: false,
             const_to_let: false,
             dead_code: false,
+            defines: BTreeMap::new(),
             drop_console: false,
             drop_debugger: false,
             evaluate: false,
@@ -292,4 +306,15 @@ impl CompressOptions {
             unused: false,
         }
     }
+}
+
+/// A constant of `CompressOptions::defines`, written in JSON as `null`, a
+/// boolean, a number, or a string.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum DefineValue {
+    Null,
+    Boolean(bool),
+    Number(f64),
+    String(String),
 }
