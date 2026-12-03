@@ -77,9 +77,6 @@ impl Collapse {
 pub(super) struct Builder {
     /// Symbols that a reference writes.
     written: IdSet<SymbolId>,
-    /// Functions whose parameters `arguments` aliases outside strict code,
-    /// so code that reaches it can write them.
-    aliased: IdSet<ScopeId>,
     /// Symbols that cannot be read before they are initialized, with the
     /// offset from which their reads are initialized, and the function of
     /// a parameter.
@@ -154,24 +151,9 @@ impl Builder {
     pub(super) fn reference(
         &mut self,
         ast: &Ast<'_>,
-        semantic: &Semantic<'_>,
         collapse: &mut Collapse,
         reference: Reference,
     ) {
-        let name = ast.get_utf8(reference.name);
-        if name.len() == "arguments".len() && name == "arguments" {
-            let mut ancestor = Some(reference.scope);
-            while let Some(id) = ancestor {
-                let scope = semantic.scope(id);
-                if scope.kind == ScopeKind::Function
-                    && matches!(ast.kind_data(scope.node), NodeKindData::Function(_))
-                {
-                    self.aliased.insert(id);
-                    break;
-                }
-                ancestor = scope.parent;
-            }
-        }
         let NameResolution::Resolved(symbol) = reference.resolution() else {
             return;
         };
@@ -191,13 +173,22 @@ impl Builder {
     }
 
     /// Records the reads of symbols that nothing writes as stable.
-    pub(super) fn finish(self, collapse: &mut Collapse) {
+    ///
+    /// `arguments` aliases the parameters of the functions in
+    /// `own_arguments` outside strict code, so code that reaches it can
+    /// write them.
+    pub(super) fn finish(
+        self,
+        semantic: &Semantic<'_>,
+        own_arguments: &IdSet<NodeId>,
+        collapse: &mut Collapse,
+    ) {
         for (node, symbol) in self.reads {
             if self.written.contains(symbol) {
                 continue;
             }
             if let Some((_, Some(function))) = self.initialized.get(symbol)
-                && self.aliased.contains(*function)
+                && own_arguments.contains(semantic.scope(*function).node)
             {
                 continue;
             }
