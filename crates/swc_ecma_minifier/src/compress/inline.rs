@@ -28,8 +28,8 @@ use std::cell::Cell;
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, CommentKind, Expr, ExprData, FunctionType, LogicalOperator, NodeId, NodeKind,
-    NodeKindData, ScopeId, Span, SymbolId, VariableKind,
+    Ast, CommentKind, Expr, ExprData, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, Span,
+    SymbolId, VariableKind,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -37,7 +37,7 @@ use swc_next_ecma_semantic::{
 
 use super::{
     collapse::has_annotation,
-    reduce::{Context, Declarations, contains, reads_follow, sorted_references},
+    reduce::{Context, Declarations, contains, keeps_left, reads_follow, sorted_references},
     value::{Value, skip_parentheses},
 };
 use crate::{id_set::IdSet, mangle::Renames};
@@ -1039,14 +1039,7 @@ pub(super) fn folded(ast: &Ast<'_>, context: &Context<'_, '_>, expr: Expr) -> Ex
             let Some(value) = constant(left) else {
                 return expr;
             };
-            let keep_left = match logical.operator(ast) {
-                LogicalOperator::And => value.to_boolean().map(|value| !value),
-                LogicalOperator::Or => value.to_boolean(),
-                LogicalOperator::NullishCoalescing => {
-                    Some(!matches!(value, Value::Undefined | Value::Null))
-                }
-            };
-            match keep_left {
+            match keeps_left(logical.operator(ast), value) {
                 Some(true) => left,
                 Some(false) => folded(ast, context, logical.right(ast)),
                 None => expr,
