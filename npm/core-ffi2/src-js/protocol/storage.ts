@@ -2,7 +2,7 @@ import type { AstView } from "#protocol/index";
 import type { FieldDescriptor } from "#protocol/types";
 import { layouts, nativeExtraCounts, nativeField } from "#protocol/schema";
 import { initialFields } from "#protocol/protocol";
-import { NONE, NONE as U32_MAX, ROW_SIZE, EXTRA_SIZE, UTF8_STRINGS } from "#protocol/layout";
+import { NONE, NONE as U32_MAX, PAYLOAD_SIZE, ROW_SIZE, EXTRA_SIZE, UTF8_STRINGS } from "#protocol/layout";
 
 const encoder = new TextEncoder();
 
@@ -112,6 +112,7 @@ export class DeltaArena {
     this.view!.setUint32(offset, start, true);
     this.view!.setUint32(offset + 4, end, true);
     this.view!.setUint8(offset + 8, kind);
+    this.view!.setUint8(offset + 9, 0);
     return offset;
   }
 
@@ -123,6 +124,11 @@ export class DeltaArena {
   kind(id: number) {
     const offset = this._requiredRow(id);
     return this.view!.getUint8(offset + 8);
+  }
+
+  nodeFlags(id: number) {
+    const offset = this._requiredRow(id);
+    return this.view!.getUint8(offset + 9);
   }
 
   spanStart(id: number) {
@@ -152,6 +158,7 @@ export class DeltaArena {
     this.view!.setUint32(offset, start, true);
     this.view!.setUint32(offset + 4, end, true);
     this.view!.setUint8(offset + 8, kind);
+    this.view!.setUint8(offset + 9, 0);
     const extra = this.extraCount;
     this.extraUsed += extraCount;
     return { offset, extra };
@@ -302,8 +309,11 @@ export function fieldLocation(ast: AstView, id: number, descriptor: FieldDescrip
   const layout = layouts[kind], arena = ast._arena;
   const row = ast.row(id);
   let view = row === -1 ? ast._view : arena!.view!;
+  if (descriptor[0] === 2) {
+    return { view, offset: row === -1 ? ast._nodeFlags + id : row + 9 };
+  }
   const payload = ast._payloadAt(id, row);
-  if (!descriptor[0]) { return { view, offset: payload + descriptor[1] }; }
+  if (descriptor[0] === 0) { return { view, offset: payload + descriptor[1] }; }
   const start = view.getUint32(payload + layout.extra!, true);
   const index = start + descriptor[1];
   const words = descriptor[2] === "list" || descriptor[2] === "string" || descriptor[2] === "f64" ? 2 : 1;
@@ -328,7 +338,7 @@ export function newNodeRaw(ast: AstView, kind: number, start = 0, end = start, b
   const id = arena.nodeCount;
   const { offset, extra } = arena.appendNode(kind, start, end, count);
   const payload = offset + 16;
-  arena.bytes!.fill(0, payload, payload + 16);
+  arena.bytes!.fill(0, payload, payload + PAYLOAD_SIZE);
   if (layout.extra !== null) { arena.view!.setUint32(payload + layout.extra, extra, true); }
   if (bump) { ast._editVersion++; }
   return id;
@@ -340,11 +350,12 @@ export function writeNode(ast: AstView, id: number, kind: number, start: number,
   if (capacities?.delete(id) && capacities.size === 0) { ast._listCapacities = undefined; }
   const layout = layouts[kind], count = nativeExtraCounts[kind];
   if (id < ast.nodeCount) {
-    const payload = ast._payloads + id * 16;
+    const payload = ast._payloads + id * PAYLOAD_SIZE;
     ast._view.setUint32(ast._nodes + id * 8, start, true);
     ast._view.setUint32(ast._nodes + id * 8 + 4, end, true);
     ast._view.setUint8(ast._kinds + id, kind);
-    ast._bytes.fill(0, payload, payload + 16);
+    ast._view.setUint8(ast._nodeFlags + id, 0);
+    ast._bytes.fill(0, payload, payload + PAYLOAD_SIZE);
     if (layout.extra !== null) {
       const extra = ensureArena(ast).appendExtra(count);
       ast._view.setUint32(payload + layout.extra, extra, true);
@@ -352,7 +363,7 @@ export function writeNode(ast: AstView, id: number, kind: number, start: number,
   } else {
     const arena = ensureArena(ast);
     const row = arena.ensureRow(id, kind, start, end);
-    arena.bytes!.fill(0, row + 16, row + 32);
+    arena.bytes!.fill(0, row + 16, row + 16 + PAYLOAD_SIZE);
     if (layout.extra !== null) {
       const extra = arena.appendExtra(count);
       arena.view!.setUint32(row + 16 + layout.extra, extra, true);

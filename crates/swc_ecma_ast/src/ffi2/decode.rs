@@ -201,7 +201,6 @@ impl<'a> Parts<'a> {
     fn kind(&self, id: usize) -> u8 {
         self.bytes[self.kinds + id * if self.interleaved { ROW_SIZE } else { 1 }]
     }
-    #[cfg(target_endian = "big")]
     fn node_flags(&self, id: usize) -> u8 {
         self.bytes[self.node_flags + id * if self.interleaved { ROW_SIZE } else { 1 }]
     }
@@ -376,6 +375,7 @@ impl<'a> Reader<'a> {
             let mut validator = Validator {
                 reader: self,
                 payload: part.payload(index),
+                node_flags: part.node_flags(index),
                 extra: 0,
                 edges: &mut edges,
                 budget,
@@ -422,6 +422,7 @@ impl<'a> Reader<'a> {
 struct Validator<'a, 'b> {
     reader: &'b Reader<'a>,
     payload: &'b [u8],
+    node_flags: u8,
     extra: usize,
     edges: &'b mut Vec<u32>,
     budget: usize,
@@ -458,6 +459,7 @@ impl Validator<'_, '_> {
                 .get(offset..)
                 .ok_or(invalid("invalid payload field")),
             Field::Extra(offset) => self.reader.extra(end(self.extra, offset, 1)?),
+            Field::Flags(..) => Err(invalid("invalid flags field")),
         }
     }
     fn child(&mut self, id: u32, kinds: &[NodeKind], optional: bool) -> Result<(), Error> {
@@ -500,13 +502,20 @@ impl FieldValidator for Validator<'_, '_> {
         Ok(())
     }
     fn boolean(&mut self, field: Field) -> Result<(), Error> {
-        if self.bytes(field)?[0] > 1 {
+        let value = match field {
+            Field::Flags(shift, mask) => (self.node_flags >> shift) & mask,
+            _ => self.bytes(field)?[0],
+        };
+        if value > 1 {
             return Err(invalid("invalid boolean field"));
         }
         Ok(())
     }
     fn enumeration(&mut self, field: Field, count: usize, optional: bool) -> Result<(), Error> {
-        let value = self.bytes(field)?[0] as usize;
+        let value = match field {
+            Field::Flags(shift, mask) => ((self.node_flags >> shift) & mask) as usize,
+            _ => self.bytes(field)?[0] as usize,
+        };
         if value >= count && !(optional && value == 255) {
             return Err(invalid("invalid enum field"));
         }
@@ -710,6 +719,7 @@ impl FieldValidator for ExtensionStrings<'_, '_> {
                     self.write_slot(index, start, end);
                 }
             }
+            Field::Flags(..) => unreachable!("string field cannot live in flags"),
         }
         Ok(())
     }

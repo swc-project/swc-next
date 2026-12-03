@@ -4,6 +4,7 @@ pub(super) const NODE_KIND_COUNT: usize = 176usize;
 pub(super) enum Field {
     Payload(usize),
     Extra(usize),
+    Flags(u8, u8),
 }
 pub(super) trait FieldValidator {
     fn extra(&mut self, pointer: usize, count: usize) -> Result<(), super::DeserializeError>;
@@ -96,7 +97,7 @@ pub(super) fn validate_fields(
             input.string(Field::Payload(0usize), false, false)?;
         }
         NodeKind::BooleanLiteral => {
-            input.boolean(Field::Payload(0usize))?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::RegExpLiteral => {
             input.extra(4usize, 4usize)?;
@@ -157,8 +158,8 @@ pub(super) fn validate_fields(
             input.extra(4usize, 4usize)?;
             input.string(Field::Extra(0usize), true, false)?;
             input.string(Field::Extra(2usize), false, false)?;
-            input.boolean(Field::Payload(0usize))?;
-            input.boolean(Field::Payload(1usize))?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
+            input.boolean(Field::Flags(1u8, 1u8))?;
         }
         NodeKind::IdentifierReference => {
             input.string(Field::Payload(0usize), false, false)?;
@@ -294,9 +295,8 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::BindingProperty => {
-            input.extra(4usize, 2usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[
                     NodeKind::IdentifierName,
                     NodeKind::IdentifierReference,
@@ -343,7 +343,7 @@ pub(super) fn validate_fields(
                 false,
             )?;
             input.node(
-                Field::Extra(1usize),
+                Field::Payload(4usize),
                 &[
                     NodeKind::BindingIdentifier,
                     NodeKind::IdentifierReference,
@@ -359,13 +359,12 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.boolean(Field::Payload(0usize))?;
-            input.boolean(Field::Payload(1usize))?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
+            input.boolean(Field::Flags(1u8, 1u8))?;
         }
         NodeKind::BinaryExpression => {
-            input.extra(4usize, 2usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[
                     NodeKind::IdentifierReference,
                     NodeKind::ThisExpression,
@@ -411,7 +410,7 @@ pub(super) fn validate_fields(
                 false,
             )?;
             input.node(
-                Field::Extra(1usize),
+                Field::Payload(4usize),
                 &[
                     NodeKind::IdentifierReference,
                     NodeKind::ThisExpression,
@@ -456,12 +455,11 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.enumeration(Field::Payload(0usize), 22usize, false)?;
+            input.enumeration(Field::Flags(0u8, 31u8), 22usize, false)?;
         }
         NodeKind::LogicalExpression => {
-            input.extra(4usize, 2usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[
                     NodeKind::IdentifierReference,
                     NodeKind::ThisExpression,
@@ -507,7 +505,7 @@ pub(super) fn validate_fields(
                 false,
             )?;
             input.node(
-                Field::Extra(1usize),
+                Field::Payload(4usize),
                 &[
                     NodeKind::IdentifierReference,
                     NodeKind::ThisExpression,
@@ -552,7 +550,7 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.enumeration(Field::Payload(0usize), 3usize, false)?;
+            input.enumeration(Field::Flags(0u8, 3u8), 3usize, false)?;
         }
         NodeKind::ConditionalExpression => {
             input.extra(4usize, 2usize)?;
@@ -742,7 +740,7 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.enumeration(Field::Payload(4usize), 7usize, false)?;
+            input.enumeration(Field::Flags(0u8, 7u8), 7usize, false)?;
         }
         NodeKind::UpdateExpression => {
             input.node(
@@ -757,13 +755,12 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.enumeration(Field::Payload(4usize), 2usize, false)?;
-            input.boolean(Field::Payload(5usize))?;
+            input.enumeration(Field::Flags(0u8, 1u8), 2usize, false)?;
+            input.boolean(Field::Flags(1u8, 1u8))?;
         }
         NodeKind::AssignmentExpression => {
-            input.extra(4usize, 2usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[
                     NodeKind::IdentifierReference,
                     NodeKind::MemberExpression,
@@ -776,6 +773,83 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
+            input.node(
+                Field::Payload(4usize),
+                &[
+                    NodeKind::IdentifierReference,
+                    NodeKind::ThisExpression,
+                    NodeKind::Super,
+                    NodeKind::MetaProperty,
+                    NodeKind::StringLiteral,
+                    NodeKind::NumericLiteral,
+                    NodeKind::BigIntLiteral,
+                    NodeKind::BooleanLiteral,
+                    NodeKind::NullLiteral,
+                    NodeKind::RegExpLiteral,
+                    NodeKind::TemplateLiteral,
+                    NodeKind::BinaryExpression,
+                    NodeKind::LogicalExpression,
+                    NodeKind::UnaryExpression,
+                    NodeKind::UpdateExpression,
+                    NodeKind::AssignmentExpression,
+                    NodeKind::ConditionalExpression,
+                    NodeKind::SequenceExpression,
+                    NodeKind::MemberExpression,
+                    NodeKind::CallExpression,
+                    NodeKind::ChainExpression,
+                    NodeKind::NewExpression,
+                    NodeKind::TaggedTemplateExpression,
+                    NodeKind::ArrowFunctionExpression,
+                    NodeKind::ArrayExpression,
+                    NodeKind::ObjectExpression,
+                    NodeKind::ParenthesizedExpression,
+                    NodeKind::Function,
+                    NodeKind::Class,
+                    NodeKind::ImportExpression,
+                    NodeKind::AwaitExpression,
+                    NodeKind::YieldExpression,
+                    NodeKind::PrivateIdentifier,
+                    NodeKind::TsAsExpression,
+                    NodeKind::TsSatisfiesExpression,
+                    NodeKind::TsTypeAssertion,
+                    NodeKind::TsNonNullExpression,
+                    NodeKind::TsInstantiationExpression,
+                    NodeKind::JsxElement,
+                    NodeKind::JsxFragment,
+                ],
+                false,
+            )?;
+            input.enumeration(Field::Flags(0u8, 15u8), 16usize, false)?;
+        }
+        NodeKind::VariableDeclaration => {
+            input.enumeration(Field::Flags(0u8, 7u8), 5usize, false)?;
+            input.list(
+                Field::Payload(0usize),
+                &[NodeKind::VariableDeclarator],
+                false,
+            )?;
+            input.boolean(Field::Flags(3u8, 1u8))?;
+        }
+        NodeKind::VariableDeclarator => {
+            input.extra(4usize, 2usize)?;
+            input.node(
+                Field::Payload(0usize),
+                &[
+                    NodeKind::BindingIdentifier,
+                    NodeKind::IdentifierReference,
+                    NodeKind::MemberExpression,
+                    NodeKind::TsAsExpression,
+                    NodeKind::TsSatisfiesExpression,
+                    NodeKind::TsTypeAssertion,
+                    NodeKind::TsNonNullExpression,
+                    NodeKind::AssignmentPattern,
+                    NodeKind::BindingRestElement,
+                    NodeKind::ArrayPattern,
+                    NodeKind::ObjectPattern,
+                ],
+                false,
+            )?;
+            input.node(Field::Extra(0usize), &[NodeKind::TsTypeAnnotation], true)?;
             input.node(
                 Field::Extra(1usize),
                 &[
@@ -820,83 +894,9 @@ pub(super) fn validate_fields(
                     NodeKind::JsxElement,
                     NodeKind::JsxFragment,
                 ],
-                false,
-            )?;
-            input.enumeration(Field::Payload(0usize), 16usize, false)?;
-        }
-        NodeKind::VariableDeclaration => {
-            input.extra(4usize, 2usize)?;
-            input.enumeration(Field::Payload(0usize), 5usize, false)?;
-            input.list(Field::Extra(0usize), &[NodeKind::VariableDeclarator], false)?;
-            input.boolean(Field::Payload(1usize))?;
-        }
-        NodeKind::VariableDeclarator => {
-            input.extra(4usize, 3usize)?;
-            input.node(
-                Field::Extra(0usize),
-                &[
-                    NodeKind::BindingIdentifier,
-                    NodeKind::IdentifierReference,
-                    NodeKind::MemberExpression,
-                    NodeKind::TsAsExpression,
-                    NodeKind::TsSatisfiesExpression,
-                    NodeKind::TsTypeAssertion,
-                    NodeKind::TsNonNullExpression,
-                    NodeKind::AssignmentPattern,
-                    NodeKind::BindingRestElement,
-                    NodeKind::ArrayPattern,
-                    NodeKind::ObjectPattern,
-                ],
-                false,
-            )?;
-            input.node(Field::Extra(1usize), &[NodeKind::TsTypeAnnotation], true)?;
-            input.node(
-                Field::Extra(2usize),
-                &[
-                    NodeKind::IdentifierReference,
-                    NodeKind::ThisExpression,
-                    NodeKind::Super,
-                    NodeKind::MetaProperty,
-                    NodeKind::StringLiteral,
-                    NodeKind::NumericLiteral,
-                    NodeKind::BigIntLiteral,
-                    NodeKind::BooleanLiteral,
-                    NodeKind::NullLiteral,
-                    NodeKind::RegExpLiteral,
-                    NodeKind::TemplateLiteral,
-                    NodeKind::BinaryExpression,
-                    NodeKind::LogicalExpression,
-                    NodeKind::UnaryExpression,
-                    NodeKind::UpdateExpression,
-                    NodeKind::AssignmentExpression,
-                    NodeKind::ConditionalExpression,
-                    NodeKind::SequenceExpression,
-                    NodeKind::MemberExpression,
-                    NodeKind::CallExpression,
-                    NodeKind::ChainExpression,
-                    NodeKind::NewExpression,
-                    NodeKind::TaggedTemplateExpression,
-                    NodeKind::ArrowFunctionExpression,
-                    NodeKind::ArrayExpression,
-                    NodeKind::ObjectExpression,
-                    NodeKind::ParenthesizedExpression,
-                    NodeKind::Function,
-                    NodeKind::Class,
-                    NodeKind::ImportExpression,
-                    NodeKind::AwaitExpression,
-                    NodeKind::YieldExpression,
-                    NodeKind::PrivateIdentifier,
-                    NodeKind::TsAsExpression,
-                    NodeKind::TsSatisfiesExpression,
-                    NodeKind::TsTypeAssertion,
-                    NodeKind::TsNonNullExpression,
-                    NodeKind::TsInstantiationExpression,
-                    NodeKind::JsxElement,
-                    NodeKind::JsxFragment,
-                ],
                 true,
             )?;
-            input.boolean(Field::Payload(0usize))?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::IfStatement => {
             input.extra(4usize, 2usize)?;
@@ -1453,9 +1453,9 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::ForOfStatement => {
-            input.extra(4usize, 3usize)?;
+            input.extra(4usize, 2usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[
                     NodeKind::VariableDeclaration,
                     NodeKind::IdentifierReference,
@@ -1470,7 +1470,7 @@ pub(super) fn validate_fields(
                 false,
             )?;
             input.node(
-                Field::Extra(1usize),
+                Field::Extra(0usize),
                 &[
                     NodeKind::IdentifierReference,
                     NodeKind::ThisExpression,
@@ -1516,7 +1516,7 @@ pub(super) fn validate_fields(
                 false,
             )?;
             input.node(
-                Field::Extra(2usize),
+                Field::Extra(1usize),
                 &[
                     NodeKind::BlockStatement,
                     NodeKind::BreakStatement,
@@ -1555,7 +1555,7 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.boolean(Field::Payload(0usize))?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::TryStatement => {
             input.extra(4usize, 2usize)?;
@@ -1832,17 +1832,17 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::Class => {
-            input.extra(4usize, 9usize)?;
-            input.enumeration(Field::Payload(0usize), 2usize, false)?;
+            input.extra(4usize, 8usize)?;
+            input.enumeration(Field::Flags(0u8, 1u8), 2usize, false)?;
             input.list(Field::Extra(0usize), &[NodeKind::Decorator], false)?;
-            input.node(Field::Extra(2usize), &[NodeKind::BindingIdentifier], true)?;
+            input.node(Field::Payload(0usize), &[NodeKind::BindingIdentifier], true)?;
             input.node(
-                Field::Extra(3usize),
+                Field::Extra(2usize),
                 &[NodeKind::TsTypeParameterDeclaration],
                 true,
             )?;
             input.node(
-                Field::Extra(4usize),
+                Field::Extra(3usize),
                 &[
                     NodeKind::IdentifierReference,
                     NodeKind::ThisExpression,
@@ -1888,14 +1888,14 @@ pub(super) fn validate_fields(
                 true,
             )?;
             input.node(
-                Field::Extra(5usize),
+                Field::Extra(4usize),
                 &[NodeKind::TsTypeParameterInstantiation],
                 true,
             )?;
-            input.list(Field::Extra(6usize), &[NodeKind::TsClassImplements], false)?;
-            input.node(Field::Extra(8usize), &[NodeKind::ClassBody], false)?;
-            input.boolean(Field::Payload(1usize))?;
-            input.boolean(Field::Payload(2usize))?;
+            input.list(Field::Extra(5usize), &[NodeKind::TsClassImplements], false)?;
+            input.node(Field::Extra(7usize), &[NodeKind::ClassBody], false)?;
+            input.boolean(Field::Flags(1u8, 1u8))?;
+            input.boolean(Field::Flags(2u8, 1u8))?;
         }
         NodeKind::ClassBody => {
             input.list(
@@ -1911,7 +1911,7 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::MethodDefinition => {
-            input.extra(4usize, 7usize)?;
+            input.extra(4usize, 4usize)?;
             input.list(Field::Extra(0usize), &[NodeKind::Decorator], false)?;
             input.node(
                 Field::Extra(2usize),
@@ -1961,16 +1961,16 @@ pub(super) fn validate_fields(
                 false,
             )?;
             input.node(Field::Extra(3usize), &[NodeKind::Function], false)?;
+            input.enumeration(Field::Flags(0u8, 3u8), 4usize, false)?;
+            input.boolean(Field::Flags(2u8, 1u8))?;
+            input.boolean(Field::Flags(3u8, 1u8))?;
+            input.boolean(Field::Flags(4u8, 1u8))?;
+            input.boolean(Field::Flags(5u8, 1u8))?;
+            input.boolean(Field::Flags(6u8, 1u8))?;
             input.enumeration(Field::Payload(0usize), 4usize, false)?;
-            input.boolean(Field::Payload(1usize))?;
-            input.boolean(Field::Payload(2usize))?;
-            input.boolean(Field::Payload(3usize))?;
-            input.boolean(Field::Extra(4usize))?;
-            input.boolean(Field::Extra(5usize))?;
-            input.enumeration(Field::Extra(6usize), 4usize, false)?;
         }
         NodeKind::PropertyDefinition => {
-            input.extra(4usize, 11usize)?;
+            input.extra(4usize, 5usize)?;
             input.list(Field::Extra(0usize), &[NodeKind::Decorator], false)?;
             input.node(
                 Field::Extra(2usize),
@@ -2066,16 +2066,16 @@ pub(super) fn validate_fields(
                 ],
                 true,
             )?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
+            input.boolean(Field::Flags(1u8, 1u8))?;
+            input.boolean(Field::Flags(2u8, 1u8))?;
+            input.boolean(Field::Flags(3u8, 1u8))?;
+            input.boolean(Field::Flags(4u8, 1u8))?;
+            input.boolean(Field::Flags(5u8, 1u8))?;
+            input.boolean(Field::Flags(6u8, 1u8))?;
+            input.boolean(Field::Flags(7u8, 1u8))?;
             input.boolean(Field::Payload(0usize))?;
-            input.boolean(Field::Payload(1usize))?;
-            input.boolean(Field::Payload(2usize))?;
-            input.boolean(Field::Payload(3usize))?;
-            input.boolean(Field::Extra(5usize))?;
-            input.boolean(Field::Extra(6usize))?;
-            input.boolean(Field::Extra(7usize))?;
-            input.boolean(Field::Extra(8usize))?;
-            input.boolean(Field::Extra(9usize))?;
-            input.enumeration(Field::Extra(10usize), 4usize, false)?;
+            input.enumeration(Field::Payload(1usize), 4usize, false)?;
         }
         NodeKind::StaticBlock => {
             input.list(
@@ -2120,20 +2120,20 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::Function => {
-            input.extra(4usize, 6usize)?;
-            input.enumeration(Field::Payload(0usize), 2usize, false)?;
-            input.node(Field::Extra(0usize), &[NodeKind::BindingIdentifier], true)?;
+            input.extra(4usize, 5usize)?;
+            input.enumeration(Field::Flags(0u8, 1u8), 2usize, false)?;
+            input.node(Field::Payload(0usize), &[NodeKind::BindingIdentifier], true)?;
             input.node(
-                Field::Extra(1usize),
+                Field::Extra(0usize),
                 &[NodeKind::TsTypeParameterDeclaration],
                 true,
             )?;
-            input.node(Field::Extra(2usize), &[NodeKind::TsThisParameter], true)?;
-            input.node(Field::Extra(3usize), &[NodeKind::FormalParameters], false)?;
-            input.node(Field::Extra(4usize), &[NodeKind::TsTypeAnnotation], true)?;
-            input.node(Field::Extra(5usize), &[NodeKind::FunctionBody], false)?;
-            input.boolean(Field::Payload(1usize))?;
-            input.boolean(Field::Payload(2usize))?;
+            input.node(Field::Extra(1usize), &[NodeKind::TsThisParameter], true)?;
+            input.node(Field::Extra(2usize), &[NodeKind::FormalParameters], false)?;
+            input.node(Field::Extra(3usize), &[NodeKind::TsTypeAnnotation], true)?;
+            input.node(Field::Extra(4usize), &[NodeKind::FunctionBody], false)?;
+            input.boolean(Field::Flags(1u8, 1u8))?;
+            input.boolean(Field::Flags(2u8, 1u8))?;
         }
         NodeKind::FunctionBody => {
             input.extra(4usize, 4usize)?;
@@ -2486,20 +2486,24 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::FormalParameters => {
-            input.extra(4usize, 3usize)?;
+            input.extra(4usize, 2usize)?;
             input.list(
                 Field::Extra(0usize),
                 &[NodeKind::FormalParameter, NodeKind::TsParameterProperty],
                 false,
             )?;
-            input.node(Field::Extra(2usize), &[NodeKind::FormalParameterRest], true)?;
-            input.enumeration(Field::Payload(0usize), 4usize, false)?;
+            input.node(
+                Field::Payload(0usize),
+                &[NodeKind::FormalParameterRest],
+                true,
+            )?;
+            input.enumeration(Field::Flags(0u8, 3u8), 4usize, false)?;
         }
         NodeKind::FormalParameter => {
-            input.extra(4usize, 5usize)?;
+            input.extra(4usize, 4usize)?;
             input.list(Field::Extra(0usize), &[NodeKind::Decorator], false)?;
             input.node(
-                Field::Extra(2usize),
+                Field::Payload(0usize),
                 &[
                     NodeKind::BindingIdentifier,
                     NodeKind::ArrayPattern,
@@ -2507,9 +2511,9 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.node(Field::Extra(3usize), &[NodeKind::TsTypeAnnotation], true)?;
+            input.node(Field::Extra(2usize), &[NodeKind::TsTypeAnnotation], true)?;
             input.node(
-                Field::Extra(4usize),
+                Field::Extra(3usize),
                 &[
                     NodeKind::IdentifierReference,
                     NodeKind::ThisExpression,
@@ -2554,7 +2558,7 @@ pub(super) fn validate_fields(
                 ],
                 true,
             )?;
-            input.boolean(Field::Payload(0usize))?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::FormalParameterRest => {
             input.extra(4usize, 3usize)?;
@@ -2675,9 +2679,8 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::ObjectProperty => {
-            input.extra(4usize, 2usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[
                     NodeKind::IdentifierName,
                     NodeKind::IdentifierReference,
@@ -2724,7 +2727,7 @@ pub(super) fn validate_fields(
                 false,
             )?;
             input.node(
-                Field::Extra(1usize),
+                Field::Payload(4usize),
                 &[
                     NodeKind::IdentifierReference,
                     NodeKind::ThisExpression,
@@ -2769,10 +2772,10 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.enumeration(Field::Payload(0usize), 3usize, false)?;
-            input.boolean(Field::Payload(1usize))?;
-            input.boolean(Field::Payload(2usize))?;
-            input.boolean(Field::Payload(3usize))?;
+            input.enumeration(Field::Flags(0u8, 3u8), 3usize, false)?;
+            input.boolean(Field::Flags(2u8, 1u8))?;
+            input.boolean(Field::Flags(3u8, 1u8))?;
+            input.boolean(Field::Flags(4u8, 1u8))?;
         }
         NodeKind::ParenthesizedExpression => {
             input.node(
@@ -2823,18 +2826,18 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::ArrowFunctionExpression => {
-            input.extra(4usize, 4usize)?;
-            input.boolean(Field::Payload(0usize))?;
-            input.boolean(Field::Payload(1usize))?;
+            input.extra(4usize, 3usize)?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
+            input.boolean(Field::Flags(1u8, 1u8))?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[NodeKind::TsTypeParameterDeclaration],
                 true,
             )?;
-            input.node(Field::Extra(1usize), &[NodeKind::FormalParameters], false)?;
-            input.node(Field::Extra(2usize), &[NodeKind::TsTypeAnnotation], true)?;
+            input.node(Field::Extra(0usize), &[NodeKind::FormalParameters], false)?;
+            input.node(Field::Extra(1usize), &[NodeKind::TsTypeAnnotation], true)?;
             input.node(
-                Field::Extra(3usize),
+                Field::Extra(2usize),
                 &[
                     NodeKind::FunctionBody,
                     NodeKind::IdentifierReference,
@@ -2930,9 +2933,8 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::MemberExpression => {
-            input.extra(4usize, 2usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[
                     NodeKind::IdentifierReference,
                     NodeKind::ThisExpression,
@@ -2978,7 +2980,7 @@ pub(super) fn validate_fields(
                 false,
             )?;
             input.node(
-                Field::Extra(1usize),
+                Field::Payload(4usize),
                 &[
                     NodeKind::IdentifierName,
                     NodeKind::IdentifierReference,
@@ -3024,13 +3026,13 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.boolean(Field::Payload(0usize))?;
-            input.boolean(Field::Payload(1usize))?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
+            input.boolean(Field::Flags(1u8, 1u8))?;
         }
         NodeKind::CallExpression => {
-            input.extra(4usize, 4usize)?;
+            input.extra(4usize, 3usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[
                     NodeKind::IdentifierReference,
                     NodeKind::ThisExpression,
@@ -3076,12 +3078,12 @@ pub(super) fn validate_fields(
                 false,
             )?;
             input.node(
-                Field::Extra(1usize),
+                Field::Extra(0usize),
                 &[NodeKind::TsTypeParameterInstantiation],
                 true,
             )?;
             input.list(
-                Field::Extra(2usize),
+                Field::Extra(1usize),
                 &[
                     NodeKind::IdentifierReference,
                     NodeKind::ThisExpression,
@@ -3127,8 +3129,8 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.boolean(Field::Payload(0usize))?;
-            input.boolean(Field::Payload(1usize))?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
+            input.boolean(Field::Flags(1u8, 1u8))?;
         }
         NodeKind::ChainExpression => {
             input.node(
@@ -3429,16 +3431,16 @@ pub(super) fn validate_fields(
                 ],
                 true,
             )?;
-            input.boolean(Field::Payload(4usize))?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::MetaProperty => {
             input.node(Field::Payload(0usize), &[NodeKind::IdentifierName], false)?;
             input.node(Field::Payload(4usize), &[NodeKind::IdentifierName], false)?;
         }
         NodeKind::ImportExpression => {
-            input.extra(4usize, 3usize)?;
+            input.extra(4usize, 2usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[
                     NodeKind::IdentifierReference,
                     NodeKind::ThisExpression,
@@ -3484,7 +3486,7 @@ pub(super) fn validate_fields(
                 false,
             )?;
             input.node(
-                Field::Extra(1usize),
+                Field::Extra(0usize),
                 &[
                     NodeKind::IdentifierReference,
                     NodeKind::ThisExpression,
@@ -3529,11 +3531,11 @@ pub(super) fn validate_fields(
                 ],
                 true,
             )?;
-            input.enumeration(Field::Extra(2usize), 2usize, true)?;
-            input.boolean(Field::Payload(0usize))?;
+            input.enumeration(Field::Extra(1usize), 2usize, true)?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::ImportDeclaration => {
-            input.extra(4usize, 6usize)?;
+            input.extra(4usize, 5usize)?;
             input.list(
                 Field::Extra(0usize),
                 &[
@@ -3543,20 +3545,23 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.node(Field::Extra(2usize), &[NodeKind::StringLiteral], false)?;
-            input.list(Field::Extra(3usize), &[NodeKind::ImportAttribute], false)?;
-            input.enumeration(Field::Extra(5usize), 2usize, true)?;
-            input.enumeration(Field::Payload(0usize), 2usize, false)?;
+            input.node(Field::Payload(0usize), &[NodeKind::StringLiteral], false)?;
+            input.list(Field::Extra(2usize), &[NodeKind::ImportAttribute], false)?;
+            input.enumeration(Field::Extra(4usize), 2usize, true)?;
+            input.enumeration(Field::Flags(0u8, 1u8), 2usize, false)?;
         }
         NodeKind::ImportSpecifier => {
-            input.extra(4usize, 2usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[NodeKind::IdentifierName, NodeKind::StringLiteral],
                 false,
             )?;
-            input.node(Field::Extra(1usize), &[NodeKind::BindingIdentifier], false)?;
-            input.enumeration(Field::Payload(0usize), 2usize, false)?;
+            input.node(
+                Field::Payload(4usize),
+                &[NodeKind::BindingIdentifier],
+                false,
+            )?;
+            input.enumeration(Field::Flags(0u8, 1u8), 2usize, false)?;
         }
         NodeKind::ImportDefaultSpecifier => {
             input.node(
@@ -3581,9 +3586,9 @@ pub(super) fn validate_fields(
             input.node(Field::Payload(4usize), &[NodeKind::StringLiteral], false)?;
         }
         NodeKind::ExportNamedDeclaration => {
-            input.extra(4usize, 6usize)?;
+            input.extra(4usize, 5usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[
                     NodeKind::VariableDeclaration,
                     NodeKind::Function,
@@ -3598,10 +3603,10 @@ pub(super) fn validate_fields(
                 ],
                 true,
             )?;
-            input.list(Field::Extra(1usize), &[NodeKind::ExportSpecifier], false)?;
-            input.node(Field::Extra(3usize), &[NodeKind::StringLiteral], true)?;
-            input.list(Field::Extra(4usize), &[NodeKind::ImportAttribute], false)?;
-            input.enumeration(Field::Payload(0usize), 2usize, false)?;
+            input.list(Field::Extra(0usize), &[NodeKind::ExportSpecifier], false)?;
+            input.node(Field::Extra(2usize), &[NodeKind::StringLiteral], true)?;
+            input.list(Field::Extra(3usize), &[NodeKind::ImportAttribute], false)?;
+            input.enumeration(Field::Flags(0u8, 1u8), 2usize, false)?;
         }
         NodeKind::ExportDefaultDeclaration => {
             input.node(
@@ -3656,50 +3661,49 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::ExportAllDeclaration => {
-            input.extra(4usize, 4usize)?;
+            input.extra(4usize, 3usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[NodeKind::IdentifierName, NodeKind::StringLiteral],
                 true,
             )?;
-            input.node(Field::Extra(1usize), &[NodeKind::StringLiteral], false)?;
-            input.list(Field::Extra(2usize), &[NodeKind::ImportAttribute], false)?;
-            input.enumeration(Field::Payload(0usize), 2usize, false)?;
+            input.node(Field::Extra(0usize), &[NodeKind::StringLiteral], false)?;
+            input.list(Field::Extra(1usize), &[NodeKind::ImportAttribute], false)?;
+            input.enumeration(Field::Flags(0u8, 1u8), 2usize, false)?;
         }
         NodeKind::ExportSpecifier => {
-            input.extra(4usize, 2usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[NodeKind::IdentifierName, NodeKind::StringLiteral],
                 false,
             )?;
             input.node(
-                Field::Extra(1usize),
+                Field::Payload(4usize),
                 &[NodeKind::IdentifierName, NodeKind::StringLiteral],
                 false,
             )?;
-            input.enumeration(Field::Payload(0usize), 2usize, false)?;
+            input.enumeration(Field::Flags(0u8, 1u8), 2usize, false)?;
         }
         NodeKind::Hashbang => {
             input.string(Field::Payload(0usize), false, false)?;
         }
         NodeKind::TsFunction => {
-            input.extra(4usize, 5usize)?;
-            input.node(Field::Extra(0usize), &[NodeKind::BindingIdentifier], true)?;
+            input.extra(4usize, 4usize)?;
+            input.node(Field::Payload(0usize), &[NodeKind::BindingIdentifier], true)?;
             input.node(
-                Field::Extra(1usize),
+                Field::Extra(0usize),
                 &[NodeKind::TsTypeParameterDeclaration],
                 true,
             )?;
-            input.node(Field::Extra(2usize), &[NodeKind::TsThisParameter], true)?;
-            input.node(Field::Extra(3usize), &[NodeKind::FormalParameters], false)?;
-            input.node(Field::Extra(4usize), &[NodeKind::TsTypeAnnotation], true)?;
-            input.boolean(Field::Payload(0usize))?;
-            input.boolean(Field::Payload(1usize))?;
-            input.boolean(Field::Payload(2usize))?;
+            input.node(Field::Extra(1usize), &[NodeKind::TsThisParameter], true)?;
+            input.node(Field::Extra(2usize), &[NodeKind::FormalParameters], false)?;
+            input.node(Field::Extra(3usize), &[NodeKind::TsTypeAnnotation], true)?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
+            input.boolean(Field::Flags(1u8, 1u8))?;
+            input.boolean(Field::Flags(2u8, 1u8))?;
         }
         NodeKind::TsMethodDefinition => {
-            input.extra(4usize, 7usize)?;
+            input.extra(4usize, 4usize)?;
             input.list(Field::Extra(0usize), &[NodeKind::Decorator], false)?;
             input.node(
                 Field::Extra(2usize),
@@ -3749,13 +3753,13 @@ pub(super) fn validate_fields(
                 false,
             )?;
             input.node(Field::Extra(3usize), &[NodeKind::TsFunction], false)?;
+            input.enumeration(Field::Flags(0u8, 3u8), 4usize, false)?;
+            input.boolean(Field::Flags(2u8, 1u8))?;
+            input.boolean(Field::Flags(3u8, 1u8))?;
+            input.boolean(Field::Flags(4u8, 1u8))?;
+            input.boolean(Field::Flags(5u8, 1u8))?;
+            input.boolean(Field::Flags(6u8, 1u8))?;
             input.enumeration(Field::Payload(0usize), 4usize, false)?;
-            input.boolean(Field::Payload(1usize))?;
-            input.boolean(Field::Payload(2usize))?;
-            input.boolean(Field::Payload(3usize))?;
-            input.boolean(Field::Extra(4usize))?;
-            input.boolean(Field::Extra(5usize))?;
-            input.enumeration(Field::Extra(6usize), 4usize, false)?;
         }
         NodeKind::TsTypeAnnotation => {
             input.node(
@@ -3907,8 +3911,56 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::TsTypeParameter => {
-            input.extra(4usize, 3usize)?;
-            input.node(Field::Extra(0usize), &[NodeKind::BindingIdentifier], false)?;
+            input.extra(4usize, 2usize)?;
+            input.node(
+                Field::Payload(0usize),
+                &[NodeKind::BindingIdentifier],
+                false,
+            )?;
+            input.node(
+                Field::Extra(0usize),
+                &[
+                    NodeKind::TsAnyKeyword,
+                    NodeKind::TsUnknownKeyword,
+                    NodeKind::TsNeverKeyword,
+                    NodeKind::TsVoidKeyword,
+                    NodeKind::TsNullKeyword,
+                    NodeKind::TsUndefinedKeyword,
+                    NodeKind::TsStringKeyword,
+                    NodeKind::TsNumberKeyword,
+                    NodeKind::TsBigIntKeyword,
+                    NodeKind::TsBooleanKeyword,
+                    NodeKind::TsSymbolKeyword,
+                    NodeKind::TsObjectKeyword,
+                    NodeKind::TsIntrinsicKeyword,
+                    NodeKind::TsThisType,
+                    NodeKind::TsTypeReference,
+                    NodeKind::TsTypeQuery,
+                    NodeKind::TsImportType,
+                    NodeKind::TsLiteralType,
+                    NodeKind::TsTemplateLiteralType,
+                    NodeKind::TsArrayType,
+                    NodeKind::TsIndexedAccessType,
+                    NodeKind::TsTupleType,
+                    NodeKind::TsOptionalType,
+                    NodeKind::TsRestType,
+                    NodeKind::TsJsDocNullableType,
+                    NodeKind::TsJsDocNonNullableType,
+                    NodeKind::TsJsDocUnknownType,
+                    NodeKind::TsUnionType,
+                    NodeKind::TsIntersectionType,
+                    NodeKind::TsConditionalType,
+                    NodeKind::TsInferType,
+                    NodeKind::TsTypeOperator,
+                    NodeKind::TsParenthesizedType,
+                    NodeKind::TsFunctionType,
+                    NodeKind::TsConstructorType,
+                    NodeKind::TsTypePredicate,
+                    NodeKind::TsTypeLiteral,
+                    NodeKind::TsMappedType,
+                ],
+                true,
+            )?;
             input.node(
                 Field::Extra(1usize),
                 &[
@@ -3953,53 +4005,9 @@ pub(super) fn validate_fields(
                 ],
                 true,
             )?;
-            input.node(
-                Field::Extra(2usize),
-                &[
-                    NodeKind::TsAnyKeyword,
-                    NodeKind::TsUnknownKeyword,
-                    NodeKind::TsNeverKeyword,
-                    NodeKind::TsVoidKeyword,
-                    NodeKind::TsNullKeyword,
-                    NodeKind::TsUndefinedKeyword,
-                    NodeKind::TsStringKeyword,
-                    NodeKind::TsNumberKeyword,
-                    NodeKind::TsBigIntKeyword,
-                    NodeKind::TsBooleanKeyword,
-                    NodeKind::TsSymbolKeyword,
-                    NodeKind::TsObjectKeyword,
-                    NodeKind::TsIntrinsicKeyword,
-                    NodeKind::TsThisType,
-                    NodeKind::TsTypeReference,
-                    NodeKind::TsTypeQuery,
-                    NodeKind::TsImportType,
-                    NodeKind::TsLiteralType,
-                    NodeKind::TsTemplateLiteralType,
-                    NodeKind::TsArrayType,
-                    NodeKind::TsIndexedAccessType,
-                    NodeKind::TsTupleType,
-                    NodeKind::TsOptionalType,
-                    NodeKind::TsRestType,
-                    NodeKind::TsJsDocNullableType,
-                    NodeKind::TsJsDocNonNullableType,
-                    NodeKind::TsJsDocUnknownType,
-                    NodeKind::TsUnionType,
-                    NodeKind::TsIntersectionType,
-                    NodeKind::TsConditionalType,
-                    NodeKind::TsInferType,
-                    NodeKind::TsTypeOperator,
-                    NodeKind::TsParenthesizedType,
-                    NodeKind::TsFunctionType,
-                    NodeKind::TsConstructorType,
-                    NodeKind::TsTypePredicate,
-                    NodeKind::TsTypeLiteral,
-                    NodeKind::TsMappedType,
-                ],
-                true,
-            )?;
-            input.boolean(Field::Payload(0usize))?;
-            input.boolean(Field::Payload(1usize))?;
-            input.boolean(Field::Payload(2usize))?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
+            input.boolean(Field::Flags(1u8, 1u8))?;
+            input.boolean(Field::Flags(2u8, 1u8))?;
         }
         NodeKind::TsTypeParameterDeclaration => {
             input.list(Field::Payload(0usize), &[NodeKind::TsTypeParameter], false)?;
@@ -4296,10 +4304,9 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::TsNamedTupleMember => {
-            input.extra(4usize, 2usize)?;
-            input.node(Field::Extra(0usize), &[NodeKind::IdentifierName], false)?;
+            input.node(Field::Payload(0usize), &[NodeKind::IdentifierName], false)?;
             input.node(
-                Field::Extra(1usize),
+                Field::Payload(4usize),
                 &[
                     NodeKind::TsAnyKeyword,
                     NodeKind::TsUnknownKeyword,
@@ -4342,7 +4349,7 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.boolean(Field::Payload(0usize))?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::TsOptionalType => {
             input.node(
@@ -4482,7 +4489,7 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.boolean(Field::Payload(4usize))?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::TsJsDocNonNullableType => {
             input.node(
@@ -4529,7 +4536,7 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.boolean(Field::Payload(4usize))?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::TsUnionType => {
             input.list(
@@ -4806,7 +4813,7 @@ pub(super) fn validate_fields(
             input.node(Field::Payload(0usize), &[NodeKind::TsTypeParameter], false)?;
         }
         NodeKind::TsTypeOperator => {
-            input.enumeration(Field::Payload(4usize), 3usize, false)?;
+            input.enumeration(Field::Flags(0u8, 3u8), 3usize, false)?;
             input.node(
                 Field::Payload(0usize),
                 &[
@@ -4910,25 +4917,24 @@ pub(super) fn validate_fields(
             input.node(Field::Extra(2usize), &[NodeKind::TsTypeAnnotation], false)?;
         }
         NodeKind::TsConstructorType => {
-            input.extra(4usize, 3usize)?;
+            input.extra(4usize, 2usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[NodeKind::TsTypeParameterDeclaration],
                 true,
             )?;
-            input.node(Field::Extra(1usize), &[NodeKind::FormalParameters], false)?;
-            input.node(Field::Extra(2usize), &[NodeKind::TsTypeAnnotation], false)?;
-            input.boolean(Field::Payload(0usize))?;
+            input.node(Field::Extra(0usize), &[NodeKind::FormalParameters], false)?;
+            input.node(Field::Extra(1usize), &[NodeKind::TsTypeAnnotation], false)?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::TsTypePredicate => {
-            input.extra(4usize, 2usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[NodeKind::IdentifierName, NodeKind::TsThisType],
                 false,
             )?;
-            input.node(Field::Extra(1usize), &[NodeKind::TsTypeAnnotation], true)?;
-            input.boolean(Field::Payload(0usize))?;
+            input.node(Field::Payload(4usize), &[NodeKind::TsTypeAnnotation], true)?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::TsTypeLiteral => {
             input.list(
@@ -4944,8 +4950,56 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::TsMappedType => {
-            input.extra(4usize, 4usize)?;
-            input.node(Field::Extra(0usize), &[NodeKind::BindingIdentifier], false)?;
+            input.extra(4usize, 3usize)?;
+            input.node(
+                Field::Payload(0usize),
+                &[NodeKind::BindingIdentifier],
+                false,
+            )?;
+            input.node(
+                Field::Extra(0usize),
+                &[
+                    NodeKind::TsAnyKeyword,
+                    NodeKind::TsUnknownKeyword,
+                    NodeKind::TsNeverKeyword,
+                    NodeKind::TsVoidKeyword,
+                    NodeKind::TsNullKeyword,
+                    NodeKind::TsUndefinedKeyword,
+                    NodeKind::TsStringKeyword,
+                    NodeKind::TsNumberKeyword,
+                    NodeKind::TsBigIntKeyword,
+                    NodeKind::TsBooleanKeyword,
+                    NodeKind::TsSymbolKeyword,
+                    NodeKind::TsObjectKeyword,
+                    NodeKind::TsIntrinsicKeyword,
+                    NodeKind::TsThisType,
+                    NodeKind::TsTypeReference,
+                    NodeKind::TsTypeQuery,
+                    NodeKind::TsImportType,
+                    NodeKind::TsLiteralType,
+                    NodeKind::TsTemplateLiteralType,
+                    NodeKind::TsArrayType,
+                    NodeKind::TsIndexedAccessType,
+                    NodeKind::TsTupleType,
+                    NodeKind::TsOptionalType,
+                    NodeKind::TsRestType,
+                    NodeKind::TsJsDocNullableType,
+                    NodeKind::TsJsDocNonNullableType,
+                    NodeKind::TsJsDocUnknownType,
+                    NodeKind::TsUnionType,
+                    NodeKind::TsIntersectionType,
+                    NodeKind::TsConditionalType,
+                    NodeKind::TsInferType,
+                    NodeKind::TsTypeOperator,
+                    NodeKind::TsParenthesizedType,
+                    NodeKind::TsFunctionType,
+                    NodeKind::TsConstructorType,
+                    NodeKind::TsTypePredicate,
+                    NodeKind::TsTypeLiteral,
+                    NodeKind::TsMappedType,
+                ],
+                false,
+            )?;
             input.node(
                 Field::Extra(1usize),
                 &[
@@ -4988,7 +5042,7 @@ pub(super) fn validate_fields(
                     NodeKind::TsTypeLiteral,
                     NodeKind::TsMappedType,
                 ],
-                false,
+                true,
             )?;
             input.node(
                 Field::Extra(2usize),
@@ -5034,57 +5088,12 @@ pub(super) fn validate_fields(
                 ],
                 true,
             )?;
-            input.node(
-                Field::Extra(3usize),
-                &[
-                    NodeKind::TsAnyKeyword,
-                    NodeKind::TsUnknownKeyword,
-                    NodeKind::TsNeverKeyword,
-                    NodeKind::TsVoidKeyword,
-                    NodeKind::TsNullKeyword,
-                    NodeKind::TsUndefinedKeyword,
-                    NodeKind::TsStringKeyword,
-                    NodeKind::TsNumberKeyword,
-                    NodeKind::TsBigIntKeyword,
-                    NodeKind::TsBooleanKeyword,
-                    NodeKind::TsSymbolKeyword,
-                    NodeKind::TsObjectKeyword,
-                    NodeKind::TsIntrinsicKeyword,
-                    NodeKind::TsThisType,
-                    NodeKind::TsTypeReference,
-                    NodeKind::TsTypeQuery,
-                    NodeKind::TsImportType,
-                    NodeKind::TsLiteralType,
-                    NodeKind::TsTemplateLiteralType,
-                    NodeKind::TsArrayType,
-                    NodeKind::TsIndexedAccessType,
-                    NodeKind::TsTupleType,
-                    NodeKind::TsOptionalType,
-                    NodeKind::TsRestType,
-                    NodeKind::TsJsDocNullableType,
-                    NodeKind::TsJsDocNonNullableType,
-                    NodeKind::TsJsDocUnknownType,
-                    NodeKind::TsUnionType,
-                    NodeKind::TsIntersectionType,
-                    NodeKind::TsConditionalType,
-                    NodeKind::TsInferType,
-                    NodeKind::TsTypeOperator,
-                    NodeKind::TsParenthesizedType,
-                    NodeKind::TsFunctionType,
-                    NodeKind::TsConstructorType,
-                    NodeKind::TsTypePredicate,
-                    NodeKind::TsTypeLiteral,
-                    NodeKind::TsMappedType,
-                ],
-                true,
-            )?;
-            input.enumeration(Field::Payload(0usize), 4usize, false)?;
-            input.enumeration(Field::Payload(1usize), 4usize, false)?;
+            input.enumeration(Field::Flags(0u8, 3u8), 4usize, false)?;
+            input.enumeration(Field::Flags(2u8, 3u8), 4usize, false)?;
         }
         NodeKind::TsPropertySignature => {
-            input.extra(4usize, 2usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[
                     NodeKind::IdentifierName,
                     NodeKind::IdentifierReference,
@@ -5130,15 +5139,15 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.node(Field::Extra(1usize), &[NodeKind::TsTypeAnnotation], true)?;
-            input.boolean(Field::Payload(0usize))?;
-            input.boolean(Field::Payload(1usize))?;
-            input.boolean(Field::Payload(2usize))?;
+            input.node(Field::Payload(4usize), &[NodeKind::TsTypeAnnotation], true)?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
+            input.boolean(Field::Flags(1u8, 1u8))?;
+            input.boolean(Field::Flags(2u8, 1u8))?;
         }
         NodeKind::TsMethodSignature => {
-            input.extra(4usize, 5usize)?;
+            input.extra(4usize, 4usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[
                     NodeKind::IdentifierName,
                     NodeKind::IdentifierReference,
@@ -5185,16 +5194,16 @@ pub(super) fn validate_fields(
                 false,
             )?;
             input.node(
-                Field::Extra(1usize),
+                Field::Extra(0usize),
                 &[NodeKind::TsTypeParameterDeclaration],
                 true,
             )?;
-            input.node(Field::Extra(2usize), &[NodeKind::TsThisParameter], true)?;
-            input.node(Field::Extra(3usize), &[NodeKind::FormalParameters], false)?;
-            input.node(Field::Extra(4usize), &[NodeKind::TsTypeAnnotation], true)?;
-            input.enumeration(Field::Payload(0usize), 3usize, false)?;
-            input.boolean(Field::Payload(1usize))?;
-            input.boolean(Field::Payload(2usize))?;
+            input.node(Field::Extra(1usize), &[NodeKind::TsThisParameter], true)?;
+            input.node(Field::Extra(2usize), &[NodeKind::FormalParameters], false)?;
+            input.node(Field::Extra(3usize), &[NodeKind::TsTypeAnnotation], true)?;
+            input.enumeration(Field::Flags(0u8, 3u8), 3usize, false)?;
+            input.boolean(Field::Flags(2u8, 1u8))?;
+            input.boolean(Field::Flags(3u8, 1u8))?;
         }
         NodeKind::TsCallSignatureDeclaration => {
             input.extra(4usize, 3usize)?;
@@ -5218,26 +5227,30 @@ pub(super) fn validate_fields(
             input.node(Field::Extra(1usize), &[NodeKind::TsTypeAnnotation], true)?;
         }
         NodeKind::TsIndexSignature => {
-            input.extra(4usize, 3usize)?;
+            input.extra(4usize, 2usize)?;
             input.list(
                 Field::Extra(0usize),
                 &[NodeKind::TsIndexSignatureParameter],
                 false,
             )?;
-            input.node(Field::Extra(2usize), &[NodeKind::TsTypeAnnotation], false)?;
-            input.boolean(Field::Payload(0usize))?;
-            input.boolean(Field::Payload(1usize))?;
+            input.node(Field::Payload(0usize), &[NodeKind::TsTypeAnnotation], false)?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
+            input.boolean(Field::Flags(1u8, 1u8))?;
         }
         NodeKind::TsTypeAliasDeclaration => {
-            input.extra(4usize, 3usize)?;
-            input.node(Field::Extra(0usize), &[NodeKind::BindingIdentifier], false)?;
+            input.extra(4usize, 2usize)?;
             input.node(
-                Field::Extra(1usize),
+                Field::Payload(0usize),
+                &[NodeKind::BindingIdentifier],
+                false,
+            )?;
+            input.node(
+                Field::Extra(0usize),
                 &[NodeKind::TsTypeParameterDeclaration],
                 true,
             )?;
             input.node(
-                Field::Extra(2usize),
+                Field::Extra(1usize),
                 &[
                     NodeKind::TsAnyKeyword,
                     NodeKind::TsUnknownKeyword,
@@ -5280,23 +5293,27 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.boolean(Field::Payload(0usize))?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::TsInterfaceDeclaration => {
-            input.extra(4usize, 5usize)?;
-            input.node(Field::Extra(0usize), &[NodeKind::BindingIdentifier], false)?;
+            input.extra(4usize, 4usize)?;
             input.node(
-                Field::Extra(1usize),
+                Field::Payload(0usize),
+                &[NodeKind::BindingIdentifier],
+                false,
+            )?;
+            input.node(
+                Field::Extra(0usize),
                 &[NodeKind::TsTypeParameterDeclaration],
                 true,
             )?;
             input.list(
-                Field::Extra(2usize),
+                Field::Extra(1usize),
                 &[NodeKind::TsInterfaceHeritage],
                 false,
             )?;
-            input.node(Field::Extra(4usize), &[NodeKind::TsInterfaceBody], false)?;
-            input.boolean(Field::Payload(0usize))?;
+            input.node(Field::Extra(3usize), &[NodeKind::TsInterfaceBody], false)?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::TsInterfaceBody => {
             input.list(
@@ -5418,19 +5435,21 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::TsEnumDeclaration => {
-            input.extra(4usize, 2usize)?;
-            input.node(Field::Extra(0usize), &[NodeKind::BindingIdentifier], false)?;
-            input.node(Field::Extra(1usize), &[NodeKind::TsEnumBody], false)?;
-            input.boolean(Field::Payload(0usize))?;
-            input.boolean(Field::Payload(1usize))?;
+            input.node(
+                Field::Payload(0usize),
+                &[NodeKind::BindingIdentifier],
+                false,
+            )?;
+            input.node(Field::Payload(4usize), &[NodeKind::TsEnumBody], false)?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
+            input.boolean(Field::Flags(1u8, 1u8))?;
         }
         NodeKind::TsEnumBody => {
             input.list(Field::Payload(0usize), &[NodeKind::TsEnumMember], false)?;
         }
         NodeKind::TsEnumMember => {
-            input.extra(4usize, 2usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[
                     NodeKind::IdentifierName,
                     NodeKind::StringLiteral,
@@ -5439,7 +5458,7 @@ pub(super) fn validate_fields(
                 false,
             )?;
             input.node(
-                Field::Extra(1usize),
+                Field::Payload(4usize),
                 &[
                     NodeKind::IdentifierReference,
                     NodeKind::ThisExpression,
@@ -5484,12 +5503,12 @@ pub(super) fn validate_fields(
                 ],
                 true,
             )?;
-            input.boolean(Field::Payload(0usize))?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::TsModuleDeclaration => {
-            input.extra(4usize, 3usize)?;
+            input.extra(4usize, 2usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[
                     NodeKind::BindingIdentifier,
                     NodeKind::StringLiteral,
@@ -5497,14 +5516,14 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.node(Field::Extra(1usize), &[NodeKind::TsTypeLiteral], true)?;
+            input.node(Field::Extra(0usize), &[NodeKind::TsTypeLiteral], true)?;
             input.node(
-                Field::Extra(2usize),
+                Field::Extra(1usize),
                 &[NodeKind::TsModuleBlock, NodeKind::TsModuleDeclaration],
                 true,
             )?;
-            input.enumeration(Field::Payload(0usize), 2usize, false)?;
-            input.boolean(Field::Payload(1usize))?;
+            input.enumeration(Field::Flags(0u8, 1u8), 2usize, false)?;
+            input.boolean(Field::Flags(1u8, 1u8))?;
         }
         NodeKind::TsModuleBlock => {
             input.extra(4usize, 4usize)?;
@@ -5551,18 +5570,17 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::TsGlobalDeclaration => {
-            input.extra(4usize, 2usize)?;
-            input.node(Field::Extra(0usize), &[NodeKind::IdentifierName], false)?;
-            input.node(Field::Extra(1usize), &[NodeKind::TsModuleBlock], false)?;
-            input.boolean(Field::Payload(0usize))?;
+            input.node(Field::Payload(0usize), &[NodeKind::IdentifierName], false)?;
+            input.node(Field::Payload(4usize), &[NodeKind::TsModuleBlock], false)?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::TsParameterProperty => {
-            input.extra(4usize, 3usize)?;
+            input.extra(4usize, 2usize)?;
             input.list(Field::Extra(0usize), &[NodeKind::Decorator], false)?;
-            input.node(Field::Extra(2usize), &[NodeKind::FormalParameter], false)?;
-            input.boolean(Field::Payload(0usize))?;
-            input.boolean(Field::Payload(1usize))?;
-            input.enumeration(Field::Payload(2usize), 4usize, false)?;
+            input.node(Field::Payload(0usize), &[NodeKind::FormalParameter], false)?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
+            input.boolean(Field::Flags(1u8, 1u8))?;
+            input.enumeration(Field::Flags(2u8, 3u8), 4usize, false)?;
         }
         NodeKind::TsThisParameter => {
             input.node(Field::Payload(0usize), &[NodeKind::TsTypeAnnotation], true)?;
@@ -5996,10 +6014,13 @@ pub(super) fn validate_fields(
             input.node(Field::Payload(0usize), &[NodeKind::IdentifierName], false)?;
         }
         NodeKind::TsImportEqualsDeclaration => {
-            input.extra(4usize, 2usize)?;
-            input.node(Field::Extra(0usize), &[NodeKind::BindingIdentifier], false)?;
             input.node(
-                Field::Extra(1usize),
+                Field::Payload(0usize),
+                &[NodeKind::BindingIdentifier],
+                false,
+            )?;
+            input.node(
+                Field::Payload(4usize),
                 &[
                     NodeKind::IdentifierReference,
                     NodeKind::TsQualifiedName,
@@ -6007,7 +6028,7 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.enumeration(Field::Payload(0usize), 2usize, false)?;
+            input.enumeration(Field::Flags(0u8, 1u8), 2usize, false)?;
         }
         NodeKind::TsExternalModuleReference => {
             input.node(Field::Payload(0usize), &[NodeKind::StringLiteral], false)?;
@@ -6041,9 +6062,9 @@ pub(super) fn validate_fields(
             input.node(Field::Extra(2usize), &[NodeKind::JsxClosingElement], true)?;
         }
         NodeKind::JsxOpeningElement => {
-            input.extra(4usize, 4usize)?;
+            input.extra(4usize, 3usize)?;
             input.node(
-                Field::Extra(0usize),
+                Field::Payload(0usize),
                 &[
                     NodeKind::JsxIdentifier,
                     NodeKind::JsxNamespacedName,
@@ -6052,16 +6073,16 @@ pub(super) fn validate_fields(
                 false,
             )?;
             input.node(
-                Field::Extra(1usize),
+                Field::Extra(0usize),
                 &[NodeKind::TsTypeParameterInstantiation],
                 true,
             )?;
             input.list(
-                Field::Extra(2usize),
+                Field::Extra(1usize),
                 &[NodeKind::JsxAttribute, NodeKind::JsxSpreadAttribute],
                 false,
             )?;
-            input.boolean(Field::Payload(0usize))?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::JsxClosingElement => {
             input.node(

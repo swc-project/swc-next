@@ -15,8 +15,8 @@ import {
 function arrayLayout(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const nodeCount = view.getUint32(0, true);
-  const payloads = Math.ceil((8 + nodeCount * 9) / 8) * 8;
-  const extraInfo = payloads + nodeCount * 16, extra = extraInfo + 4;
+  const payloads = Math.ceil((8 + nodeCount * 10) / 8) * 8;
+  const extraInfo = payloads + nodeCount * 8, extra = extraInfo + 4;
   const stringsInfo = extra + view.getUint32(extraInfo, true) * 4;
   const commentsInfo = Math.ceil((stringsInfo + 8 + view.getUint32(stringsInfo + 4, true)) / 4) * 4;
   const diagnosticsInfo = commentsInfo + 4 + view.getUint32(commentsInfo, true) * 8;
@@ -471,7 +471,7 @@ test("invalid buffers are rejected before allocation or during bounded access", 
   const listBytes = parseBufferSync("x()").slice();
   const listArrays = arrayLayout(listBytes);
   const extraCount = listArrays.view.getUint32(listArrays.extra - 4, true);
-  listArrays.view.setUint32(listArrays.payloads + listArrays.rootId * 16 + 12, extraCount - 1, true);
+  listArrays.view.setUint32(listArrays.payloads + listArrays.rootId * 8 + 4, extraCount - 1, true);
   listArrays.view.setUint32(listArrays.extra + (extraCount - 1) * 4, 0, true);
   const listAst = readAst(listBytes);
   assert.throws(() => listAst.program.body.length, RangeError);
@@ -482,7 +482,7 @@ test("invalid buffers are rejected before allocation or during bounded access", 
   const template = templateAst.program.body.get(0).expression.quasis.get(0);
   const templateArrays = arrayLayout(templateAst.buffer);
   const templateExtraCount = templateArrays.view.getUint32(templateArrays.extra - 4, true);
-  templateArrays.view.setUint32(templateArrays.payloads + template.nodeId * 16 + 12, templateExtraCount - 1, true);
+  templateArrays.view.setUint32(templateArrays.payloads + template.nodeId * 8 + 4, templateExtraCount - 1, true);
   templateArrays.view.setUint32(templateArrays.extra + (templateExtraCount - 1) * 4, 0, true);
   assert.throws(() => template.get("raw"), RangeError);
   assert.throws(() => templateAst.bytesForString(template.nodeId, "raw"), RangeError);
