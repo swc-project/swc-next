@@ -7,7 +7,8 @@ use std::cmp::Ordering;
 mod midpoint;
 mod powers;
 
-const MAX_DIGITS: usize = 19;
+// Every significand of at most 19 decimal digits fits in u64.
+pub(super) const MAX_DIGITS: usize = 19;
 
 /// Converts a decimal literal already validated by the lexer to its nearest binary64 value.
 #[inline(never)]
@@ -89,7 +90,39 @@ impl Decimal {
     }
 }
 
-fn apply_exponent(power: i64, suffix: &[u8]) -> i64 {
+/// Rounds a complete integer significand multiplied by a decimal power.
+pub(super) fn from_parts(mantissa: u64, power: i64) -> f64 {
+    // With an exact mantissa and an exact power of ten, only the multiply or divide rounds.
+    const POWERS_OF_TEN: [f64; 23] = [
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+        1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+    ];
+    if mantissa <= 1 << f64::MANTISSA_DIGITS
+        && let Ok(index) = usize::try_from(power.unsigned_abs())
+        && let Some(&factor) = POWERS_OF_TEN.get(index)
+    {
+        return if power > 0 {
+            mantissa as f64 * factor
+        } else {
+            mantissa as f64 / factor
+        };
+    }
+    round_with_cached_power(mantissa, power)
+}
+
+// Keep the full conversion out of the short multiply and divide paths.
+#[inline(never)]
+fn round_with_cached_power(mantissa: u64, power: i64) -> f64 {
+    if mantissa == 0 || power < i64::from(powers::MIN) {
+        return 0.0;
+    }
+    if power > i64::from(powers::MAX) {
+        return f64::INFINITY;
+    }
+    to_f64(mantissa, power as i32)
+}
+
+pub(super) fn apply_exponent(power: i64, suffix: &[u8]) -> i64 {
     let Some((&marker, exponent)) = suffix.split_first() else {
         return power;
     };
@@ -120,9 +153,8 @@ fn apply_exponent(power: i64, suffix: &[u8]) -> i64 {
 
 fn eight_digits(chunk: &[u8; 8]) -> Option<u64> {
     let word = u64::from_le_bytes(*chunk);
-    let digits = word.wrapping_sub(0x3030_3030_3030_3030);
-    let high_bits = digits | word.wrapping_add(0x4646_4646_4646_4646);
-    (high_bits & 0x8080_8080_8080_8080 == 0).then_some(digits)
+    // In a validated decimal literal only digits have 3 as their high nibble.
+    (word & 0xf0f0_f0f0_f0f0_f0f0 == 0x3030_3030_3030_3030).then_some(word & 0x0f0f_0f0f_0f0f_0f0f)
 }
 
 fn read_prefix(bytes: &[u8], mantissa: &mut u64) -> usize {
@@ -223,6 +255,13 @@ mod tests {
 
     #[test]
     fn decimal_rounding() {
+        assert_eq!(
+            parse_decimal_literal("9007199254740995e-1"),
+            900719925474099.5
+        );
+
+        assert_eq!(parse_decimal_literal("3e23"), 3e23);
+
         assert_eq!(
             parse_decimal_literal("90071992547409930e-1"),
             9007199254740992.0

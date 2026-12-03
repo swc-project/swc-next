@@ -1162,8 +1162,8 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                 }
                 _ => {}
             }
-        } else {
-            self.consume_decimal_digits()?;
+        } else if lead != b'.' {
+            self.consume_digit_groups(|byte| byte.is_ascii_digit())?;
         }
 
         if tag == TokenTag::NumericLiteral && self.peek(0) == b'.' {
@@ -1174,7 +1174,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             }
             has_decimal_or_exponent = true;
             if next.is_ascii_digit() {
-                self.consume_decimal_digits()?;
+                self.consume_digit_groups(|byte| byte.is_ascii_digit())?;
             }
         }
 
@@ -1202,40 +1202,39 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         Ok(self.create_token(tag, start, self.cursor))
     }
 
-    fn consume_digits<F>(&mut self, is_valid_digit: F) -> Result<(), LexicalError>
-    where
-        F: Fn(u8) -> bool,
-    {
-        debug_assert!((self.cursor as usize) <= self.source.len());
-
-        if (self.cursor as usize) < self.source.len() && self.source[self.cursor as usize] == b'_' {
-            return Err(LexicalError::NumericSeparatorMisuse);
+    fn consume_digits(&mut self, is_digit: impl Fn(u8) -> bool) -> Result<(), LexicalError> {
+        let first = self.peek(0);
+        if is_digit(first) {
+            self.consume_digit_groups(is_digit)
+        } else if first == b'_' {
+            Err(LexicalError::NumericSeparatorMisuse)
+        } else {
+            Ok(())
         }
+    }
 
-        let mut last_was_separator = false;
-
-        while (self.cursor as usize) < self.source.len() {
-            let c = self.source[self.cursor as usize];
-            if is_valid_digit(c) {
+    /// Consumes digits and separators starting at a digit already checked by the caller.
+    fn consume_digit_groups(&mut self, is_digit: impl Fn(u8) -> bool) -> Result<(), LexicalError> {
+        loop {
+            self.cursor += 1;
+            while (self.cursor as usize) < self.source.len()
+                && is_digit(self.source[self.cursor as usize])
+            {
                 self.cursor += 1;
-                last_was_separator = false;
-            } else if c == b'_' {
-                if last_was_separator {
+            }
+            if self.peek(0) != b'_' {
+                return Ok(());
+            }
+            let next = self.peek(1);
+            if !is_digit(next) {
+                if next == b'_' {
+                    self.cursor += 1;
                     return Err(LexicalError::ConsecutiveNumericSeparators);
                 }
-                self.cursor += 1;
-                last_was_separator = true;
-            } else {
-                break;
+                return Err(LexicalError::NumericSeparatorMisuse);
             }
+            self.cursor += 1;
         }
-
-        if last_was_separator {
-            // Report the separator rather than the character following it.
-            self.cursor -= 1;
-            return Err(LexicalError::NumericSeparatorMisuse);
-        }
-        Ok(())
     }
 
     fn consume_decimal_digits(&mut self) -> Result<(), LexicalError> {

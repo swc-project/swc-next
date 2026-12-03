@@ -21,63 +21,72 @@ pub(crate) fn parse_number_literal(tag: TokenTag, raw: &str) -> f64 {
 }
 
 fn parse_decimal_literal(raw: &str) -> f64 {
-    const MAX_FAST_DECIMAL_LEN: usize = 19;
-
+    // A spelling of at most 19 bytes has a complete significand that fits in u64.
     let bytes = raw.as_bytes();
-    if let [first, rest @ ..] = bytes
-        && rest.len() < MAX_FAST_DECIMAL_LEN
-        && let Some(value) = parse_short_decimal(*first, rest)
+    if bytes.len() > uscale::MAX_DIGITS {
+        return uscale::parse(bytes);
+    }
+    parse_short_decimal(bytes)
+}
+
+fn parse_short_decimal(mut digits: &[u8]) -> f64 {
+    let mut mantissa = 0;
+    loop {
+        let (next, suffix) = short_digits(mantissa, digits);
+        mantissa = next;
+        match suffix {
+            [] => return mantissa as f64,
+            [b'.', fraction @ ..] => return short_fraction(mantissa, fraction),
+            [b'_', rest @ ..] => digits = rest,
+            _ => return finish_exponent(mantissa, 0, suffix),
+        }
+    }
+}
+
+#[inline]
+fn short_digits(mut mantissa: u64, mut bytes: &[u8]) -> (u64, &[u8]) {
+    while let Some((chunk, rest)) = bytes.split_first_chunk::<2>()
+        && let Some(value) = digit_pair(chunk)
     {
-        return value;
+        mantissa = mantissa * 100 + value;
+        bytes = rest;
     }
-
-    uscale::parse(bytes)
+    // The first incomplete group can contain at most one more digit.
+    if let Some((&byte, rest)) = bytes.split_first()
+        && byte.is_ascii_digit()
+    {
+        mantissa = mantissa * 10 + u64::from(decimal_digit(byte));
+        bytes = rest;
+    }
+    (mantissa, bytes)
 }
 
-fn parse_short_decimal(first: u8, mut rest: &[u8]) -> Option<f64> {
-    if first == b'.' {
-        return parse_short_fraction(0, rest);
-    }
-
-    let mut mantissa = u64::from(decimal_digit(first));
-    while let Some((&byte, tail)) = rest.split_first() {
-        match byte {
-            b'0'..=b'9' => mantissa = mantissa * 10 + u64::from(decimal_digit(byte)),
-            b'_' => {}
-            b'.' => return parse_short_fraction(mantissa, tail),
-            _ => return None,
-        }
-        rest = tail;
-    }
-    Some(mantissa as f64)
+/// Only digits in a lexer-validated decimal literal have a high nibble of 3.
+#[inline]
+fn digit_pair(chunk: &[u8; 2]) -> Option<u64> {
+    let word = u16::from_le_bytes(*chunk);
+    let digits = word & 0x0f0f;
+    (word & 0xf0f0 == 0x3030).then_some(u64::from((digits & 15) * 10 + (digits >> 8)))
 }
 
-fn parse_short_fraction(mut mantissa: u64, digits: &[u8]) -> Option<f64> {
-    if digits.is_empty() {
-        return Some(mantissa as f64);
-    }
-
-    let mut decimal_places = 0;
-    for &byte in digits {
-        match byte {
-            b'0'..=b'9' => {
-                mantissa = mantissa * 10 + u64::from(decimal_digit(byte));
-                decimal_places += 1;
-            }
-            b'_' => {}
-            _ => return None,
+fn short_fraction(mut mantissa: u64, mut fraction: &[u8]) -> f64 {
+    let mut places = 0u32;
+    loop {
+        let (next, suffix) = short_digits(mantissa, fraction);
+        mantissa = next;
+        places += (fraction.len() - suffix.len()) as u32;
+        match suffix {
+            [] => return uscale::from_parts(mantissa, -i64::from(places)),
+            [b'_', rest @ ..] => fraction = rest,
+            _ => return finish_exponent(mantissa, places, suffix),
         }
     }
-    // At most 18 digits follow the point. Each divisor is exactly representable,
-    // so an exact mantissa needs only the rounding performed by the division.
-    const POWERS_OF_TEN: [f64; 19] = [
-        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
-        1e17, 1e18,
-    ];
-    if mantissa > 1 << f64::MANTISSA_DIGITS {
-        return None;
-    }
-    Some(mantissa as f64 / POWERS_OF_TEN[decimal_places])
+}
+
+#[inline(never)]
+fn finish_exponent(mantissa: u64, places: u32, suffix: &[u8]) -> f64 {
+    let power = uscale::apply_exponent(-i64::from(places), suffix);
+    uscale::from_parts(mantissa, power)
 }
 
 fn parse_hex_literal(raw: &str) -> f64 {
