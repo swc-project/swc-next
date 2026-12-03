@@ -10,6 +10,7 @@ mod powers;
 const MAX_DIGITS: usize = 19;
 
 /// Converts a decimal literal already validated by the lexer to its nearest binary64 value.
+#[inline(never)]
 pub(super) fn parse(bytes: &[u8]) -> f64 {
     let mut decimal = Decimal::default();
     let (mut rest, integer_digits) = decimal.read_digits(bytes);

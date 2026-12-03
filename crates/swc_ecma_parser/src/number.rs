@@ -5,31 +5,41 @@ mod uscale;
 pub(crate) fn parse_decimal_literal(raw: &str) -> f64 {
     const MAX_FAST_DECIMAL_LEN: usize = 19;
 
-    if let [byte] = raw.as_bytes() {
-        return f64::from(decimal_digit(*byte));
+    let bytes = raw.as_bytes();
+    if let [digit] = bytes {
+        return f64::from(decimal_digit(*digit));
     }
 
-    if raw.len() <= MAX_FAST_DECIMAL_LEN
-        && let Some(value) = parse_short_decimal(raw.as_bytes())
+    if let [first, rest @ ..] = bytes
+        && rest.len() < MAX_FAST_DECIMAL_LEN
+        && let Some(value) = parse_short_decimal(*first, rest)
     {
         return value;
     }
 
-    uscale::parse(raw.as_bytes())
+    uscale::parse(bytes)
 }
 
-fn parse_short_decimal(bytes: &[u8]) -> Option<f64> {
-    let mut digits = bytes.iter();
-    let mut mantissa = 0_u64;
-    for &byte in digits.by_ref() {
+fn parse_short_decimal(first: u8, mut rest: &[u8]) -> Option<f64> {
+    if first == b'.' {
+        return parse_short_fraction(0, rest);
+    }
+
+    let mut mantissa = u64::from(decimal_digit(first));
+    while let Some((&byte, tail)) = rest.split_first() {
         match byte {
             b'0'..=b'9' => mantissa = mantissa * 10 + u64::from(decimal_digit(byte)),
             b'_' => {}
-            b'.' => break,
+            b'.' => return parse_short_fraction(mantissa, tail),
             _ => return None,
         }
+        rest = tail;
     }
-    if digits.as_slice().is_empty() {
+    Some(mantissa as f64)
+}
+
+fn parse_short_fraction(mut mantissa: u64, digits: &[u8]) -> Option<f64> {
+    if digits.is_empty() {
         return Some(mantissa as f64);
     }
 
