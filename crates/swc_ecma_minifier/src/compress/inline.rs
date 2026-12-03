@@ -928,22 +928,14 @@ fn shadowed(
             },
             None => None,
         };
-        names.clear();
-        for &scope in &candidate.between {
-            for symbol in semantic.bindings(scope) {
-                if removed(symbol) {
-                    continue;
-                }
-                let original = ast.get_wtf8(semantic.symbol(symbol).name).as_bytes();
-                let name = match semantic.declarations(symbol).next() {
-                    Some(declaration) => printed(renames, declaration.node, original),
-                    None => original,
-                };
-                names.entry(name).or_insert(symbol);
+        // The binding that shadowed the candidate still shadows the name of
+        // the reference that the last round found, unless it is removed now.
+        let kept = resume.filter(|shadow| !removed(shadow.blocker));
+        if kept.is_none() {
+            collect_names(ast, semantic, renames, removed, candidate, &mut names);
+            if names.is_empty() {
+                continue;
             }
-        }
-        if names.is_empty() {
-            continue;
         }
         stack.clear();
         spans.clear();
@@ -966,6 +958,30 @@ fn shadowed(
                 }
             }
         }
+        // Whether a reference with a shadowed name is shadowed. A moved
+        // reference is replaced, and a binding declared in moved code moves
+        // with it. A reference in a nested function that stays sees the
+        // bindings of that function.
+        let shadows = |id: ReferenceId| {
+            let reference = semantic.reference(id);
+            let position = ast.span(reference.node);
+            !replaced(id)
+                && !reference.symbol.is_some_and(|symbol| {
+                    semantic.declarations(symbol).all(|declaration| {
+                        let declared = ast.span(declaration.node);
+                        spans.iter().any(|&(span, moving)| {
+                            contains(span, declared) && (moving || contains(span, position))
+                        })
+                    })
+                })
+        };
+        if let Some(shadow) = kept {
+            if shadows(references[shadow.reference].1) {
+                shadowed[index] = Some(shadow);
+                continue;
+            }
+            collect_names(ast, semantic, renames, removed, candidate, &mut names);
+        }
         // Spans are visited in the same order in each round.
         let first_span = resume.map_or(0, |shadow| shadow.span);
         shadowed[index] =
@@ -984,24 +1000,18 @@ fn shadowed(
                         .take_while(|(_, (start, _))| *start < span.end)
                         .find_map(|(reference_offset, &(_, id))| {
                             let reference = semantic.reference(id);
-                            let name = ast.get_utf8(reference.name).as_bytes();
-                            // A moved reference is replaced, and a binding declared
-                            // in moved code moves with it. A reference in a nested
-                            // function that stays sees the bindings of that
-                            // function.
-                            let blocker = *names.get(printed(renames, reference.node, name))?;
-                            let position = ast.span(reference.node);
-                            (!replaced(id)
-                                && !reference.symbol.is_some_and(|symbol| {
-                                    semantic.declarations(symbol).all(|declaration| {
-                                        let declared = ast.span(declaration.node);
-                                        spans.iter().any(|&(span, moving)| {
-                                            contains(span, declared)
-                                                && (moving || contains(span, position))
-                                        })
-                                    })
-                                }))
-                            .then_some(Shadow {
+                            // Only a resolved reference of a renamed symbol is
+                            // renamed, so its symbol has its slot.
+                            let name = match reference.resolution() {
+                                NameResolution::Resolved(symbol) => renames.symbol_slot(symbol),
+                                _ => None,
+                            }
+                            .map_or_else(
+                                || ast.get_utf8(reference.name).as_bytes(),
+                                |slot| renames.names[slot].as_bytes(),
+                            );
+                            let blocker = *names.get(name)?;
+                            shadows(id).then_some(Shadow {
                                 blocker,
                                 span: span_index,
                                 reference: first + reference_offset,
@@ -1021,6 +1031,33 @@ struct Shadow {
     span: usize,
     /// The index of the reference in the sorted references.
     reference: usize,
+}
+
+/// Collects the printed names of the bindings of the scopes between the use
+/// and the declaration of a candidate, each with the first binding that has
+/// it. A binding that `removed` accepts shadows nothing.
+fn collect_names<'a>(
+    ast: &Ast<'a>,
+    semantic: &Semantic<'_>,
+    renames: &'a Renames,
+    removed: &dyn Fn(SymbolId) -> bool,
+    candidate: &Candidate,
+    names: &mut FxHashMap<&'a [u8], SymbolId>,
+) {
+    names.clear();
+    for &scope in &candidate.between {
+        for symbol in semantic.bindings(scope) {
+            if removed(symbol) {
+                continue;
+            }
+            let original = ast.get_wtf8(semantic.symbol(symbol).name).as_bytes();
+            let name = match semantic.declarations(symbol).next() {
+                Some(declaration) => printed(renames, declaration.node, original),
+                None => original,
+            };
+            names.entry(name).or_insert(symbol);
+        }
+    }
 }
 
 /// The name of a binding or reference node as it is printed.

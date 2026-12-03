@@ -341,6 +341,13 @@ impl Renames {
         let symbol = *self.nodes.get(node.index())?;
         (symbol != KEPT).then(|| self.slots[symbol as usize] as usize)
     }
+
+    /// The slot of a renamed symbol. A reference that resolves to the symbol
+    /// has the slot of the symbol, which this reads without the node table.
+    pub(crate) fn symbol_slot(&self, symbol: SymbolId) -> Option<usize> {
+        let slot = *self.slots.get(symbol.index())?;
+        (slot != KEPT).then_some(slot as usize)
+    }
 }
 
 /// Whether the bindings of a scope must not reuse the slots of the
