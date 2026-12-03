@@ -66,9 +66,11 @@ pub struct CompressOptions {
     /// Shorten unshadowed global constants. Enabled by default.
     pub global_defs: bool,
     /// Shorten returns: `if (a) return b; return c` to `return a ? b : c`,
-    /// remove a `return;` that ends a function, and move the statements
-    /// after `if (a) return;` at the end of a function into `if (!a)`.
-    /// Enabled by default.
+    /// `return void 0` to `return`, remove a `return;` that ends a function,
+    /// and move the statements after `if (a) return;` at the end of a
+    /// function into `if (!a)`. At the end of a function,
+    /// `return a ? void 0 : b` becomes `if (!a) return b`. Enabled by
+    /// default.
     pub if_return: bool,
     /// Join adjacent `var`, `let`, or `const` declarations of the same kind,
     /// such as `var a; var b` to `var a, b`, and move `var` declarations into

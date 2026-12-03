@@ -1013,6 +1013,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         {
             return TraverseAction::ReplaceSkip(replacement);
         }
+        if self.options.if_return
+            && let Some(replacement) = conditionals::return_undefined(ctx.ast, node)
+        {
+            return TraverseAction::ReplaceSkip(replacement);
+        }
         if (self.options.side_effects || self.options.negate_iife)
             && let Some(replacement) = self.drop_statement_values(ctx.ast, node)
         {
@@ -1063,6 +1068,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             node.set_body(ast, body);
         }
         if let Some(body) = self.compress_list(ast, node.body(ast)) {
+            node.set_body(ast, body);
+        }
+        if self.options.if_return
+            && let Some(body) = conditionals::conditional_tail(ast, node.body(ast))
+        {
             node.set_body(ast, body);
         }
         TraverseAction::Continue

@@ -12,8 +12,8 @@ use swc_next_ecma_ast::{
 use super::{
     Compressor,
     booleans::{Branches, Context, guard, negate, negation_shortens, to_boolean},
-    statements,
-    value::Value,
+    statements, undefined,
+    value::{Value, skip_parentheses},
 };
 
 impl Compressor {
@@ -79,9 +79,10 @@ impl Compressor {
                 return Some(ast.stmt_expression_statement(span, expression));
             }
             (StmtData::ReturnStatement(left), Some(StmtData::ReturnStatement(right)))
-                if left.argument(ast).is_some() && right.argument(ast).is_some() =>
+                if left.argument(ast).is_some() || right.argument(ast).is_some() =>
             {
-                let (left, right) = (left.argument(ast)?, right.argument(ast)?);
+                let left = left.argument(ast).unwrap_or_else(|| undefined(ast, span));
+                let right = right.argument(ast).unwrap_or_else(|| undefined(ast, span));
                 let branches = self.branches();
                 let expression = conditional(ast, branches, span, test, left, right, false);
                 return Some(ast.stmt_return_statement(span, Some(expression)));
@@ -291,12 +292,92 @@ pub(super) fn join_returns(
     let StmtData::ReturnStatement(first) = ast.stmt_data(branch.consequent(ast)) else {
         return None;
     };
-    let consequent = first.argument(ast)?;
-    let alternate = last.argument(ast)?;
     let span = Span::new(previous.span(ast).start, statement.span(ast).end);
+    // `return;` returns `undefined`.
+    let (consequent, alternate) = match (first.argument(ast), last.argument(ast)) {
+        (None, None) => return None,
+        (consequent, alternate) => (
+            consequent.unwrap_or_else(|| undefined(ast, span)),
+            alternate.unwrap_or_else(|| undefined(ast, span)),
+        ),
+    };
     let test = branch.test(ast);
     let expression = conditional(ast, branches, span, test, consequent, alternate, false);
     Some(ast.stmt_return_statement(span, Some(expression)))
+}
+
+/// Removes `undefined` from a `return`: `return void 0` becomes `return`, and
+/// `return a(), void 0` becomes `{ a(); return }`, which the enclosing list
+/// merges.
+pub(super) fn return_undefined(ast: &mut Ast<'_>, node: Stmt) -> Option<Stmt> {
+    let StmtData::ReturnStatement(statement) = ast.stmt_data(node) else {
+        return None;
+    };
+    let argument = statement.argument(ast)?;
+    let is_undefined = |ast: &Ast<'_>, expr| Value::of(ast, expr) == Some(Value::Undefined);
+    if is_undefined(ast, argument) {
+        statement.set_argument(ast, None);
+        return None;
+    }
+    let ExprData::SequenceExpression(sequence) = ast.expr_data(argument) else {
+        return None;
+    };
+    let mut items: Vec<_> = sequence
+        .expressions(ast)
+        .iter()
+        .map(|id| ast.get_node_in_sub_range(id))
+        .collect();
+    if !is_undefined(ast, items.pop()?) {
+        return None;
+    }
+    let span = node.span(ast);
+    let effects = statements::sequence(ast, &items);
+    let effects = ast.stmt_expression_statement(effects.span(ast), effects);
+    let returned = ast.stmt_return_statement(span, None);
+    let body = ast.add_sub_range([effects, returned]);
+    Some(ast.stmt_block_statement(span, body))
+}
+
+/// Rewrites a `return` that ends a function body and returns `undefined`
+/// in one branch, such as `return a ? void 0 : b`, as `if (!a) return b`.
+/// The items of a sequence before the conditional expression join the
+/// test.
+pub(super) fn conditional_tail(ast: &mut Ast<'_>, list: SubRange<Stmt>) -> Option<SubRange<Stmt>> {
+    let last = ast.get_node_in_sub_range(list.iter().next_back()?);
+    let StmtData::ReturnStatement(statement) = ast.stmt_data(last) else {
+        return None;
+    };
+    let mut items = Vec::new();
+    statements::push_expressions(ast, statement.argument(ast)?, &mut items);
+    let ExprData::ConditionalExpression(conditional) =
+        ast.expr_data(skip_parentheses(ast, *items.last()?))
+    else {
+        return None;
+    };
+    let is_undefined = |expr| Value::of(ast, expr) == Some(Value::Undefined);
+    let (test, value) = match (
+        is_undefined(conditional.consequent(ast)),
+        is_undefined(conditional.alternate(ast)),
+    ) {
+        (true, false) => {
+            let test = conditional.test(ast);
+            (negate(ast, test, true), conditional.alternate(ast))
+        }
+        (false, true) => (conditional.test(ast), conditional.consequent(ast)),
+        _ => return None,
+    };
+    let span = last.span(ast);
+    *items.last_mut()? = test;
+    let test = statements::sequence(ast, &items);
+    let returned = ast.stmt_return_statement(span, Some(value));
+    let replacement = ast.stmt_if_statement(span, test, returned, None);
+    let statements: Vec<_> = list
+        .iter()
+        .map(|id| ast.get_node_in_sub_range(id))
+        .take(list.len() - 1)
+        .chain([replacement])
+        .collect();
+    Some(ast.add_sub_range(statements))
 }
 
 /// The test of `if (test) return;`.
