@@ -285,12 +285,14 @@ fn same_read(ast: &Ast<'_>, pure_reads: &IdSet<NodeId>, left: Expr, right: Expr)
 }
 
 /// Rewrites `test ? consequent : alternate` with a constant branch as a
-/// logical expression, when that prints shorter. With `truthy`, only the
+/// logical expression, when that prints no longer. With `truthy`, only the
 /// truthiness of the result is used.
 ///
-/// `a ? !1 : b` becomes `!a && b`, and `a ? b : !0` becomes `!a || b`. A
-/// boolean `a` or a truthiness position also allows `a ? !0 : b` to become
-/// `a || b`, and `a ? b : !1` to become `a && b`.
+/// `a ? !1 : b` becomes `!a && b`, and `a ? b : !0` becomes `!a || b`.
+/// `a ? !0 : b` becomes `!!a || b`, and `a ? b : !1` becomes `!!a && b`, or
+/// `a || b` and `a && b` for a boolean `a` or in a truthiness position.
+/// Forms of the same length are chosen too, as the old SWC minifier does;
+/// the logical forms compress better.
 fn boolean_branch(
     ast: &mut Ast<'_>,
     span: Span,
@@ -314,22 +316,25 @@ fn boolean_branch(
             (None, None) => return None,
         };
     // The result is the test when it decides; it must then be a boolean.
-    if !negated && !truthy && !is_boolean(ast, test) {
-        return None;
-    }
+    let convert = !negated && !truthy && !is_boolean(ast, test);
+    // The operator replaces `?` and `:`.
     let removed =
-        2 + 2 * i32::from(test_parenthesized(ast, test)) + expression_length(ast, constant_length);
+        2 * i32::from(test_parenthesized(ast, test)) + expression_length(ast, constant_length);
     let test_cost = if negated {
         negation_cost(ast, test, truthy, None, Some(when), 0)
+    } else if convert {
+        boolean_cost(ast, test, 0) + 2 * i32::from(parenthesized_in(ast, test, Some(when)))
     } else {
         2 * i32::from(parenthesized_in(ast, test, Some(when)))
     };
     let added = test_cost + 2 * i32::from(parenthesized_in(ast, other, Some(when)));
-    if added >= removed {
+    if added > removed {
         return None;
     }
     let test = if negated {
         negate_in(ast, test, truthy, None, Some(when))
+    } else if convert {
+        to_boolean(ast, test)
     } else {
         test
     };
