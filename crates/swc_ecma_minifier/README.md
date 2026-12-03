@@ -10,13 +10,14 @@ rewrites `if` statements and returns as shorter expressions and shortens
 comparisons, such as `===` to `==` for operands of the same type, and
 property names, such as `a["b"]` to `a.b`. It calls global constructors
 whose result does not depend on `new`, such as `new Error(a)`, without `new`;
-this assumes that the program does not replace them. It also joins
-adjacent statements: expression statements with the comma operator and
-declarations of the same kind, and it removes empty statements and unneeded
-blocks. Mangling shortens the names of local bindings, reuses names in
-inner scopes that do not reference the outer binding, and builds names from
-the characters the rest of the code uses most, which compresses better;
-top-level names are kept.
+this assumes that the program does not replace them. It shortens loops, such
+as `while (true)` to `for (;;)`, and moves a leading `if (a) break;` into the
+loop test. It also joins adjacent statements: expression statements with the
+comma operator and declarations of the same kind, and it removes empty
+statements and unneeded blocks. Mangling shortens the names of local
+bindings, reuses names in inner scopes that do not reference the outer
+binding, and builds names from the characters the rest of the code uses
+most, which compresses better; top-level names are kept.
 
 Use `Minifier::minify(&mut ast, options)` on a valid JavaScript Program AST.
 Parsing, TypeScript/JSX lowering, and printing are separate operations. Print

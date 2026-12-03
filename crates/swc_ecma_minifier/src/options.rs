@@ -85,6 +85,14 @@ pub struct CompressOptions {
     /// such as `var a; var b` to `var a, b`, and move `var` declarations into
     /// the initializer of a following `for` loop. Enabled by default.
     pub join_vars: bool,
+    /// Shorten loops: `while (a)` to `for (; a;)`, so preceding statements
+    /// can move into its initializer, `while (true)` to `for (;;)`, and `do
+    /// a; while (true)` to `for (;;) a`. Move a leading `if (b) break;` into
+    /// the test of a `for` loop, as `for (; a && !b;)`, and turn `for (;;)
+    /// { a; if (b) break; }` into `do { a } while (!b)`. Replace `do a;
+    /// while (false)` with `a` when `a` has no labeled `break` or `continue`,
+    /// and no unlabeled one that targets the loop. Enabled by default.
+    pub loops: bool,
     /// Negate a function expression that an expression statement calls, so
     /// `(function(){})()` prints as `!function(){}()`. Enabled by default.
     pub negate_iife: bool,
@@ -138,6 +146,7 @@ impl Default for CompressOptions {
             global_defs: true,
             if_return: true,
             join_vars: true,
+            loops: true,
             negate_iife: true,
             pristine_globals: true,
             properties: true,
@@ -163,6 +172,7 @@ impl CompressOptions {
             global_defs: false,
             if_return: false,
             join_vars: false,
+            loops: false,
             negate_iife: false,
             pristine_globals: false,
             properties: false,

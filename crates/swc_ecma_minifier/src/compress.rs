@@ -29,6 +29,7 @@ mod comparisons;
 mod conditionals;
 mod dead_code;
 mod effects;
+mod loops;
 mod properties;
 mod reduce;
 mod side_effects;
@@ -1049,6 +1050,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         }
         if self.options.blocks {
             self.compress_bodies(ctx.ast, node);
+        }
+        if self.options.loops
+            && let Some(replacement) = self.compress_loop(ctx.ast, node)
+        {
+            return TraverseAction::ReplaceSkip(replacement);
         }
         if self.options.conditionals
             && let Some(replacement) = self.compress_if(ctx.ast, node)

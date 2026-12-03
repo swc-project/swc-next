@@ -70,6 +70,9 @@ pub struct JsCompressConfig {
     pub if_return: Option<bool>,
     /// Join adjacent declarations of the same kind.
     pub join_vars: Option<bool>,
+    /// Shorten loops, such as `while (true)` to `for (;;)`, and move a
+    /// leading `if (a) break;` into the loop test.
+    pub loops: Option<bool>,
     /// Negate immediately invoked function expressions in statement position.
     pub negate_iife: Option<bool>,
     /// Assume standard global constructors, and call those that behave the
@@ -102,6 +105,7 @@ impl From<JsCompressConfig> for CompressOptions {
             global_defs: options.global_defs.unwrap_or(defaults.global_defs),
             if_return: options.if_return.unwrap_or(defaults.if_return),
             join_vars: options.join_vars.unwrap_or(defaults.join_vars),
+            loops: options.loops.unwrap_or(defaults.loops),
             negate_iife: options.negate_iife.unwrap_or(defaults.negate_iife),
             pristine_globals: options
                 .pristine_globals

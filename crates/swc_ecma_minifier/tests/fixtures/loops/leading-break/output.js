@@ -1,0 +1,1 @@
+for(;!a;)b();for(;x&&!a;)b(),c();for(i=0;i<n&&(v=f(i),v!==!1);i++);while(x&&!a&&b)c();while(x&&!a){var y=1;f(y),g()}while(x&&a)b();while(x){if(a){b();break}c()}l:for(;;){if(a)break l;b()}while(x&&(a(),!b))c();for(;x&&(a(),b);)c(),d();
