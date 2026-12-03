@@ -66,6 +66,8 @@ pub struct JsCompressConfig {
     pub const_to_let: Option<bool>,
     /// Remove code that a constant condition never runs.
     pub dead_code: Option<bool>,
+    /// Remove `debugger` statements.
+    pub drop_debugger: Option<bool>,
     /// Fold constant expressions when the result is shorter.
     pub evaluate: Option<bool>,
     /// Shorten unshadowed global constants.
@@ -121,6 +123,7 @@ impl From<JsCompressConfig> for CompressOptions {
             conditionals: options.conditionals.unwrap_or(defaults.conditionals),
             const_to_let: options.const_to_let.unwrap_or(defaults.const_to_let),
             dead_code: options.dead_code.unwrap_or(defaults.dead_code),
+            drop_debugger: options.drop_debugger.unwrap_or(defaults.drop_debugger),
             evaluate: options.evaluate.unwrap_or(defaults.evaluate),
             global_defs: options.global_defs.unwrap_or(defaults.global_defs),
             hoist_funs: options.hoist_funs.unwrap_or(defaults.hoist_funs),

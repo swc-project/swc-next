@@ -91,6 +91,8 @@ pub struct CompressOptions {
     /// `while (0) a()`. `var` names declared in removed code are kept.
     /// Enabled by default.
     pub dead_code: bool,
+    /// Remove `debugger` statements. Enabled by default.
+    pub drop_debugger: bool,
     /// Fold operators applied to constants, such as `1 + 2` to `3` and
     /// `"a" + "b"` to `"ab"`, when the result prints shorter. Enabled by
     /// default.
@@ -217,6 +219,7 @@ impl Default for CompressOptions {
             conditionals: true,
             const_to_let: true,
             dead_code: true,
+            drop_debugger: true,
             evaluate: true,
             global_defs: true,
             hoist_funs: true,
@@ -250,6 +253,7 @@ impl CompressOptions {
             conditionals: false,
             const_to_let: false,
             dead_code: false,
+            drop_debugger: false,
             evaluate: false,
             global_defs: false,
             hoist_funs: false,

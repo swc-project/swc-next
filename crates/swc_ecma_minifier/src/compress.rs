@@ -1335,6 +1335,12 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Stmt> {
         self.exit_lexical(node.node_id());
+        if self.options.drop_debugger
+            && let StmtData::DebuggerStatement(_) = ctx.ast.stmt_data(node)
+        {
+            let span = node.span(ctx.ast);
+            return TraverseAction::ReplaceSkip(ctx.ast.stmt_empty_statement(span));
+        }
         if self.options.dead_code
             && let Some(replacement) = self.exit_branch(ctx.ast, node)
         {

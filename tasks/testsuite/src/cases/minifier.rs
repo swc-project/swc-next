@@ -119,6 +119,7 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
             conditionals: option("conditionals") && !expression,
             const_to_let: option("const_to_let"),
             dead_code: option("dead_code"),
+            drop_debugger: option("drop_debugger"),
             evaluate: option("evaluate"),
             global_defs: config.get("ie8").and_then(Value::as_bool) != Some(true),
             hoist_funs: option("hoist_funs"),
