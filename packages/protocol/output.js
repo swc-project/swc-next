@@ -6,9 +6,10 @@ const utf8Slice = typeof Buffer !== "undefined" && typeof Buffer.prototype.utf8S
   : function(start, end) { return decoder.decode(this.subarray(start, end)); };
 const severities = ["error", "warning", "hint", "info"];
 
-/** Decode either the native code-only string or a packed native/Wasm result. */
+/** Decode a native fast-path result or a packed native/Wasm buffer. */
 export function decodeJsOutput(buffer) {
   if (typeof buffer === "string") return { code: buffer, diagnostics: [] };
+  if (Array.isArray(buffer)) return { code: buffer[0], map: buffer[1], diagnostics: [] };
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   const codeLength = view.getUint32(0, true);
   const mapLength = view.getUint32(4, true);

@@ -529,8 +529,19 @@ pub unsafe fn transform_to_buffer(
     Ok(buffer)
 }
 
-/// Return code through the native string bridge when no metadata is needed.
-/// Otherwise serialize into a Node-owned buffer.
+/// Native Node.js return value for [`transform_to_node_output`].
+#[cfg(not(target_family = "wasm"))]
+pub type NodeTransformOutput = napi::bindgen_prelude::Either3<
+    <String as swc_next_bridge::NativeAbi>::Abi,
+    (
+        <String as swc_next_bridge::NativeAbi>::Abi,
+        <String as swc_next_bridge::NativeAbi>::Abi,
+    ),
+    napi::bindgen_prelude::Buffer,
+>;
+
+/// Return code (and source map) through the native string bridge when no
+/// diagnostics are present. Otherwise serialize into a Node-owned buffer.
 ///
 /// # Safety
 /// `source` must be valid UTF-8 and `source_utf16_len` must match its UTF-16 length.
@@ -540,12 +551,7 @@ pub unsafe fn transform_to_node_output(
     source: &[u8],
     source_utf16_len: u32,
     options: &[u8],
-) -> napi::Result<
-    napi::bindgen_prelude::Either<
-        <String as swc_next_bridge::NativeAbi>::Abi,
-        napi::bindgen_prelude::Buffer,
-    >,
-> {
+) -> napi::Result<NodeTransformOutput> {
     let options = decode_options(options).ok_or_else(|| {
         napi::Error::new(
             napi::Status::InvalidArg,
@@ -554,13 +560,19 @@ pub unsafe fn transform_to_node_output(
     })?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
     let output = transform_js(source, options.unwrap_or_default().into());
-    if output.map.is_none() && output.diagnostics.is_empty() {
-        return Ok(napi::bindgen_prelude::Either::A(
-            <String as swc_next_bridge::NativeAbi>::into_native(output.code),
-        ));
+    if output.diagnostics.is_empty() {
+        return match output.map {
+            None => Ok(napi::bindgen_prelude::Either3::A(
+                <String as swc_next_bridge::NativeAbi>::into_native(output.code),
+            )),
+            Some(map) => Ok(napi::bindgen_prelude::Either3::B((
+                <String as swc_next_bridge::NativeAbi>::into_native(output.code),
+                <String as swc_next_bridge::NativeAbi>::into_native(map),
+            ))),
+        };
     }
     output_to_buffer(source, source_utf16_len, output, |size| {
         swc_next_bridge::create_buffer(env, size)
     })
-    .map(napi::bindgen_prelude::Either::B)
+    .map(napi::bindgen_prelude::Either3::C)
 }

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use arrayvec::ArrayVec;
-use memchr::memchr3;
+use memchr::{memchr, memchr3};
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::*;
 
@@ -10,7 +10,7 @@ use crate::util::{next_code_point, push_code_point_escape, push_u16_escape, quot
 
 use crate::{
     SourceMap,
-    sourcemap::{ChunkBuilder, generate_line_offset_tables, make_chunk_builder},
+    sourcemap::{ChunkBuilder, LineOffsetTables, generate_line_offset_tables, make_chunk_builder},
 };
 
 #[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
@@ -122,6 +122,8 @@ struct Printer<'a> {
     expr_visitor_stack: Vec<BinaryExprVisitor>,
     builder: ChunkBuilder<'a>,
     next_comment: usize,
+    next_comment_end: u32,
+    has_source_map: bool,
     indent: usize,
     print_next_indent_as_space: bool,
     needs_semicolon: bool,
@@ -327,19 +329,34 @@ impl BinaryExprVisitor {
 
 impl<'a> Printer<'a> {
     fn init(ast: &'a Ast<'a>, options: Options) -> Self {
-        let line_offset_tables = if options.source_map_path.is_some() {
-            generate_line_offset_tables(ast.source().as_bytes())
+        let has_source_map = options.source_map_path.is_some();
+        let (line_offset_tables, source_map_hint) = if has_source_map {
+            let source_bytes = ast.source().as_bytes();
+            (
+                generate_line_offset_tables(source_bytes),
+                source_bytes.len(),
+            )
         } else {
-            Vec::new()
+            (LineOffsetTables::default(), 0)
         };
+        let comments = if options.comments {
+            ast.comments()
+        } else {
+            &[]
+        };
+        let next_comment_end = comments
+            .first()
+            .map_or(u32::MAX, |comment| comment.span.end);
         Self {
             ast,
             options,
             js: Vec::with_capacity(ast.source().len()),
-            comments: ast.comments(),
+            comments,
             expr_visitor_stack: Vec::new(),
-            builder: make_chunk_builder(line_offset_tables),
+            builder: make_chunk_builder(line_offset_tables, source_map_hint),
             next_comment: 0,
+            next_comment_end,
+            has_source_map,
             indent: 0,
             print_next_indent_as_space: false,
             needs_semicolon: false,
@@ -363,7 +380,6 @@ impl<'a> Printer<'a> {
             ast,
             options,
             js,
-            comments,
             builder,
             ..
         } = self;
@@ -376,7 +392,8 @@ impl<'a> Printer<'a> {
         };
 
         let code = String::from_utf8(js).expect("generated code must be valid UTF-8");
-        let legal_comments = comments
+        let legal_comments = ast
+            .comments()
             .iter()
             .filter(|comment| is_legal_comment(ast, **comment))
             .copied()
@@ -391,16 +408,16 @@ impl<'a> Printer<'a> {
 
     #[inline]
     fn add_source_mapping(&mut self, original_offset: u32) {
-        if self.options.source_map_path.is_some() {
+        if self.has_source_map {
             self.builder
-                .add_source_mapping(original_offset, &[], self.js.as_slice());
+                .add_source_mapping(original_offset, self.js.as_slice());
         }
     }
 
     #[inline]
     fn add_source_mapping_for_name(&mut self, original_offset: u32, original_name: &'a str) {
-        if self.options.source_map_path.is_some() {
-            self.builder.add_source_mapping(
+        if self.has_source_map {
+            self.builder.add_source_mapping_for_name(
                 original_offset,
                 original_name.as_bytes(),
                 self.js.as_slice(),
@@ -448,11 +465,13 @@ impl<'a> Printer<'a> {
                     .map(|id| self.ast.get_node_in_sub_range(id).span(self.ast).end)
             })
             .unwrap_or(0);
-        while let Some(comment) = self.comments.get(self.next_comment).copied() {
-            // Interior comments belong to their node's printer. Keep legal
-            // notices even when a node has not consumed them.
-            let trailing = comment.span.start >= last_statement_end;
-            self.print_comments_before(comment.span.end, true, trailing);
+        if self.options.comments {
+            while let Some(comment) = self.comments.get(self.next_comment).copied() {
+                // Interior comments belong to their node's printer. Keep legal
+                // notices even when a node has not consumed them.
+                let trailing = comment.span.start >= last_statement_end;
+                self.print_comments_before(comment.span.end, true, trailing);
+            }
         }
     }
 
@@ -481,23 +500,26 @@ impl<'a> Printer<'a> {
     }
 
     #[inline]
-    fn print_comments_before(&mut self, offset: u32, statement: bool, preserve_all: bool) {
-        if self
+    fn advance_comment(&mut self) {
+        self.next_comment += 1;
+        self.next_comment_end = self
             .comments
             .get(self.next_comment)
-            .is_some_and(|comment| comment.span.end <= offset)
-        {
+            .map_or(u32::MAX, |comment| comment.span.end);
+    }
+
+    #[inline]
+    fn print_comments_before(&mut self, offset: u32, statement: bool, preserve_all: bool) {
+        if self.next_comment_end <= offset {
             self.print_comments_before_slow(offset, statement, preserve_all);
         }
     }
 
     #[inline(never)]
     fn print_comments_before_slow(&mut self, offset: u32, statement: bool, preserve_all: bool) {
-        while self.next_comment < self.comments.len()
-            && self.comments[self.next_comment].span.end <= offset
-        {
+        while self.next_comment_end <= offset {
             let comment = self.comments[self.next_comment];
-            self.next_comment += 1;
+            self.advance_comment();
             if !self.options.comments || (!preserve_all && !is_legal_comment(self.ast, comment)) {
                 continue;
             }
@@ -674,7 +696,7 @@ impl<'a> Printer<'a> {
             if !self.ast.source()[comment.span.end as usize..close_offset as usize].contains(',') {
                 break;
             }
-            self.next_comment += 1;
+            self.advance_comment();
         }
     }
 
@@ -692,17 +714,32 @@ impl<'a> Printer<'a> {
 
     #[inline]
     fn print_indent(&mut self) {
+        const SPACES: &[u8; 64] = &[b' '; 64];
         if self.options.minify {
             return;
         }
         if self.print_next_indent_as_space {
-            self.print(" ");
+            self.js.push(b' ');
             self.print_next_indent_as_space = false;
             return;
         }
-        for _ in 0..self.indent {
-            self.print("  ");
+        let spaces = self.indent * 2;
+        if let Some(slice) = SPACES.get(..spaces) {
+            self.js.extend_from_slice(slice);
+        } else {
+            self.print_indent_long(spaces);
         }
+    }
+
+    #[cold]
+    fn print_indent_long(&mut self, mut remaining: usize) {
+        const SPACES: &[u8; 64] = &[b' '; 64];
+        self.js.reserve(remaining);
+        while remaining > SPACES.len() {
+            self.js.extend_from_slice(SPACES);
+            remaining -= SPACES.len();
+        }
+        self.js.extend_from_slice(&SPACES[..remaining]);
     }
 
     #[inline]
@@ -1236,7 +1273,7 @@ impl<'a> Printer<'a> {
             while self.next_comment < self.comments.len()
                 && self.comments[self.next_comment].span.end <= body.span(self.ast).start
             {
-                self.next_comment += 1;
+                self.advance_comment();
             }
             self.print_next_indent_as_space = true;
             self.print_stmt(body);
@@ -5525,22 +5562,22 @@ impl Printer<'_> {
 }
 
 fn is_legal_comment(ast: &Ast, comment: Comment) -> bool {
-    let value = ast
-        .get_utf8(comment.value(ast.source().as_bytes()))
-        .as_bytes();
-    if ast
-        .source()
-        .as_bytes()
+    let source = ast.source().as_bytes();
+    if source
         .get(comment.span.start as usize..comment.span.start as usize + 3)
         .is_some_and(|prefix| prefix == b"/*!" || prefix == b"//!")
     {
         return true;
     }
 
-    value.iter().enumerate().any(|(index, &byte)| {
-        byte == b'@'
-            && value
-                .get(index..)
-                .is_some_and(|rest| rest.starts_with(b"@license") || rest.starts_with(b"@preserve"))
-    })
+    let value = ast.get_utf8(comment.value(source)).as_bytes();
+    let mut offset = 0;
+    while let Some(pos) = memchr(b'@', &value[offset..]) {
+        let rest = &value[offset + pos + 1..];
+        if rest.starts_with(b"license") || rest.starts_with(b"preserve") {
+            return true;
+        }
+        offset += pos + 1;
+    }
+    false
 }

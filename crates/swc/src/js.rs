@@ -159,28 +159,7 @@ pub struct JsOutput {
 
 #[cfg(any(feature = "js_transformer", feature = "js_minifier"))]
 fn serialize_source_map(map: &swc_next_ecma_codegen::SourceMap<'_>) -> String {
-    // Source and filenames are UTF-8; generator records names from &str and emits
-    // ASCII VLQ mappings.
-    let text = |bytes| std::str::from_utf8(bytes).expect("source map strings must be valid UTF-8");
-    let sources = map.sources().iter().map(|source| text(source));
-    let names = map.names().iter().map(|name| text(name));
-    let mut value = serde_json::json!({
-        "version": map.version(),
-        "sources": sources.collect::<Vec<_>>(),
-        "names": names.collect::<Vec<_>>(),
-        "mappings": text(map.mappings()),
-    });
-    if let Some(file) = map.file() {
-        value["file"] = text(file).into();
-    }
-    if let Some(root) = map.source_root() {
-        value["sourceRoot"] = text(root).into();
-    }
-    if let Some(sources) = map.sources_content() {
-        let sources_content = sources.iter().map(|source| source.map(text));
-        value["sourcesContent"] = serde_json::json!(sources_content.collect::<Vec<_>>());
-    }
-    value.to_string()
+    map.to_json_string()
 }
 
 #[cfg(all(feature = "bridge", feature = "js_parser"))]

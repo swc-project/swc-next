@@ -3826,7 +3826,6 @@ name = "swc_next"
 version = "0.9.1"
 dependencies = [
  "serde",
- "serde_json",
  "swc_next_allocator",
  "swc_next_bridge",
  "swc_next_ecma_ast",
@@ -3927,7 +3926,6 @@ dependencies = [
  "clap",
  "memchr",
  "rustc-hash",
- "serde_json",
  "sourcemap",
  "swc_next_allocator",
  "swc_next_ecma_ast",
