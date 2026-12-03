@@ -477,9 +477,16 @@ pub(crate) struct ChunkBuilder<'a> {
     cover_lines_without_mappings: bool,
 }
 
-pub(crate) fn make_chunk_builder<'a>(line_offset_tables: LineOffsetTables) -> ChunkBuilder<'a> {
+pub(crate) fn make_chunk_builder<'a>(
+    line_offset_tables: LineOffsetTables,
+    source_len: usize,
+) -> ChunkBuilder<'a> {
     ChunkBuilder {
-        source_map: Vec::new(),
+        source_map: if source_len > 0 {
+            Vec::with_capacity(source_len / 2)
+        } else {
+            Vec::new()
+        },
         quoted_names: Vec::new(),
         names_map: FxHashMap::default(),
         line_offset_tables,
@@ -530,14 +537,9 @@ impl<'a> ChunkBuilder<'a> {
             && self.generated_column > 0
             && self.has_prev_state
         {
-            self.append_mapping_without_remapping(SourceMapState {
-                generated_line: self.prev_state.generated_line,
-                generated_column: 0,
-                source_index: self.prev_state.source_index,
-                original_line: self.prev_state.original_line,
-                original_column: self.prev_state.original_column,
-                ..SourceMapState::default()
-            });
+            debug_assert_eq!(self.source_map.last(), Some(&b';'));
+            debug_assert_eq!(self.prev_state.generated_column, 0);
+            self.source_map.extend_from_slice(b"AAAA");
         }
 
         self.append_mapping(
@@ -606,20 +608,16 @@ impl<'a> ChunkBuilder<'a> {
                         && !self.line_starts_with_mapping
                         && self.has_prev_state
                     {
-                        self.append_mapping_without_remapping(SourceMapState {
-                            generated_line: self.prev_state.generated_line,
-                            generated_column: 0,
-                            source_index: self.prev_state.source_index,
-                            original_line: self.prev_state.original_line,
-                            original_column: self.prev_state.original_column,
-                            ..SourceMapState::default()
-                        });
+                        debug_assert_eq!(self.source_map.last(), Some(&b';'));
+                        debug_assert_eq!(self.prev_state.generated_column, 0);
+                        self.source_map.extend_from_slice(b"AAAA;");
+                    } else {
+                        self.source_map.push(b';');
                     }
 
                     self.prev_state.generated_line += 1;
                     self.prev_state.generated_column = 0;
                     self.generated_column = 0;
-                    self.source_map.push(b';');
                     self.line_starts_with_mapping = false;
                 }
                 _ if code_point <= 0xffff => self.generated_column += 1,
@@ -673,62 +671,84 @@ fn append_mapping_to_buffer(
     current_state: SourceMapState,
     omit_source: bool,
 ) -> Option<u32> {
-    if last_byte != 0 && last_byte != b';' && last_byte != b'"' {
-        buffer.push(b',');
-    }
+    // At most 1 comma + 5 VLQ-encoded i32 values (up to 7 bytes each) = 36 bytes.
+    buffer.reserve(36);
+    let orig_len = buffer.len();
+    // SAFETY: `reserve(36)` guarantees at least 36 bytes of spare capacity at `orig_len`.
+    let base = unsafe { buffer.as_mut_ptr().add(orig_len) };
+    let mut ptr = base;
 
-    encode_vlq(
-        buffer,
-        current_state.generated_column - previous_state.generated_column,
-    );
-    if !omit_source {
-        encode_vlq(
-            buffer,
-            current_state.source_index - previous_state.source_index,
-        );
-        encode_vlq(
-            buffer,
-            current_state.original_line - previous_state.original_line,
-        );
-        encode_vlq(
-            buffer,
-            current_state.original_column - previous_state.original_column,
-        );
-    }
+    unsafe {
+        if last_byte != 0 && last_byte != b';' && last_byte != b'"' {
+            ptr.write(b',');
+            ptr = ptr.add(1);
+        }
 
-    if current_state.has_original_name {
-        let name_offset = buffer.len() as u32;
-        encode_vlq(
-            buffer,
-            current_state.original_name - previous_state.original_name,
+        ptr = encode_vlq_ptr(
+            ptr,
+            current_state.generated_column - previous_state.generated_column,
         );
-        Some(name_offset)
-    } else {
-        None
+        if !omit_source {
+            let source_delta = current_state.source_index - previous_state.source_index;
+            if source_delta == 0 {
+                ptr.write(b'A');
+                ptr = ptr.add(1);
+            } else {
+                ptr = encode_vlq_ptr(ptr, source_delta);
+            }
+            ptr = encode_vlq_ptr(
+                ptr,
+                current_state.original_line - previous_state.original_line,
+            );
+            ptr = encode_vlq_ptr(
+                ptr,
+                current_state.original_column - previous_state.original_column,
+            );
+        }
+
+        let name_offset = if current_state.has_original_name {
+            let offset = (orig_len + ptr.offset_from(base) as usize) as u32;
+            ptr = encode_vlq_ptr(
+                ptr,
+                current_state.original_name - previous_state.original_name,
+            );
+            Some(offset)
+        } else {
+            None
+        };
+
+        buffer.set_len(orig_len + ptr.offset_from(base) as usize);
+        name_offset
     }
 }
 
-fn encode_vlq(encoded: &mut Vec<u8>, value: i32) {
+/// # Safety
+/// `ptr` must have at least 7 writable bytes available.
+#[inline(always)]
+unsafe fn encode_vlq_ptr(mut ptr: *mut u8, value: i32) -> *mut u8 {
     let mut vlq = if value < 0 {
         ((-(value as i64)) << 1 | 1) as u64
     } else {
         (value as u64) << 1
     };
 
-    if vlq >> 5 == 0 {
-        encoded.push(BASE64[(vlq & 31) as usize]);
-        return;
-    }
-
-    loop {
-        let mut digit = (vlq & 31) as usize;
-        vlq >>= 5;
-        if vlq != 0 {
-            digit |= 32;
+    unsafe {
+        if vlq < 32 {
+            ptr.write(*BASE64.get_unchecked(vlq as usize));
+            return ptr.add(1);
         }
-        encoded.push(BASE64[digit]);
-        if vlq == 0 {
-            break;
+
+        loop {
+            let mut digit = (vlq & 31) as usize;
+            vlq >>= 5;
+            if vlq != 0 {
+                digit |= 32;
+            }
+            ptr.write(*BASE64.get_unchecked(digit));
+            ptr = ptr.add(1);
+            if vlq == 0 {
+                return ptr;
+            }
         }
     }
 }

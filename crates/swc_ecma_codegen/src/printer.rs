@@ -327,10 +327,11 @@ impl BinaryExprVisitor {
 
 impl<'a> Printer<'a> {
     fn init(ast: &'a Ast<'a>, options: Options) -> Self {
-        let line_offset_tables = if options.source_map_path.is_some() {
-            generate_line_offset_tables(ast.source().as_bytes())
+        let (line_offset_tables, source_map_hint) = if options.source_map_path.is_some() {
+            let source_bytes = ast.source().as_bytes();
+            (generate_line_offset_tables(source_bytes), source_bytes.len())
         } else {
-            LineOffsetTables::default()
+            (LineOffsetTables::default(), 0)
         };
         Self {
             ast,
@@ -338,7 +339,7 @@ impl<'a> Printer<'a> {
             js: Vec::with_capacity(ast.source().len()),
             comments: ast.comments(),
             expr_visitor_stack: Vec::new(),
-            builder: make_chunk_builder(line_offset_tables),
+            builder: make_chunk_builder(line_offset_tables, source_map_hint),
             next_comment: 0,
             indent: 0,
             print_next_indent_as_space: false,
