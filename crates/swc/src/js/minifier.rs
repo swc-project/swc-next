@@ -72,8 +72,14 @@ pub struct JsCompressConfig {
     pub hoist_funs: Option<bool>,
     /// Shorten conditional returns and remove redundant trailing returns.
     pub if_return: Option<bool>,
+    /// Remove trailing parameters of immediately called function
+    /// expressions that are unused or receive no argument.
+    pub iife_params: Option<bool>,
     /// Join adjacent declarations of the same kind.
     pub join_vars: Option<bool>,
+    /// Keep unused trailing parameters of functions that are not called
+    /// immediately.
+    pub keep_fargs: Option<bool>,
     /// Shorten loops, such as `while (true)` to `for (;;)`, and move a
     /// leading `if (a) break;` into the loop test.
     pub loops: Option<bool>,
@@ -110,7 +116,9 @@ impl From<JsCompressConfig> for CompressOptions {
             global_defs: options.global_defs.unwrap_or(defaults.global_defs),
             hoist_funs: options.hoist_funs.unwrap_or(defaults.hoist_funs),
             if_return: options.if_return.unwrap_or(defaults.if_return),
+            iife_params: options.iife_params.unwrap_or(defaults.iife_params),
             join_vars: options.join_vars.unwrap_or(defaults.join_vars),
+            keep_fargs: options.keep_fargs.unwrap_or(defaults.keep_fargs),
             loops: options.loops.unwrap_or(defaults.loops),
             negate_iife: options.negate_iife.unwrap_or(defaults.negate_iife),
             pristine_globals: options

@@ -31,6 +31,7 @@ mod dead_code;
 mod declarations;
 mod effects;
 mod loops;
+mod parameters;
 mod properties;
 mod reduce;
 mod side_effects;
@@ -72,6 +73,8 @@ struct Candidates {
     replaced: IdSet<NodeId>,
     /// Bindings of `const` declarations that cannot become `let`.
     kept_consts: IdSet<NodeId>,
+    /// The parameters that each function keeps, by function node.
+    parameters: FxHashMap<NodeId, parameters::Kept>,
     renames: Renames,
 }
 
@@ -82,6 +85,7 @@ impl Candidates {
             && !options.comparisons
             && !options.conditionals
             && !options.const_to_let
+            && options.keep_fargs
             && !options.pristine_globals
             && !options.reduce_vars
             && !options.side_effects
@@ -223,6 +227,15 @@ impl Candidates {
         }
         candidates.inlined = reduction.inlined;
         candidates.constant_bindings = reduction.constant_bindings;
+        candidates.parameters = parameters::trailing_parameters(
+            ast,
+            &semantic,
+            &dynamic,
+            options,
+            &name_length,
+            &mut candidates.inlined,
+            &mut candidates.replaced,
+        );
 
         if options.side_effects {
             // A removed read could leave a declaration without uses, which
@@ -1186,6 +1199,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         {
             self.hoisted.push(Hoisted::Function);
         }
+        if let Some(&kept) = self.candidates.parameters.get(&node.node_id()) {
+            parameters::trim(ctx.ast, node.params(ctx.ast), kept);
+        }
         self.enter_function_scope();
         self.async_generators
             .push(node.r#async(ctx.ast) && node.generator(ctx.ast));
@@ -1204,9 +1220,12 @@ impl<'ast> TraverseMut<'ast> for Compressor {
 
     fn enter_arrow_function_expression(
         &mut self,
-        _node: ArrowFunctionExpression,
-        _ctx: &mut TraverseMutCtx<'_, 'ast>,
+        node: ArrowFunctionExpression,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<ArrowFunctionExpression> {
+        if let Some(&kept) = self.candidates.parameters.get(&node.node_id()) {
+            parameters::trim(ctx.ast, node.params(ctx.ast), kept);
+        }
         self.enter_function_scope();
         self.async_generators.push(false);
         TraverseAction::Continue

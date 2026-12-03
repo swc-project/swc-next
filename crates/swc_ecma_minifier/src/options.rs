@@ -93,10 +93,23 @@ pub struct CompressOptions {
     /// value of `return a` but not `return;`, so in an async generator a
     /// `return` of `undefined` is not added or removed. Enabled by default.
     pub if_return: bool,
+    /// Remove the trailing parameters of a function expression that is
+    /// called immediately when they are unused, or when they receive no
+    /// argument and nothing assigns them, such as `undefined` in
+    /// `(function (a, undefined) {})(b)`. The reads of such a parameter are
+    /// replaced with `void 0` when the output does not get longer. The
+    /// function's `length` is not observable unless it reads its own name or
+    /// `arguments`, which keeps its parameters. Enabled by default.
+    pub iife_params: bool,
     /// Join adjacent `var`, `let`, or `const` declarations of the same kind,
     /// such as `var a; var b` to `var a, b`, and move `var` declarations into
     /// the initializer of a following `for` loop. Enabled by default.
     pub join_vars: bool,
+    /// Keep the unused trailing parameters of functions, which a function's
+    /// `length` counts. When disabled, they are removed from every function
+    /// that does not read `arguments`, except methods and setters. Enabled
+    /// by default.
+    pub keep_fargs: bool,
     /// Shorten loops: `while (true)` to `for (;;)`, and `do a; while (true)`
     /// to `for (;;) a`. Move a leading `if (b) break;` into the loop test, as
     /// `while (a && !b)`, and turn `for (;;) { a; if (b) break; }` into `do {
@@ -159,7 +172,9 @@ impl Default for CompressOptions {
             global_defs: true,
             hoist_funs: true,
             if_return: true,
+            iife_params: true,
             join_vars: true,
+            keep_fargs: true,
             loops: true,
             negate_iife: true,
             pristine_globals: true,
@@ -187,7 +202,9 @@ impl CompressOptions {
             global_defs: false,
             hoist_funs: false,
             if_return: false,
+            iife_params: false,
             join_vars: false,
+            keep_fargs: true,
             loops: false,
             negate_iife: false,
             pristine_globals: false,

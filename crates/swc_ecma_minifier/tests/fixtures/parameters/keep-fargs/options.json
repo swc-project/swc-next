@@ -1,0 +1,8 @@
+{
+  "source_type": "script",
+  "minify": {
+    "compress": {
+      "keep_fargs": false
+    }
+  }
+}
