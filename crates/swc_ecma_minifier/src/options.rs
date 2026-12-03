@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// AST optimization options. These do not control code generation.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -8,17 +8,63 @@ use serde::{Deserialize, Serialize};
 pub struct MinifierOptions {
     /// Compression settings. `None` disables all compression.
     pub compress: Option<CompressOptions>,
-    /// Shorten the names of local bindings. Top-level names and the bindings
-    /// that `eval` or a `with` statement can see are kept. Enabled by default.
-    pub mangle: bool,
+    /// Mangling settings, which shorten the names of local bindings. The
+    /// bindings that `eval` or a `with` statement can see keep their names.
+    /// `None` disables mangling. In JSON, `true` selects the default settings
+    /// and `false` disables mangling. Enabled by default.
+    #[serde(
+        deserialize_with = "deserialize_mangle",
+        serialize_with = "serialize_mangle"
+    )]
+    pub mangle: Option<MangleOptions>,
 }
 
 impl Default for MinifierOptions {
     fn default() -> Self {
         Self {
             compress: Some(CompressOptions::default()),
-            mangle: true,
+            mangle: Some(MangleOptions::default()),
         }
+    }
+}
+
+/// Settings for name mangling.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MangleOptions {
+    /// Names that are never mangled and that mangled names never take.
+    /// Empty by default.
+    pub reserved: Vec<String>,
+    /// Shorten the names of top-level bindings too. Exported bindings keep
+    /// their names. Enable it only when no other script reads the top-level
+    /// names of a script. Disabled by default.
+    pub toplevel: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum BoolOr<T> {
+    Bool(bool),
+    Options(T),
+}
+
+fn deserialize_mangle<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<MangleOptions>, D::Error> {
+    Ok(match BoolOr::deserialize(deserializer)? {
+        BoolOr::Bool(true) => Some(MangleOptions::default()),
+        BoolOr::Bool(false) => None,
+        BoolOr::Options(options) => Some(options),
+    })
+}
+
+fn serialize_mangle<S: Serializer>(
+    options: &Option<MangleOptions>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match options {
+        Some(options) => options.serialize(serializer),
+        None => serializer.serialize_bool(false),
     }
 }
 

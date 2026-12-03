@@ -52,6 +52,24 @@ fn fixture_options() {
 
     assert!(with_options(directory.path(), r#"{"minify":{"unknown":true}}"#).is_err());
 
+    assert!(with_options(directory.path(), r#"{"minify":{"mangle":true}}"#).is_ok());
+
+    assert!(
+        with_options(
+            directory.path(),
+            r#"{"minify":{"mangle":{"toplevel":true}}}"#
+        )
+        .is_ok()
+    );
+
+    assert!(
+        with_options(
+            directory.path(),
+            r#"{"minify":{"mangle":{"unknown":true}}}"#
+        )
+        .is_err()
+    );
+
     assert!(
         with_options(
             directory.path(),

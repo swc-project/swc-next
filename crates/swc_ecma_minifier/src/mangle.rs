@@ -9,6 +9,9 @@
 //! frequently used slots get the shortest names, made of the characters that
 //! the rest of the output uses most. Generated names avoid every name that is
 //! not mangled, so they never capture a global or an unmangled binding either.
+//!
+//! Top-level names are kept unless `MangleOptions::toplevel` is set; exported
+//! names are always kept.
 
 use std::cmp::Reverse;
 
@@ -17,7 +20,7 @@ use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{Ast, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId};
 use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags, scope::ScopeKind};
 
-use crate::dynamic::DynamicScopes;
+use crate::{MangleOptions, dynamic::DynamicScopes};
 
 /// Sentinel for a node that keeps its name.
 const KEPT: u32 = u32::MAX;
@@ -124,10 +127,16 @@ impl Renames {
     /// Plans names for the symbols of `semantic` that only local code can see.
     ///
     /// Symbols that dynamic name lookup can see keep their names.
-    pub(crate) fn build(ast: &Ast<'_>, semantic: &Semantic<'_>, dynamic: &DynamicScopes) -> Self {
+    pub(crate) fn build(
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        dynamic: &DynamicScopes,
+        options: &MangleOptions,
+    ) -> Self {
         let program = ast.root_program().node_id();
         let mut reserved: FxHashSet<&[u8]> = RESERVED
             .split_ascii_whitespace()
+            .chain(options.reserved.iter().map(String::as_str))
             .map(str::as_bytes)
             .collect();
         let parents: Vec<Option<ScopeId>> = semantic
@@ -161,7 +170,7 @@ impl Renames {
             let id = entry.id;
             let home = semantic.scope_of_symbol(id);
             let name = ast.get_wtf8(entry.symbol.name).as_bytes();
-            let count = if keeps_name(semantic, dynamic, id, home, name, program) {
+            let count = if keeps_name(semantic, dynamic, options, id, home, name, program) {
                 None
             } else {
                 mark_occurrences(ast, semantic, &mut enclosing, &mut nodes, id, home)
@@ -427,6 +436,7 @@ impl<T: Copy> Lists<T> {
 fn keeps_name(
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
+    options: &MangleOptions,
     id: SymbolId,
     home: ScopeId,
     name: &[u8],
@@ -436,6 +446,15 @@ fn keeps_name(
     semantic.linked_symbols(id).nth(1).is_some()
         // Top-level names are visible to other scripts and modules.
         || semantic.scope(home).node == program
+            && (!options.toplevel
+                || semantic
+                    .symbol(id)
+                    .flags
+                    .contains(SymbolFlags::EXPORTED))
+        || options
+            .reserved
+            .iter()
+            .any(|reserved| reserved.as_bytes() == name)
         // `eval` and `with` look names up at run time.
         || dynamic.contains(semantic, id)
         // `var arguments` keeps the arguments object, and the shorthand `{ __proto__ }`

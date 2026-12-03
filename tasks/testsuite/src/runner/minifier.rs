@@ -63,7 +63,7 @@ fn check_output(first: &Minified, expected: &str, options: MinifierOptions) -> R
         SourceType::Script
     };
     let repeat_options = MinifierOptions {
-        mangle: false,
+        mangle: None,
         ..options
     };
     let second = minify(&first.code, source_type, repeat_options)
