@@ -14,7 +14,8 @@
 //! property names, and shortens loops, such as moving a leading
 //! `if (a) break;` into the loop test. It calls global constructors such as
 //! `Error` without `new`. It also joins adjacent expression statements and
-//! declarations, and removes empty statements and unneeded blocks.
+//! declarations, and removes empty statements and unneeded blocks. It changes
+//! `const` declarations that nothing assigns to `let`.
 //! Mangling shortens the names of local bindings, reuses names across scopes,
 //! and builds names from the characters the rest of the code uses most.
 //! Enabled semantic optimizations and mangling share one analysis and one

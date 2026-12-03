@@ -28,6 +28,7 @@ mod builtins;
 mod comparisons;
 mod conditionals;
 mod dead_code;
+mod declarations;
 mod effects;
 mod loops;
 mod properties;
@@ -69,6 +70,8 @@ struct Candidates {
     local_references: IdSet<NodeId>,
     /// Reads in `globals` or `inlined`, which most reads are not.
     replaced: IdSet<NodeId>,
+    /// Bindings of `const` declarations that cannot become `let`.
+    kept_consts: IdSet<NodeId>,
     renames: Renames,
 }
 
@@ -78,6 +81,7 @@ impl Candidates {
         if !options.global_defs
             && !options.comparisons
             && !options.conditionals
+            && !options.const_to_let
             && !options.pristine_globals
             && !options.reduce_vars
             && !options.side_effects
@@ -96,6 +100,9 @@ impl Candidates {
         let dynamic = DynamicScopes::build(ast, &semantic);
         if mangle {
             candidates.renames = Renames::build(ast, &semantic, &dynamic);
+        }
+        if options.const_to_let {
+            candidates.kept_consts = declarations::kept_consts(&semantic, &dynamic);
         }
         let mut local_vars = IdMap::default();
         let mut in_function = IdSet::default();
@@ -287,6 +294,7 @@ pub(super) fn compress(ast: &mut AstCtx<'_>, options: CompressOptions, mangle: b
         function_tail: Vec::new(),
         contexts: FxHashMap::default(),
         async_generators: Vec::new(),
+        bindings: Vec::new(),
     };
     let _ = program.traverse_mut_with(&mut compressor, &mut TraverseMutCtx::new(ast, ()));
 }
@@ -331,6 +339,8 @@ struct Compressor {
     /// Whether each open function is an async generator; see
     /// `async_generator`.
     async_generators: Vec<bool>,
+    /// Buffer of binding identifiers.
+    bindings: Vec<BindingIdentifier>,
 }
 
 /// A `"u" < typeof a` comparison of a local `var` binding.
@@ -1134,6 +1144,14 @@ impl<'ast> TraverseMut<'ast> for Compressor {
     ) -> TraverseAction<VariableDeclaration> {
         if self.options.dead_code && node.kind(ctx.ast) == VariableKind::Var {
             self.hoisted.push(Hoisted::Var(node));
+        }
+        if self.options.const_to_let {
+            declarations::const_to_let(
+                ctx.ast,
+                node,
+                &self.candidates.kept_consts,
+                &mut self.bindings,
+            );
         }
         TraverseAction::Continue
     }

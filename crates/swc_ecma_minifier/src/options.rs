@@ -44,6 +44,13 @@ pub struct CompressOptions {
     /// moves to the left, as in `"b" == typeof a`, which compresses better.
     /// Enabled by default.
     pub comparisons: bool,
+    /// Change `const` declarations to `let` when nothing assigns their
+    /// bindings, such as `const a = 1` to `let a = 1`, so they print shorter
+    /// and can join adjacent `let` declarations. Exported declarations,
+    /// declarations in the global scope of a script, which another script
+    /// can assign, and bindings that `eval` or a `with` statement can see are
+    /// kept. Enabled by default.
+    pub const_to_let: bool,
     /// Rewrite `if` statements whose branches are expressions or returns
     /// as expressions, such as `if (a) b()` to `a && b()`, `if (a) b(); else
     /// c()` to `a ? b() : c()`, and `if (a) return b; else return c` to
@@ -141,6 +148,7 @@ impl Default for CompressOptions {
             booleans: true,
             comparisons: true,
             conditionals: true,
+            const_to_let: true,
             dead_code: true,
             evaluate: true,
             global_defs: true,
@@ -167,6 +175,7 @@ impl CompressOptions {
             booleans: false,
             comparisons: false,
             conditionals: false,
+            const_to_let: false,
             dead_code: false,
             evaluate: false,
             global_defs: false,

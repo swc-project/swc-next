@@ -60,6 +60,8 @@ pub struct JsCompressConfig {
     pub comparisons: Option<bool>,
     /// Shorten conditional statements and expressions.
     pub conditionals: Option<bool>,
+    /// Change `const` declarations that nothing assigns to `let`.
+    pub const_to_let: Option<bool>,
     /// Remove code that a constant condition never runs.
     pub dead_code: Option<bool>,
     /// Fold constant expressions when the result is shorter.
@@ -100,6 +102,7 @@ impl From<JsCompressConfig> for CompressOptions {
             booleans: options.booleans.unwrap_or(defaults.booleans),
             comparisons: options.comparisons.unwrap_or(defaults.comparisons),
             conditionals: options.conditionals.unwrap_or(defaults.conditionals),
+            const_to_let: options.const_to_let.unwrap_or(defaults.const_to_let),
             dead_code: options.dead_code.unwrap_or(defaults.dead_code),
             evaluate: options.evaluate.unwrap_or(defaults.evaluate),
             global_defs: options.global_defs.unwrap_or(defaults.global_defs),

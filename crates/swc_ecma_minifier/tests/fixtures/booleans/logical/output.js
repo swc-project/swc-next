@@ -1,1 +1,1 @@
-const flag=!0&&(!1||value);
+let flag=!0&&(!1||value);
