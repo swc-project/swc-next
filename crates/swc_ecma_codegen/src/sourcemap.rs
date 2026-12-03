@@ -43,6 +43,178 @@ impl<'a> SourceMap<'a> {
     pub fn mappings(&self) -> &[u8] {
         &self.mappings
     }
+
+    pub fn to_json_string(&self) -> String {
+        let mut capacity = 128 + self.mappings.len();
+        for source in &self.sources {
+            capacity += source.len() + 4;
+        }
+        for name in &self.names {
+            capacity += name.len() + 4;
+        }
+        if let Some(file) = self.file {
+            capacity += file.len() + 12;
+        }
+        if let Some(root) = self.source_root {
+            capacity += root.len() + 18;
+        }
+        if let Some(contents) = &self.sources_content {
+            for content in contents {
+                if let Some(bytes) = content {
+                    capacity += bytes.len() + (bytes.len() >> 3) + 4;
+                } else {
+                    capacity += 5;
+                }
+            }
+        }
+
+        let mut out = Vec::with_capacity(capacity);
+        out.extend_from_slice(b"{\"version\":");
+        push_u8_decimal(&mut out, self.version);
+
+        if let Some(file) = self.file {
+            assert!(
+                std::str::from_utf8(file).is_ok(),
+                "source map strings must be valid UTF-8"
+            );
+            out.extend_from_slice(b",\"file\":");
+            push_json_string(&mut out, file);
+        }
+        if let Some(root) = self.source_root {
+            assert!(
+                std::str::from_utf8(root).is_ok(),
+                "source map strings must be valid UTF-8"
+            );
+            out.extend_from_slice(b",\"sourceRoot\":");
+            push_json_string(&mut out, root);
+        }
+
+        out.extend_from_slice(b",\"sources\":[");
+        for (i, source) in self.sources.iter().enumerate() {
+            if i != 0 {
+                out.push(b',');
+            }
+            assert!(
+                std::str::from_utf8(source).is_ok(),
+                "source map strings must be valid UTF-8"
+            );
+            push_json_string(&mut out, source);
+        }
+        out.push(b']');
+
+        if let Some(contents) = &self.sources_content {
+            out.extend_from_slice(b",\"sourcesContent\":[");
+            for (i, content) in contents.iter().enumerate() {
+                if i != 0 {
+                    out.push(b',');
+                }
+                if let Some(bytes) = content {
+                    push_json_string(&mut out, bytes);
+                } else {
+                    out.extend_from_slice(b"null");
+                }
+            }
+            out.push(b']');
+        }
+
+        out.extend_from_slice(b",\"names\":[");
+        for (i, name) in self.names.iter().enumerate() {
+            if i != 0 {
+                out.push(b',');
+            }
+            push_json_string(&mut out, name);
+        }
+        out.push(b']');
+
+        out.extend_from_slice(b",\"mappings\":\"");
+        out.extend_from_slice(&self.mappings);
+        out.extend_from_slice(b"\"}");
+
+        debug_assert!(std::str::from_utf8(&out).is_ok());
+        // SAFETY: All non-ASCII fields (`sources_content`, `names`) originate from `&str`
+        // inside this crate, `file`/`source_root`/`sources` are validated above, and
+        // `mappings` contains only ASCII VLQ characters.
+        unsafe { String::from_utf8_unchecked(out) }
+    }
+}
+
+fn push_u8_decimal(out: &mut Vec<u8>, value: u8) {
+    if value < 10 {
+        out.push(b'0' + value);
+    } else if value < 100 {
+        out.push(b'0' + value / 10);
+        out.push(b'0' + value % 10);
+    } else {
+        out.push(b'0' + value / 100);
+        out.push(b'0' + (value / 10) % 10);
+        out.push(b'0' + value % 10);
+    }
+}
+
+const LOWER_HEX: &[u8; 16] = b"0123456789abcdef";
+
+fn push_json_string(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.push(b'"');
+    let mut start = 0;
+    let mut i = 0;
+    let len = bytes.len();
+    while i < len {
+        let mut found = false;
+        while let Some(chunk) = bytes[i..].first_chunk::<16>() {
+            let v = u8x16::from_array(*chunk);
+            let special = v.simd_lt(u8x16::splat(0x20))
+                | v.simd_eq(u8x16::splat(b'"'))
+                | v.simd_eq(u8x16::splat(b'\\'));
+            let run = special.first_set().unwrap_or(16);
+            i += run;
+            if run < 16 {
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            while i < len {
+                let b = bytes[i];
+                if b < 0x20 || b == b'"' || b == b'\\' {
+                    found = true;
+                    break;
+                }
+                i += 1;
+            }
+            if !found {
+                break;
+            }
+        }
+        if start < i {
+            out.extend_from_slice(&bytes[start..i]);
+        }
+        let b = bytes[i];
+        match b {
+            b'"' => out.extend_from_slice(b"\\\""),
+            b'\\' => out.extend_from_slice(b"\\\\"),
+            b'\n' => out.extend_from_slice(b"\\n"),
+            b'\r' => out.extend_from_slice(b"\\r"),
+            b'\t' => out.extend_from_slice(b"\\t"),
+            0x08 => out.extend_from_slice(b"\\b"),
+            0x0c => out.extend_from_slice(b"\\f"),
+            _ => {
+                out.extend_from_slice(&[
+                    b'\\',
+                    b'u',
+                    b'0',
+                    b'0',
+                    LOWER_HEX[(b >> 4) as usize],
+                    LOWER_HEX[(b & 0x0f) as usize],
+                ]);
+            }
+        }
+        i += 1;
+        start = i;
+    }
+    if start < len {
+        out.extend_from_slice(&bytes[start..]);
+    }
+    out.push(b'"');
 }
 
 #[derive(Clone, Copy, Default)]

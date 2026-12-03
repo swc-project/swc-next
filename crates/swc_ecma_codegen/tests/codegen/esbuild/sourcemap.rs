@@ -35,17 +35,7 @@ struct Output {
 }
 
 fn decode_map(map: &SourceMap<'_>) -> DecodedSourceMap {
-    let text = |bytes| std::str::from_utf8(bytes).unwrap();
-    let json = serde_json::json!({
-        "version": map.version(),
-        "file": map.file().map(text),
-        "sourceRoot": map.source_root().map(text),
-        "sources": map.sources().iter().map(|source| text(source)).collect::<Vec<_>>(),
-        "sourcesContent": map.sources_content().map(|sources| sources.iter().map(|source| source.map(text)).collect::<Vec<_>>()),
-        "names": map.names().iter().map(|name| text(name)).collect::<Vec<_>>(),
-        "mappings": text(map.mappings()),
-    });
-    DecodedSourceMap::from_slice(&serde_json::to_vec(&json).unwrap()).unwrap()
+    DecodedSourceMap::from_slice(map.to_json_string().as_bytes()).unwrap()
 }
 
 #[track_caller]
