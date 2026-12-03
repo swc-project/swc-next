@@ -44,6 +44,7 @@ struct Injector<'a, 'ast> {
     injected: bool,
 }
 impl<'ast> VisitMut<'ast> for Injector<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }

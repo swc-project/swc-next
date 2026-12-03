@@ -85,6 +85,7 @@ impl PrivatePropertyInObjectPass {
 
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L261>.
 impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for PrivatePropertyInObjectPass {
+    const VISIT_TS_TYPES: bool = false;
     fn enter_class(
         &mut self,
         node: Class,
@@ -331,6 +332,7 @@ struct ClassAnalyzer<'a, 'ast> {
     ignore_class: bool,
 }
 impl<'ast> Visit<'ast> for ClassAnalyzer<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&self) -> &Ast<'ast> {
         self.ast
     }

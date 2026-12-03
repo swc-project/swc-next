@@ -215,6 +215,7 @@ impl Jsx<'_, '_> {
 }
 
 impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
+    const VISIT_TS_TYPES: bool = false;
     /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1330>.
     fn enter_program(
         &mut self,

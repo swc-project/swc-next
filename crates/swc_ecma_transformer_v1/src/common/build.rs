@@ -574,6 +574,7 @@ pub(crate) fn for_each_binding_ident<'ast>(
 }
 
 impl<'ast, F: FnMut(BindingIdentifier)> Visit<'ast> for BindingIdentifierVisitor<'_, 'ast, F> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&self) -> &Ast<'ast> {
         self.ast
     }

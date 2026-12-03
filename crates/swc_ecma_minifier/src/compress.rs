@@ -903,6 +903,7 @@ fn binary_operator_cost(operator: BinaryOperator) -> usize {
 }
 
 impl<'ast> TraverseMut<'ast> for Compressor {
+    const VISIT_TS_TYPES: bool = false;
     fn exit_program(
         &mut self,
         node: Program,

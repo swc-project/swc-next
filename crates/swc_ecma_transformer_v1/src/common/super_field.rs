@@ -114,6 +114,7 @@ impl<'a, 'ast, 'r> SuperFieldAccessFolder<'a, 'ast, 'r> {
 }
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_classes/src/super_field.rs#L78>.
 impl<'ast> VisitMut<'ast> for SuperFieldAccessFolder<'_, 'ast, '_> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
@@ -270,6 +271,7 @@ struct MovedStaticSuperFieldAccessFolder<'a, 'ast, 'r> {
 }
 
 impl<'ast> VisitMut<'ast> for MovedStaticSuperFieldAccessFolder<'_, 'ast, '_> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.folder.ast
     }

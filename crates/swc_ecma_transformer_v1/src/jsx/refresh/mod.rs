@@ -84,6 +84,7 @@ impl Refresh<'_, '_> {
         }
 
         impl<'ast> Visit<'ast> for SpanVisitor<'_, 'ast> {
+            const VISIT_TS_TYPES: bool = false;
             fn ast(&self) -> &Ast<'ast> {
                 self.ast
             }

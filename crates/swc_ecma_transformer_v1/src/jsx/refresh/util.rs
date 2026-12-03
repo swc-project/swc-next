@@ -118,7 +118,7 @@ impl<'ast> Visit<'ast> for UsedInJsx<'_, 'ast> {
         }
     }
 
-    fn visit_ts_type(&mut self, _: TsType) {}
+    const VISIT_TS_TYPES: bool = false;
 
     fn visit_ts_type_element(&mut self, _: TsTypeElement) {}
 }

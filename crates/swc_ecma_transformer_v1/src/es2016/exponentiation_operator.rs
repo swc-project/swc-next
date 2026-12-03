@@ -62,6 +62,7 @@ impl ExponentiationOperatorPass {
 }
 
 impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for ExponentiationOperatorPass {
+    const VISIT_TS_TYPES: bool = false;
     /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2016/exponentiation_operator.rs#L48>.
     fn enter_expr(
         &mut self,

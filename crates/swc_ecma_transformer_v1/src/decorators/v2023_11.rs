@@ -86,6 +86,7 @@ struct PrivateNameFinder<'a, 'ast> {
 }
 
 impl<'ast> Visit<'ast> for PrivateNameFinder<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&self) -> &Ast<'ast> {
         self.ast
     }
@@ -101,6 +102,7 @@ struct YieldAwaitFinder<'a, 'ast> {
 }
 
 impl<'ast> Visit<'ast> for YieldAwaitFinder<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&self) -> &Ast<'ast> {
         self.ast
     }
@@ -121,6 +123,7 @@ struct InstancePrivateNameFinder<'a, 'ast> {
 }
 
 impl<'ast> Visit<'ast> for InstancePrivateNameFinder<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&self) -> &Ast<'ast> {
         self.ast
     }
@@ -140,6 +143,7 @@ struct CurrentClassNameFinder<'a, 'ast> {
 }
 
 impl<'ast> Visit<'ast> for CurrentClassNameFinder<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&self) -> &Ast<'ast> {
         self.ast
     }
@@ -163,6 +167,7 @@ struct MovedStaticSuperFinder<'a, 'ast> {
 }
 
 impl<'ast> Visit<'ast> for MovedStaticSuperFinder<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&self) -> &Ast<'ast> {
         self.ast
     }
@@ -183,6 +188,7 @@ struct SymbolReplacer<'a, 'ast> {
 }
 
 impl<'ast> VisitMut<'ast> for SymbolReplacer<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
@@ -2830,6 +2836,7 @@ impl DecoratorPass<'_, '_, '_> {
 }
 
 impl<'ast> VisitMut<'ast> for DecoratorPass<'_, 'ast, '_> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }

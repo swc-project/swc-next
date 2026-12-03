@@ -13,6 +13,7 @@ struct ClassStaticBlock<'a, 'ast> {
 }
 
 impl<'ast> VisitMut<'ast> for ClassStaticBlock<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }

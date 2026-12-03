@@ -304,6 +304,7 @@ impl<'a, 'ast> HookRegister<'a, 'ast> {
 }
 
 impl<'ast> VisitMut<'ast> for HookRegister<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
@@ -533,7 +534,7 @@ impl<'ast> Visit<'ast> for HookCollector<'_, 'ast> {
 
     fn visit_function_body(&mut self, _: FunctionBody) {}
 
-    fn visit_ts_type(&mut self, _: TsType) {}
+    const VISIT_TS_TYPES: bool = false;
 
     fn visit_ts_type_element(&mut self, _: TsTypeElement) {}
 

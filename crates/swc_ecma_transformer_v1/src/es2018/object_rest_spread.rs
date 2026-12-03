@@ -217,6 +217,7 @@ impl ObjectRestSpreadPass {
 }
 
 impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for ObjectRestSpreadPass {
+    const VISIT_TS_TYPES: bool = false;
     fn enter_program(
         &mut self,
         node: Program,

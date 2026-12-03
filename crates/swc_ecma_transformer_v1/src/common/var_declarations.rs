@@ -71,6 +71,7 @@ impl<'ast, 'r, H> TraverseMut<'ast, TraverseCtx<'r>> for VarDeclarations<H>
 where
     H: TraverseMut<'ast, TraverseCtx<'r>>,
 {
+    const VISIT_TS_TYPES: bool = H::VISIT_TS_TYPES;
     fn enter_program(
         &mut self,
         node: Program,

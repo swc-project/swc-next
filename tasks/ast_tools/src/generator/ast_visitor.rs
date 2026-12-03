@@ -17,6 +17,23 @@ use crate::{
 use super::ast_node::concrete_node_kinds;
 use super::ast_payload::payload_member;
 
+fn is_ts_type_root(name: &str) -> bool {
+    matches!(
+        name,
+        "TsType"
+            | "TsTypeAnnotation"
+            | "TsTypeParameterDeclaration"
+            | "TsTypeParameterInstantiation"
+            | "TsInterfaceDeclaration"
+            | "TsTypeAliasDeclaration"
+            | "TsClassImplements"
+            | "TsIndexSignature"
+            | "TsThisParameter"
+            | "TsNamespaceExportDeclaration"
+            | "TsGlobalDeclaration"
+    )
+}
+
 pub fn ast_visitor(schema: &Schema) -> RawOutput {
     let mut visit_functions = TokenStream::new();
     let mut visit_with_impls = TokenStream::new();
@@ -24,6 +41,9 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
     let mut visit_mut_with_impls = TokenStream::new();
 
     visit_functions.extend(quote! {
+        /// Whether default visitor methods traverse pure TypeScript type subtrees.
+        const VISIT_TS_TYPES: bool = true;
+
         fn ast(&self) -> &Ast<'a>;
 
         #[inline]
@@ -33,6 +53,9 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
     });
 
     visit_mut_functions.extend(quote! {
+        /// Whether default visitor methods traverse pure TypeScript type subtrees.
+        const VISIT_TS_TYPES: bool = true;
+
         fn ast(&mut self) -> &mut Ast<'a>;
     });
 
@@ -44,21 +67,47 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
                 let ty_ident = ty.repr_ident(schema);
 
                 // Visit/VisitMut
-                visit_functions.extend(quote! {
-                    #[inline]
-                    fn #fn_name(&mut self, node: #ty_ident) {
-                        self.enter_node(NodeKindData::#ty_ident(node));
-                        <#ty_ident as VisitWith<'a, Self>>::visit_children_with(node, self);
-                        self.leave_node(NodeKindData::#ty_ident(node));
-                    }
-                });
-
-                visit_mut_functions.extend(quote! {
-                    #[inline]
-                    fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
-                        <#ty_ident as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
-                    }
-                });
+                let visit_body = quote! {
+                    self.enter_node(NodeKindData::#ty_ident(node));
+                    <#ty_ident as VisitWith<'a, Self>>::visit_children_with(node, self);
+                    self.leave_node(NodeKindData::#ty_ident(node));
+                };
+                let visit_mut_body = quote! {
+                    <#ty_ident as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+                };
+                if is_ts_type_root(&ast.name) {
+                    visit_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_name(&mut self, node: #ty_ident) {
+                            if Self::VISIT_TS_TYPES {
+                                #visit_body
+                            }
+                        }
+                    });
+                    visit_mut_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
+                            if Self::VISIT_TS_TYPES {
+                                #visit_mut_body
+                            } else {
+                                None
+                            }
+                        }
+                    });
+                } else {
+                    visit_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_name(&mut self, node: #ty_ident) {
+                            #visit_body
+                        }
+                    });
+                    visit_mut_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
+                            #visit_mut_body
+                        }
+                    });
+                }
                 // VisitWith/VisitMutWith
                 let mut field_loads = TokenStream::new();
                 let mut visit_children = TokenStream::new();
@@ -187,18 +236,39 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
                 let ty_ident = ty.repr_ident(schema);
 
                 // Visit/VisitMut
-                visit_functions.extend(quote! {
-                    #[inline]
-                    fn #fn_name(&mut self, node: #ty_ident) {
-                        <#ty_ident as VisitWith<'a, Self>>::visit_children_with(node, self)
-                    }
-                });
-                visit_mut_functions.extend(quote! {
-                    #[inline]
-                    fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
-                        <#ty_ident as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
-                    }
-                });
+                if is_ts_type_root(&ast.name) {
+                    visit_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_name(&mut self, node: #ty_ident) {
+                            if Self::VISIT_TS_TYPES {
+                                <#ty_ident as VisitWith<'a, Self>>::visit_children_with(node, self);
+                            }
+                        }
+                    });
+                    visit_mut_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
+                            if Self::VISIT_TS_TYPES {
+                                <#ty_ident as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+                            } else {
+                                None
+                            }
+                        }
+                    });
+                } else {
+                    visit_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_name(&mut self, node: #ty_ident) {
+                            <#ty_ident as VisitWith<'a, Self>>::visit_children_with(node, self)
+                        }
+                    });
+                    visit_mut_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
+                            <#ty_ident as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+                        }
+                    });
+                }
                 // VisitWith/VisitMutWith
                 let mut visit_children_arms = TokenStream::new();
                 let mut visit_mut_children_arms = TokenStream::new();
@@ -589,6 +659,13 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
                     });
                 }
 
+                let guard = is_ts_type_root(&ast.name).then(|| {
+                    quote! {
+                        if !T::VISIT_TS_TYPES {
+                            return;
+                        }
+                    }
+                });
                 walks.extend(quote! {
                     #[inline]
                     fn #walk_fn<'a, State, T: ?Sized + #trait_name<'a, State>>(
@@ -596,12 +673,17 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
                         traverser: &mut T,
                         ctx: &mut #ctx_ty<'_, 'a, State>,
                     ) {
+                        #guard
                         traverser.#enter_fn(node, ctx);
                         #children
                         traverser.#exit_fn(node, ctx);
                     }
                 });
-                traverse_child(ty, schema, walk_prefix, quote!(self), true)
+                let child = traverse_child(ty, schema, walk_prefix, quote!(self), true);
+                quote! {
+                    #guard
+                    #child
+                }
             }
             AstType::Enum(ast) => {
                 let walk_fn = format_ident!("{walk_prefix}_{}", ast.name.to_case(Case::Snake));
@@ -665,6 +747,13 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
                         });
                     }
                 }
+                let guard = is_ts_type_root(&ast.name).then(|| {
+                    quote! {
+                        if !T::VISIT_TS_TYPES {
+                            return;
+                        }
+                    }
+                });
                 walks.extend(quote! {
                     #[inline]
                     fn #walk_fn<'a, State, T: ?Sized + #trait_name<'a, State>>(
@@ -672,6 +761,7 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
                         traverser: &mut T,
                         ctx: &mut #ctx_ty<'_, 'a, State>,
                     ) {
+                        #guard
                         let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
                         match kind {
                             #arms
@@ -679,7 +769,11 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
                         }
                     }
                 });
-                traverse_child(ty, schema, walk_prefix, quote!(self), true)
+                let child = traverse_child(ty, schema, walk_prefix, quote!(self), true);
+                quote! {
+                    #guard
+                    #child
+                }
             }
             AstType::Option(ast) => {
                 if !should_visit_type(ast.inner_type_id, schema) {
@@ -717,6 +811,9 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
         /// when nested enums describe the same node. Direct traversal uses the
         /// same ordering for the root node.
         pub trait #trait_name<'a, State = ()> {
+            /// Whether traversal enters pure TypeScript type subtrees.
+            const VISIT_TS_TYPES: bool = true;
+
             #[inline]
             fn enter_node(&mut self, node_id: NodeId, ctx: &mut #ctx_ty<'_, 'a, State>) {}
 
@@ -883,11 +980,26 @@ fn generate_traverse_mut(schema: &Schema) -> TokenStream {
                     }
                     _ => unreachable!(),
                 };
+                let walk_guard = is_ts_type_root(ty.name()).then(|| {
+                    quote! {
+                        if !T::VISIT_TS_TYPES {
+                            return WalkMut::Continue;
+                        }
+                    }
+                });
+                let action_guard = is_ts_type_root(ty.name()).then(|| {
+                    quote! {
+                        if !T::VISIT_TS_TYPES {
+                            return TraverseAction::Continue;
+                        }
+                    }
+                });
                 walks.extend(quote! {
                     #[inline]
                     fn #walk<'a, State, T: ?Sized + TraverseMut<'a, State>>(
                         node: #ty_ident, traverser: &mut T, ctx: &mut TraverseMutCtx<'_, 'a, State>,
                     ) -> WalkMut {
+                        #walk_guard
                         match traverser.#enter(node, ctx) {
                             TraverseAction::Continue => {},
                             action => {
@@ -906,6 +1018,7 @@ fn generate_traverse_mut(schema: &Schema) -> TokenStream {
                     }
                 });
                 quote! {
+                    #action_guard
                     let original = self.node_id();
                     traverser.enter_node(original, ctx);
                     let result = #walk(self, traverser, ctx);
@@ -964,6 +1077,9 @@ fn generate_traverse_mut(schema: &Schema) -> TokenStream {
         /// Use a union hook such as exit_expr for changes between node kinds.
         /// Prepare semantic information before returning newly generated nodes.
         pub trait TraverseMut<'a, State = ()> {
+            /// Whether traversal enters pure TypeScript type subtrees.
+            const VISIT_TS_TYPES: bool = true;
+
             #[inline]
             fn enter_node(&mut self, node: NodeId, ctx: &mut TraverseMutCtx<'_, 'a, State>) {}
             #[inline]

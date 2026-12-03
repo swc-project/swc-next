@@ -9,6 +9,7 @@ pub(super) struct ThisInStaticFolder<'a, 'ast> {
 
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/this_in_static.rs#L8>.
 impl<'ast> VisitMut<'ast> for ThisInStaticFolder<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
@@ -36,6 +37,7 @@ pub(super) struct NewTargetInProp<'a, 'ast> {
 
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/this_in_static.rs#L27>.
 impl<'ast> VisitMut<'ast> for NewTargetInProp<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
