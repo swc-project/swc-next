@@ -1,7 +1,5 @@
 //! Parsing JavaScript numeric literals into their ECMAScript `Number` value.
 
-use std::borrow::Cow;
-
 mod uscale;
 
 pub(crate) fn parse_decimal_literal(raw: &str) -> f64 {
@@ -17,7 +15,7 @@ pub(crate) fn parse_decimal_literal(raw: &str) -> f64 {
         return value;
     }
 
-    parse_float(raw, raw.as_bytes().contains(&b'_'))
+    uscale::parse(raw.as_bytes())
 }
 
 fn parse_short_decimal(bytes: &[u8]) -> Option<f64> {
@@ -77,15 +75,6 @@ pub(crate) fn parse_octal_literal(raw: &str) -> f64 {
 pub(crate) fn parse_binary_literal(raw: &str) -> f64 {
     let has_separator = raw.as_bytes().contains(&b'_');
     parse_radix(&raw[2..], 2, 64, has_separator)
-}
-
-fn parse_float(raw: &str, has_separator: bool) -> f64 {
-    let clean = without_separators(raw, has_separator);
-    uscale::parse(clean.as_bytes()).unwrap_or_else(|| {
-        clean
-            .parse::<f64>()
-            .expect("the lexer only produces valid decimal numeric literals")
-    })
 }
 
 fn parse_radix(raw: &str, radix: u8, max_fast_len: usize, has_separator: bool) -> f64 {
@@ -178,27 +167,6 @@ fn parse_radix_slow(raw: &str, radix: u8, has_separator: bool) -> f64 {
     f64::from_bits((exponent << (SIGNIFICAND_BITS - 1)) | (significand & fraction_mask))
 }
 
-fn without_separators(raw: &str, has_separator: bool) -> Cow<'_, str> {
-    if !has_separator {
-        return Cow::Borrowed(raw);
-    }
-    let mut clean = Vec::<u8>::with_capacity(raw.len());
-    let dst = clean.as_mut_ptr();
-    let mut len = 0;
-    for byte in raw.bytes() {
-        if byte != b'_' {
-            // SAFETY: Each input byte produces at most one write, so `len < raw.len()`.
-            // The buffer has at least that capacity and never reallocates in this loop.
-            unsafe { dst.add(len).write(byte) };
-            len += 1;
-        }
-    }
-    // SAFETY: The loop initialized exactly the first `len` bytes, within capacity.
-    unsafe { clean.set_len(len) };
-    // SAFETY: Removing ASCII `_` from valid UTF-8 preserves every multibyte character.
-    Cow::Owned(unsafe { String::from_utf8_unchecked(clean) })
-}
-
 #[inline]
 fn decimal_digit(byte: u8) -> u8 {
     debug_assert!(byte.is_ascii_digit());
@@ -217,11 +185,8 @@ fn radix_digit(byte: u8) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use std::borrow::Cow;
-
     use super::{
         parse_binary_literal, parse_decimal_literal, parse_hex_literal, parse_octal_literal,
-        without_separators,
     };
 
     #[test]
@@ -239,26 +204,10 @@ mod tests {
 
     #[test]
     fn numeric_separators() {
-        let clean = without_separators("1_234.5_678e9_0", true);
-        assert_eq!(clean, "1234.5678e90");
+        assert_eq!(parse_decimal_literal("1_234.5_678e9_0"), 1.2345678e93);
 
-        let clean = without_separators("", true);
-        assert_eq!(clean, "");
-
-        let clean = without_separators("____", true);
-        assert_eq!(clean, "");
-
-        let clean = without_separators("1234", true);
-        assert_eq!(clean, "1234");
-
-        let clean = without_separators("_é_中_🦀_\0_", true);
-        assert_eq!(clean, "é中🦀\0");
-
-        let clean = without_separators("1_234", false);
-        assert!(matches!(clean, Cow::Borrowed("1_234")));
-
-        let clean = without_separators("", false);
-        assert!(matches!(clean, Cow::Borrowed("")));
+        let grouped = parse_decimal_literal("18_446_744_073_709_553_665");
+        assert_eq!(grouped.to_bits(), 0x43f0_0000_0000_0001);
     }
 
     #[test]
