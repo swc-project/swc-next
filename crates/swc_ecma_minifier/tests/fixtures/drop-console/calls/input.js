@@ -1,0 +1,12 @@
+function f(a) {
+  function g() {
+    return a;
+  }
+  console.log(g());
+  console.log.call(console, a);
+  var b = console.error(a);
+  console?.warn(a);
+  console.info?.(a);
+  return [b, a];
+}
+console.log(f(1));

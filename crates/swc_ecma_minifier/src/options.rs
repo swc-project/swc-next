@@ -91,6 +91,11 @@ pub struct CompressOptions {
     /// `while (0) a()`. `var` names declared in removed code are kept.
     /// Enabled by default.
     pub dead_code: bool,
+    /// Replace calls of the unshadowed global `console`'s methods, such as
+    /// `console.log(a)` and `console.log.call(console, a)`, with `void 0`.
+    /// The arguments are not evaluated, as in terser and swc. Disabled by
+    /// default.
+    pub drop_console: bool,
     /// Remove `debugger` statements. Enabled by default.
     pub drop_debugger: bool,
     /// Fold operators applied to constants, such as `1 + 2` to `3` and
@@ -219,6 +224,7 @@ impl Default for CompressOptions {
             conditionals: true,
             const_to_let: true,
             dead_code: true,
+            drop_console: false,
             drop_debugger: true,
             evaluate: true,
             global_defs: true,
@@ -253,6 +259,7 @@ impl CompressOptions {
             conditionals: false,
             const_to_let: false,
             dead_code: false,
+            drop_console: false,
             drop_debugger: false,
             evaluate: false,
             global_defs: false,

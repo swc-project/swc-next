@@ -119,6 +119,8 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
             conditionals: option("conditionals") && !expression,
             const_to_let: option("const_to_let"),
             dead_code: option("dead_code"),
+            // Terser and SWC disable `drop_console` even with `defaults`.
+            drop_console: matches!(config.get("drop_console"), Some(value) if value != &Value::Bool(false)),
             drop_debugger: option("drop_debugger"),
             evaluate: option("evaluate"),
             global_defs: config.get("ie8").and_then(Value::as_bool) != Some(true),

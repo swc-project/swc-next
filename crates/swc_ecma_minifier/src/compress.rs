@@ -26,6 +26,7 @@ use crate::{
 
 mod booleans;
 mod builtins;
+mod calls;
 mod collapse;
 mod comparisons;
 mod conditionals;
@@ -84,6 +85,8 @@ struct Candidates {
     parameters: FxHashMap<NodeId, parameters::Kept>,
     /// Single-use functions that move to their use.
     moved: MovedFunctions,
+    /// Calls and chains that `drop_console` replaces with `void 0`.
+    dropped_calls: IdSet<NodeId>,
     renames: Renames,
     collapse: Collapse,
 }
@@ -104,6 +107,7 @@ impl Candidates {
             && !options.side_effects
             && !options.typeofs
             && !options.unused
+            && !options.drop_console
             && !mangle
         {
             return candidates;
@@ -172,6 +176,7 @@ impl Candidates {
         }
         // Constructor names that the program assigns.
         let mut written_constructors = 0u16;
+        let mut console = IdSet::default();
         for entry in semantic.iter_references() {
             let reference = entry.reference;
             if let Some(collapse) = &mut collapse {
@@ -201,6 +206,14 @@ impl Candidates {
                 }
             }
             match reference.resolution() {
+                NameResolution::Unresolved
+                    if options.drop_console
+                        && reference.flags.is_read_only()
+                        && !dynamic.shadows(reference.scope)
+                        && ast.get_utf8(reference.name) == "console" =>
+                {
+                    console.insert(reference.node);
+                }
                 NameResolution::Unresolved
                     if options.global_defs
                         && reference.flags.is_read_only()
@@ -233,6 +246,17 @@ impl Candidates {
             collapse.finish(&mut candidates.collapse);
         }
 
+        // Removed calls do not evaluate their arguments.
+        let removed_code = if options.drop_console {
+            calls::console_calls(ast, &console)
+        } else {
+            Vec::new()
+        };
+        for &(node, _) in &removed_code {
+            candidates.dropped_calls.insert(node);
+        }
+        let removed_spans: Vec<_> = removed_code.iter().map(|&(_, span)| span).collect();
+
         let renames = &candidates.renames;
         let name_length = |ast: &Ast<'_>, node: NodeId| match renames.slot(node) {
             Some(slot) => renames.names[slot].len(),
@@ -248,6 +272,8 @@ impl Candidates {
             globals: &candidates.globals,
             name_length: &name_length,
             renames,
+            removed_code: &removed_spans,
+            dropped_calls: &candidates.dropped_calls,
         };
         let mut reduction = Reduction::build(ast, &context);
         candidates.moved = std::mem::take(&mut reduction.moved);
@@ -1715,6 +1741,10 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Expr> {
         let context = self.exit_contexts(node);
+        if self.candidates.dropped_calls.contains(node.node_id()) {
+            let span = node.span(ctx.ast);
+            return TraverseAction::ReplaceSkip(undefined(ctx.ast, span));
+        }
         let replacement = self.compress_expr(ctx.ast, node, context);
         replacement.map_or(TraverseAction::Continue, TraverseAction::ReplaceSkip)
     }

@@ -300,6 +300,11 @@ pub(super) struct Context<'s, 'a> {
     pub(super) name_length: &'s dyn Fn(&Ast<'_>, NodeId) -> usize,
     /// The names that mangling gives.
     pub(super) renames: &'s Renames,
+    /// Code that the traversal removes regardless of declarations, such as
+    /// the calls that `drop_console` removes.
+    pub(super) removed_code: &'s [Span],
+    /// Calls that the traversal replaces with `undefined`.
+    pub(super) dropped_calls: &'s IdSet<NodeId>,
 }
 
 impl Reduction {
@@ -350,6 +355,12 @@ impl Reduction {
         if options.reduce_vars {
             reduction.collect_inline_candidates(ast, context, &declarations);
         }
+        // The reads in removed code are not uses.
+        let mut ready = Vec::new();
+        for &span in context.removed_code {
+            reduction.remove_references(ast, context.semantic, span, &mut ready);
+        }
+        reduction.ready = ready;
         // Removing code can remove the writes that keep a binding from being
         // inlined, and inlining can make an initializer constant. Within one
         // round, an initializer reads only bindings inlined before it.
@@ -875,6 +886,11 @@ impl Reduction {
                     conditional.alternate(ast)
                 };
                 self.constant(ast, context, kept)
+            }
+            ExprData::CallExpression(_) | ExprData::ChainExpression(_)
+                if context.dropped_calls.contains(expr.node_id()) =>
+            {
+                Some(Value::Undefined)
             }
             ExprData::SequenceExpression(sequence) if options.side_effects => {
                 let mut items = sequence.expressions(ast).iter();

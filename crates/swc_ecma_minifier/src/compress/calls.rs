@@ -1,0 +1,99 @@
+//! Calls that options remove: `console` calls with `drop_console`.
+//!
+//! Removed calls are found before the traversal, so the analysis of unused
+//! declarations sees that the reads in their arguments are removed, and the
+//! traversal removes exactly the calls that the analysis expects.
+
+use swc_next_ecma_ast::{
+    Ast, CallExpression, Expr, ExprData, MemberExpression, NodeId, NodeKindData, PropertyKeyData,
+    Span,
+};
+
+use super::value::skip_parentheses;
+use crate::id_set::IdSet;
+
+/// A chain of static property reads from an identifier, such as `a.b["c"]`.
+pub(super) struct MemberPath<'a> {
+    /// The identifier reference at the root of the chain.
+    pub(super) root: NodeId,
+    /// Property names from the root outward.
+    pub(super) names: Vec<&'a str>,
+    /// Whether a link of the chain is optional, as in `a?.b`.
+    pub(super) optional: bool,
+}
+
+/// Returns the static property chain that `expr` reads.
+pub(super) fn member_path<'a>(ast: &Ast<'a>, expr: Expr) -> Option<MemberPath<'a>> {
+    let mut names = Vec::new();
+    let mut optional = false;
+    let mut expr = skip_parentheses(ast, expr);
+    while let ExprData::MemberExpression(member) = ast.expr_data(expr) {
+        names.push(property_name(ast, member)?);
+        optional |= member.optional(ast);
+        expr = skip_parentheses(ast, member.object(ast));
+    }
+    if !matches!(ast.expr_data(expr), ExprData::IdentifierReference(_)) {
+        return None;
+    }
+    names.reverse();
+    Some(MemberPath {
+        root: expr.node_id(),
+        names,
+        optional,
+    })
+}
+
+/// The name of a property read written as `a.b` or `a["b"]`.
+pub(super) fn property_name<'a>(ast: &Ast<'a>, member: MemberExpression) -> Option<&'a str> {
+    match ast.property_key_data(member.property(ast)) {
+        PropertyKeyData::IdentifierName(name) => Some(ast.get_utf8(name.name(ast))),
+        PropertyKeyData::Expr(key) => match ast.expr_data(key) {
+            ExprData::StringLiteral(literal) => ast.get_wtf8(literal.value(ast)).as_str(),
+            _ => None,
+        },
+    }
+}
+
+/// Whether `call` calls a method of the global `console` or its `call` or
+/// `apply` method, as in `console.log(a)` and `console.log.call(console, a)`.
+/// These calls return `undefined`.
+///
+/// A call with an optional link, as in `console?.log(a)`, is only removed
+/// with the chain that holds it, so `in_chain` is set for the expression of
+/// a chain.
+fn is_console_call(
+    ast: &Ast<'_>,
+    console: &IdSet<NodeId>,
+    call: CallExpression,
+    in_chain: bool,
+) -> bool {
+    let Some(path) = member_path(ast, call.callee(ast)) else {
+        return false;
+    };
+    (in_chain || !(path.optional || call.optional(ast)))
+        && console.contains(path.root)
+        && matches!(path.names[..], [_] | [_, "call" | "apply"])
+}
+
+/// Finds the `console` calls, and the chains that hold one, whose roots are
+/// in `console`. Returns each call or chain node with its span.
+///
+/// The arena is scanned once, without walking the tree.
+pub(super) fn console_calls(ast: &Ast<'_>, console: &IdSet<NodeId>) -> Vec<(NodeId, Span)> {
+    let mut calls = Vec::new();
+    for index in 0..ast.node_count() {
+        let node = NodeId::from_usize(index);
+        let found = match ast.kind_data(node) {
+            NodeKindData::CallExpression(call) => is_console_call(ast, console, call, false),
+            NodeKindData::ChainExpression(chain) => {
+                matches!(ast.expr_data(chain.expression(ast)), ExprData::CallExpression(call)
+                    if is_console_call(ast, console, call, true))
+            }
+            _ => false,
+        };
+        if found {
+            calls.push((node, ast.span(node)));
+        }
+    }
+    calls
+}
