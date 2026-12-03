@@ -1595,6 +1595,16 @@ fn test_object_property_comments() {
         "const value = { /* before */ first: 1, // between\nsecond: 2 };",
         "const value = { /* before */ first: 1, // between\nsecond: 2 };\n",
     );
+
+    let no_comments = GeneratorOptions {
+        comments: false,
+        ..GeneratorOptions::default()
+    };
+    expect_generated_with_options(
+        "const obj = { value: 1 /* units */ };",
+        "const obj = { value: 1 };\n",
+        no_comments,
+    );
 }
 
 #[test]

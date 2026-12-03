@@ -339,14 +339,14 @@ impl<'a> Printer<'a> {
         } else {
             (LineOffsetTables::default(), 0)
         };
-        let comments = ast.comments();
-        let next_comment_end = if options.comments {
-            comments
-                .first()
-                .map_or(u32::MAX, |comment| comment.span.end)
+        let comments = if options.comments {
+            ast.comments()
         } else {
-            u32::MAX
+            &[]
         };
+        let next_comment_end = comments
+            .first()
+            .map_or(u32::MAX, |comment| comment.span.end);
         Self {
             ast,
             options,
@@ -380,7 +380,6 @@ impl<'a> Printer<'a> {
             ast,
             options,
             js,
-            comments,
             builder,
             ..
         } = self;
@@ -393,7 +392,8 @@ impl<'a> Printer<'a> {
         };
 
         let code = String::from_utf8(js).expect("generated code must be valid UTF-8");
-        let legal_comments = comments
+        let legal_comments = ast
+            .comments()
             .iter()
             .filter(|comment| is_legal_comment(ast, **comment))
             .copied()
@@ -502,13 +502,10 @@ impl<'a> Printer<'a> {
     #[inline]
     fn advance_comment(&mut self) {
         self.next_comment += 1;
-        self.next_comment_end = if self.options.comments {
-            self.comments
-                .get(self.next_comment)
-                .map_or(u32::MAX, |comment| comment.span.end)
-        } else {
-            u32::MAX
-        };
+        self.next_comment_end = self
+            .comments
+            .get(self.next_comment)
+            .map_or(u32::MAX, |comment| comment.span.end);
     }
 
     #[inline]
