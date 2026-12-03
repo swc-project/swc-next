@@ -114,8 +114,8 @@ pub struct CompressOptions {
     pub reduce_vars: bool,
     /// Join adjacent expression statements with the comma operator, such as
     /// `a(); b()` to `a(), b()`, and move them into the leading expression of
-    /// a following `if`, `return`, `throw`, `switch`, or `for` statement.
-    /// Enabled by default.
+    /// a following `if`, `return`, `throw`, `switch`, or `for` statement, or
+    /// into the object of a following `for...in` loop. Enabled by default.
     pub sequences: bool,
     /// Remove computations whose values are unused and that have no side
     /// effects, such as the expression statement `1;`, the `a` in `(a, b())`

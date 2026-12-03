@@ -5,15 +5,16 @@
 //! without visiting any statement again.
 
 use swc_next_ecma_ast::{
-    Ast, BlockStatement, DeclData, Expr, ExprData, ForStatement, ForStatementInit,
-    ForStatementInitData, GetSpan, IfStatement, NodeId, SetSpan, Span, Stmt, StmtData, SubRange,
-    VariableDeclaration, VariableDeclarator, VariableKind,
+    Ast, BlockStatement, DeclData, Expr, ExprData, ForInStatement, ForStatement, ForStatementInit,
+    ForStatementInitData, ForStatementLeftData, GetSpan, IfStatement, NodeId, SetSpan, Span, Stmt,
+    StmtData, SubRange, VariableDeclaration, VariableDeclarator, VariableKind,
 };
 
 use super::{
     booleans::{Branches, negate},
     conditionals::join_returns,
     dead_code::is_lexical,
+    loops,
     side_effects::iife_forms,
 };
 use crate::{CompressOptions, id_set::IdSet};
@@ -45,8 +46,8 @@ impl StatementList {
     /// With `blocks`, empty statements are removed, and blocks that declare
     /// no block-scoped names are merged into the list. With `sequences`,
     /// adjacent expression statements are joined with the comma operator and
-    /// moved into a following `if`, `return`, `throw`, `switch`, or `for`
-    /// statement. With `join_vars`, adjacent declarations of the same kind
+    /// moved into a following `if`, `return`, `throw`, `switch`, `for`, or
+    /// `for...in` statement. With `join_vars`, adjacent declarations of the same kind
     /// are joined, and `var` declarations move into a following `for` loop.
     /// `local_references` are references to local bindings; see
     /// `Branches`. `async_generator` is whether the list is in an async
@@ -216,6 +217,13 @@ impl StatementList {
             }
             StmtData::ThrowStatement(statement) => Some(statement.argument(ast)),
             StmtData::SwitchStatement(statement) => Some(statement.discriminant(ast)),
+            // The object of a `for...in` loop is evaluated before its left
+            // side binds or assigns anything.
+            StmtData::ForInStatement(statement)
+                if for_in_can_absorb(ast, statement, &self.expressions) =>
+            {
+                Some(statement.right(ast))
+            }
             StmtData::ForStatement(statement) => match statement
                 .init(ast)
                 .map(|init| ast.for_statement_init_data(init))
@@ -246,6 +254,7 @@ impl StatementList {
             StmtData::ReturnStatement(statement) => statement.set_argument(ast, Some(expression)),
             StmtData::ThrowStatement(statement) => statement.set_argument(ast, expression),
             StmtData::SwitchStatement(statement) => statement.set_discriminant(ast, expression),
+            StmtData::ForInStatement(statement) => statement.set_right(ast, expression),
             StmtData::ForStatement(statement) => {
                 statement.set_init(ast, Some(ForStatementInit::Expr(expression)));
             }
@@ -306,6 +315,30 @@ impl StatementList {
         self.declaration_count = 0;
         self.declarators.clear();
         self.changed = true;
+    }
+}
+
+/// Whether `expressions` can move into the object of a `for...in` loop.
+///
+/// `let` and `const` names are in their temporal dead zone while the object
+/// is evaluated, so the expressions must not mention them. A `var`
+/// initializer, allowed in sloppy mode, runs before the object.
+fn for_in_can_absorb(ast: &Ast<'_>, statement: ForInStatement, expressions: &[Expr]) -> bool {
+    let ForStatementLeftData::VariableDeclaration(declaration) =
+        ast.for_statement_left_data(statement.left(ast))
+    else {
+        return true;
+    };
+    let declarators = declaration.declarators(ast);
+    match declaration.kind(ast) {
+        VariableKind::Var => declarators
+            .iter()
+            .all(|id| ast.get_node_in_sub_range(id).init(ast).is_none()),
+        VariableKind::Let | VariableKind::Const => {
+            let names = loops::bound_names(ast, declaration);
+            !loops::mentions(ast, expressions, &names)
+        }
+        _ => false,
     }
 }
 

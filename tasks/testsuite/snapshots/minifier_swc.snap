@@ -1,6 +1,6 @@
 minifier * swc
 ========================
-Positive Passed: 98/863 (11.36%)
+Positive Passed: 99/863 (11.47%)
 Negative Passed: 103/104 (99.04%)
 Panicked: 0/967 (0.00%)
 Skipped: 57/967 (5.89%)
@@ -553,7 +553,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/7690/input.js - o
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/7856/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/7856/2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/angular/1/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/angular/2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/angular/4/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/angular/5/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/backbone/1/input.js - output differs from reference output
