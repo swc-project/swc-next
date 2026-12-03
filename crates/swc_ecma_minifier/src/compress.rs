@@ -2154,7 +2154,8 @@ impl<'ast> TraverseMut<'ast> for Compressor {
     ) -> TraverseAction<Expr> {
         // The moved function is visited here, where it now is; its
         // declaration is removed without a visit.
-        if ctx.ast.node_kind(node.node_id()) == NodeKind::IdentifierReference
+        if self.candidates.moved.use_nodes.contains(node.node_id())
+            && ctx.ast.node_kind(node.node_id()) == NodeKind::IdentifierReference
             && let Some(function) = self.candidates.moved.uses.get(&node.node_id()).copied()
         {
             if let ExprData::Function(function) = ctx.ast.expr_data(function)

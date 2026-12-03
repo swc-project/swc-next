@@ -55,6 +55,8 @@ pub(super) enum LiveUses {
 pub(super) struct MovedFunctions {
     /// The function that replaces each moved reference.
     pub(super) uses: FxHashMap<NodeId, Expr>,
+    /// The keys of `uses`, which the traversal tests for each reference.
+    pub(super) use_nodes: IdSet<NodeId>,
     /// Function declarations that are removed, by function node.
     pub(super) declarations: IdSet<NodeId>,
     /// Bindings whose declarators are removed.
@@ -257,6 +259,7 @@ impl MovedFunctions {
             }
         }
         self.uses.clear();
+        self.use_nodes = IdSet::default();
         self.declarations = IdSet::default();
         self.declarators = IdSet::default();
         self.blockers = IdSet::default();
@@ -340,8 +343,9 @@ impl MovedFunctions {
             Some(_) => self.declarators.insert(candidate.binding),
             None => self.declarations.insert(function.node_id()),
         };
-        self.uses
-            .insert(semantic.reference(candidate.use_id).node, function);
+        let node = semantic.reference(candidate.use_id).node;
+        self.uses.insert(node, function);
+        self.use_nodes.insert(node);
     }
 }
 
