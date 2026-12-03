@@ -11,10 +11,9 @@ use swc_next_ecma_ast::{
 
 use super::{
     Compressor,
-    comparisons::negated_comparison,
+    booleans::{Branches, Context, guard, negate, negation_shortens, to_boolean},
     statements,
-    types::{PrimitiveType, primitive_type},
-    value::{Value, skip_parentheses},
+    value::Value,
 };
 
 impl Compressor {
@@ -48,10 +47,10 @@ impl Compressor {
             consequent = kept;
         }
         if let Some(kept) = alternate
-            && let Some(argument) = logical_not_argument(ast, test)
+            && negation_shortens(ast, test)
             && !statements::ends_in_open_if(ast, kept)
         {
-            test = argument;
+            test = negate(ast, test, true);
             // A block kept around an `if` without `else` is not needed in
             // the alternate.
             alternate = Some(statements::unwrap_block(ast, consequent));
@@ -76,14 +75,15 @@ impl Compressor {
             }
             (StmtData::ExpressionStatement(left), Some(StmtData::ExpressionStatement(right))) => {
                 let (left, right) = (left.expression(ast), right.expression(ast));
-                let expression = conditional(ast, span, test, left, right);
+                let expression = conditional(ast, self.branches(), span, test, left, right, true);
                 return Some(ast.stmt_expression_statement(span, expression));
             }
             (StmtData::ReturnStatement(left), Some(StmtData::ReturnStatement(right)))
                 if left.argument(ast).is_some() && right.argument(ast).is_some() =>
             {
                 let (left, right) = (left.argument(ast)?, right.argument(ast)?);
-                let expression = conditional(ast, span, test, left, right);
+                let branches = self.branches();
+                let expression = conditional(ast, branches, span, test, left, right, false);
                 return Some(ast.stmt_return_statement(span, Some(expression)));
             }
             _ => {}
@@ -108,18 +108,21 @@ impl Compressor {
     }
 
     /// Shortens a conditional expression: `!a ? b : c` becomes `a ? c : b`,
-    /// and a choice between `true` and `false` becomes a negation.
+    /// a choice between `true` and `false` becomes a negation, and a
+    /// constant branch becomes a logical expression; see
+    /// `booleans::boolean_branch`.
     pub(super) fn compress_conditional(
         &self,
         ast: &mut Ast<'_>,
         node: Expr,
         conditional: ConditionalExpression,
+        context: Context,
     ) -> Option<Expr> {
         let test = conditional.test(ast);
         let consequent = conditional.consequent(ast);
         let alternate = conditional.alternate(ast);
         let span = node.span(ast);
-        if let Some(choice) = boolean_choice(ast, span, test, consequent, alternate) {
+        if let Some(choice) = boolean_choice(ast, test, consequent, alternate, context.truthy) {
             // Without dead-code removal, the test can be a constant.
             if let ExprData::UnaryExpression(unary) = ast.expr_data(choice) {
                 let argument = self.fold_built(ast, unary.argument(ast));
@@ -127,10 +130,37 @@ impl Compressor {
             }
             return Some(self.fold_built(ast, choice));
         }
-        let argument = logical_not_argument(ast, test)?;
-        Some(Expr::ConditionalExpression(ast.conditional_expression(
-            span, argument, alternate, consequent,
-        )))
+        // `drop_value` removes a constant branch whose value is unused.
+        let rewrite = !(context.unused && self.options.side_effects);
+        if rewrite
+            && let Some(expr) =
+                self.branches()
+                    .rewrite(ast, span, [test, consequent, alternate], context.truthy)
+        {
+            return Some(expr);
+        }
+        if !negation_shortens(ast, test) {
+            return None;
+        }
+        let test = negate(ast, test, true);
+        // The negated test can make a constant branch removable.
+        if rewrite
+            && let Some(expr) =
+                self.branches()
+                    .rewrite(ast, span, [test, alternate, consequent], context.truthy)
+        {
+            return Some(expr);
+        }
+        Some(Expr::ConditionalExpression(
+            ast.conditional_expression(span, test, alternate, consequent),
+        ))
+    }
+
+    pub(super) fn branches(&self) -> Branches<'_> {
+        Branches {
+            booleans: self.options.booleans,
+            pure_reads: &self.candidates.pure_reads,
+        }
     }
 
     /// Folds an expression built from compressed operands, as the
@@ -243,7 +273,12 @@ impl Compressor {
 
 /// Joins `return b;` to a preceding `if (a) return c;` as
 /// `return a ? c : b;`.
-pub(super) fn join_returns(ast: &mut Ast<'_>, previous: Stmt, statement: Stmt) -> Option<Stmt> {
+pub(super) fn join_returns(
+    ast: &mut Ast<'_>,
+    branches: Branches<'_>,
+    previous: Stmt,
+    statement: Stmt,
+) -> Option<Stmt> {
     let StmtData::ReturnStatement(last) = ast.stmt_data(statement) else {
         return None;
     };
@@ -260,7 +295,7 @@ pub(super) fn join_returns(ast: &mut Ast<'_>, previous: Stmt, statement: Stmt) -
     let alternate = last.argument(ast)?;
     let span = Span::new(previous.span(ast).start, statement.span(ast).end);
     let test = branch.test(ast);
-    let expression = conditional(ast, span, test, consequent, alternate);
+    let expression = conditional(ast, branches, span, test, consequent, alternate, false);
     Some(ast.stmt_return_statement(span, Some(expression)))
 }
 
@@ -274,25 +309,10 @@ fn return_guard(ast: &Ast<'_>, statement: Stmt) -> Option<Expr> {
     (branch.alternate(ast).is_none() && returns).then(|| branch.test(ast))
 }
 
-/// Builds `test && expr`, or `test || expr` when `when` is false, removing a
-/// negation from `test` by switching the operator.
-fn guard(ast: &mut Ast<'_>, span: Span, test: Expr, expr: Expr, when: bool) -> Expr {
-    let (test, when) = match logical_not_argument(ast, test) {
-        Some(argument) => (argument, !when),
-        None => (test, when),
-    };
-    let operator = if when {
-        LogicalOperator::And
-    } else {
-        LogicalOperator::Or
-    };
-    chain(ast, span, test, expr, operator)
-}
-
 /// Builds `left && right` for `&&` or `||`. A right operand with the same
 /// operator is reassociated to the left, so `a && (b && c)` prints as
 /// `a && b && c`.
-fn chain(
+pub(super) fn chain(
     ast: &mut Ast<'_>,
     span: Span,
     left: Expr,
@@ -309,95 +329,68 @@ fn chain(
     Expr::LogicalExpression(ast.logical_expression(span, left, right, operator))
 }
 
-/// Builds `test ? consequent : alternate`, removing a negation from `test`
-/// by swapping the branches.
+/// Builds `test ? consequent : alternate`, negating `test` and swapping the
+/// branches when the negation prints shorter. With `truthy`, only the
+/// truthiness of the result is used.
 fn conditional(
     ast: &mut Ast<'_>,
+    branches: Branches<'_>,
     span: Span,
     test: Expr,
     consequent: Expr,
     alternate: Expr,
+    truthy: bool,
 ) -> Expr {
-    if let Some(choice) = boolean_choice(ast, span, test, consequent, alternate) {
+    if let Some(choice) = boolean_choice(ast, test, consequent, alternate, truthy) {
         return choice;
     }
-    let (test, consequent, alternate) = match logical_not_argument(ast, test) {
-        Some(argument) => (argument, alternate, consequent),
-        None => (test, consequent, alternate),
+    if let Some(expr) = branches.rewrite(ast, span, [test, consequent, alternate], truthy) {
+        return expr;
+    }
+    let (test, consequent, alternate) = if negation_shortens(ast, test) {
+        let test = negate(ast, test, true);
+        if let Some(expr) = branches.rewrite(ast, span, [test, alternate, consequent], truthy) {
+            return expr;
+        }
+        (test, alternate, consequent)
+    } else {
+        (test, consequent, alternate)
     };
     Expr::ConditionalExpression(ast.conditional_expression(span, test, consequent, alternate))
 }
 
 /// Builds `test ? true : false` as `!!test`, or as `test` when it is a
-/// boolean, and `test ? false : true` as the negation of `test`.
+/// boolean, and `test ? false : true` as the negation of `test`. With
+/// `truthy`, only the truthiness of the result is used, so any constants
+/// with different truthiness choose, and `!!test` becomes `test`.
 fn boolean_choice(
     ast: &mut Ast<'_>,
-    span: Span,
     test: Expr,
     consequent: Expr,
     alternate: Expr,
+    truthy: bool,
 ) -> Option<Expr> {
-    let (Some(Value::Boolean(left)), Some(Value::Boolean(right))) =
-        (Value::of(ast, consequent), Value::of(ast, alternate))
-    else {
+    let constant = |ast: &Ast<'_>, expr: Expr| match Value::of(ast, expr)? {
+        Value::Boolean(value) => Some(value),
+        value if truthy => value.to_boolean(),
+        _ => None,
+    };
+    let (Some(left), Some(right)) = (constant(ast, consequent), constant(ast, alternate)) else {
         return None;
     };
     if left == right {
         return None;
     }
     if !left {
-        return Some(negate(ast, test, false));
+        return Some(negate(ast, test, truthy));
     }
-    if primitive_type(ast, test) == Some(PrimitiveType::Boolean) {
+    if truthy {
         return Some(test);
     }
-    let negated = not(ast, span, test);
-    Some(not(ast, span, negated))
+    Some(to_boolean(ast, test))
 }
 
-/// The operand of `!a`. Only the truthiness of the result may be used.
-fn logical_not_argument(ast: &Ast<'_>, expr: Expr) -> Option<Expr> {
-    match ast.expr_data(skip_parentheses(ast, expr)) {
-        ExprData::UnaryExpression(unary) if unary.operator(ast) == UnaryOperator::LogicalNot => {
-            Some(unary.argument(ast))
-        }
-        _ => None,
-    }
-}
-
-/// Builds the shortest negation of `expr`. With `truthy`, only the
-/// truthiness of the result is used, so `!a` negates to `a`.
-pub(super) fn negate(ast: &mut Ast<'_>, expr: Expr, truthy: bool) -> Expr {
-    let span = expr.span(ast);
-    match ast.expr_data(skip_parentheses(ast, expr)) {
-        ExprData::UnaryExpression(unary)
-            if truthy && unary.operator(ast) == UnaryOperator::LogicalNot =>
-        {
-            unary.argument(ast)
-        }
-        // Negated in place, so a recorded `typeof` comparison stays valid.
-        ExprData::BinaryExpression(binary) => match negated_comparison(ast, binary) {
-            Some(operator) => {
-                binary.set_operator(ast, operator);
-                Expr::BinaryExpression(binary)
-            }
-            None => not(ast, span, expr),
-        },
-        ExprData::SequenceExpression(sequence) => {
-            let mut items: Vec<_> = sequence
-                .expressions(ast)
-                .iter()
-                .map(|id| ast.get_node_in_sub_range(id))
-                .collect();
-            let last = items.len() - 1;
-            items[last] = negate(ast, items[last], truthy);
-            statements::sequence(ast, &items)
-        }
-        _ => not(ast, span, expr),
-    }
-}
-
-fn not(ast: &mut Ast<'_>, span: Span, expr: Expr) -> Expr {
+pub(super) fn not(ast: &mut Ast<'_>, span: Span, expr: Expr) -> Expr {
     Expr::UnaryExpression(ast.unary_expression(span, expr, UnaryOperator::LogicalNot))
 }
 

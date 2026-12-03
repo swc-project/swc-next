@@ -30,7 +30,12 @@ pub struct CompressOptions {
     /// block body of a `do` loop is kept. Enabled by default.
     pub blocks: bool,
     /// Shorten boolean expressions: `true` to `!0` and `false` to `!1`.
-    /// Enabled by default.
+    /// Where only the truthiness of a value is used, as in an `if` test,
+    /// `!!a` becomes `a`. Negations take their shortest form, such as
+    /// `!(a || b)` to `!a && !b` and `!a || b()` to `a && b()` for an unused
+    /// value, and a conditional expression with a boolean branch becomes a
+    /// logical expression, such as `a ? !1 : b` to `!a && b`. Enabled by
+    /// default.
     pub booleans: bool,
     /// Shorten comparisons: `===` to `==` when both operands have the same
     /// type, as in `typeof a === "b"` and `"a" === (b ? "c" : "d")`, and
@@ -44,7 +49,10 @@ pub struct CompressOptions {
     /// c()` to `a ? b() : c()`, and `if (a) return b; else return c` to
     /// `return a ? b : c`. Join the tests of nested `if` statements, remove
     /// empty branches, and shorten conditional expressions, such as
-    /// `!a ? b : c` to `a ? c : b`. Enabled by default.
+    /// `!a ? b : c` to `a ? c : b` and `a ? b : a` to `a && b` for a local
+    /// `a`. A test is negated when that prints shorter, as in
+    /// `if (!a || !b) c(); else d()` to `a && b ? d() : c()`. Enabled by
+    /// default.
     pub conditionals: bool,
     /// Remove code that a constant condition never runs, such as the
     /// branches of `if (0) a(); else b()` and `!0 ? a : b`, `!1 && a`, and

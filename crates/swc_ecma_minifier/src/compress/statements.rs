@@ -6,12 +6,14 @@
 
 use swc_next_ecma_ast::{
     Ast, BlockStatement, DeclData, Expr, ExprData, ForStatement, ForStatementInit,
-    ForStatementInitData, GetSpan, IfStatement, SetSpan, Span, Stmt, StmtData, SubRange,
+    ForStatementInitData, GetSpan, IfStatement, NodeId, SetSpan, Span, Stmt, StmtData, SubRange,
     VariableDeclaration, VariableDeclarator, VariableKind,
 };
 
-use super::{conditionals::join_returns, dead_code::is_lexical, side_effects::iife_forms};
-use crate::CompressOptions;
+use super::{
+    booleans::Branches, conditionals::join_returns, dead_code::is_lexical, side_effects::iife_forms,
+};
+use crate::{CompressOptions, id_set::IdSet};
 
 /// Reusable buffers for rewriting one statement list at a time.
 #[derive(Default)]
@@ -41,19 +43,25 @@ impl StatementList {
     /// moved into a following `if`, `return`, `throw`, `switch`, or `for`
     /// statement. With `join_vars`, adjacent declarations of the same kind
     /// are joined, and `var` declarations move into a following `for` loop.
+    /// `pure_reads` are reads that `join_returns` may drop.
     pub(super) fn compress(
         &mut self,
         ast: &mut Ast<'_>,
         options: &CompressOptions,
+        pure_reads: &IdSet<NodeId>,
         list: SubRange<Stmt>,
     ) -> Option<SubRange<Stmt>> {
         if !options.blocks && !options.sequences && !options.join_vars && !options.if_return {
             return None;
         }
         debug_assert!(self.statements.is_empty() && !self.changed);
+        let branches = Branches {
+            booleans: options.booleans,
+            pure_reads,
+        };
         for id in list.iter() {
             let statement = ast.get_node_in_sub_range(id);
-            self.push(ast, options, statement);
+            self.push(ast, options, branches, statement);
         }
         self.flush_expressions(ast, options);
         self.flush_declarations(ast);
@@ -63,7 +71,13 @@ impl StatementList {
         list
     }
 
-    fn push(&mut self, ast: &mut Ast<'_>, options: &CompressOptions, statement: Stmt) {
+    fn push(
+        &mut self,
+        ast: &mut Ast<'_>,
+        options: &CompressOptions,
+        branches: Branches<'_>,
+        statement: Stmt,
+    ) {
         match ast.stmt_data(statement) {
             StmtData::EmptyStatement(_) if options.blocks => {
                 self.changed = true;
@@ -75,7 +89,7 @@ impl StatementList {
                 self.changed = true;
                 for id in block.body(ast).iter() {
                     let statement = ast.get_node_in_sub_range(id);
-                    self.push(ast, options, statement);
+                    self.push(ast, options, branches, statement);
                 }
             }
             StmtData::ExpressionStatement(expression) if options.sequences => {
@@ -121,7 +135,7 @@ impl StatementList {
                 // Each join makes a return that can join the `if` before it.
                 while options.if_return
                     && let Some(&previous) = self.statements.last()
-                    && let Some(joined) = join_returns(ast, previous, statement)
+                    && let Some(joined) = join_returns(ast, branches, previous, statement)
                 {
                     self.changed = true;
                     self.statements.pop();

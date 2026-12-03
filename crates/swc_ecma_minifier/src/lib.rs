@@ -5,10 +5,10 @@
 //! `minify` option to print the optimized AST compactly.
 //!
 //! Compression folds constant expressions, removes branches that constant
-//! conditions never run, shortens booleans, unshadowed global constants, and
-//! `typeof` comparisons with `"undefined"`, inlines local constants, and
-//! removes unused local declarations and computations whose values are
-//! unused and have no side effects. It
+//! conditions never run, shortens booleans, negations, unshadowed global
+//! constants, and `typeof` comparisons with `"undefined"`, inlines local
+//! constants, and removes unused local declarations and computations whose
+//! values are unused and have no side effects. It
 //! rewrites `if` statements and returns as shorter expressions and shortens
 //! comparisons, such as `===` to `==` for operands of the same type, and
 //! property names. It calls global constructors such as `Error` without

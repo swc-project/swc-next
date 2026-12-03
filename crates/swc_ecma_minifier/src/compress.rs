@@ -23,6 +23,7 @@ use crate::{
     mangle::Renames,
 };
 
+mod booleans;
 mod builtins;
 mod comparisons;
 mod conditionals;
@@ -274,6 +275,10 @@ pub(super) fn compress(ast: &mut AstCtx<'_>, options: CompressOptions, mangle: b
         statement_list: StatementList::default(),
         effects: Cell::default(),
         function_tail: Vec::new(),
+        truthy_contexts: IdSet::default(),
+        and_operands: IdSet::default(),
+        unused_values: IdSet::default(),
+        negated_operands: IdSet::default(),
     };
     let _ = program.traverse_mut_with(&mut compressor, &mut TraverseMutCtx::new(ast, ()));
 }
@@ -311,6 +316,15 @@ struct Compressor {
     effects: Cell<Vec<Expr>>,
     /// Buffer of `compress_function_tail`.
     function_tail: Vec<Stmt>,
+    /// Expressions whose values are used only for their truthiness, or not
+    /// at all; see `booleans`.
+    truthy_contexts: IdSet<NodeId>,
+    /// Truthiness positions where `a || b` needs parentheses.
+    and_operands: IdSet<NodeId>,
+    /// Expressions whose values are not used.
+    unused_values: IdSet<NodeId>,
+    /// Operands of `!`.
+    negated_operands: IdSet<NodeId>,
 }
 
 /// A `"u" < typeof a` comparison of a local `var` binding.
@@ -651,7 +665,8 @@ impl Compressor {
     }
 
     fn compress_list(&mut self, ast: &mut Ast<'_>, list: SubRange<Stmt>) -> Option<SubRange<Stmt>> {
-        self.statement_list.compress(ast, &self.options, list)
+        self.statement_list
+            .compress(ast, &self.options, &self.candidates.pure_reads, list)
     }
 
     /// Compresses a block that `exit_block_statement` left to the node that
@@ -924,6 +939,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         let ast = &mut *ctx.ast;
         if self.options.dead_code {
             self.enter_branch(ast, node);
+        }
+        if self.options.booleans || self.options.conditionals {
+            self.mark_statement_contexts(ast, node);
         }
         let StmtData::Declaration(declaration) = ast.stmt_data(node) else {
             return TraverseAction::Continue;
@@ -1269,12 +1287,24 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         TraverseAction::Continue
     }
 
+    fn enter_expr(
+        &mut self,
+        node: Expr,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<Expr> {
+        if self.options.booleans || self.options.conditionals {
+            self.mark_expression_contexts(ctx.ast, node);
+        }
+        TraverseAction::Continue
+    }
+
     fn exit_expr(
         &mut self,
         node: Expr,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Expr> {
         let ast = &mut *ctx.ast;
+        let context = self.exit_contexts(node);
         let replacement = match ast.expr_data(node) {
             ExprData::IdentifierReference(_) => self.global(ast, node),
             // Deleting a declared binding does nothing and returns false.
@@ -1309,12 +1339,28 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                 removed.or_else(|| {
                     self.options
                         .conditionals
-                        .then(|| self.compress_conditional(ast, node, conditional))
+                        .then(|| self.compress_conditional(ast, node, conditional, context))
                         .flatten()
                 })
             }
-            ExprData::LogicalExpression(logical) if self.options.dead_code => {
-                self.logical(ast, node, logical)
+            ExprData::LogicalExpression(logical) => {
+                let removed = if self.options.dead_code {
+                    self.logical(ast, node, logical)
+                } else {
+                    None
+                };
+                removed.or_else(|| {
+                    (self.options.booleans && context.unused)
+                        .then(|| booleans::flip_unused_logical(ast, node, logical))
+                        .flatten()
+                })
+            }
+            ExprData::UnaryExpression(unary)
+                if self.options.booleans
+                    && unary.operator(ast) == UnaryOperator::LogicalNot
+                    && let Some(replacement) = self.compress_not(ast, node, unary, context) =>
+            {
+                Some(replacement)
             }
             ExprData::UnaryExpression(unary)
                 if self.options.comparisons
