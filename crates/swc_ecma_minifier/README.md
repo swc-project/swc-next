@@ -6,7 +6,8 @@ booleans and unshadowed global constants, simplifies safe local `typeof`
 comparisons, inlines local constants, and removes unused local declarations
 and computations whose values are unused and have no side effects. It
 rewrites `if` statements and returns as shorter expressions and shortens
-comparisons and property names, such as `a["b"]` to `a.b`. It also joins
+comparisons, such as `===` to `==` for operands of the same type, and
+property names, such as `a["b"]` to `a.b`. It also joins
 adjacent statements: expression statements with the comma operator and
 declarations of the same kind, and it removes empty statements and unneeded
 blocks. Mangling shortens the names of local bindings, reuses names in

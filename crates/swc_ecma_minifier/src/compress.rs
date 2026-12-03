@@ -23,6 +23,7 @@ use crate::{
     mangle::Renames,
 };
 
+mod comparisons;
 mod conditionals;
 mod dead_code;
 mod effects;
@@ -30,6 +31,7 @@ mod properties;
 mod reduce;
 mod side_effects;
 mod statements;
+mod types;
 mod value;
 
 use dead_code::{Branch, Hoisted};
@@ -1338,8 +1340,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                     && unary.operator(ast) == UnaryOperator::LogicalNot
                     && let ExprData::BinaryExpression(binary) =
                         ast.expr_data(skip_parentheses(ast, unary.argument(ast)))
-                    && let Some(operator) =
-                        conditionals::negated_equality(binary.operator(ast)) =>
+                    && let Some(operator) = comparisons::negated_comparison(ast, binary) =>
             {
                 binary.set_operator(ast, operator);
                 Some(unary.argument(ast))

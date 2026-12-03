@@ -33,8 +33,9 @@ pub struct CompressOptions {
     /// Enabled by default.
     pub booleans: bool,
     /// Shorten comparisons: `===` to `==` when both operands have the same
-    /// type, as in `typeof a === "b"`, and `!(a == b)` to `a != b`. Enabled
-    /// by default.
+    /// type, as in `typeof a === "b"` and `"a" === (b ? "c" : "d")`, and
+    /// `!(a == b)` to `a != b`. `!(a < b)` becomes `a >= b` only when both
+    /// operands are strings. Enabled by default.
     pub comparisons: bool,
     /// Rewrite `if` statements whose branches are expressions or returns
     /// as expressions, such as `if (a) b()` to `a && b()`, `if (a) b(); else
