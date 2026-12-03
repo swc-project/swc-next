@@ -230,10 +230,9 @@ impl Candidates {
         candidates.constant_bindings = reduction.constant_bindings;
         candidates.parameters = parameters::trailing_parameters(
             ast,
-            &semantic,
+            reduction.iife_calls.as_deref(),
+            &context,
             &dynamic,
-            options,
-            &name_length,
             &mut candidates.inlined,
             &mut candidates.replaced,
         );

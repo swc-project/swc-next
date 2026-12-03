@@ -10,13 +10,16 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, BindingIdentifier, ExprData, FormalParameterItemData, FormalParameterKind,
-    FormalParameterPattern, FormalParameterPatternData, FormalParameters, NodeId, NodeKind,
-    NodeKindData, SymbolId,
+    ArgumentData, Ast, BindingIdentifier, Expr, ExprData, FormalParameterItemData,
+    FormalParameterKind, FormalParameterPattern, FormalParameterPatternData, FormalParameters,
+    NodeId, NodeKind, NodeKindData, SymbolId,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic};
 
-use super::{reduce::Constant, value::skip_parentheses};
+use super::{
+    reduce::{self, Constant},
+    value::skip_parentheses,
+};
 use crate::{CompressOptions, dynamic::DynamicScopes, id_set::IdSet};
 
 /// The parameters that a function keeps: the number of items, and whether
@@ -39,22 +42,36 @@ pub(super) fn trim(ast: &mut Ast<'_>, params: FormalParameters, kept: Kept) {
     }
 }
 
+/// Whether `callee` is a function expression or an arrow function.
+pub(super) fn is_function(ast: &Ast<'_>, callee: Expr) -> bool {
+    matches!(
+        ast.expr_data(skip_parentheses(ast, callee)),
+        ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
+    )
+}
+
 /// Decides the parameters that each function keeps, by function node, and
 /// adds the reads of removed parameters that hold `undefined` to `inlined`
 /// and `replaced`.
+///
+/// `iife_calls` lists the calls of function expressions when another scan
+/// of the arena found them. Otherwise, and for `keep_fargs`, the arena is
+/// scanned here.
 pub(super) fn trailing_parameters(
     ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
+    iife_calls: Option<&[NodeId]>,
+    context: &reduce::Context<'_, '_>,
     dynamic: &DynamicScopes,
-    options: &CompressOptions,
-    name_length: &dyn Fn(&Ast<'_>, NodeId) -> usize,
     inlined: &mut FxHashMap<NodeId, Constant>,
     replaced: &mut IdSet<NodeId>,
 ) -> FxHashMap<NodeId, Kept> {
+    let semantic = context.semantic;
+    let options = context.options;
     let mut decisions = FxHashMap::default();
     if !options.iife_params && options.keep_fargs {
         return decisions;
     }
+    let name_length = context.name_length;
     let mut context = Context {
         ast,
         semantic,
@@ -64,43 +81,56 @@ pub(super) fn trailing_parameters(
         arguments: None,
         undefined: Vec::new(),
     };
-    for index in 0..ast.node_count() {
-        let node = NodeId::from_usize(index);
-        match ast.kind_data(node) {
-            NodeKindData::CallExpression(call) => {
-                let callee = skip_parentheses(ast, call.callee(ast));
-                let (params, name) = match ast.expr_data(callee) {
-                    ExprData::Function(function) => (function.params(ast), function.id(ast)),
-                    ExprData::ArrowFunctionExpression(arrow) => (arrow.params(ast), None),
-                    _ => continue,
-                };
-                let arguments = call.arguments(ast);
-                // A spread argument can pass any number of arguments.
-                let count = (!arguments.iter().any(|id| {
-                    matches!(
-                        ast.argument_data(ast.get_node_in_sub_range(id)),
-                        ArgumentData::SpreadElement(_)
-                    )
-                }))
-                .then_some(arguments.len());
-                let function = callee.node_id();
-                // The call follows its callee in the arena, so this replaces
-                // a decision made without the call.
-                if let Some(kept) = context.decide(function, params, Some((name, count))) {
-                    decisions.insert(function, kept);
+    let mut visit = |node: NodeId| match ast.kind_data(node) {
+        NodeKindData::CallExpression(call) => {
+            let callee = skip_parentheses(ast, call.callee(ast));
+            let (params, name) = match ast.expr_data(callee) {
+                ExprData::Function(function) => (function.params(ast), function.id(ast)),
+                ExprData::ArrowFunctionExpression(arrow) => (arrow.params(ast), None),
+                _ => return,
+            };
+            let arguments = call.arguments(ast);
+            // A spread argument can pass any number of arguments.
+            let count = (!arguments.iter().any(|id| {
+                matches!(
+                    ast.argument_data(ast.get_node_in_sub_range(id)),
+                    ArgumentData::SpreadElement(_)
+                )
+            }))
+            .then_some(arguments.len());
+            let function = callee.node_id();
+            // The call follows its callee in the arena, so this replaces a
+            // decision made without the call.
+            if let Some(kept) = context.decide(function, params, Some((name, count))) {
+                decisions.insert(function, kept);
+            }
+        }
+        NodeKindData::Function(function) if !options.keep_fargs => {
+            if let Some(kept) = context.decide(node, function.params(ast), None) {
+                decisions.insert(node, kept);
+            }
+        }
+        NodeKindData::ArrowFunctionExpression(arrow) if !options.keep_fargs => {
+            if let Some(kept) = context.decide(node, arrow.params(ast), None) {
+                decisions.insert(node, kept);
+            }
+        }
+        _ => {}
+    };
+    match iife_calls {
+        Some(calls) if options.keep_fargs => calls.iter().copied().for_each(&mut visit),
+        _ => {
+            for index in 0..ast.node_count() {
+                let node = NodeId::from_usize(index);
+                if matches!(
+                    ast.node_kind(node),
+                    NodeKind::CallExpression
+                        | NodeKind::Function
+                        | NodeKind::ArrowFunctionExpression
+                ) {
+                    visit(node);
                 }
             }
-            NodeKindData::Function(function) if !options.keep_fargs => {
-                if let Some(kept) = context.decide(node, function.params(ast), None) {
-                    decisions.insert(node, kept);
-                }
-            }
-            NodeKindData::ArrowFunctionExpression(arrow) if !options.keep_fargs => {
-                if let Some(kept) = context.decide(node, arrow.params(ast), None) {
-                    decisions.insert(node, kept);
-                }
-            }
-            _ => {}
         }
     }
     for symbol in context.undefined {
@@ -141,10 +171,6 @@ impl Context<'_, '_> {
         let semantic = self.semantic;
         // A setter needs its parameter, and a method can be exposed.
         if call.is_none() && params.kind(ast) == FormalParameterKind::UniqueFormalParameters {
-            return None;
-        }
-        // `arguments.callee.length` reads the number of parameters.
-        if ast.node_kind(function) == NodeKind::Function && self.uses_arguments(function) {
             return None;
         }
         let (remove_unused, count) = match call {
@@ -220,7 +246,11 @@ impl Context<'_, '_> {
             }
             break;
         }
-        if kept.items == items.len() && kept.rest == params.rest(ast).is_some() {
+        // `arguments.callee.length` reads the number of parameters. Few
+        // functions lose parameters, so `arguments` is looked up last.
+        if kept.items == items.len() && kept.rest == params.rest(ast).is_some()
+            || ast.node_kind(function) == NodeKind::Function && self.uses_arguments(function)
+        {
             self.undefined.truncate(undefined_start);
             return None;
         }
