@@ -521,6 +521,8 @@ pub(super) struct Context<'s, 'a> {
     pub(super) dropped_calls: &'s IdSet<NodeId>,
     /// Scopes that dynamic lookup can see.
     pub(super) dynamic: &'s DynamicScopes,
+    /// Functions whose own `arguments` object is referenced.
+    pub(super) own_arguments: &'s IdSet<NodeId>,
 }
 
 impl Reduction {

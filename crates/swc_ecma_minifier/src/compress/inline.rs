@@ -78,8 +78,6 @@ pub(super) struct MovedFunctions {
     /// outside removed code.
     pending: Vec<SymbolId>,
     loops: Loops,
-    /// Functions whose own `arguments` object is referenced.
-    own_arguments: IdSet<NodeId>,
     /// Start positions of the references and bindings named `await`,
     /// sorted.
     awaits: Vec<u32>,
@@ -98,18 +96,14 @@ impl MovedFunctions {
             .filter(|entry| may_name_function(ast, context, declarations, entry.id))
             .map(|entry| entry.id)
             .collect();
-        let (own_arguments, awaits) = if pending.is_empty() {
-            (IdSet::default(), Vec::new())
+        let awaits = if pending.is_empty() {
+            Vec::new()
         } else {
-            (
-                own_arguments(ast, context.semantic),
-                await_names(ast, context.semantic, context.renames),
-            )
+            await_names(ast, context.semantic, context.renames)
         };
         Self {
             pending,
             loops: Loops::new(&declarations.loops),
-            own_arguments,
             awaits,
             ..Self::default()
         }
@@ -137,7 +131,6 @@ impl MovedFunctions {
                 context,
                 declarations,
                 &self.loops,
-                &self.own_arguments,
                 &self.awaits,
                 live,
                 symbol,
@@ -758,7 +751,6 @@ fn candidate(
     context: &Context<'_, '_>,
     declarations: &Declarations,
     loops: &Loops,
-    own_arguments: &IdSet<NodeId>,
     awaits: &[u32],
     live: &dyn Fn(SymbolId) -> LiveUses,
     symbol: SymbolId,
@@ -817,16 +809,16 @@ fn candidate(
     // enclosing function. A function used as a value must stay in a
     // function that creates it once, and so must a called function that can
     // see its own identity through its name or `arguments.callee`.
-    let boundary = if callee && !arrow && !exposes_identity(ast, semantic, own_arguments, function)
-    {
-        Boundary::Any
-    } else if callee && !arrow {
-        Boundary::None
-    } else if callee {
-        Boundary::Arrow
-    } else {
-        Boundary::None
-    };
+    let boundary =
+        if callee && !arrow && !exposes_identity(ast, semantic, context.own_arguments, function) {
+            Boundary::Any
+        } else if callee && !arrow {
+            Boundary::None
+        } else if callee {
+            Boundary::Arrow
+        } else {
+            Boundary::None
+        };
     let Some(mut between) =
         scopes_between(ast, semantic, reference.scope, declaration.scope, boundary)
     else {
@@ -912,28 +904,6 @@ fn exposes_identity(
         .scope_of(function.node_id())
         .is_some_and(|scope| semantic.scope(scope).flags.strict);
     named || function.generator(ast) || !strict && own_arguments.contains(function.node_id())
-}
-
-/// The functions whose own `arguments` object is referenced. Arrow
-/// functions do not have their own.
-fn own_arguments(ast: &Ast<'_>, semantic: &Semantic<'_>) -> IdSet<NodeId> {
-    let mut functions = IdSet::default();
-    for entry in semantic.iter_references() {
-        let reference = entry.reference;
-        if ast.get_utf8(reference.name).as_bytes() != b"arguments" {
-            continue;
-        }
-        let mut scope = Some(reference.scope);
-        while let Some(id) = scope {
-            let node = semantic.scope(id).node;
-            if ast.node_kind(node) == NodeKind::Function {
-                functions.insert(node);
-                break;
-            }
-            scope = semantic.scope(id).parent;
-        }
-    }
-    functions
 }
 
 /// The start positions of the references and bindings that are printed as

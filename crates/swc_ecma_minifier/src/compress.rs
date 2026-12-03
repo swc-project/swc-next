@@ -10,13 +10,13 @@ use swc_next_ecma_ast::{
     ForStatementInitData, FormalParameter, Function, FunctionBody, FunctionType, GetSpan,
     IdentifierReference, IfStatement, LogicalExpression, MemberExpression, MethodDefinition,
     NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey,
-    PropertyKeyData, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData, SubRange,
-    SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
+    PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData,
+    SubRange, SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
     TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator,
     VariableKind, WhileStatement,
 };
 use swc_next_ecma_semantic::{
-    AnalyzeOptions, NameResolution, SymbolFlags, analyze, scope::ScopeKind,
+    AnalyzeOptions, NameResolution, Semantic, SymbolFlags, analyze, scope::ScopeKind,
 };
 
 use crate::{
@@ -245,8 +245,17 @@ impl Candidates {
         let defines = Defines::new(ast, &options.defines);
         let mut console = IdSet::default();
         let mut chain_roots = IdSet::default();
+        // Functions whose own `arguments` object is referenced.
+        let mut own_arguments = IdSet::default();
+        let find_arguments = options.collapse_vars
+            || options.reduce_funcs
+            || options.iife_params
+            || !options.keep_fargs;
         for entry in semantic.iter_references() {
             let reference = entry.reference;
+            if find_arguments && ast.get_utf8(reference.name) == "arguments" {
+                add_own_arguments(ast, &semantic, reference.scope, &mut own_arguments);
+            }
             if let Some(collapse) = &mut collapse {
                 collapse.reference(
                     ast,
@@ -310,7 +319,7 @@ impl Candidates {
             .constructors
             .retain(|_, index| written_constructors & (1 << *index) == 0);
         if let Some(collapse) = collapse {
-            collapse.finish(&mut candidates.collapse);
+            collapse.finish(&semantic, &own_arguments, &mut candidates.collapse);
         }
 
         if !defines.chains.is_empty() {
@@ -358,6 +367,7 @@ impl Candidates {
             removed_code: &removed_code,
             dropped_calls: &candidates.dropped_calls,
             dynamic: &dynamic,
+            own_arguments: &own_arguments,
         };
         let mut reduction = Reduction::build(ast, &context);
         // A name whose uses are all in removed code, such as the `console`
@@ -574,6 +584,25 @@ struct TypeofRewrite {
     binary: BinaryExpression,
     argument: Expr,
     binding: NodeId,
+}
+
+/// Adds the function whose own `arguments` object a reference in `scope`
+/// names. Arrow functions do not have their own.
+fn add_own_arguments(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    scope: ScopeId,
+    functions: &mut IdSet<NodeId>,
+) {
+    let mut scope = Some(scope);
+    while let Some(id) = scope {
+        let node = semantic.scope(id).node;
+        if ast.node_kind(node) == NodeKind::Function {
+            functions.insert(node);
+            break;
+        }
+        scope = semantic.scope(id).parent;
+    }
 }
 
 /// Whether every declaration of a symbol initializes it before code can read
