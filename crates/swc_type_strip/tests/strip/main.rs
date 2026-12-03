@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use swc_next_allocator::Allocator;
-use swc_next_ecma_ast::{Decorator, GetSpan, Visit, VisitWith};
+use swc_next_ecma_ast::{Decorator, GetSpan, NodeKind, Visit, VisitWith};
 use swc_next_ecma_parser::{NoTokenParserConfig, Parser};
 use swc_next_type_strip::{
     Lang, Options, Severity, SourceType, StripResult, strip_types, strip_types_in,
@@ -213,6 +213,18 @@ fn strip_types_in_returns_the_input_ast() {
     decorators.spans.sort_unstable();
     assert_eq!(decorators.spans.len(), 4);
     assert_eq!(decorators.spans[0], (0, 2));
+
+    // A scan of the node kind table finds the same nodes.
+    let mut spans: Vec<_> = ast
+        .node_ids_of_kind(NodeKind::Decorator)
+        .map(|node_id| {
+            let span = ast.span(node_id);
+            (span.start, span.end)
+        })
+        .collect();
+    spans.sort_unstable();
+    assert_eq!(spans, decorators.spans);
+    assert_eq!(ast.node_ids_of_kind(NodeKind::TsEnumDeclaration).count(), 0);
 }
 
 #[test]

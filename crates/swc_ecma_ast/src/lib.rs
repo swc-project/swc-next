@@ -354,6 +354,21 @@ impl<'a> Ast<'a> {
         *self.nodes.kind(node_id)
     }
 
+    /// Returns the ID of each stored node of `kind`, in ascending order.
+    ///
+    /// The scan reads only the node kind table, so it is faster than a visit
+    /// of the tree. Stored nodes can include nodes that are not reachable from
+    /// the root, for example a cover grammar node that the parser replaced.
+    pub fn node_ids_of_kind(&self, kind: NodeKind) -> impl Iterator<Item = NodeId> + '_ {
+        // SAFETY: The first `node_count` kinds are initialized, and `NodeKind`
+        // is `repr(u8)`. The shared borrow of `self` prevents a reallocation
+        // of the table while the slice is in use.
+        let kinds = unsafe {
+            std::slice::from_raw_parts(self.nodes.kind.as_ptr().cast::<u8>(), self.node_count())
+        };
+        memchr::memchr_iter(kind as u8, kinds).map(NodeId::from_usize)
+    }
+
     /// Returns the source span stored for `node_id`.
     #[inline]
     pub fn span(&self, node_id: NodeId) -> Span {
