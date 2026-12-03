@@ -693,17 +693,32 @@ impl<'a> Printer<'a> {
 
     #[inline]
     fn print_indent(&mut self) {
+        const SPACES: &[u8; 64] = &[b' '; 64];
         if self.options.minify {
             return;
         }
         if self.print_next_indent_as_space {
-            self.print(" ");
+            self.js.push(b' ');
             self.print_next_indent_as_space = false;
             return;
         }
-        for _ in 0..self.indent {
-            self.print("  ");
+        let spaces = self.indent * 2;
+        if let Some(slice) = SPACES.get(..spaces) {
+            self.js.extend_from_slice(slice);
+        } else {
+            self.print_indent_long(spaces);
         }
+    }
+
+    #[cold]
+    fn print_indent_long(&mut self, mut remaining: usize) {
+        const SPACES: &[u8; 64] = &[b' '; 64];
+        self.js.reserve(remaining);
+        while remaining > SPACES.len() {
+            self.js.extend_from_slice(SPACES);
+            remaining -= SPACES.len();
+        }
+        self.js.extend_from_slice(&SPACES[..remaining]);
     }
 
     #[inline]
