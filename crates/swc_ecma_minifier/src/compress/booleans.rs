@@ -225,9 +225,9 @@ impl Compressor {
 pub(super) struct Branches<'a> {
     /// Rewrite a constant branch; see `boolean_branch`.
     pub(super) booleans: bool,
-    /// Reads that may be removed after a read of the same binding; see
-    /// `read_branch`.
-    pub(super) local_reads: &'a IdSet<NodeId>,
+    /// References to local bindings. A read may be removed after a read of
+    /// the same binding; see `read_branch`.
+    pub(super) local_references: &'a IdSet<NodeId>,
 }
 
 impl Branches<'_> {
@@ -247,17 +247,24 @@ impl Branches<'_> {
         {
             return Some(expr);
         }
-        read_branch(ast, self.local_reads, span, test, consequent, alternate)
+        read_branch(
+            ast,
+            self.local_references,
+            span,
+            test,
+            consequent,
+            alternate,
+        )
     }
 }
 
 /// Rewrites `a ? a : b` as `a || b`, and `a ? b : a` as `a && b`, for a
-/// read `a` in `local_reads`; the second read of `a` is removed, and it
+/// read `a` in `local_references`; the second read of `a` is removed, and it
 /// cannot throw or run code after the first one. Also rewrites
 /// `a ? b || c : c` as `a && b || c`.
 fn read_branch(
     ast: &mut Ast<'_>,
-    local_reads: &IdSet<NodeId>,
+    local_references: &IdSet<NodeId>,
     span: Span,
     test: Expr,
     consequent: Expr,
@@ -273,9 +280,9 @@ fn read_branch(
         let guarded = chain(ast, span, test, left, LogicalOperator::And);
         return Some(chain(ast, span, guarded, alternate, LogicalOperator::Or));
     }
-    let (operator, other) = if same_read(ast, local_reads, test, consequent) {
+    let (operator, other) = if same_read(ast, local_references, test, consequent) {
         (LogicalOperator::Or, alternate)
-    } else if same_read(ast, local_reads, test, alternate) {
+    } else if same_read(ast, local_references, test, alternate) {
         (LogicalOperator::And, consequent)
     } else {
         return None;
@@ -284,10 +291,10 @@ fn read_branch(
 }
 
 /// Whether `left` and `right` are reads of the same local binding.
-fn same_read(ast: &Ast<'_>, local_reads: &IdSet<NodeId>, left: Expr, right: Expr) -> bool {
+fn same_read(ast: &Ast<'_>, local_references: &IdSet<NodeId>, left: Expr, right: Expr) -> bool {
     let (left, right) = (skip_parentheses(ast, left), skip_parentheses(ast, right));
-    local_reads.contains(left.node_id())
-        && local_reads.contains(right.node_id())
+    local_references.contains(left.node_id())
+        && local_references.contains(right.node_id())
         && same_name(ast, left, right)
 }
 

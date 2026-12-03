@@ -5,13 +5,15 @@
 //! its parent is rewritten. Each rewrite inspects only nodes that are final.
 
 use swc_next_ecma_ast::{
-    Ast, ConditionalExpression, Expr, ExprData, GetSpan, LogicalOperator, Span, Stmt, StmtData,
-    SubRange, UnaryOperator,
+    AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast, ConditionalExpression, Expr,
+    ExprData, GetSpan, LogicalOperator, SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange,
+    UnaryOperator,
 };
 
 use super::{
     Compressor,
     booleans::{Branches, Context, guard, negate, negation_shortens, to_boolean},
+    effects::may_have_side_effects,
     statements, undefined,
     value::{Value, skip_parentheses},
 };
@@ -136,30 +138,19 @@ impl Compressor {
             booleans: self.options.booleans && !(context.unused && self.options.side_effects),
             ..self.branches()
         };
-        if let Some(expr) =
-            branches.rewrite(ast, span, [test, consequent, alternate], context.truthy)
-        {
-            return Some(expr);
-        }
-        if !negation_shortens(ast, test) {
-            return None;
-        }
-        let test = negate(ast, test, true);
-        // The negated test can make a constant branch removable.
-        if let Some(expr) =
-            branches.rewrite(ast, span, [test, alternate, consequent], context.truthy)
-        {
-            return Some(expr);
-        }
-        Some(Expr::ConditionalExpression(
-            ast.conditional_expression(span, test, alternate, consequent),
-        ))
+        simplify(
+            ast,
+            branches,
+            span,
+            [test, consequent, alternate],
+            context.truthy,
+        )
     }
 
     pub(super) fn branches(&self) -> Branches<'_> {
         Branches {
             booleans: self.options.booleans,
-            local_reads: &self.candidates.local_reads,
+            local_references: &self.candidates.local_references,
         }
     }
 
@@ -313,22 +304,106 @@ fn conditional(
     alternate: Expr,
     truthy: bool,
 ) -> Expr {
+    simplify(ast, branches, span, [test, consequent, alternate], truthy).unwrap_or_else(|| {
+        Expr::ConditionalExpression(ast.conditional_expression(span, test, consequent, alternate))
+    })
+}
+
+/// Shortens `test ? consequent : alternate`, whose parts are final. Returns
+/// `None` when nothing changes. With `truthy`, only the truthiness of the
+/// result is used.
+fn simplify(
+    ast: &mut Ast<'_>,
+    branches: Branches<'_>,
+    span: Span,
+    [test, consequent, alternate]: [Expr; 3],
+    truthy: bool,
+) -> Option<Expr> {
     if let Some(choice) = boolean_choice(ast, test, consequent, alternate, truthy) {
-        return choice;
+        return Some(choice);
     }
     if let Some(expr) = branches.rewrite(ast, span, [test, consequent, alternate], truthy) {
-        return expr;
+        return Some(expr);
     }
-    let (test, consequent, alternate) = if negation_shortens(ast, test) {
-        let test = negate(ast, test, true);
-        if let Some(expr) = branches.rewrite(ast, span, [test, alternate, consequent], truthy) {
-            return expr;
-        }
-        (test, alternate, consequent)
-    } else {
-        (test, consequent, alternate)
+    if let Some(expr) = hoist_assignment(ast, branches, span, [test, consequent, alternate]) {
+        return Some(expr);
+    }
+    if !negation_shortens(ast, test) {
+        return None;
+    }
+    let test = negate(ast, test, true);
+    // The negated test can make a constant branch removable.
+    if let Some(expr) = branches.rewrite(ast, span, [test, alternate, consequent], truthy) {
+        return Some(expr);
+    }
+    Some(Expr::ConditionalExpression(
+        ast.conditional_expression(span, test, alternate, consequent),
+    ))
+}
+
+/// Rewrites `a ? b = c : b = d` as `b = a ? c : d` for a local binding `b`.
+/// A compound assignment such as `+=` reads `b` before `a` then, so `a`
+/// must have no side effects; a read of a local binding cannot assign `b`. A logical assignment such as `||=` is kept: it
+/// would evaluate `a` only when it assigns.
+fn hoist_assignment(
+    ast: &mut Ast<'_>,
+    branches: Branches<'_>,
+    span: Span,
+    [test, consequent, alternate]: [Expr; 3],
+) -> Option<Expr> {
+    let (ExprData::AssignmentExpression(left), ExprData::AssignmentExpression(right)) = (
+        ast.expr_data(skip_parentheses(ast, consequent)),
+        ast.expr_data(skip_parentheses(ast, alternate)),
+    ) else {
+        return None;
     };
-    Expr::ConditionalExpression(ast.conditional_expression(span, test, consequent, alternate))
+    let operator = left.operator(ast);
+    if operator != right.operator(ast)
+        || matches!(
+            operator,
+            AssignmentOperator::LogicalAndAssign
+                | AssignmentOperator::LogicalOrAssign
+                | AssignmentOperator::NullishAssign
+        )
+        || operator != AssignmentOperator::Assign
+            && may_have_side_effects(ast, test)
+            && !branches
+                .local_references
+                .contains(skip_parentheses(ast, test).node_id())
+    {
+        return None;
+    }
+    let target = assigned_name(ast, branches, left.left(ast))?;
+    if target != assigned_name(ast, branches, right.left(ast))? {
+        return None;
+    }
+    let (first, second) = (left.right(ast), right.right(ast));
+    let value = conditional(ast, branches, span, test, first, second, false);
+    let target = left.left(ast);
+    Some(Expr::AssignmentExpression(
+        ast.assignment_expression(span, target, value, operator),
+    ))
+}
+
+/// The name that an assignment to a local binding assigns.
+fn assigned_name<'a>(
+    ast: &Ast<'a>,
+    branches: Branches<'_>,
+    target: AssignmentTarget,
+) -> Option<&'a str> {
+    let AssignmentTargetData::SimpleAssignmentTarget(target) = ast.assignment_target_data(target)
+    else {
+        return None;
+    };
+    let SimpleAssignmentTargetData::IdentifierReference(reference) =
+        ast.simple_assignment_target_data(target)
+    else {
+        return None;
+    };
+    branches
+        .local_references
+        .contains(reference.node_id())
+        .then(|| ast.get_utf8(reference.name(ast)))
 }
 
 /// Builds `test ? true : false` as `!!test`, or as `test` when it is a
