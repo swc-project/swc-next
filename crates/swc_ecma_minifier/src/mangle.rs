@@ -102,7 +102,13 @@ impl Renames {
                 reserved.insert(name);
                 continue;
             };
-            symbols.push(home, (Reverse(count), id));
+            // The name of a function expression is declared first but takes a
+            // slot last, so that it does not shift the parameters.
+            let last = entry
+                .symbol
+                .flags
+                .contains(SymbolFlags::FUNCTION_EXPRESSION);
+            symbols.push(home, (last, id, count));
         }
 
         // Each symbol takes the lowest slot that no symbol of its scope and no
@@ -135,16 +141,17 @@ impl Renames {
             if let Some(parent) = entry.scope.parent
                 && separates_parameters(ast, semantic, entry.scope.kind, entry.scope.node, parent)
             {
-                for (_, id) in symbols.iter(parent) {
+                for (_, id, _) in symbols.iter(parent) {
                     block(slots[id.index()]);
                 }
             }
-            // The most used symbols take the lowest free slots.
+            // Symbols take slots in declaration order, so the parameters of
+            // different functions get the same names, which compresses better.
             own.clear();
             own.extend(symbols.iter(entry.id));
             own.sort_unstable();
             let mut slot = 0;
-            for &(Reverse(count), id) in &own {
+            for &(_, id, count) in &own {
                 while blocked.get(slot).is_some_and(|&mark| mark == stamp) {
                     slot += 1;
                 }
@@ -157,14 +164,26 @@ impl Renames {
             }
         }
 
+        let generated: Vec<String> = (0..)
+            .map(name)
+            .filter(|name| !reserved.contains(name.as_bytes()))
+            .take(frequencies.len())
+            .collect();
+        // The most frequently used slots get the shortest names. Names of the
+        // same length go to slots in slot order, so that the symbols at the
+        // same position in different scopes, such as the first parameters,
+        // share a name, which compresses better.
         let mut order: Vec<u32> = (0..frequencies.len() as u32).collect();
         order.sort_by_key(|&slot| Reverse(frequencies[slot as usize]));
         let mut names = vec![String::new(); frequencies.len()];
-        let mut generated = (0..)
-            .map(name)
-            .filter(|name| !reserved.contains(name.as_bytes()));
-        for slot in order {
-            names[slot as usize] = generated.next().unwrap();
+        let mut start = 0;
+        for length in generated.chunk_by(|a, b| a.len() == b.len()) {
+            let slots = &mut order[start..start + length.len()];
+            slots.sort_unstable();
+            for (&slot, name) in slots.iter().zip(length) {
+                names[slot as usize] = name.clone();
+            }
+            start += length.len();
         }
         Self {
             nodes,

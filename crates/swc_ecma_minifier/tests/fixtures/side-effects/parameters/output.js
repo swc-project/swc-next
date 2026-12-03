@@ -1,1 +1,1 @@
-function f(b=void a,a=1){}function g(a,b=void a){}var h=(b=typeof a,a)=>{};try{}catch({a:b=void a,b:a=1}){}try{}catch(a){}
+function f(a=void b,b=1){}function g(a,b=void a){}var h=(a=typeof b,b)=>{};try{}catch({a=void b,b=1}){}try{}catch(a){}
