@@ -15,7 +15,7 @@ use crate::BoolOr;
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct JsMinifierConfig {
     /// `false` disables compression. `true` uses default options.
     ///
@@ -50,7 +50,7 @@ impl From<JsMinifierConfig> for MinifierOptions {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct JsCompressConfig {
     /// Remove empty statements and unnecessary blocks.
     pub blocks: Option<bool>,
@@ -101,6 +101,9 @@ pub struct JsCompressConfig {
     pub pristine_globals: Option<bool>,
     /// Shorten property names, such as `a["b"]` to `a.b`.
     pub properties: Option<bool>,
+    /// Names of functions, such as `Math.floor`, whose calls have no side
+    /// effects when their values are unused. Defaults to none.
+    pub pure_funcs: Option<Vec<String>>,
     /// Move single-use local functions to their only reference.
     pub reduce_funcs: Option<bool>,
     /// Inline safe local constants when the replacement is shorter.
@@ -142,6 +145,7 @@ impl From<JsCompressConfig> for CompressOptions {
                 .pristine_globals
                 .unwrap_or(defaults.pristine_globals),
             properties: options.properties.unwrap_or(defaults.properties),
+            pure_funcs: options.pure_funcs.unwrap_or(defaults.pure_funcs),
             reduce_funcs: options.reduce_funcs.unwrap_or(defaults.reduce_funcs),
             reduce_vars: options.reduce_vars.unwrap_or(defaults.reduce_vars),
             sequences: options.sequences.unwrap_or(defaults.sequences),
