@@ -1,6 +1,6 @@
 use convert_case::{Case, Casing};
 
-pub(super) fn estree_type(name: &str) -> String {
+pub(crate) fn estree_type(name: &str) -> String {
     match name {
         "BindingRestElement" | "FormalParameterRest" => "RestElement".into(),
         "ObjectProperty" => "Property".into(),
@@ -17,7 +17,7 @@ pub(super) fn estree_type(name: &str) -> String {
     }
 }
 
-pub(super) fn is_ts_field(node: &str, field: &str) -> bool {
+pub(crate) fn is_ts_field(node: &str, field: &str) -> bool {
     matches!(
         (node, field),
         ("VariableDeclaration", "declare")
@@ -71,7 +71,7 @@ const TS_PROPERTY_SIGNATURE_EXTRAS: &[(&str, &str)] =
 const TS_INDEX_SIGNATURE_EXTRAS: &[(&str, &str)] = &[("accessibility", "null")];
 const TS_PARAMETER_PROPERTY_EXTRAS: &[(&str, &str)] = &[("static", "false")];
 
-pub(super) fn ts_extra_fields(name: &str) -> &'static [(&'static str, &'static str)] {
+pub(crate) fn ts_extra_fields(name: &str) -> &'static [(&'static str, &'static str)] {
     match name {
         "IdentifierReference"
         | "IdentifierName"
@@ -91,7 +91,7 @@ pub(super) fn ts_extra_fields(name: &str) -> &'static [(&'static str, &'static s
     }
 }
 
-pub(super) fn estree_field_name(node: &str, field: &str) -> String {
+pub(crate) fn estree_field_name(node: &str, field: &str) -> String {
     let field = field.strip_prefix("r#").unwrap_or(field);
     if node == "VariableDeclaration" && field == "declarators" {
         return "declarations".into();
@@ -103,7 +103,7 @@ pub(super) fn estree_field_name(node: &str, field: &str) -> String {
 }
 
 /// JS enum values shared by the decoder and declaration generator.
-pub(super) const ENUMS: &[(&str, &[&str])] = &[
+pub(crate) const ENUMS: &[(&str, &[&str])] = &[
     (
         "Lang",
         &["\"js\"", "\"ts\"", "\"jsx\"", "\"tsx\"", "\"dts\""],

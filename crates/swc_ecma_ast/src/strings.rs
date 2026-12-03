@@ -146,6 +146,25 @@ impl<'a> StringPool<'a> {
         self.extra = unsafe { ArenaVec::from_borrowed_slice_in(bytes, self.allocator) };
     }
 
+    /// # Safety
+    ///
+    /// This pool must only be accessed immutably after initialization.
+    #[cfg(all(feature = "internal_ffi3", target_endian = "little"))]
+    pub(crate) unsafe fn borrow_extra_with(&mut self, base: &'a [u8], delta: &'a [u8]) {
+        assert!(self.extra.is_empty());
+        if delta.is_empty() {
+            // SAFETY: The caller prevents mutation of the borrowed storage.
+            self.extra = unsafe { ArenaVec::from_borrowed_slice_in(base, self.allocator) };
+        } else if base.is_empty() {
+            // SAFETY: The caller prevents mutation of the borrowed storage.
+            self.extra = unsafe { ArenaVec::from_borrowed_slice_in(delta, self.allocator) };
+        } else {
+            self.extra.reserve(base.len() + delta.len());
+            self.extra.extend_from_slice_copy(base);
+            self.extra.extend_from_slice_copy(delta);
+        }
+    }
+
     pub(crate) fn extra_bytes(&self) -> &[u8] {
         &self.extra
     }

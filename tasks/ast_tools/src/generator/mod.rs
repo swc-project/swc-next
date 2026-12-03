@@ -8,5 +8,5 @@ pub(crate) mod estree_decoder;
 pub(crate) mod estree_encoder;
 pub(crate) mod estree_visitor_keys;
 
-mod estree;
+pub(crate) mod estree;
 pub(crate) mod estree_types;

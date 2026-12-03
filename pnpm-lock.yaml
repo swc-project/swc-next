@@ -376,6 +376,28 @@ importers:
         specifier: 'catalog:'
         version: 10.1.0
 
+  npm/core-ffi3:
+    dependencies:
+      '@swc-next/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@swc-next/types':
+        specifier: workspace:*
+        version: link:../../packages/types
+    devDependencies:
+      '@napi-rs/cli':
+        specifier: 'catalog:'
+        version: 3.7.4(patch_hash=18575baf41240f923e90608e78bf31096a2443e0dd7d37deeb75c3580216599e)(@emnapi/runtime@1.11.3)(@types/node@26.1.1)
+      '@rstest/core':
+        specifier: 'catalog:'
+        version: 0.11.11
+      '@swc-next/core':
+        specifier: workspace:*
+        version: link:../core
+      cross-env:
+        specifier: 'catalog:'
+        version: 10.1.0
+
   npm/formatter:
     devDependencies:
       '@napi-rs/cli':

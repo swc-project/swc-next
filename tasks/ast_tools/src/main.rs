@@ -12,6 +12,7 @@ pub(crate) mod derive;
 pub(crate) mod estree;
 pub(crate) mod generator;
 pub(crate) mod generator_ffi2;
+pub(crate) mod generator_ffi3;
 pub(crate) mod output;
 pub(crate) mod parse;
 pub(crate) mod schema;
@@ -66,6 +67,12 @@ fn main() -> std::io::Result<()> {
         output.write_to_file()?;
     }
     for output in generator_ffi2::visitor_keys(&schema) {
+        output.write_to_file()?;
+    }
+    for output in generator_ffi3::ffi3(&schema) {
+        output.write_to_file()?;
+    }
+    for output in generator_ffi3::visitor_keys(&schema) {
         output.write_to_file()?;
     }
     Ok(())

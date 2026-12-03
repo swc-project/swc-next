@@ -1,0 +1,44 @@
+{
+  "name": "@swc-next/core-ffi3",
+  "version": "0.9.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src-js/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./src-js/browser.d.ts",
+      "import": "./dist/browser.js"
+    },
+    "./binding": {
+      "types": "./src-js/binding.d.ts",
+      "default": "./dist/binding.js"
+    }
+  },
+  "scripts": {
+    "build:js": "pnpm -w exec rslib build --config npm/core-ffi3/rslib.config.js",
+    "build:ffi3": "pnpm build:js && napi build --no-js --dts ../src-js/binding.d.ts --output-dir dist",
+    "build:wasm:ffi3": "pnpm build:js && cargo run --quiet --locked -p bridge_cli -- build core-ffi3 --output-dir dist",
+    "test": "pnpm build:js && node --test \"test/!(walk*).test.js\" && rstest run --include \"test/walk*.test.js\"",
+    "test:wasm": "cross-env NAPI_RS_FORCE_WASI=error pnpm test"
+  },
+  "napi": {
+    "binaryName": "swc-next-core-ffi3",
+    "packageName": "@swc-next/core-ffi3-binding"
+  },
+  "wasm": {
+    "binaryName": "swc-next-core-ffi3"
+  },
+  "dependencies": {
+    "@swc-next/protocol": "workspace:*",
+    "@swc-next/types": "workspace:*"
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "catalog:",
+    "@rstest/core": "catalog:",
+    "@swc-next/core": "workspace:*",
+    "cross-env": "catalog:"
+  }
+}

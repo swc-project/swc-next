@@ -10,6 +10,7 @@ version               = "0.9.1"
 
 [features]
 internal_ffi2           = ["dep:memchr"]
+internal_ffi3           = []
 shared_string_allocator = []
 
 [dependencies]

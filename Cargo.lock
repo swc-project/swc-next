@@ -3906,6 +3906,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "swc_next_core_ffi3_bridge"
+version = "0.0.0"
+dependencies = [
+ "mimalloc",
+ "napi-build",
+ "swc_next",
+ "swc_next_allocator",
+ "swc_next_bridge",
+ "swc_next_ecma_ast",
+ "swc_next_ecma_codegen",
+]
+
+[[package]]
 name = "swc_next_ecma_ast"
 version = "0.9.1"
 dependencies = [
