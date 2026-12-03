@@ -106,6 +106,9 @@ pub(super) struct Reduction {
     pending_branches: Vec<NodeId>,
     /// Code that the decided branches skip, disjoint, by start.
     dead_spans: Vec<Span>,
+    /// The number of inlined reads when branches were last decided, plus
+    /// one. Tests read only constants, so they change only with new ones.
+    decided_with: usize,
 }
 
 /// What the traversal does with a branch.
@@ -155,13 +158,13 @@ pub(super) struct Declarations {
     /// `if` statements that run whenever a statement of a function body or a
     /// program would. The branch that a constant test keeps does too.
     top_level_ifs: IdSet<NodeId>,
+    /// `var` declarations that can join `top_level`: those in the `if`
+    /// branches of a function body or a program, and in the blocks and `if`
+    /// branches in them.
+    joinable: IdSet<NodeId>,
     /// `if`, `while`, and `for` statements, and conditional and logical
     /// expressions, whose tests may become constant.
     branches: Vec<NodeId>,
-    /// Functions, arrow functions, and static blocks, with whether each is
-    /// a function declaration, by start.
-    function_spans: Vec<(Span, bool)>,
-    function_spans_sorted: bool,
     /// Each function declaration, by its name.
     pub(super) functions: FxHashMap<NodeId, Option<Function>>,
     /// References that are the callee of a call that is not optional.
@@ -251,9 +254,6 @@ impl Declarations {
                 | NodeKindData::LogicalExpression(_) => {
                     declarations.branches.push(node);
                 }
-                NodeKindData::ArrowFunctionExpression(_) | NodeKindData::StaticBlock(_) => {
-                    declarations.function_spans.push((ast.span(node), false));
-                }
                 NodeKindData::PrivateIdentifier(_) => {
                     declarations.private_names.push(ast.span(node).start);
                 }
@@ -286,13 +286,10 @@ impl Declarations {
                 NodeKindData::Program(program) => {
                     declarations.top_level_vars(ast, program.body(ast));
                 }
-                NodeKindData::Function(function) => {
-                    let declaration =
-                        function.function_type(ast) == FunctionType::FunctionDeclaration;
-                    declarations
-                        .function_spans
-                        .push((ast.span(node), declaration));
-                    if declaration && let Some(binding) = function.id(ast) {
+                NodeKindData::Function(function)
+                    if function.function_type(ast) == FunctionType::FunctionDeclaration =>
+                {
+                    if let Some(binding) = function.id(ast) {
                         record(&mut declarations.functions, binding.node_id(), function);
                     }
                 }
@@ -318,6 +315,32 @@ impl Declarations {
     fn top_level_vars(&mut self, ast: &Ast<'_>, body: SubRange<Stmt>) {
         for id in body.iter() {
             self.top_level_statement(ast, ast.get_node_in_sub_range(id), &FxHashMap::default());
+        }
+    }
+
+    /// Records the `var` declarations of a statement in an `if` branch that
+    /// may join the top level, and of the blocks and `if` branches in it.
+    fn joinable_statement(&mut self, ast: &Ast<'_>, statement: Stmt) {
+        match ast.stmt_data(statement) {
+            StmtData::Declaration(declaration) => {
+                if let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
+                    && declaration.kind(ast) == VariableKind::Var
+                {
+                    self.joinable.insert(declaration.node_id());
+                }
+            }
+            StmtData::BlockStatement(block) => {
+                for id in block.body(ast).iter() {
+                    self.joinable_statement(ast, ast.get_node_in_sub_range(id));
+                }
+            }
+            StmtData::IfStatement(statement) => {
+                self.joinable_statement(ast, statement.consequent(ast));
+                if let Some(alternate) = statement.alternate(ast) {
+                    self.joinable_statement(ast, alternate);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -354,40 +377,19 @@ impl Declarations {
                 let kept = match branches.get(&statement.node_id()) {
                     Some(true) => Some(if_statement.consequent(ast)),
                     Some(false) => if_statement.alternate(ast),
-                    None => None,
+                    None => {
+                        // Either branch may be kept.
+                        self.joinable_statement(ast, if_statement.consequent(ast));
+                        if let Some(alternate) = if_statement.alternate(ast) {
+                            self.joinable_statement(ast, alternate);
+                        }
+                        None
+                    }
                 };
                 kept.is_some_and(|kept| self.top_level_statement(ast, kept, branches))
             }
             _ => false,
         }
-    }
-
-    /// Whether a function declaration in `span` is hoisted out of it: one
-    /// that is not in a function, arrow function, or static block in it.
-    /// The traversal keeps a branch that holds one.
-    fn hoists_function(&mut self, span: Span) -> bool {
-        if !self.function_spans_sorted {
-            self.function_spans
-                .sort_unstable_by_key(|(span, _)| span.start);
-            self.function_spans_sorted = true;
-        }
-        let first = self
-            .function_spans
-            .partition_point(|(function, _)| function.start < span.start);
-        let mut outer: Option<Span> = None;
-        for &(function, declaration) in &self.function_spans[first..] {
-            if function.start >= span.end {
-                break;
-            }
-            if outer.is_some_and(|outer| contains(outer, function)) {
-                continue;
-            }
-            if declaration {
-                return true;
-            }
-            outer = Some(function);
-        }
-        false
     }
 
     fn loop_head(&mut self, ast: &Ast<'_>, left: ForStatementLeft) {
@@ -396,6 +398,11 @@ impl Declarations {
         {
             self.loop_heads.insert(declaration.node_id());
         }
+    }
+
+    /// Whether a `var` declaration is in `top_level` or may join it.
+    pub(super) fn joinable(&self, declaration: NodeId) -> bool {
+        self.top_level.contains(declaration) || self.joinable.contains(declaration)
     }
 
     /// Whether a `let` or `const` named `name` can keep a function in a
@@ -1020,7 +1027,10 @@ impl Reduction {
             // A `var` declaration can join the top level when a branch is
             // decided.
             let (dominates, var_holder) = match holder.kind(ast) {
-                VariableKind::Var => (true, Some(holder.node_id())),
+                VariableKind::Var => (
+                    declarations.joinable(holder.node_id()),
+                    Some(holder.node_id()),
+                ),
                 // A `case` can jump past the declaration.
                 VariableKind::Let | VariableKind::Const => {
                     let scope = semantic.scope(declaration.scope);
@@ -1123,9 +1133,14 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &mut Declarations,
     ) -> bool {
+        if self.decided_with == self.inlined.len() + 1 {
+            return false;
+        }
+        let fresh = self.decided_with == 0;
+        self.decided_with = self.inlined.len() + 1;
         let mut pending = std::mem::take(&mut self.pending_branches);
         let mut decided = Vec::new();
-        pending.retain(|&node| match self.branch(ast, context, node) {
+        pending.retain(|&node| match self.branch(ast, context, node, fresh) {
             BranchDecision::Pending => true,
             BranchDecision::Never => false,
             BranchDecision::Decided { first, dead } => {
@@ -1137,9 +1152,19 @@ impl Reduction {
         let mut joined = false;
         let mut ready = std::mem::take(&mut self.ready);
         for (node, first, dead) in decided {
-            let statement = match ast.kind_data(node) {
-                NodeKindData::IfStatement(statement) => Some(Stmt::IfStatement(statement)),
-                NodeKindData::WhileStatement(_) | NodeKindData::ForStatement(_) => None,
+            // The removed statement, and the `if` statement whose kept
+            // branch can join the top level.
+            let (removed, statement) = match ast.kind_data(node) {
+                NodeKindData::IfStatement(statement) => (
+                    if first {
+                        statement.alternate(ast)
+                    } else {
+                        Some(statement.consequent(ast))
+                    },
+                    Some(Stmt::IfStatement(statement)),
+                ),
+                NodeKindData::WhileStatement(statement) => (Some(statement.body(ast)), None),
+                NodeKindData::ForStatement(statement) => (Some(statement.body(ast)), None),
                 _ => {
                     self.branches.insert(node, first);
                     for span in dead.into_iter().flatten() {
@@ -1150,11 +1175,7 @@ impl Reduction {
             };
             // A function declaration in a removed branch is hoisted, so
             // the traversal keeps the statement.
-            if dead
-                .into_iter()
-                .flatten()
-                .any(|span| declarations.hoists_function(span))
-            {
+            if removed.is_some_and(|removed| hoists_function(ast, removed)) {
                 continue;
             }
             self.branches.insert(node, first);
@@ -1174,7 +1195,22 @@ impl Reduction {
     /// What the traversal does with the branch at `node`; see
     /// `Compressor::exit_branch`, `Compressor::conditional`, and
     /// `Compressor::logical`.
-    fn branch(&self, ast: &Ast<'_>, context: &Context<'_, '_>, node: NodeId) -> BranchDecision {
+    /// `fresh` tells whether the branch is inspected for the first time.
+    fn branch(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        node: NodeId,
+        fresh: bool,
+    ) -> BranchDecision {
+        // A test that can never become constant is not inspected again.
+        let undecided = |expr: Expr| {
+            if fresh && !may_become_constant(ast, context, expr) {
+                BranchDecision::Never
+            } else {
+                BranchDecision::Pending
+            }
+        };
         let test = |expr: Expr| {
             self.constant(ast, context, expr)
                 .and_then(Value::to_boolean)
@@ -1182,7 +1218,7 @@ impl Reduction {
         let (first, dead) = match ast.kind_data(node) {
             NodeKindData::IfStatement(statement) => {
                 let Some(test) = test(statement.test(ast)) else {
-                    return BranchDecision::Pending;
+                    return undecided(statement.test(ast));
                 };
                 let dead = if test {
                     statement
@@ -1194,7 +1230,7 @@ impl Reduction {
                 (test, [dead, None])
             }
             NodeKindData::WhileStatement(statement) => match test(statement.test(ast)) {
-                None => return BranchDecision::Pending,
+                None => return undecided(statement.test(ast)),
                 Some(true) => return BranchDecision::Never,
                 Some(false) => (false, [Some(ast.span(statement.body(ast).node_id())), None]),
             },
@@ -1209,7 +1245,7 @@ impl Reduction {
                     return BranchDecision::Never;
                 };
                 match test(test_expr) {
-                    None => return BranchDecision::Pending,
+                    None => return undecided(test_expr),
                     Some(true) => return BranchDecision::Never,
                     Some(false) => (
                         false,
@@ -1224,7 +1260,7 @@ impl Reduction {
             }
             NodeKindData::ConditionalExpression(conditional) => {
                 let Some(test) = test(conditional.test(ast)) else {
-                    return BranchDecision::Pending;
+                    return undecided(conditional.test(ast));
                 };
                 let dead = if test {
                     conditional.alternate(ast)
@@ -1238,7 +1274,7 @@ impl Reduction {
                     .constant(ast, context, logical.left(ast))
                     .and_then(|left| keeps_left(logical.operator(ast), left))
                 else {
-                    return BranchDecision::Pending;
+                    return undecided(logical.left(ast));
                 };
                 let dead = keep_left.then(|| ast.span(logical.right(ast).node_id()));
                 (keep_left, [dead, None])
@@ -1361,6 +1397,85 @@ impl<'a> Visit<'a> for References<'a, '_> {
         if let Some(id) = self.semantic.reference_of(node.node_id()) {
             self.found.push(id);
         }
+    }
+}
+
+/// Whether the value of `expr` can become constant when more bindings are
+/// inlined, as `Reduction::constant` computes it. Reads of bindings can.
+fn may_become_constant(ast: &Ast<'_>, context: &Context<'_, '_>, expr: Expr) -> bool {
+    match ast.expr_data(expr) {
+        ExprData::ParenthesizedExpression(parenthesized) => {
+            may_become_constant(ast, context, parenthesized.expression(ast))
+        }
+        ExprData::IdentifierReference(_) => true,
+        ExprData::MemberExpression(_) => context.globals.contains_key(&expr.node_id()),
+        ExprData::UnaryExpression(unary) => {
+            unary.operator(ast) != UnaryOperator::Delete
+                && may_become_constant(ast, context, unary.argument(ast))
+        }
+        ExprData::BinaryExpression(binary) => {
+            may_become_constant(ast, context, binary.left(ast))
+                && may_become_constant(ast, context, binary.right(ast))
+        }
+        ExprData::LogicalExpression(logical) => {
+            may_become_constant(ast, context, logical.left(ast))
+        }
+        ExprData::ConditionalExpression(conditional) => {
+            may_become_constant(ast, context, conditional.test(ast))
+        }
+        ExprData::SequenceExpression(sequence) => sequence
+            .expressions(ast)
+            .iter()
+            .next_back()
+            .is_some_and(|id| may_become_constant(ast, context, ast.get_node_in_sub_range(id))),
+        ExprData::CallExpression(_) | ExprData::ChainExpression(_) => {
+            context.dropped_calls.contains(expr.node_id())
+        }
+        _ => Value::of(ast, expr).is_some(),
+    }
+}
+
+/// Whether `statement` holds a function declaration outside the functions
+/// in it, which is hoisted out of it. The traversal keeps a branch that
+/// holds one. Expressions are not searched: a function declaration in one
+/// is in a function or class of its own.
+fn hoists_function(ast: &Ast<'_>, statement: Stmt) -> bool {
+    let list = |list: SubRange<Stmt>| {
+        list.iter()
+            .any(|id| hoists_function(ast, ast.get_node_in_sub_range(id)))
+    };
+    match ast.stmt_data(statement) {
+        StmtData::Declaration(declaration) => {
+            matches!(ast.decl_data(declaration), DeclData::Function(_))
+        }
+        StmtData::BlockStatement(block) => list(block.body(ast)),
+        StmtData::IfStatement(statement) => {
+            hoists_function(ast, statement.consequent(ast))
+                || statement
+                    .alternate(ast)
+                    .is_some_and(|alternate| hoists_function(ast, alternate))
+        }
+        StmtData::ForStatement(statement) => hoists_function(ast, statement.body(ast)),
+        StmtData::ForInStatement(statement) => hoists_function(ast, statement.body(ast)),
+        StmtData::ForOfStatement(statement) => hoists_function(ast, statement.body(ast)),
+        StmtData::WhileStatement(statement) => hoists_function(ast, statement.body(ast)),
+        StmtData::DoWhileStatement(statement) => hoists_function(ast, statement.body(ast)),
+        StmtData::LabeledStatement(statement) => hoists_function(ast, statement.body(ast)),
+        StmtData::WithStatement(statement) => hoists_function(ast, statement.body(ast)),
+        StmtData::TryStatement(statement) => {
+            list(statement.block(ast).body(ast))
+                || statement
+                    .handler(ast)
+                    .is_some_and(|handler| list(handler.body(ast).body(ast)))
+                || statement
+                    .finalizer(ast)
+                    .is_some_and(|finalizer| list(finalizer.body(ast)))
+        }
+        StmtData::SwitchStatement(statement) => statement
+            .cases(ast)
+            .iter()
+            .any(|id| list(ast.get_node_in_sub_range(id).consequent(ast))),
+        _ => false,
     }
 }
 

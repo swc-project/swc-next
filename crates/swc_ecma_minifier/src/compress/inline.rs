@@ -1008,7 +1008,11 @@ fn function_of(
     // `var` declaration can join the top level when a branch is decided.
     let dominates = match holder.kind(ast) {
         VariableKind::Var if !declarations.top_level.contains(holder.node_id()) => {
-            return Err(Found::NotYet);
+            return Err(if declarations.joinable(holder.node_id()) {
+                Found::NotYet
+            } else {
+                Found::Never
+            });
         }
         VariableKind::Var => true,
         // A `case` can jump past the declaration.
