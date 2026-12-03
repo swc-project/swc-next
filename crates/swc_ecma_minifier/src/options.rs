@@ -32,6 +32,12 @@ impl Default for MinifierOptions {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MangleOptions {
+    /// Keep the names of classes. A class's `name` property reads its name.
+    /// Disabled by default.
+    pub keep_classnames: bool,
+    /// Keep the names of function declarations and expressions. A function's
+    /// `name` property reads its name. Disabled by default.
+    pub keep_fnames: bool,
     /// Names that are never mangled and that mangled names never take.
     /// Empty by default.
     pub reserved: Vec<String>,
@@ -196,11 +202,19 @@ pub struct CompressOptions {
     /// function, such as `var a = 1; b(); var c` to `var a = 1, c; b()`.
     /// Enabled by default.
     pub join_vars: bool,
+    /// Keep the unused names of class expressions, which `unused` removes
+    /// otherwise. A class's `name` property reads its name. Disabled by
+    /// default, as in terser.
+    pub keep_classnames: bool,
     /// Keep the unused trailing parameters of functions, which a function's
     /// `length` counts. When disabled, they are removed from every function
     /// that does not read `arguments`, except methods and setters. Enabled
     /// by default.
     pub keep_fargs: bool,
+    /// Keep the unused names of function expressions, which `unused` removes
+    /// otherwise. A function's `name` property reads its name. Disabled by
+    /// default, as in terser.
+    pub keep_fnames: bool,
     /// Shorten loops: `while (true)` to `for (;;)`, and `do a; while (true)`
     /// to `for (;;) a`. Move a leading `if (b) break;` into the loop test, as
     /// `while (a && !b)`, and turn `for (;;) { a; if (b) break; }` into `do {
@@ -268,9 +282,11 @@ pub struct CompressOptions {
     /// only when no other script reads the top-level names of a script.
     /// Disabled by default.
     pub toplevel: bool,
-    /// Remove unused local variables whose initializers have no side effects
-    /// and unused local function declarations. Declarations whose only uses
-    /// are in removed code are removed too. Enabled by default.
+    /// Remove unused local variables whose initializers have no side effects,
+    /// unused local function declarations, and the unused names of function
+    /// and class expressions; see `keep_fnames` and `keep_classnames`.
+    /// Declarations whose only uses are in removed code are removed too.
+    /// Enabled by default.
     pub unused: bool,
 }
 
@@ -294,7 +310,9 @@ impl Default for CompressOptions {
             if_return: true,
             iife_params: true,
             join_vars: true,
+            keep_classnames: false,
             keep_fargs: true,
+            keep_fnames: false,
             loops: true,
             negate_iife: true,
             pristine_globals: true,
@@ -332,7 +350,9 @@ impl CompressOptions {
             if_return: false,
             iife_params: false,
             join_vars: false,
+            keep_classnames: false,
             keep_fargs: true,
+            keep_fnames: false,
             loops: false,
             negate_iife: false,
             pristine_globals: false,

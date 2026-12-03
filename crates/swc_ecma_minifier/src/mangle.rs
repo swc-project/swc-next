@@ -451,6 +451,17 @@ fn keeps_name(
                     .symbol(id)
                     .flags
                     .contains(SymbolFlags::EXPORTED))
+        // The `name` property of a function or class reads its name.
+        || options.keep_fnames
+            && semantic
+                .symbol(id)
+                .flags
+                .intersects(SymbolFlags::FUNCTION | SymbolFlags::FUNCTION_EXPRESSION)
+        || options.keep_classnames
+            && semantic
+                .symbol(id)
+                .flags
+                .intersects(SymbolFlags::CLASS | SymbolFlags::CLASS_EXPRESSION)
         || options
             .reserved
             .iter()
