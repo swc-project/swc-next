@@ -1,14 +1,79 @@
-//! Rewrites of comparisons: strict equality between operands of the same
-//! type, and negated comparisons.
+//! Rewrites of comparisons: `typeof` comparisons with `"undefined"`, strict
+//! equality between operands of the same type, and negated comparisons.
 
-use swc_next_ecma_ast::{Ast, BinaryExpression, BinaryOperator};
+use swc_next_allocator::wtf8::Wtf8;
+use swc_next_ecma_ast::{
+    Ast, BinaryExpression, BinaryOperator, Expr, ExprData, GetSpan, UnaryOperator,
+};
 
 use super::{
-    Compressor,
+    Compressor, TypeofRewrite, is_undefined_string,
     types::{PrimitiveType, primitive_type},
+    value::skip_parentheses,
 };
 
 impl Compressor {
+    /// Rewrites `typeof a == "undefined"` as `"u" < typeof a`, and
+    /// `typeof a != "undefined"` as `"u" > typeof a`, for strict and loose
+    /// equality and either operand order.
+    ///
+    /// `"undefined"` is the only `typeof` result that is greater than `"u"`:
+    /// the other results start with a letter before `u`. No result equals
+    /// `"u"`.
+    ///
+    /// A comparison of a local `var` binding is recorded, and becomes
+    /// `a === void 0` when the program exits if the binding always holds a
+    /// primitive; see `exit_program`.
+    pub(super) fn compress_typeof_undefined(
+        &mut self,
+        ast: &mut Ast<'_>,
+        binary: BinaryExpression,
+    ) {
+        let Some((typeof_expr, undefined_is_greater)) = typeof_undefined(ast, binary) else {
+            return;
+        };
+        let operator = if undefined_is_greater {
+            BinaryOperator::LessThan
+        } else {
+            BinaryOperator::GreaterThan
+        };
+        let (left, right) = (binary.left(ast), binary.right(ast));
+        let (string, typeof_operand) = if left == typeof_expr {
+            (right, left)
+        } else {
+            (left, right)
+        };
+        if !matches!(ast.expr_data(string), ExprData::StringLiteral(literal)
+            if ast.get_wtf8(literal.value(ast)).as_bytes() == b"u")
+        {
+            let span = string.span(ast);
+            let value = ast.add_wtf8(Wtf8::from_str("u"));
+            let raw = ast.empty_utf8();
+            let u = Expr::StringLiteral(ast.string_literal(span, value, raw));
+            binary.set_left(ast, u);
+        } else if left != string {
+            binary.set_left(ast, string);
+        }
+        if right != typeof_operand {
+            binary.set_right(ast, typeof_operand);
+        }
+        if binary.operator(ast) != operator {
+            binary.set_operator(ast, operator);
+        }
+        let ExprData::UnaryExpression(unary) = ast.expr_data(skip_parentheses(ast, typeof_operand))
+        else {
+            return;
+        };
+        let argument = unary.argument(ast);
+        if let Some(&binding) = self.candidates.typeofs.get(&argument.node_id()) {
+            self.pending_typeofs.push(TypeofRewrite {
+                binary,
+                argument,
+                binding,
+            });
+        }
+    }
+
     /// Shortens a strict equality whose operands have the same type, such
     /// as `typeof a === "b"`, to `==`.
     pub(super) fn loosen_equality(&self, ast: &mut Ast<'_>, binary: BinaryExpression) {
@@ -24,11 +89,53 @@ impl Compressor {
     }
 }
 
+/// The `typeof` operand of a comparison with `"undefined"` and whether the
+/// comparison is true when the result is `"undefined"`. Also matches the
+/// `"u"` form, so a repeated pass records the same comparisons.
+fn typeof_undefined(ast: &Ast<'_>, binary: BinaryExpression) -> Option<(Expr, bool)> {
+    let (left, right) = (binary.left(ast), binary.right(ast));
+    let operator = binary.operator(ast);
+    let (typeof_expr, string, typeof_on_left) = if is_typeof(ast, left) {
+        (left, right, true)
+    } else if is_typeof(ast, right) {
+        (right, left, false)
+    } else {
+        return None;
+    };
+    let undefined_is_greater = match operator {
+        BinaryOperator::Equal | BinaryOperator::StrictEqual if is_undefined_string(ast, string) => {
+            true
+        }
+        BinaryOperator::NotEqual | BinaryOperator::StrictNotEqual
+            if is_undefined_string(ast, string) =>
+        {
+            false
+        }
+        // `typeof a > "u"` and `"u" < typeof a`.
+        BinaryOperator::GreaterThan | BinaryOperator::LessThan if is_u(ast, string) => {
+            (operator == BinaryOperator::GreaterThan) == typeof_on_left
+        }
+        _ => return None,
+    };
+    Some((typeof_expr, undefined_is_greater))
+}
+
+fn is_typeof(ast: &Ast<'_>, expr: Expr) -> bool {
+    matches!(ast.expr_data(skip_parentheses(ast, expr)), ExprData::UnaryExpression(unary)
+        if unary.operator(ast) == UnaryOperator::Typeof)
+}
+
+fn is_u(ast: &Ast<'_>, expr: Expr) -> bool {
+    matches!(ast.expr_data(expr), ExprData::StringLiteral(literal)
+        if ast.get_wtf8(literal.value(ast)).as_bytes() == b"u")
+}
+
 /// The operator whose result is the negation of `binary`, so that
 /// `!(a == b)` becomes `a != b`.
 ///
 /// A relational comparison is negated only when both operands are strings,
-/// which are never `NaN`.
+/// which are never `NaN`. `"u" < typeof a` negates to `"u" > typeof a`,
+/// because no `typeof` result equals `"u"`.
 pub(super) fn negated_comparison(
     ast: &Ast<'_>,
     binary: BinaryExpression,
@@ -36,6 +143,19 @@ pub(super) fn negated_comparison(
     let operator = binary.operator(ast);
     if let Some(negated) = negated_equality(operator) {
         return Some(negated);
+    }
+    // `"u" < typeof a` and `typeof a > "u"` are negated by swapping `<`
+    // and `>`.
+    if matches!(
+        operator,
+        BinaryOperator::LessThan | BinaryOperator::GreaterThan
+    ) && typeof_undefined(ast, binary).is_some()
+    {
+        return Some(if operator == BinaryOperator::LessThan {
+            BinaryOperator::GreaterThan
+        } else {
+            BinaryOperator::LessThan
+        });
     }
     let negated = match operator {
         BinaryOperator::LessThan => BinaryOperator::GreaterThanOrEqual,

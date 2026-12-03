@@ -85,7 +85,11 @@ pub struct CompressOptions {
     /// for a declared `a`, and `x` in `void x`. Unknown properties, calls,
     /// and reads that can throw are kept. Enabled by default.
     pub side_effects: bool,
-    /// Shorten undefined typeof comparisons for local var bindings. Enabled by default.
+    /// Shorten `typeof a == "undefined"` to `"u" < typeof a`, and
+    /// `typeof a != "undefined"` to `"u" > typeof a`: no other `typeof`
+    /// result is greater than `"u"`. A local `var` binding that always holds
+    /// a primitive is compared directly, as in `a === void 0`. Enabled by
+    /// default.
     pub typeofs: bool,
     /// Remove unused local variables whose initializers have no side effects
     /// and unused local function declarations. Declarations whose only uses

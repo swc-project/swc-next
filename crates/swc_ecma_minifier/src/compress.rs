@@ -285,12 +285,11 @@ struct Compressor {
     function_tail: Vec<Stmt>,
 }
 
+/// A `"u" < typeof a` comparison of a local `var` binding.
 struct TypeofRewrite {
     binary: BinaryExpression,
     argument: Expr,
     binding: NodeId,
-    string_on_left: bool,
-    span: Span,
 }
 
 /// Whether every declaration of a symbol initializes it before code can read
@@ -334,17 +333,6 @@ fn initialized_from(ast: &Ast<'_>, flags: SymbolFlags, scope: NodeId) -> Option<
         _ => return None,
     };
     Some(ast.span(pattern).end)
-}
-
-/// The strict form of an equality operator.
-fn strict_equality(operator: BinaryOperator) -> Option<BinaryOperator> {
-    match operator {
-        BinaryOperator::Equal | BinaryOperator::StrictEqual => Some(BinaryOperator::StrictEqual),
-        BinaryOperator::NotEqual | BinaryOperator::StrictNotEqual => {
-            Some(BinaryOperator::StrictNotEqual)
-        }
-        _ => None,
-    }
 }
 
 /// Whether a declared binding starts with a known primitive value.
@@ -409,42 +397,6 @@ impl Compressor {
                 && declarator
                     .init(ast)
                     .is_none_or(|expr| !may_have_side_effects(ast, expr))
-    }
-
-    fn typeof_argument(&self, ast: &Ast<'_>, expr: Expr) -> Option<Expr> {
-        let ExprData::UnaryExpression(unary) = ast.expr_data(expr) else {
-            return None;
-        };
-        let argument = unary.argument(ast);
-        (unary.operator(ast) == UnaryOperator::Typeof
-            && self.candidates.typeofs.contains_key(&argument.node_id()))
-        .then_some(argument)
-    }
-
-    fn record_typeof(&mut self, ast: &Ast<'_>, binary: BinaryExpression) {
-        if strict_equality(binary.operator(ast)).is_none() {
-            return;
-        }
-        let left = binary.left(ast);
-        let right = binary.right(ast);
-        let (argument, string, string_on_left) = if is_undefined_string(ast, right)
-            && let Some(argument) = self.typeof_argument(ast, left)
-        {
-            (argument, right, false)
-        } else if is_undefined_string(ast, left)
-            && let Some(argument) = self.typeof_argument(ast, right)
-        {
-            (argument, left, true)
-        } else {
-            return;
-        };
-        self.pending_typeofs.push(TypeofRewrite {
-            binary,
-            argument,
-            binding: self.candidates.typeofs[&argument.node_id()],
-            string_on_left,
-            span: string.span(ast),
-        });
     }
 
     fn global(&mut self, ast: &mut Ast<'_>, node: Expr) -> Option<Expr> {
@@ -918,17 +870,15 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                 continue;
             }
             // A later rewrite may have negated the comparison.
-            let Some(operator) = strict_equality(rewrite.binary.operator(ctx.ast)) else {
-                continue;
+            let operator = match rewrite.binary.operator(ctx.ast) {
+                BinaryOperator::LessThan => BinaryOperator::StrictEqual,
+                BinaryOperator::GreaterThan => BinaryOperator::StrictNotEqual,
+                _ => continue,
             };
-            let undefined = undefined(ctx.ast, rewrite.span);
-            let (left, right) = if rewrite.string_on_left {
-                (undefined, rewrite.argument)
-            } else {
-                (rewrite.argument, undefined)
-            };
-            rewrite.binary.set_left(ctx.ast, left);
-            rewrite.binary.set_right(ctx.ast, right);
+            let span = rewrite.binary.left(ctx.ast).span(ctx.ast);
+            let undefined = undefined(ctx.ast, span);
+            rewrite.binary.set_right(ctx.ast, undefined);
+            rewrite.binary.set_left(ctx.ast, rewrite.argument);
             rewrite.binary.set_operator(ctx.ast, operator);
         }
         let ast = &mut *ctx.ast;
@@ -1281,7 +1231,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: BinaryExpression,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<BinaryExpression> {
-        self.record_typeof(ctx.ast, node);
+        if self.options.typeofs {
+            self.compress_typeof_undefined(ctx.ast, node);
+        }
         if self.options.comparisons {
             self.loosen_equality(ctx.ast, node);
         }

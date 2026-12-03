@@ -80,7 +80,7 @@ pub struct JsCompressConfig {
     pub sequences: Option<bool>,
     /// Remove unused computations that have no side effects.
     pub side_effects: Option<bool>,
-    /// Shorten undefined `typeof` comparisons for local `var` bindings.
+    /// Shorten `typeof` comparisons with `"undefined"`.
     pub typeofs: Option<bool>,
     /// Remove unused variables whose initializers have no side effects.
     pub unused: Option<bool>,
