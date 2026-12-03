@@ -19,7 +19,7 @@ use swc_next_ecma_semantic::{
 };
 
 use super::{
-    effects::may_have_side_effects,
+    effects::{may_have_side_effects, may_have_side_effects_with},
     inline::{LiveUses, MovedFunctions, folded, noinline},
     value::{Value, skip_parentheses},
 };
@@ -907,8 +907,11 @@ impl Reduction {
         }
         let (declarator, _) = declarations.statement(declaration.node)?;
         let span = ast.span(declarator.node_id());
+        // The traversal inspects the initializer with its replaced reads.
+        let replaced =
+            |node: NodeId| context.globals.contains_key(&node) || self.inlined.contains_key(&node);
         let constant = match declarator.init(ast) {
-            Some(init) if may_have_side_effects(ast, init) => {
+            Some(init) if may_have_side_effects_with(ast, init, &replaced) => {
                 if self.constant(ast, context, init).is_none() {
                     // The initializer of a declarator in skipped code never
                     // runs.
