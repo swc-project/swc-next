@@ -54,7 +54,7 @@ pub fn ast_payload(schema: &Schema) -> RawOutput {
         let layout_name = format_ident!("{}Payload", ast.name);
         let member = payload_member(ast);
         members.extend(quote!(pub(crate) #member: #layout_name,));
-        size_checks.extend(quote!(assert!(std::mem::size_of::<#layout_name>() == 16);));
+        size_checks.extend(quote!(assert!(std::mem::size_of::<#layout_name>() == 8);));
 
         let mut fields = layout.payload_fields().collect::<Vec<_>>();
         fields.sort_by_key(|&(_, offset, _)| offset);
@@ -124,9 +124,9 @@ pub fn ast_payload(schema: &Schema) -> RawOutput {
             field_checks.extend(quote! {
                 assert!(std::mem::offset_of!(#layout_name, extra_data_start) == #extra_start);
             });
-        } else if cursor < 16 {
+        } else if cursor < 8 {
             let pad = format_ident!("_pad{pad_index}");
-            let len = 16 - cursor;
+            let len = 8 - cursor;
             definitions.extend(quote!(pub(crate) #pad: [u8; #len],));
         }
         layouts.extend(quote! {
@@ -157,7 +157,7 @@ pub fn ast_payload(schema: &Schema) -> RawOutput {
             #[repr(C)]
             #[derive(Clone, Copy)]
             pub(crate) union NodePayload {
-                pub(crate) raw: [u8; 16],
+                pub(crate) raw: [u8; 8],
                 #members
             }
 
@@ -169,7 +169,7 @@ pub fn ast_payload(schema: &Schema) -> RawOutput {
 
             /// Convert each numeric field between native and little-endian bytes.
             /// Swapping twice restores the original representation.
-            pub(crate) fn swap_payload_endian(bytes: &mut [u8; 16], kind: NodeKind) {
+            pub(crate) fn swap_payload_endian(bytes: &mut [u8; 8], kind: NodeKind) {
                 match kind {
                     #endian_swap_arms
                     _ => {}

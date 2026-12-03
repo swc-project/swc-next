@@ -14,19 +14,18 @@ function generateEncoded(program, encoder) {
 
 function encodedParameterKinds(source, encoder, options) {
   const { program } = parseSync(source, options);
-  const [, , kinds, payloads] = encoder(program);
-  const view = new DataView(payloads.buffer, payloads.byteOffset, payloads.byteLength);
+  const [, , kinds, flags] = encoder(program);
   const parameterKinds = ["formal", "unique", "arrow", "signature"];
-  // FormalParameters has wire tag 58; its kind follows items and rest at byte 12.
+  // FormalParameters has wire tag 58; its kind is stored in the low 2 bits of node flags.
   return Array.from(kinds).flatMap((kind, index) =>
-    kind === 58 ? [parameterKinds[view.getUint8(index * 16 + 12)]] : [],
+    kind === 58 ? [parameterKinds[flags[index] & 3]] : [],
   );
 }
 
 function decodeEncoded(program, source) {
-  const [header, spans, kinds, payloads, extra, strings] = encodeJs(program);
+  const [header, spans, kinds, flags, payloads, extra, strings] = encodeJs(program);
   const buffer = Buffer.concat([
-    header, spans, kinds, Buffer.alloc((8 - kinds.length % 8) % 8),
+    header, spans, kinds, flags, Buffer.alloc((8 - (kinds.length + flags.length) % 8) % 8),
     payloads, extra, strings, Buffer.alloc((4 - strings.length % 4) % 4),
   ]);
   // Keep encoded strings in the pool, independently of the original source.
@@ -86,9 +85,9 @@ test("encoder preserves empty parameter spans", () => {
   const pattern = program.body[0].params[0].left;
   pattern.start = pattern.end = 0;
 
-  const [, spans, kinds, payloads] = encode(program);
+  const [, spans, kinds, , payloads] = encode(program);
   const payloadView = new DataView(payloads.buffer, payloads.byteOffset, payloads.byteLength);
-  const patternId = payloadView.getUint32(kinds.indexOf(59) * 16, true);
+  const patternId = payloadView.getUint32(kinds.indexOf(59) * 8, true);
   const spanView = new DataView(spans.buffer, spans.byteOffset, spans.byteLength);
   assert.equal(spanView.getUint32(patternId * 8, true), 0);
   assert.equal(spanView.getUint32(patternId * 8 + 4, true), 0);

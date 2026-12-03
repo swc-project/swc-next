@@ -56,7 +56,8 @@ use crate::{
 const HEADER_SIZE: usize = 40;
 const SPAN_SIZE: usize = 8;
 const NODE_KIND_SIZE: usize = 1;
-const NODE_PAYLOAD_SIZE: usize = 16;
+const NODE_FLAGS_SIZE: usize = 1;
+const NODE_PAYLOAD_SIZE: usize = 8;
 const EXTRA_DATA_SIZE: usize = 4;
 const COMMENT_SIZE: usize = 16;
 // SourceType uses the low two bits; Lang uses the next three.
@@ -68,6 +69,7 @@ const ASCII_SCAN_CHUNK_SIZE: usize = 64;
 const _: () = {
     assert!(size_of::<Span>() == SPAN_SIZE);
     assert!(size_of::<NodeKind>() == NODE_KIND_SIZE);
+    assert!(size_of::<u8>() == NODE_FLAGS_SIZE);
     assert!(size_of::<NodePayload>() == NODE_PAYLOAD_SIZE);
     assert!(size_of::<ExtraDataUnit>() == EXTRA_DATA_SIZE);
     assert!(align_of::<NodePayload>() <= 8);
@@ -87,7 +89,7 @@ pub fn buffer_size(tree: &AstCtx<'_>, diagnostics: &[Diagnostic]) -> usize {
     let tree = unsafe { tree.ast() };
     HEADER_SIZE
         + tree.node_count() * SPAN_SIZE
-        + align_to_eight(tree.node_count() * NODE_KIND_SIZE)
+        + align_to_eight(tree.node_count() * (NODE_KIND_SIZE + NODE_FLAGS_SIZE))
         + tree.node_count() * NODE_PAYLOAD_SIZE
         + tree.extra_data_count() * EXTRA_DATA_SIZE
         + align_to_four(tree.strings.extra_bytes().len())
@@ -200,7 +202,7 @@ pub fn serialize_into(
         pos += spans.len();
     }
 
-    // ==================== Kinds =====================
+    // ==================== Kinds & Flags =====================
     let kinds = unsafe {
         slice::from_raw_parts(
             tree.nodes.kind.as_ptr().cast::<u8>(),
@@ -208,6 +210,13 @@ pub fn serialize_into(
         )
     };
     write(buf, &mut pos, kinds);
+    let node_flags = unsafe {
+        slice::from_raw_parts(
+            tree.nodes.flags.as_ptr(),
+            tree.node_count() * NODE_FLAGS_SIZE,
+        )
+    };
+    write(buf, &mut pos, node_flags);
     let payloads_start = align_to_eight(pos);
     buf[pos..payloads_start].fill(0);
     pos = payloads_start;
@@ -426,7 +435,12 @@ pub unsafe fn deserialize_from<'a>(
         // ================== Section Offsets ==================
         let spans = HEADER_SIZE;
         let kinds = checked_section_end(spans, node_count, SPAN_SIZE)?;
-        let payloads = align_to_eight(checked_section_end(kinds, node_count, NODE_KIND_SIZE)?);
+        let node_flags = checked_section_end(kinds, node_count, NODE_KIND_SIZE)?;
+        let payloads = align_to_eight(checked_section_end(
+            node_flags,
+            node_count,
+            NODE_FLAGS_SIZE,
+        )?);
         let extra = checked_section_end(payloads, node_count, NODE_PAYLOAD_SIZE)?;
         let strings = checked_section_end(extra, extra_count, EXTRA_DATA_SIZE)?;
         let source_end = checked_add(strings, source_len)?;
@@ -442,8 +456,9 @@ pub unsafe fn deserialize_from<'a>(
             return Err(DeserializeError("AST buffer has an invalid program index"));
         }
 
-        // ============== Spans / Kinds / Payloads ==============
+        // ============== Spans / Kinds / Flags / Payloads ==============
         let kind_bytes = &buf[kinds..kinds + node_count];
+        let flag_bytes = &buf[node_flags..node_flags + node_count];
         if kind_bytes.iter().any(|&kind| kind >= NodeKind::COUNT) {
             return Err(DeserializeError("AST buffer contains an unknown node kind"));
         }
@@ -484,6 +499,11 @@ pub unsafe fn deserialize_from<'a>(
                 tree.nodes.kind.as_ptr().cast::<u8>(),
                 node_count * NODE_KIND_SIZE,
             );
+            ptr::copy_nonoverlapping(
+                flag_bytes.as_ptr(),
+                tree.nodes.flags.as_ptr(),
+                node_count * NODE_FLAGS_SIZE,
+            );
             tree.nodes.len = node_count as u32;
         }
         tree.root = Some(NodeId::from_usize(program_index));
@@ -523,7 +543,8 @@ pub unsafe fn deserialize_from<'a>(
         let source_len = read_u32(buf, 12) as usize;
         let spans = HEADER_SIZE;
         let kinds = spans + node_count * SPAN_SIZE;
-        let payloads = align_to_eight(kinds + node_count);
+        let node_flags = kinds + node_count * NODE_KIND_SIZE;
+        let payloads = align_to_eight(node_flags + node_count * NODE_FLAGS_SIZE);
         let extra = payloads + node_count * NODE_PAYLOAD_SIZE;
         let strings = extra + extra_count * EXTRA_DATA_SIZE;
         let source_end = strings + source_len;
@@ -533,7 +554,8 @@ pub unsafe fn deserialize_from<'a>(
             deserialize_parts(
                 &buf[..HEADER_SIZE],
                 &buf[spans..kinds],
-                &buf[kinds..kinds + node_count],
+                &buf[kinds..node_flags],
+                &buf[node_flags..node_flags + node_count],
                 &buf[payloads..extra],
                 &buf[extra..strings],
                 &buf[strings..source_end + pool_len],
@@ -557,10 +579,12 @@ pub unsafe fn deserialize_from<'a>(
 /// returned view's lifetime. Comment and diagnostic sections must be empty.
 #[cfg(target_endian = "little")]
 #[inline]
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn deserialize_parts<'a>(
     header: &[u8],
     spans: &'a [u8],
     kinds: &'a [u8],
+    node_flags: &'a [u8],
     payloads: &'a [u8],
     extra: &'a [u8],
     strings: &'a [u8],
@@ -583,6 +607,7 @@ pub unsafe fn deserialize_parts<'a>(
         let mut ast = Ast::new(source, allocator);
         ast.nodes.span = NonNull::new_unchecked(spans.as_ptr().cast_mut().cast());
         ast.nodes.kind = NonNull::new_unchecked(kinds.as_ptr().cast_mut().cast());
+        ast.nodes.flags = NonNull::new_unchecked(node_flags.as_ptr().cast_mut());
         ast.nodes.data = NonNull::new_unchecked(payloads.as_ptr().cast_mut().cast());
         ast.nodes.len = node_count as u32;
         ast.nodes.cap = node_count as u32;
@@ -804,21 +829,24 @@ mod tests {
         let ast = AstCtx::from(ast);
         let mut buffer = vec![0; buffer_size(&ast, &[])];
         assert_eq!(serialize_into(&ast, &[], &mut buffer, 0), buffer.len());
-        assert_eq!(buffer.len(), 108);
+        // 40 (header) + 16 (2 spans) + 8 (2*2B headers aligned to 8) + 16 (2*8B payloads) + 20 (5 extra u32s) = 100
+        assert_eq!(buffer.len(), 100);
 
         assert_eq!(u32_at(&buffer, 0), 2); // node count
-        assert_eq!(u32_at(&buffer, 4), 3); // extra-data unit count
+        assert_eq!(u32_at(&buffer, 4), 5); // extra-data unit count
         assert_eq!(u32_at(&buffer, 28), 1); // root node ID
         assert_eq!(u32_at(&buffer, 36), 0); // no non-ASCII source bytes
 
-        assert_eq!(u32_at(&buffer, 80), 0); // inline directives start
-        assert_eq!(u32_at(&buffer, 84), 0); // inline directives end
-        assert_eq!(u32_at(&buffer, 88), u32::MAX); // no hashbang
-        assert_eq!(u32_at(&buffer, 92), 1); // out-of-line body field
+        // Node 1 (Program) payload starts at 64 + 8 = 72:
+        assert_eq!(u32_at(&buffer, 72), u32::MAX); // inline hashbang (None)
+        assert_eq!(u32_at(&buffer, 76), 1); // out-of-line extra_data_start
 
-        assert_eq!(u32_at(&buffer, 96), 0); // body element node ID
-        assert_eq!(u32_at(&buffer, 100), 0); // body range start
-        assert_eq!(u32_at(&buffer, 104), 1); // body range end
+        // Extra data starts at 80:
+        assert_eq!(u32_at(&buffer, 80), 0); // body element node ID
+        assert_eq!(u32_at(&buffer, 84), 0); // directives start
+        assert_eq!(u32_at(&buffer, 88), 0); // directives end
+        assert_eq!(u32_at(&buffer, 92), 0); // body range start
+        assert_eq!(u32_at(&buffer, 96), 1); // body range end
     }
 
     #[test]
@@ -831,7 +859,7 @@ mod tests {
         let program = ast.program(Span::new(0, 0), SubRange::empty(), body, None);
         let following = ast.add_sub_range([Some(statement), None]);
 
-        assert_eq!(ast.extra_data_count(), 5);
+        assert_eq!(ast.extra_data_count(), 7);
         assert_eq!(program.body(&ast).len(), 1);
         program.set_body(&mut ast, SubRange::empty());
         assert!(program.body(&ast).is_empty());
@@ -870,7 +898,7 @@ mod tests {
         let decoded_statement = decoded_body.get_node(decoded, 0).unwrap();
 
         assert_eq!(decoded.node_count(), 2);
-        assert_eq!(decoded.extra_data_count(), 3);
+        assert_eq!(decoded.extra_data_count(), 5);
         assert_eq!(decoded_program.span(decoded), Span::new(1, 4));
         assert_eq!(decoded_statement.span(decoded), Span::new(2, 3));
         assert!(decoded_statement.is_empty_statement(decoded));

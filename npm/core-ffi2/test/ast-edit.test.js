@@ -14,8 +14,8 @@ import {
 function arrayLayout(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const nodeCount = view.getUint32(0, true);
-  const payloads = Math.ceil((8 + nodeCount * 9) / 8) * 8;
-  const extraInfo = payloads + nodeCount * 16, extra = extraInfo + 4;
+  const payloads = Math.ceil((8 + nodeCount * 10) / 8) * 8;
+  const extraInfo = payloads + nodeCount * 8, extra = extraInfo + 4;
   const stringsInfo = extra + view.getUint32(extraInfo, true) * 4;
   const commentsInfo = Math.ceil((stringsInfo + 8 + view.getUint32(stringsInfo + 4, true)) / 4) * 4;
   const diagnosticsInfo = commentsInfo + 4 + view.getUint32(commentsInfo, true) * 8;
@@ -135,7 +135,7 @@ test("list growth reuses capacity and updates live references", () => {
   for (let index = 0; index < 1024; index++) { list.push(literal(ast, 1)); }
   const value = list.get(0), last = list.get(1023), other = literal(ast, 2);
   assert.equal(list.length, 1024);
-  assert.ok(ast._arena.extraUsed < 4096);
+  assert.ok(ast._arena.extraUsed < 8192);
   const used = ast._arena.extraUsed;
   list.set(0, other);
   assert.equal(ast._arena.extraUsed, used);
@@ -144,8 +144,9 @@ test("list growth reuses capacity and updates live references", () => {
 
   list.splice(1, 1022);
   const appended = literal(ast, 3);
+  const usedBeforePush = ast._arena.extraUsed;
   list.push(appended);
-  assert.equal(ast._arena.extraUsed, used);
+  assert.equal(ast._arena.extraUsed, usedBeforePush);
   assert.deepEqual(list.map(node => node.value), [2, 1, 3]);
   list.set(1, literal(ast, 4));
   assert.equal(last.value, 1);
@@ -213,9 +214,10 @@ test("original scalar and list storage updates without appended data", () => {
   const scalar = parseSync("const value = 1;");
   const number = scalar.program.body.get(0).declarators.get(0).init;
   const bytes = scalar.buffer, count = scalar.totalNodeCount;
-  const payload = arrayLayout(bytes).payloads + number.nodeId * 16;
+  const layout = arrayLayout(bytes);
+  const extraStart = layout.view.getUint32(layout.payloads + number.nodeId * 8 + 4, true);
   number.value = 2;
-  assert.equal(new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getFloat64(payload,true),2);
+  assert.equal(layout.view.getFloat64(layout.extra + extraStart * 4, true), 2);
   assert.equal(scalar.buffer,bytes);
   assert.equal(scalar.totalNodeCount,count);
   assert.equal(scalar.encode()[1].length,0);

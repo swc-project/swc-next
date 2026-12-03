@@ -1522,7 +1522,7 @@ fn estimate_ast_capacity(source_len: usize) -> (usize, usize) {
     // metadata, and values that do not fit in the inline node payload all use
     // this table. Leave general headroom so large parses do not copy the full
     // table immediately after the initial reservation.
-    let estimated_extra = baseline_nodes * 2 / 3;
+    let estimated_extra = baseline_nodes * 6 / 5;
     // A NodeData growth doubles the allocation and copies every initialized
     // SoA field. A smaller fixed margin absorbs source-density variation
     // without paying for the full doubled block or inspecting source syntax.
@@ -20002,11 +20002,11 @@ mod tests {
     fn estimate_capacity() {
         let (nodes, extra) = estimate_ast_capacity(0);
         assert_eq!(nodes, 384);
-        assert!(extra <= nodes);
+        assert_eq!(extra, 307);
 
         let (nodes, extra) = estimate_ast_capacity(8_000_000);
         assert_eq!(nodes, 1_500_000);
-        assert_eq!(extra, 666_666);
+        assert_eq!(extra, 1_200_000);
     }
 
     #[test]

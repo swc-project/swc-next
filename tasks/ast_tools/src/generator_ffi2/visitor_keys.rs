@@ -95,6 +95,9 @@ pub(crate) fn visitor_keys(schema: &Schema) -> Vec<RawOutput> {
                         )
                         .unwrap();
                     }
+                    FieldLocation::Flags { .. } => {
+                        unreachable!("flags field cannot be a child node")
+                    }
                 }
                 writeln!(children, "    if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.{key})) {{ return true; }}\n  }}").unwrap();
             }

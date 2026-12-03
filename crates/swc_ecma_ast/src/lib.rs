@@ -98,6 +98,7 @@ multi_index_vec! {
     pub(crate) struct NodeData<'a, NodeId> {
         pub(crate) span => span_mut => span_unchecked => span_mut_unchecked: Span,
         pub(crate) kind => kind_mut => kind_unchecked => kind_mut_unchecked: NodeKind,
+        pub(crate) flags => flags_mut => flags_unchecked => flags_mut_unchecked: u8,
         pub(crate) data => data_mut => data_unchecked => data_mut_unchecked: NodePayload,
     }
 }
@@ -158,8 +159,8 @@ impl<'a> Ast<'a> {
     }
 
     #[inline]
-    fn add_node(&mut self, span: Span, kind: NodeKind, data: NodePayload) -> NodeId {
-        self.nodes.push(span, kind, data)
+    fn add_node(&mut self, span: Span, kind: NodeKind, flags: u8, data: NodePayload) -> NodeId {
+        self.nodes.push(span, kind, flags, data)
     }
 
     /// Replace `old`'s node data with `new`'s while preserving `old`'s node ID.
@@ -176,9 +177,11 @@ impl<'a> Ast<'a> {
     pub unsafe fn set_data(&mut self, old: NodeId, new: NodeId) {
         let span = *self.nodes.span(new);
         let kind = *self.nodes.kind(new);
+        let flags = *self.nodes.flags(new);
         let data = *self.nodes.data(new);
         *self.nodes.span_mut(old) = span;
         *self.nodes.kind_mut(old) = kind;
+        *self.nodes.flags_mut(old) = flags;
         *self.nodes.data_mut(old) = data;
     }
 
@@ -207,9 +210,11 @@ impl<'a> Ast<'a> {
 
         let span = *self.nodes.span(new);
         let kind = *self.nodes.kind(new);
+        let flags = *self.nodes.flags(new);
         let data = *self.nodes.data(new);
         *self.nodes.span_mut(old) = span;
         *self.nodes.kind_mut(old) = kind;
+        *self.nodes.flags_mut(old) = flags;
         *self.nodes.data_mut(old) = data;
         self.nodes.truncate(new.index());
 

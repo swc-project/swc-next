@@ -172,6 +172,27 @@ fn write_node_case(
                 (format!("payload + {offset}"), offset % 4 == 0)
             }
             FieldLocation::Extra { index } => (format!("extra + (extraId + {index}) * 4"), true),
+            FieldLocation::Flags { shift, mask } => {
+                if skip {
+                    continue;
+                }
+                let raw = if shift == 0 {
+                    format!("(bytes[nodeFlags + index] & {mask})")
+                } else {
+                    format!("((bytes[nodeFlags + index] >> {shift}) & {mask})")
+                };
+                let expression = match field_ty {
+                    AstType::Primitive(p) if p.name == "bool" => format!("{raw} !== 0"),
+                    AstType::Primitive(p) => format!("enumValue(\"{}\", {raw})", p.name),
+                    _ => unreachable!("unexpected flags field type"),
+                };
+                fields.push(DecodedField {
+                    name: estree_field_name(&ast.name, &field.name),
+                    expression,
+                    range: None,
+                });
+                continue;
+            }
         };
         if skip {
             continue;
@@ -249,11 +270,7 @@ fn write_node_case(
         let offset = layout
             .extra_start_offset()
             .expect("extra fields need a payload pointer");
-        writeln!(
-            output,
-            "        const extraId = _i32[(payload + {offset}) >> 2];"
-        )
-        .unwrap();
+        writeln!(output, "        extraId = _i32[(payload + {offset}) >> 2];").unwrap();
     }
     output.push_str(&body);
     writeln!(output, "        break;").unwrap();
@@ -972,8 +989,9 @@ const DECODE_PREAMBLE: &str = r#"
 
   const spans = HEADER_SIZE;
   const kinds = spans + nodeCount * 8;
-  const payloads = (kinds + nodeCount + 7) & ~7;
-  const extra = payloads + nodeCount * 16;
+  const nodeFlags = kinds + nodeCount;
+  const payloads = (nodeFlags + nodeCount + 7) & ~7;
+  const extra = payloads + nodeCount * 8;
   const strings = extra + extraCount * 4;
   const comments = strings + ((stringPoolLength + 3) & ~3);
   const diagnostics = comments + commentCount * 16;
@@ -1077,8 +1095,8 @@ const NODE_PREAMBLE: &str = r#"  function node(index) {
     const span = spans + index * 8;
     const start = _i32[span >> 2];
     const end = _i32[(span >> 2) + 1];
-    const payload = payloads + index * 16;
-    let result;
+    const payload = payloads + index * 8;
+    let result, extraId;
     switch (bytes[kinds + index]) {
 "#;
 

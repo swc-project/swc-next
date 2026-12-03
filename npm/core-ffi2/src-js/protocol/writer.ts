@@ -6,7 +6,7 @@ import { NodeView } from "#protocol/node";
 import { enums, nativeField, NodeKind } from "#protocol/schema";
 import { writeNode, setSpan, fieldLocation, ensureArena } from "#protocol/storage";
 import { Field, languages, sourceTypes } from "#protocol/protocol";
-import { NONE } from "#protocol/layout";
+import { NONE, PAYLOAD_SIZE } from "#protocol/layout";
 
 const EMPTY = new Uint8Array();
 
@@ -210,6 +210,12 @@ function directWrite(ast: AstView, id: number, kind: number, field: number, valu
     { throw new RangeError("AST string pool is too large"); }
   if (type === "string") {
     storeString(ast, id, kind, descriptor, encoded as string | null);
+  } else if (descriptor[0] === 2) {
+    const scalar = encoded as number;
+    const { view, offset } = fieldLocation(ast, id, descriptor, kind);
+    const shift = descriptor[1], mask = descriptor[4]!;
+    const current = view.getUint8(offset);
+    view.setUint8(offset, (current & ~(mask << shift)) | ((scalar & mask) << shift));
   } else {
     const scalar = encoded as number;
     const { view, offset } = fieldLocation(ast, id, descriptor, kind);
@@ -247,7 +253,7 @@ export function writeStringAt(ast: AstView, id: number, offset: number, optional
   }
   const row = ast.row(id);
   const view = row === -1 ? ast._view : ast._arena!.view!;
-  const at = (row === -1 ? ast._payloads + id * 16 : row + 16) + offset;
+  const at = (row === -1 ? ast._payloads + id * PAYLOAD_SIZE : row + 16) + offset;
   view.setUint32(at, start, true);
   view.setUint32(at + 4, end, true);
   committed(ast);
@@ -258,7 +264,7 @@ export function writeNodeAt(ast: AstView, id: number, offset: number, value: unk
   const encoded = referenceId(ast, value);
   const row = ast.row(id);
   const view = row === -1 ? ast._view : ast._arena!.view!;
-  view.setUint32((row === -1 ? ast._payloads + id * 16 : row + 16) + offset, encoded, true);
+  view.setUint32((row === -1 ? ast._payloads + id * PAYLOAD_SIZE : row + 16) + offset, encoded, true);
   ast._listVersion++;
   committed(ast);
 }
@@ -267,7 +273,7 @@ export function writeNodeAt(ast: AstView, id: number, offset: number, value: unk
 export function writeBoolAt(ast: AstView, id: number, offset: number, value: unknown): void {
   const row = ast.row(id);
   const view = row === -1 ? ast._view : ast._arena!.view!;
-  view.setUint8((row === -1 ? ast._payloads + id * 16 : row + 16) + offset, value ? 1 : 0);
+  view.setUint8((row === -1 ? ast._payloads + id * PAYLOAD_SIZE : row + 16) + offset, value ? 1 : 0);
   committed(ast);
 }
 
@@ -276,7 +282,7 @@ export function writeNumberAt(ast: AstView, id: number, offset: number, type: st
   if (typeof value !== "number") { throw new TypeError("Field cannot be assigned directly"); }
   const row = ast.row(id);
   const view = row === -1 ? ast._view : ast._arena!.view!;
-  const at = (row === -1 ? ast._payloads + id * 16 : row + 16) + offset;
+  const at = (row === -1 ? ast._payloads + id * PAYLOAD_SIZE : row + 16) + offset;
   switch (type) {
     case "u8": view.setUint8(at, value); break;
     case "i8": view.setInt8(at, value); break;
@@ -299,7 +305,7 @@ export function writeEnumAt(ast: AstView, id: number, offset: number, optional: 
   }
   const row = ast.row(id);
   const view = row === -1 ? ast._view : ast._arena!.view!;
-  view.setUint8((row === -1 ? ast._payloads + id * 16 : row + 16) + offset, encoded);
+  view.setUint8((row === -1 ? ast._payloads + id * PAYLOAD_SIZE : row + 16) + offset, encoded);
   committed(ast);
 }
 

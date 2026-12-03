@@ -59,12 +59,12 @@ function checkUnit(file, unit, suite, sourceType) {
 }
 
 function encodeBuffer(program) {
-  const [header, spans, kinds, payloads, extra, strings] = encode(program);
-  const kindPadding = Buffer.alloc((8 - (kinds.byteLength % 8)) % 8);
+  const [header, spans, kinds, flags, payloads, extra, strings] = encode(program);
+  const flagPadding = Buffer.alloc((8 - ((kinds.byteLength + flags.byteLength) % 8)) % 8);
   const stringPadding = Buffer.alloc((4 - (strings.byteLength % 4)) % 4);
   // Copy reusable encoder storage before the next encode overwrites it.
   const buffer = Buffer.concat([
-    header, spans, kinds, kindPadding, payloads, extra, strings, stringPadding,
+    header, spans, kinds, flags, flagPadding, payloads, extra, strings, stringPadding,
   ]);
   // Decoder source-backed fields use original source spans. Keep encoded strings
   // in the pool so their offsets are independent of the original source text.

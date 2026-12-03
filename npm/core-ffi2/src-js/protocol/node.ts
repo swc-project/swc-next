@@ -51,25 +51,30 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     if (kind !== 4) { return ast.value(this.#id, Field.value, kind) as NodeField<"value">; }
     const row = ast.row(this.#id);
-    return (row === -1 ? ast._view : ast._arena!.view!).getFloat64(ast._payloadAt(this.#id, row), true);
+    const offset = ast._payloadAt(this.#id, row);
+    const view = row === -1 ? ast._view : ast._arena!.view!;
+    return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.value, kind) : view.getFloat64(ast.extraOffset(offset, 4, 0, 2), true)) as NodeField<"value">;
   }
   _setNumberValue(value: FieldInput<"value">) { this.#ast.writeNativeField(this.#id, Field.value, value); }
   get abstract(): NodeField<"abstract"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
-      case 129:
-        return (view.getUint8(offset + 12) !== 0) as NodeField<"abstract">;
-      case 50:
-        return (view.getUint8(offset + 8) !== 0) as NodeField<"abstract">;
       case 47:
+        return (((ast._flagsAt(this.#id) >> 1) & 1) !== 0) as NodeField<"abstract">;
       case 49:
       case 88:
-        return (view.getUint8(offset + 9) !== 0) as NodeField<"abstract">;
+        return (((ast._flagsAt(this.#id) >> 6) & 1) !== 0) as NodeField<"abstract">;
+      case 129:
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"abstract">;
+      case 50:
+      {
+        const row = ast.row(this.#id);
+        const offset = ast._payloadAt(this.#id, row);
+        const view = row === -1 ? ast._view : ast._arena!.view!;
+        return (view.getUint8(offset + 0) !== 0) as NodeField<"abstract">;
+      }
       default: return ast.value(this.#id, Field.abstract, kind) as NodeField<"abstract">;
     }
   }
@@ -78,10 +83,8 @@ export class NodeView<T extends Node = Node> {
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
     switch (kind) {
-      case 47:
-      case 49:
-      case 88:
-        ast._writeBoolAt(id, 9, value);
+      case 50:
+        ast._writeBoolAt(id, 0, value);
         break;
       default: ast.writeNativeField(id, Field.abstract, value);
     }
@@ -90,17 +93,24 @@ export class NodeView<T extends Node = Node> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
+      case 149:
+        return (ast._enumValue("Accessibility", ((ast._flagsAt(this.#id) >> 2) & 3))) as NodeField<"accessibility">;
       case 49:
       case 88:
-        return (ast.enumAt(offset + 10, "Accessibility", false, view)) as NodeField<"accessibility">;
-      case 149:
-        return (ast.enumAt(offset + 14, "Accessibility", false, view)) as NodeField<"accessibility">;
+      {
+        const row = ast.row(this.#id);
+        const offset = ast._payloadAt(this.#id, row);
+        const view = row === -1 ? ast._view : ast._arena!.view!;
+        return (ast.enumAt(offset + 0, "Accessibility", false, view)) as NodeField<"accessibility">;
+      }
       case 50:
-        return (ast.enumAt(offset + 9, "Accessibility", false, view)) as NodeField<"accessibility">;
+      {
+        const row = ast.row(this.#id);
+        const offset = ast._payloadAt(this.#id, row);
+        const view = row === -1 ? ast._view : ast._arena!.view!;
+        return (ast.enumAt(offset + 1, "Accessibility", false, view)) as NodeField<"accessibility">;
+      }
       default: return ast.value(this.#id, Field.accessibility, kind) as NodeField<"accessibility">;
     }
   }
@@ -111,7 +121,7 @@ export class NodeView<T extends Node = Node> {
     switch (kind) {
       case 49:
       case 88:
-        ast._writeEnumAt(id, 10, false, enums.Accessibility, value);
+        ast._writeEnumAt(id, 0, false, enums.Accessibility, value);
         break;
       default: ast.writeNativeField(id, Field.accessibility, value);
     }
@@ -122,26 +132,11 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 50:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (view.getUint8(offset + 2) !== 0) as NodeField<"accessor">;
-      }
+        return (((ast._flagsAt(this.#id) >> 2) & 1) !== 0) as NodeField<"accessor">;
       default: return ast.value(this.#id, Field.accessor, kind) as NodeField<"accessor">;
     }
   }
-  set accessor(value: FieldInput<"accessor">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 50:
-        ast._writeBoolAt(id, 2, value);
-        break;
-      default: ast.writeNativeField(id, Field.accessor, value);
-    }
-  }
+  set accessor(value: FieldInput<"accessor">) { this.#ast.writeNativeField(this.#id, Field.accessor, value); }
   get alternate(): NodeField<"alternate"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -151,23 +146,13 @@ export class NodeView<T extends Node = Node> {
     const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
       case 23:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, false, view))) as NodeField<"alternate">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.alternate, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), false, view))) as NodeField<"alternate">;
       case 29:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, true, view))) as NodeField<"alternate">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.alternate, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), true, view))) as NodeField<"alternate">;
       default: return ast.value(this.#id, Field.alternate, kind) as NodeField<"alternate">;
     }
   }
-  set alternate(value: FieldInput<"alternate">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 23:
-        ast._writeNodeAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.alternate, value);
-    }
-  }
+  set alternate(value: FieldInput<"alternate">) { this.#ast.writeNativeField(this.#id, Field.alternate, value); }
   get argument(): NodeField<"argument"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -180,6 +165,7 @@ export class NodeView<T extends Node = Node> {
       case 24:
       case 25:
       case 42:
+      case 60:
       case 63:
       case 73:
       case 171:
@@ -187,8 +173,6 @@ export class NodeView<T extends Node = Node> {
       case 41:
       case 74:
         return (ast._nodeAt(ast.childAt(this.#id, offset + 0, true, view))) as NodeField<"argument">;
-      case 60:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, false, view))) as NodeField<"argument">;
       default: return ast.value(this.#id, Field.argument, kind) as NodeField<"argument">;
     }
   }
@@ -201,6 +185,7 @@ export class NodeView<T extends Node = Node> {
       case 24:
       case 25:
       case 42:
+      case 60:
       case 63:
       case 73:
       case 171:
@@ -222,54 +207,25 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 130:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (view.getUint8(offset + 8) !== 0) as NodeField<"asserts">;
-      }
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"asserts">;
       default: return ast.value(this.#id, Field.asserts, kind) as NodeField<"asserts">;
     }
   }
-  set asserts(value: FieldInput<"asserts">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 130:
-        ast._writeBoolAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.asserts, value);
-    }
-  }
+  set asserts(value: FieldInput<"asserts">) { this.#ast.writeNativeField(this.#id, Field.asserts, value); }
   get async(): NodeField<"async"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
-      case 52:
-        return (view.getUint8(offset + 10) !== 0) as NodeField<"async">;
       case 66:
       case 87:
-        return (view.getUint8(offset + 9) !== 0) as NodeField<"async">;
+        return (((ast._flagsAt(this.#id) >> 1) & 1) !== 0) as NodeField<"async">;
+      case 52:
+        return (((ast._flagsAt(this.#id) >> 2) & 1) !== 0) as NodeField<"async">;
       default: return ast.value(this.#id, Field.async, kind) as NodeField<"async">;
     }
   }
-  set async(value: FieldInput<"async">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 66:
-      case 87:
-        ast._writeBoolAt(id, 9, value);
-        break;
-      default: ast.writeNativeField(id, Field.async, value);
-    }
-  }
+  set async(value: FieldInput<"async">) { this.#ast.writeNativeField(this.#id, Field.async, value); }
   get attributes(): NodeField<"attributes"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -280,48 +236,23 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 4, true, view))) as NodeField<"attributes">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.attributes, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 0), true, view))) as NodeField<"attributes">;
       }
       default: return ast.value(this.#id, Field.attributes, kind) as NodeField<"attributes">;
     }
   }
-  set attributes(value: FieldInput<"attributes">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 146:
-        ast._writeNodeAt(id, 4, value);
-        break;
-      default: ast.writeNativeField(id, Field.attributes, value);
-    }
-  }
+  set attributes(value: FieldInput<"attributes">) { this.#ast.writeNativeField(this.#id, Field.attributes, value); }
   get await(): NodeField<"await"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
     switch (kind) {
       case 34:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (view.getUint8(offset + 12) !== 0) as NodeField<"await">;
-      }
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"await">;
       default: return ast.value(this.#id, Field.await, kind) as NodeField<"await">;
     }
   }
-  set await(value: FieldInput<"await">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 34:
-        ast._writeBoolAt(id, 12, value);
-        break;
-      default: ast.writeNativeField(id, Field.await, value);
-    }
-  }
+  set await(value: FieldInput<"await">) { this.#ast.writeNativeField(this.#id, Field.await, value); }
   get block(): NodeField<"block"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -358,8 +289,6 @@ export class NodeView<T extends Node = Node> {
     switch (kind) {
       case 56:
         return (ast._nodeAt(ast.childAt(this.#id, offset + 0, false, view))) as NodeField<"body">;
-      case 32:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 12, false, view))) as NodeField<"body">;
       case 39:
       case 55:
       case 57:
@@ -369,17 +298,18 @@ export class NodeView<T extends Node = Node> {
       case 33:
       case 34:
       case 36:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, false, view))) as NodeField<"body">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.body, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), false, view))) as NodeField<"body">;
       case 146:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, true, view))) as NodeField<"body">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.body, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), true, view))) as NodeField<"body">;
+      case 32:
       case 66:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.body, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 1), false, view))) as NodeField<"body">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.body, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 2), false, view))) as NodeField<"body">;
       case 139:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.body, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 2), false, view))) as NodeField<"body">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.body, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 3), false, view))) as NodeField<"body">;
       case 52:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.body, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 3), false, view))) as NodeField<"body">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.body, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 4), false, view))) as NodeField<"body">;
       case 47:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.body, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 6), false, view))) as NodeField<"body">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.body, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 7), false, view))) as NodeField<"body">;
       default: return ast.value(this.#id, Field.body, kind) as NodeField<"body">;
     }
   }
@@ -402,14 +332,15 @@ export class NodeView<T extends Node = Node> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
       case 69:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 0, false, view))) as NodeField<"callee">;
       case 72:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, false, view))) as NodeField<"callee">;
+      {
+        const row = ast.row(this.#id);
+        const offset = ast._payloadAt(this.#id, row);
+        const view = row === -1 ? ast._view : ast._arena!.view!;
+        return (ast._nodeAt(ast.childAt(this.#id, offset + 0, false, view))) as NodeField<"callee">;
+      }
       default: return ast.value(this.#id, Field.callee, kind) as NodeField<"callee">;
     }
   }
@@ -419,6 +350,7 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 69:
+      case 72:
         ast._writeNodeAt(id, 0, value);
         break;
       default: ast.writeNativeField(id, Field.callee, value);
@@ -470,26 +402,11 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 47:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast.enumAt(offset + 8, "ClassType", false, view)) as NodeField<"classType">;
-      }
+        return (ast._enumValue("ClassType", (ast._flagsAt(this.#id) & 1))) as NodeField<"classType">;
       default: return ast.value(this.#id, Field.classType, kind) as NodeField<"classType">;
     }
   }
-  set classType(value: FieldInput<"classType">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 47:
-        ast._writeEnumAt(id, 8, false, enums.ClassType, value);
-        break;
-      default: ast.writeNativeField(id, Field.classType, value);
-    }
-  }
+  set classType(value: FieldInput<"classType">) { this.#ast.writeNativeField(this.#id, Field.classType, value); }
   get closingElement(): NodeField<"closingElement"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -500,22 +417,12 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 12, true, view))) as NodeField<"closingElement">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.closingElement, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 2), true, view))) as NodeField<"closingElement">;
       }
       default: return ast.value(this.#id, Field.closingElement, kind) as NodeField<"closingElement">;
     }
   }
-  set closingElement(value: FieldInput<"closingElement">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 161:
-        ast._writeNodeAt(id, 12, value);
-        break;
-      default: ast.writeNativeField(id, Field.closingElement, value);
-    }
-  }
+  set closingElement(value: FieldInput<"closingElement">) { this.#ast.writeNativeField(this.#id, Field.closingElement, value); }
   get closingFragment(): NodeField<"closingFragment"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -526,60 +433,34 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 12, false, view))) as NodeField<"closingFragment">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.closingFragment, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 2), false, view))) as NodeField<"closingFragment">;
       }
       default: return ast.value(this.#id, Field.closingFragment, kind) as NodeField<"closingFragment">;
     }
   }
-  set closingFragment(value: FieldInput<"closingFragment">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 164:
-        ast._writeNodeAt(id, 12, value);
-        break;
-      default: ast.writeNativeField(id, Field.closingFragment, value);
-    }
-  }
+  set closingFragment(value: FieldInput<"closingFragment">) { this.#ast.writeNativeField(this.#id, Field.closingFragment, value); }
   get computed(): NodeField<"computed"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
-      case 50:
-        return (view.getUint8(offset + 0) !== 0) as NodeField<"computed">;
-      case 64:
-        return (view.getUint8(offset + 11) !== 0) as NodeField<"computed">;
+      case 20:
+        return (((ast._flagsAt(this.#id) >> 1) & 1) !== 0) as NodeField<"computed">;
       case 49:
       case 88:
-        return (view.getUint8(offset + 5) !== 0) as NodeField<"computed">;
+      case 134:
+        return (((ast._flagsAt(this.#id) >> 2) & 1) !== 0) as NodeField<"computed">;
+      case 64:
+        return (((ast._flagsAt(this.#id) >> 4) & 1) !== 0) as NodeField<"computed">;
+      case 50:
       case 68:
       case 133:
       case 145:
-        return (view.getUint8(offset + 8) !== 0) as NodeField<"computed">;
-      case 20:
-      case 134:
-        return (view.getUint8(offset + 9) !== 0) as NodeField<"computed">;
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"computed">;
       default: return ast.value(this.#id, Field.computed, kind) as NodeField<"computed">;
     }
   }
-  set computed(value: FieldInput<"computed">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 68:
-      case 133:
-      case 145:
-        ast._writeBoolAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.computed, value);
-    }
-  }
+  set computed(value: FieldInput<"computed">) { this.#ast.writeNativeField(this.#id, Field.computed, value); }
   get consequent(): NodeField<"consequent"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -591,49 +472,23 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 4, false, view))) as NodeField<"consequent">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.consequent, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 0), false, view))) as NodeField<"consequent">;
       }
       default: return ast.value(this.#id, Field.consequent, kind) as NodeField<"consequent">;
     }
   }
-  set consequent(value: FieldInput<"consequent">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 23:
-      case 29:
-        ast._writeNodeAt(id, 4, value);
-        break;
-      default: ast.writeNativeField(id, Field.consequent, value);
-    }
-  }
+  set consequent(value: FieldInput<"consequent">) { this.#ast.writeNativeField(this.#id, Field.consequent, value); }
   get const(): NodeField<"const"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
     switch (kind) {
       case 108:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (view.getUint8(offset + 14) !== 0) as NodeField<"const">;
-      }
+        return (((ast._flagsAt(this.#id) >> 2) & 1) !== 0) as NodeField<"const">;
       default: return ast.value(this.#id, Field.const, kind) as NodeField<"const">;
     }
   }
-  set const(value: FieldInput<"const">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 108:
-        ast._writeBoolAt(id, 14, value);
-        break;
-      default: ast.writeNativeField(id, Field.const, value);
-    }
-  }
+  set const(value: FieldInput<"const">) { this.#ast.writeNativeField(this.#id, Field.const, value); }
   get constraint(): NodeField<"constraint"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -643,23 +498,13 @@ export class NodeView<T extends Node = Node> {
     const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
       case 132:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 4, false, view))) as NodeField<"constraint">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.constraint, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 0), false, view))) as NodeField<"constraint">;
       case 108:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 4, true, view))) as NodeField<"constraint">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.constraint, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 0), true, view))) as NodeField<"constraint">;
       default: return ast.value(this.#id, Field.constraint, kind) as NodeField<"constraint">;
     }
   }
-  set constraint(value: FieldInput<"constraint">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 132:
-        ast._writeNodeAt(id, 4, value);
-        break;
-      default: ast.writeNativeField(id, Field.constraint, value);
-    }
-  }
+  set constraint(value: FieldInput<"constraint">) { this.#ast.writeNativeField(this.#id, Field.constraint, value); }
   get cooked(): NodeField<"cooked"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -670,22 +515,12 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast.stringAt(offset + 0, false, view)) as NodeField<"cooked">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.cooked, kind) : ast.stringAt(ast.extraOffset(offset, 4, 0, 2), false, view)) as NodeField<"cooked">;
       }
       default: return ast.value(this.#id, Field.cooked, kind) as NodeField<"cooked">;
     }
   }
-  set cooked(value: FieldInput<"cooked">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 10:
-        ast._writeStringAt(id, 0, false, value);
-        break;
-      default: ast.writeNativeField(id, Field.cooked, value);
-    }
-  }
+  set cooked(value: FieldInput<"cooked">) { this.#ast.writeNativeField(this.#id, Field.cooked, value); }
   get declaration(): NodeField<"declaration"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -723,40 +558,24 @@ export class NodeView<T extends Node = Node> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
+      case 143:
+      case 146:
+        return (((ast._flagsAt(this.#id) >> 1) & 1) !== 0) as NodeField<"declare">;
       case 47:
       case 87:
-        return (view.getUint8(offset + 10) !== 0) as NodeField<"declare">;
-      case 138:
-        return (view.getUint8(offset + 12) !== 0) as NodeField<"declare">;
-      case 146:
-        return (view.getUint8(offset + 13) !== 0) as NodeField<"declare">;
+        return (((ast._flagsAt(this.#id) >> 2) & 1) !== 0) as NodeField<"declare">;
+      case 27:
       case 50:
-        return (view.getUint8(offset + 3) !== 0) as NodeField<"declare">;
+        return (((ast._flagsAt(this.#id) >> 3) & 1) !== 0) as NodeField<"declare">;
+      case 138:
       case 139:
       case 148:
-        return (view.getUint8(offset + 8) !== 0) as NodeField<"declare">;
-      case 27:
-      case 143:
-        return (view.getUint8(offset + 9) !== 0) as NodeField<"declare">;
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"declare">;
       default: return ast.value(this.#id, Field.declare, kind) as NodeField<"declare">;
     }
   }
-  set declare(value: FieldInput<"declare">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 139:
-      case 148:
-        ast._writeBoolAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.declare, value);
-    }
-  }
+  set declare(value: FieldInput<"declare">) { this.#ast.writeNativeField(this.#id, Field.declare, value); }
   get decorators(): NodeField<"decorators"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -774,74 +593,36 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, true, view))) as NodeField<"default">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.default, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), true, view))) as NodeField<"default">;
       }
       default: return ast.value(this.#id, Field.default, kind) as NodeField<"default">;
     }
   }
-  set default(value: FieldInput<"default">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 108:
-        ast._writeNodeAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.default, value);
-    }
-  }
+  set default(value: FieldInput<"default">) { this.#ast.writeNativeField(this.#id, Field.default, value); }
   get definite(): NodeField<"definite"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
-      case 28:
-        return (view.getUint8(offset + 12) !== 0) as NodeField<"definite">;
       case 50:
-        return (view.getUint8(offset + 6) !== 0) as NodeField<"definite">;
+        return (((ast._flagsAt(this.#id) >> 6) & 1) !== 0) as NodeField<"definite">;
+      case 28:
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"definite">;
       default: return ast.value(this.#id, Field.definite, kind) as NodeField<"definite">;
     }
   }
-  set definite(value: FieldInput<"definite">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 50:
-        ast._writeBoolAt(id, 6, value);
-        break;
-      default: ast.writeNativeField(id, Field.definite, value);
-    }
-  }
+  set definite(value: FieldInput<"definite">) { this.#ast.writeNativeField(this.#id, Field.definite, value); }
   get delegate(): NodeField<"delegate"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
     switch (kind) {
       case 74:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (view.getUint8(offset + 4) !== 0) as NodeField<"delegate">;
-      }
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"delegate">;
       default: return ast.value(this.#id, Field.delegate, kind) as NodeField<"delegate">;
     }
   }
-  set delegate(value: FieldInput<"delegate">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 74:
-        ast._writeBoolAt(id, 4, value);
-        break;
-      default: ast.writeNativeField(id, Field.delegate, value);
-    }
-  }
+  set delegate(value: FieldInput<"delegate">) { this.#ast.writeNativeField(this.#id, Field.delegate, value); }
   get directives(): NodeField<"directives"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -859,7 +640,7 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, false, view))) as NodeField<"discriminant">;
+        return (ast._nodeAt(ast.childAt(this.#id, offset + 0, false, view))) as NodeField<"discriminant">;
       }
       default: return ast.value(this.#id, Field.discriminant, kind) as NodeField<"discriminant">;
     }
@@ -870,7 +651,7 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 30:
-        ast._writeNodeAt(id, 8, value);
+        ast._writeNodeAt(id, 0, value);
         break;
       default: ast.writeNativeField(id, Field.discriminant, value);
     }
@@ -923,28 +704,11 @@ export class NodeView<T extends Node = Node> {
       case 82:
       case 84:
       case 85:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast.enumAt(offset + 8, "ImportOrExportKind", false, view)) as NodeField<"exportKind">;
-      }
+        return (ast._enumValue("ImportOrExportKind", (ast._flagsAt(this.#id) & 1))) as NodeField<"exportKind">;
       default: return ast.value(this.#id, Field.exportKind, kind) as NodeField<"exportKind">;
     }
   }
-  set exportKind(value: FieldInput<"exportKind">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 82:
-      case 84:
-      case 85:
-        ast._writeEnumAt(id, 8, false, enums.ImportOrExportKind, value);
-        break;
-      default: ast.writeNativeField(id, Field.exportKind, value);
-    }
-  }
+  set exportKind(value: FieldInput<"exportKind">) { this.#ast.writeNativeField(this.#id, Field.exportKind, value); }
   get exported(): NodeField<"exported"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -1001,11 +765,11 @@ export class NodeView<T extends Node = Node> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
+      case 66:
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"expression">;
       case 40:
+      case 45:
       case 46:
       case 65:
       case 70:
@@ -1019,13 +783,19 @@ export class NodeView<T extends Node = Node> {
       case 159:
       case 172:
       case 175:
+      {
+        const row = ast.row(this.#id);
+        const offset = ast._payloadAt(this.#id, row);
+        const view = row === -1 ? ast._view : ast._arena!.view!;
         return (ast._nodeAt(ast.childAt(this.#id, offset + 0, false, view))) as NodeField<"expression">;
+      }
       case 153:
+      {
+        const row = ast.row(this.#id);
+        const offset = ast._payloadAt(this.#id, row);
+        const view = row === -1 ? ast._view : ast._arena!.view!;
         return (ast._nodeAt(ast.childAt(this.#id, offset + 4, false, view))) as NodeField<"expression">;
-      case 45:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, false, view))) as NodeField<"expression">;
-      case 66:
-        return (view.getUint8(offset + 8) !== 0) as NodeField<"expression">;
+      }
       default: return ast.value(this.#id, Field.expression, kind) as NodeField<"expression">;
     }
   }
@@ -1035,6 +805,7 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 40:
+      case 45:
       case 46:
       case 65:
       case 70:
@@ -1077,22 +848,12 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 4, false, view))) as NodeField<"extendsType">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.extendsType, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 0), false, view))) as NodeField<"extendsType">;
       }
       default: return ast.value(this.#id, Field.extendsType, kind) as NodeField<"extendsType">;
     }
   }
-  set extendsType(value: FieldInput<"extendsType">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 124:
-        ast._writeNodeAt(id, 4, value);
-        break;
-      default: ast.writeNativeField(id, Field.extendsType, value);
-    }
-  }
+  set extendsType(value: FieldInput<"extendsType">) { this.#ast.writeNativeField(this.#id, Field.extendsType, value); }
   get falseType(): NodeField<"falseType"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -1103,22 +864,12 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 12, false, view))) as NodeField<"falseType">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.falseType, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 2), false, view))) as NodeField<"falseType">;
       }
       default: return ast.value(this.#id, Field.falseType, kind) as NodeField<"falseType">;
     }
   }
-  set falseType(value: FieldInput<"falseType">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 124:
-        ast._writeNodeAt(id, 12, value);
-        break;
-      default: ast.writeNativeField(id, Field.falseType, value);
-    }
-  }
+  set falseType(value: FieldInput<"falseType">) { this.#ast.writeNativeField(this.#id, Field.falseType, value); }
   get finalizer(): NodeField<"finalizer"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -1129,22 +880,12 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, true, view))) as NodeField<"finalizer">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.finalizer, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), true, view))) as NodeField<"finalizer">;
       }
       default: return ast.value(this.#id, Field.finalizer, kind) as NodeField<"finalizer">;
     }
   }
-  set finalizer(value: FieldInput<"finalizer">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 35:
-        ast._writeNodeAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.finalizer, value);
-    }
-  }
+  set finalizer(value: FieldInput<"finalizer">) { this.#ast.writeNativeField(this.#id, Field.finalizer, value); }
   get flags(): NodeField<"flags"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -1155,74 +896,36 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast.stringAt(offset + 8, false, view)) as NodeField<"flags">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.flags, kind) : ast.stringAt(ast.extraOffset(offset, 4, 2, 2), false, view)) as NodeField<"flags">;
       }
       default: return ast.value(this.#id, Field.flags, kind) as NodeField<"flags">;
     }
   }
-  set flags(value: FieldInput<"flags">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 8:
-        ast._writeStringAt(id, 8, false, value);
-        break;
-      default: ast.writeNativeField(id, Field.flags, value);
-    }
-  }
+  set flags(value: FieldInput<"flags">) { this.#ast.writeNativeField(this.#id, Field.flags, value); }
   get functionType(): NodeField<"functionType"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
     switch (kind) {
       case 52:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast.enumAt(offset + 8, "FunctionType", false, view)) as NodeField<"functionType">;
-      }
+        return (ast._enumValue("FunctionType", (ast._flagsAt(this.#id) & 1))) as NodeField<"functionType">;
       default: return ast.value(this.#id, Field.functionType, kind) as NodeField<"functionType">;
     }
   }
-  set functionType(value: FieldInput<"functionType">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 52:
-        ast._writeEnumAt(id, 8, false, enums.FunctionType, value);
-        break;
-      default: ast.writeNativeField(id, Field.functionType, value);
-    }
-  }
+  set functionType(value: FieldInput<"functionType">) { this.#ast.writeNativeField(this.#id, Field.functionType, value); }
   get generator(): NodeField<"generator"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
-      case 87:
-        return (view.getUint8(offset + 8) !== 0) as NodeField<"generator">;
       case 52:
-        return (view.getUint8(offset + 9) !== 0) as NodeField<"generator">;
+        return (((ast._flagsAt(this.#id) >> 1) & 1) !== 0) as NodeField<"generator">;
+      case 87:
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"generator">;
       default: return ast.value(this.#id, Field.generator, kind) as NodeField<"generator">;
     }
   }
-  set generator(value: FieldInput<"generator">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 87:
-        ast._writeBoolAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.generator, value);
-    }
-  }
+  set generator(value: FieldInput<"generator">) { this.#ast.writeNativeField(this.#id, Field.generator, value); }
   get handler(): NodeField<"handler"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -1233,22 +936,12 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 4, true, view))) as NodeField<"handler">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.handler, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 0), true, view))) as NodeField<"handler">;
       }
       default: return ast.value(this.#id, Field.handler, kind) as NodeField<"handler">;
     }
   }
-  set handler(value: FieldInput<"handler">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 35:
-        ast._writeNodeAt(id, 4, value);
-        break;
-      default: ast.writeNativeField(id, Field.handler, value);
-    }
-  }
+  set handler(value: FieldInput<"handler">) { this.#ast.writeNativeField(this.#id, Field.handler, value); }
   get hashbang(): NodeField<"hashbang"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -1259,7 +952,7 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, true, view))) as NodeField<"hashbang">;
+        return (ast._nodeAt(ast.childAt(this.#id, offset + 0, true, view))) as NodeField<"hashbang">;
       }
       default: return ast.value(this.#id, Field.hashbang, kind) as NodeField<"hashbang">;
     }
@@ -1270,7 +963,7 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 0:
-        ast._writeNodeAt(id, 8, value);
+        ast._writeNodeAt(id, 0, value);
         break;
       default: ast.writeNativeField(id, Field.hashbang, value);
     }
@@ -1334,28 +1027,11 @@ export class NodeView<T extends Node = Node> {
       case 77:
       case 78:
       case 158:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast.enumAt(offset + 8, "ImportOrExportKind", false, view)) as NodeField<"importKind">;
-      }
+        return (ast._enumValue("ImportOrExportKind", (ast._flagsAt(this.#id) & 1))) as NodeField<"importKind">;
       default: return ast.value(this.#id, Field.importKind, kind) as NodeField<"importKind">;
     }
   }
-  set importKind(value: FieldInput<"importKind">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 77:
-      case 78:
-      case 158:
-        ast._writeEnumAt(id, 8, false, enums.ImportOrExportKind, value);
-        break;
-      default: ast.writeNativeField(id, Field.importKind, value);
-    }
-  }
+  set importKind(value: FieldInput<"importKind">) { this.#ast.writeNativeField(this.#id, Field.importKind, value); }
   get imported(): NodeField<"imported"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -1388,26 +1064,11 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 108:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (view.getUint8(offset + 12) !== 0) as NodeField<"in">;
-      }
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"in">;
       default: return ast.value(this.#id, Field.in, kind) as NodeField<"in">;
     }
   }
-  set in(value: FieldInput<"in">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 108:
-        ast._writeBoolAt(id, 12, value);
-        break;
-      default: ast.writeNativeField(id, Field.in, value);
-    }
-  }
+  set in(value: FieldInput<"in">) { this.#ast.writeNativeField(this.#id, Field.in, value); }
   get indexType(): NodeField<"indexType"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -1445,7 +1106,7 @@ export class NodeView<T extends Node = Node> {
       case 32:
         return (ast._nodeAt(ast.childAt(this.#id, offset + 0, true, view))) as NodeField<"init">;
       case 28:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, true, view))) as NodeField<"init">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.init, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), true, view))) as NodeField<"init">;
       default: return ast.value(this.#id, Field.init, kind) as NodeField<"init">;
     }
   }
@@ -1471,7 +1132,7 @@ export class NodeView<T extends Node = Node> {
       case 145:
         return (ast._nodeAt(ast.childAt(this.#id, offset + 4, true, view))) as NodeField<"initializer">;
       case 59:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.initializer, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 2), true, view))) as NodeField<"initializer">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.initializer, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 3), true, view))) as NodeField<"initializer">;
       default: return ast.value(this.#id, Field.initializer, kind) as NodeField<"initializer">;
     }
   }
@@ -1492,52 +1153,22 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 143:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (view.getUint8(offset + 8) !== 0) as NodeField<"isConst">;
-      }
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"isConst">;
       default: return ast.value(this.#id, Field.isConst, kind) as NodeField<"isConst">;
     }
   }
-  set isConst(value: FieldInput<"isConst">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 143:
-        ast._writeBoolAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.isConst, value);
-    }
-  }
+  set isConst(value: FieldInput<"isConst">) { this.#ast.writeNativeField(this.#id, Field.isConst, value); }
   get isCookedUndefined(): NodeField<"isCookedUndefined"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
     switch (kind) {
       case 10:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (view.getUint8(offset + 9) !== 0) as NodeField<"isCookedUndefined">;
-      }
+        return (((ast._flagsAt(this.#id) >> 1) & 1) !== 0) as NodeField<"isCookedUndefined">;
       default: return ast.value(this.#id, Field.isCookedUndefined, kind) as NodeField<"isCookedUndefined">;
     }
   }
-  set isCookedUndefined(value: FieldInput<"isCookedUndefined">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 10:
-        ast._writeBoolAt(id, 9, value);
-        break;
-      default: ast.writeNativeField(id, Field.isCookedUndefined, value);
-    }
-  }
+  set isCookedUndefined(value: FieldInput<"isCookedUndefined">) { this.#ast.writeNativeField(this.#id, Field.isCookedUndefined, value); }
   get items(): NodeField<"items"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -1554,16 +1185,16 @@ export class NodeView<T extends Node = Node> {
     const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
       case 20:
-      case 49:
       case 64:
       case 81:
-      case 88:
       case 132:
       case 133:
       case 134:
         return (ast._nodeAt(ast.childAt(this.#id, offset + 0, false, view))) as NodeField<"key">;
+      case 49:
       case 50:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.key, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 2), false, view))) as NodeField<"key">;
+      case 88:
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.key, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 2), false, view))) as NodeField<"key">;
       default: return ast.value(this.#id, Field.key, kind) as NodeField<"key">;
     }
   }
@@ -1573,10 +1204,8 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 20:
-      case 49:
       case 64:
       case 81:
-      case 88:
       case 132:
       case 133:
       case 134:
@@ -1589,38 +1218,24 @@ export class NodeView<T extends Node = Node> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
       case 58:
-        return (ast.enumAt(offset + 12, "FormalParameterKind", false, view)) as NodeField<"kind">;
-      case 146:
-        return (ast.enumAt(offset + 12, "TsModuleDeclarationKind", false, view)) as NodeField<"kind">;
+        return (ast._enumValue("FormalParameterKind", (ast._flagsAt(this.#id) & 3))) as NodeField<"kind">;
       case 49:
       case 88:
-        return (ast.enumAt(offset + 4, "MethodDefinitionKind", false, view)) as NodeField<"kind">;
+        return (ast._enumValue("MethodDefinitionKind", (ast._flagsAt(this.#id) & 3))) as NodeField<"kind">;
       case 64:
-        return (ast.enumAt(offset + 8, "PropertyKind", false, view)) as NodeField<"kind">;
+        return (ast._enumValue("PropertyKind", (ast._flagsAt(this.#id) & 3))) as NodeField<"kind">;
       case 134:
-        return (ast.enumAt(offset + 8, "TsMethodSignatureKind", false, view)) as NodeField<"kind">;
+        return (ast._enumValue("TsMethodSignatureKind", (ast._flagsAt(this.#id) & 3))) as NodeField<"kind">;
+      case 146:
+        return (ast._enumValue("TsModuleDeclarationKind", (ast._flagsAt(this.#id) & 1))) as NodeField<"kind">;
       case 27:
-        return (ast.enumAt(offset + 8, "VariableKind", false, view)) as NodeField<"kind">;
+        return (ast._enumValue("VariableKind", (ast._flagsAt(this.#id) & 7))) as NodeField<"kind">;
       default: return ast.value(this.#id, Field.kind, kind) as NodeField<"kind">;
     }
   }
-  set kind(value: FieldInput<"kind">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 49:
-      case 88:
-        ast._writeEnumAt(id, 4, false, enums.MethodDefinitionKind, value);
-        break;
-      default: ast.writeNativeField(id, Field.kind, value);
-    }
-  }
+  set kind(value: FieldInput<"kind">) { this.#ast.writeNativeField(this.#id, Field.kind, value); }
   get label(): NodeField<"label"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -1783,26 +1398,11 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 64:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (view.getUint8(offset + 9) !== 0) as NodeField<"method">;
-      }
+        return (((ast._flagsAt(this.#id) >> 2) & 1) !== 0) as NodeField<"method">;
       default: return ast.value(this.#id, Field.method, kind) as NodeField<"method">;
     }
   }
-  set method(value: FieldInput<"method">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 64:
-        ast._writeBoolAt(id, 9, value);
-        break;
-      default: ast.writeNativeField(id, Field.method, value);
-    }
-  }
+  set method(value: FieldInput<"method">) { this.#ast.writeNativeField(this.#id, Field.method, value); }
   get moduleReference(): NodeField<"moduleReference"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -1884,7 +1484,7 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.nameType, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 0), true, view))) as NodeField<"nameType">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.nameType, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), true, view))) as NodeField<"nameType">;
       }
       default: return ast.value(this.#id, Field.nameType, kind) as NodeField<"nameType">;
     }
@@ -1982,7 +1582,7 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, false, view))) as NodeField<"openingElement">;
+        return (ast._nodeAt(ast.childAt(this.#id, offset + 0, false, view))) as NodeField<"openingElement">;
       }
       default: return ast.value(this.#id, Field.openingElement, kind) as NodeField<"openingElement">;
     }
@@ -1993,7 +1593,7 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 161:
-        ast._writeNodeAt(id, 8, value);
+        ast._writeNodeAt(id, 0, value);
         break;
       default: ast.writeNativeField(id, Field.openingElement, value);
     }
@@ -2008,7 +1608,7 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, false, view))) as NodeField<"openingFragment">;
+        return (ast._nodeAt(ast.childAt(this.#id, offset + 0, false, view))) as NodeField<"openingFragment">;
       }
       default: return ast.value(this.#id, Field.openingFragment, kind) as NodeField<"openingFragment">;
     }
@@ -2019,7 +1619,7 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 164:
-        ast._writeNodeAt(id, 8, value);
+        ast._writeNodeAt(id, 0, value);
         break;
       default: ast.writeNativeField(id, Field.openingFragment, value);
     }
@@ -2028,77 +1628,47 @@ export class NodeView<T extends Node = Node> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
-      case 126:
-        return (ast.enumAt(offset + 4, "TsTypeOperatorKind", false, view)) as NodeField<"operator">;
-      case 24:
-        return (ast.enumAt(offset + 4, "UnaryOperator", false, view)) as NodeField<"operator">;
-      case 25:
-        return (ast.enumAt(offset + 4, "UpdateOperator", false, view)) as NodeField<"operator">;
       case 26:
-        return (ast.enumAt(offset + 8, "AssignmentOperator", false, view)) as NodeField<"operator">;
+        return (ast._enumValue("AssignmentOperator", (ast._flagsAt(this.#id) & 15))) as NodeField<"operator">;
       case 21:
-        return (ast.enumAt(offset + 8, "BinaryOperator", false, view)) as NodeField<"operator">;
+        return (ast._enumValue("BinaryOperator", (ast._flagsAt(this.#id) & 31))) as NodeField<"operator">;
       case 22:
-        return (ast.enumAt(offset + 8, "LogicalOperator", false, view)) as NodeField<"operator">;
+        return (ast._enumValue("LogicalOperator", (ast._flagsAt(this.#id) & 3))) as NodeField<"operator">;
+      case 126:
+        return (ast._enumValue("TsTypeOperatorKind", (ast._flagsAt(this.#id) & 3))) as NodeField<"operator">;
+      case 24:
+        return (ast._enumValue("UnaryOperator", (ast._flagsAt(this.#id) & 7))) as NodeField<"operator">;
+      case 25:
+        return (ast._enumValue("UpdateOperator", (ast._flagsAt(this.#id) & 1))) as NodeField<"operator">;
       default: return ast.value(this.#id, Field.operator, kind) as NodeField<"operator">;
     }
   }
-  set operator(value: FieldInput<"operator">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 126:
-        ast._writeEnumAt(id, 4, false, enums.TsTypeOperatorKind, value);
-        break;
-      default: ast.writeNativeField(id, Field.operator, value);
-    }
-  }
+  set operator(value: FieldInput<"operator">) { this.#ast.writeNativeField(this.#id, Field.operator, value); }
   get optional(): NodeField<"optional"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
-      case 132:
-        return (ast.enumAt(offset + 8, "TsMappedTypeModifier", false, view)) as NodeField<"optional">;
-      case 134:
-        return (view.getUint8(offset + 10) !== 0) as NodeField<"optional">;
-      case 50:
-        return (view.getUint8(offset + 5) !== 0) as NodeField<"optional">;
-      case 49:
-      case 59:
-      case 69:
-      case 88:
-      case 116:
-        return (view.getUint8(offset + 8) !== 0) as NodeField<"optional">;
       case 68:
       case 133:
-        return (view.getUint8(offset + 9) !== 0) as NodeField<"optional">;
+        return (((ast._flagsAt(this.#id) >> 1) & 1) !== 0) as NodeField<"optional">;
+      case 134:
+        return (((ast._flagsAt(this.#id) >> 3) & 1) !== 0) as NodeField<"optional">;
+      case 49:
+      case 50:
+      case 88:
+        return (((ast._flagsAt(this.#id) >> 5) & 1) !== 0) as NodeField<"optional">;
+      case 59:
+      case 69:
+      case 116:
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"optional">;
+      case 132:
+        return (ast._enumValue("TsMappedTypeModifier", (ast._flagsAt(this.#id) & 3))) as NodeField<"optional">;
       default: return ast.value(this.#id, Field.optional, kind) as NodeField<"optional">;
     }
   }
-  set optional(value: FieldInput<"optional">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 49:
-      case 59:
-      case 69:
-      case 88:
-      case 116:
-        ast._writeBoolAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.optional, value);
-    }
-  }
+  set optional(value: FieldInput<"optional">) { this.#ast.writeNativeField(this.#id, Field.optional, value); }
   get options(): NodeField<"options"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -2110,79 +1680,38 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 4, true, view))) as NodeField<"options">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.options, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 0), true, view))) as NodeField<"options">;
       }
       default: return ast.value(this.#id, Field.options, kind) as NodeField<"options">;
     }
   }
-  set options(value: FieldInput<"options">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 76:
-      case 107:
-        ast._writeNodeAt(id, 4, value);
-        break;
-      default: ast.writeNativeField(id, Field.options, value);
-    }
-  }
+  set options(value: FieldInput<"options">) { this.#ast.writeNativeField(this.#id, Field.options, value); }
   get out(): NodeField<"out"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
     switch (kind) {
       case 108:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (view.getUint8(offset + 13) !== 0) as NodeField<"out">;
-      }
+        return (((ast._flagsAt(this.#id) >> 1) & 1) !== 0) as NodeField<"out">;
       default: return ast.value(this.#id, Field.out, kind) as NodeField<"out">;
     }
   }
-  set out(value: FieldInput<"out">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 108:
-        ast._writeBoolAt(id, 13, value);
-        break;
-      default: ast.writeNativeField(id, Field.out, value);
-    }
-  }
+  set out(value: FieldInput<"out">) { this.#ast.writeNativeField(this.#id, Field.out, value); }
   get override(): NodeField<"override"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
-      case 149:
-        return (view.getUint8(offset + 12) !== 0) as NodeField<"override">;
-      case 50:
-        return (view.getUint8(offset + 4) !== 0) as NodeField<"override">;
       case 49:
+      case 50:
       case 88:
-        return (view.getUint8(offset + 7) !== 0) as NodeField<"override">;
+        return (((ast._flagsAt(this.#id) >> 4) & 1) !== 0) as NodeField<"override">;
+      case 149:
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"override">;
       default: return ast.value(this.#id, Field.override, kind) as NodeField<"override">;
     }
   }
-  set override(value: FieldInput<"override">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 49:
-      case 88:
-        ast._writeBoolAt(id, 7, value);
-        break;
-      default: ast.writeNativeField(id, Field.override, value);
-    }
-  }
+  set override(value: FieldInput<"override">) { this.#ast.writeNativeField(this.#id, Field.override, value); }
   get param(): NodeField<"param"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -2219,7 +1748,7 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, false, view))) as NodeField<"parameter">;
+        return (ast._nodeAt(ast.childAt(this.#id, offset + 0, false, view))) as NodeField<"parameter">;
       }
       default: return ast.value(this.#id, Field.parameter, kind) as NodeField<"parameter">;
     }
@@ -2230,7 +1759,7 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 149:
-        ast._writeNodeAt(id, 8, value);
+        ast._writeNodeAt(id, 0, value);
         break;
       default: ast.writeNativeField(id, Field.parameter, value);
     }
@@ -2279,30 +1808,18 @@ export class NodeView<T extends Node = Node> {
       case 66:
       case 129:
       case 136:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 4, false, view))) as NodeField<"params">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.params, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 0), false, view))) as NodeField<"params">;
       case 128:
       case 135:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, false, view))) as NodeField<"params">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.params, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), false, view))) as NodeField<"params">;
       case 52:
       case 87:
       case 134:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.params, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 1), false, view))) as NodeField<"params">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.params, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 2), false, view))) as NodeField<"params">;
       default: return ast.value(this.#id, Field.params, kind) as NodeField<"params">;
     }
   }
-  set params(value: FieldInput<"params">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 66:
-      case 129:
-      case 136:
-        ast._writeNodeAt(id, 4, value);
-        break;
-      default: ast.writeNativeField(id, Field.params, value);
-    }
-  }
+  set params(value: FieldInput<"params">) { this.#ast.writeNativeField(this.#id, Field.params, value); }
   get pattern(): NodeField<"pattern"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -2314,7 +1831,7 @@ export class NodeView<T extends Node = Node> {
       case 59:
         return (ast._nodeAt(ast.childAt(this.#id, offset + 0, false, view))) as NodeField<"pattern">;
       case 8:
-        return (ast.stringAt(offset + 0, false, view)) as NodeField<"pattern">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.pattern, kind) : ast.stringAt(ast.extraOffset(offset, 4, 0, 2), false, view)) as NodeField<"pattern">;
       default: return ast.value(this.#id, Field.pattern, kind) as NodeField<"pattern">;
     }
   }
@@ -2338,9 +1855,9 @@ export class NodeView<T extends Node = Node> {
     const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
       case 76:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.phase, kind) : ast.enumAt(ast.extraOffset(offset, 12, 0), "ImportPhase", true, view)) as NodeField<"phase">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.phase, kind) : ast.enumAt(ast.extraOffset(offset, 4, 1), "ImportPhase", true, view)) as NodeField<"phase">;
       case 77:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.phase, kind) : ast.enumAt(ast.extraOffset(offset, 12, 3), "ImportPhase", true, view)) as NodeField<"phase">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.phase, kind) : ast.enumAt(ast.extraOffset(offset, 4, 4), "ImportPhase", true, view)) as NodeField<"phase">;
       default: return ast.value(this.#id, Field.phase, kind) as NodeField<"phase">;
     }
   }
@@ -2352,53 +1869,22 @@ export class NodeView<T extends Node = Node> {
     switch (kind) {
       case 119:
       case 120:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (view.getUint8(offset + 4) !== 0) as NodeField<"postfix">;
-      }
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"postfix">;
       default: return ast.value(this.#id, Field.postfix, kind) as NodeField<"postfix">;
     }
   }
-  set postfix(value: FieldInput<"postfix">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 119:
-      case 120:
-        ast._writeBoolAt(id, 4, value);
-        break;
-      default: ast.writeNativeField(id, Field.postfix, value);
-    }
-  }
+  set postfix(value: FieldInput<"postfix">) { this.#ast.writeNativeField(this.#id, Field.postfix, value); }
   get prefix(): NodeField<"prefix"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
     switch (kind) {
       case 25:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (view.getUint8(offset + 5) !== 0) as NodeField<"prefix">;
-      }
+        return (((ast._flagsAt(this.#id) >> 1) & 1) !== 0) as NodeField<"prefix">;
       default: return ast.value(this.#id, Field.prefix, kind) as NodeField<"prefix">;
     }
   }
-  set prefix(value: FieldInput<"prefix">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 25:
-        ast._writeBoolAt(id, 5, value);
-        break;
-      default: ast.writeNativeField(id, Field.prefix, value);
-    }
-  }
+  set prefix(value: FieldInput<"prefix">) { this.#ast.writeNativeField(this.#id, Field.prefix, value); }
   get properties(): NodeField<"properties"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -2442,26 +1928,11 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 69:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (view.getUint8(offset + 9) !== 0) as NodeField<"pure">;
-      }
+        return (((ast._flagsAt(this.#id) >> 1) & 1) !== 0) as NodeField<"pure">;
       default: return ast.value(this.#id, Field.pure, kind) as NodeField<"pure">;
     }
   }
-  set pure(value: FieldInput<"pure">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 69:
-        ast._writeBoolAt(id, 9, value);
-        break;
-      default: ast.writeNativeField(id, Field.pure, value);
-    }
-  }
+  set pure(value: FieldInput<"pure">) { this.#ast.writeNativeField(this.#id, Field.pure, value); }
   get qualifier(): NodeField<"qualifier"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -2472,22 +1943,12 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, true, view))) as NodeField<"qualifier">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.qualifier, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), true, view))) as NodeField<"qualifier">;
       }
       default: return ast.value(this.#id, Field.qualifier, kind) as NodeField<"qualifier">;
     }
   }
-  set qualifier(value: FieldInput<"qualifier">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 107:
-        ast._writeNodeAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.qualifier, value);
-    }
-  }
+  set qualifier(value: FieldInput<"qualifier">) { this.#ast.writeNativeField(this.#id, Field.qualifier, value); }
   get quasi(): NodeField<"quasi"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -2498,22 +1959,12 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, false, view))) as NodeField<"quasi">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.quasi, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), false, view))) as NodeField<"quasi">;
       }
       default: return ast.value(this.#id, Field.quasi, kind) as NodeField<"quasi">;
     }
   }
-  set quasi(value: FieldInput<"quasi">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 71:
-        ast._writeNodeAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.quasi, value);
-    }
-  }
+  set quasi(value: FieldInput<"quasi">) { this.#ast.writeNativeField(this.#id, Field.quasi, value); }
   get quasis(): NodeField<"quasis"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -2532,11 +1983,10 @@ export class NodeView<T extends Node = Node> {
       case 5:
         return (ast.stringAt(offset + 0, false, view)) as NodeField<"raw">;
       case 3:
-        return (ast.stringAt(offset + 8, false, view)) as NodeField<"raw">;
-      case 4:
-        return (ast.stringAt(offset + 8, true, view)) as NodeField<"raw">;
       case 10:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.raw, kind) : ast.stringAt(ast.extraOffset(offset, 12, 0, 2), false, view)) as NodeField<"raw">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.raw, kind) : ast.stringAt(ast.extraOffset(offset, 4, 2, 2), false, view)) as NodeField<"raw">;
+      case 4:
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.raw, kind) : ast.stringAt(ast.extraOffset(offset, 4, 2, 2), true, view)) as NodeField<"raw">;
       default: return ast.value(this.#id, Field.raw, kind) as NodeField<"raw">;
     }
   }
@@ -2555,34 +2005,21 @@ export class NodeView<T extends Node = Node> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
-      case 132:
-        return (ast.enumAt(offset + 9, "TsMappedTypeModifier", false, view)) as NodeField<"readonly">;
-      case 133:
-        return (view.getUint8(offset + 10) !== 0) as NodeField<"readonly">;
-      case 137:
-        return (view.getUint8(offset + 12) !== 0) as NodeField<"readonly">;
       case 149:
-        return (view.getUint8(offset + 13) !== 0) as NodeField<"readonly">;
+        return (((ast._flagsAt(this.#id) >> 1) & 1) !== 0) as NodeField<"readonly">;
+      case 133:
+        return (((ast._flagsAt(this.#id) >> 2) & 1) !== 0) as NodeField<"readonly">;
       case 50:
-        return (view.getUint8(offset + 7) !== 0) as NodeField<"readonly">;
+        return (((ast._flagsAt(this.#id) >> 7) & 1) !== 0) as NodeField<"readonly">;
+      case 137:
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"readonly">;
+      case 132:
+        return (ast._enumValue("TsMappedTypeModifier", ((ast._flagsAt(this.#id) >> 2) & 3))) as NodeField<"readonly">;
       default: return ast.value(this.#id, Field.readonly, kind) as NodeField<"readonly">;
     }
   }
-  set readonly(value: FieldInput<"readonly">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 50:
-        ast._writeBoolAt(id, 7, value);
-        break;
-      default: ast.writeNativeField(id, Field.readonly, value);
-    }
-  }
+  set readonly(value: FieldInput<"readonly">) { this.#ast.writeNativeField(this.#id, Field.readonly, value); }
   get rest(): NodeField<"rest"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -2595,7 +2032,7 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, true, view))) as NodeField<"rest">;
+        return (ast._nodeAt(ast.childAt(this.#id, offset + 0, true, view))) as NodeField<"rest">;
       }
       default: return ast.value(this.#id, Field.rest, kind) as NodeField<"rest">;
     }
@@ -2608,7 +2045,7 @@ export class NodeView<T extends Node = Node> {
       case 18:
       case 19:
       case 58:
-        ast._writeNodeAt(id, 8, value);
+        ast._writeNodeAt(id, 0, value);
         break;
       default: ast.writeNativeField(id, Field.rest, value);
     }
@@ -2621,52 +2058,40 @@ export class NodeView<T extends Node = Node> {
     const offset = ast._payloadAt(this.#id, row);
     const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
-      case 128:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 12, false, view))) as NodeField<"returnType">;
-      case 135:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 12, true, view))) as NodeField<"returnType">;
       case 129:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, false, view))) as NodeField<"returnType">;
-      case 136:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, true, view))) as NodeField<"returnType">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.returnType, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), false, view))) as NodeField<"returnType">;
       case 66:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.returnType, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 0), true, view))) as NodeField<"returnType">;
+      case 136:
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.returnType, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), true, view))) as NodeField<"returnType">;
+      case 128:
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.returnType, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 2), false, view))) as NodeField<"returnType">;
+      case 135:
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.returnType, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 2), true, view))) as NodeField<"returnType">;
       case 52:
       case 87:
       case 134:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.returnType, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 2), true, view))) as NodeField<"returnType">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.returnType, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 3), true, view))) as NodeField<"returnType">;
       default: return ast.value(this.#id, Field.returnType, kind) as NodeField<"returnType">;
     }
   }
-  set returnType(value: FieldInput<"returnType">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 129:
-        ast._writeNodeAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.returnType, value);
-    }
-  }
+  set returnType(value: FieldInput<"returnType">) { this.#ast.writeNativeField(this.#id, Field.returnType, value); }
   get right(): NodeField<"right"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
+    const row = ast.row(this.#id);
+    const offset = ast._payloadAt(this.#id, row);
+    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
       case 16:
       case 21:
       case 22:
       case 26:
+      case 105:
+        return (ast._nodeAt(ast.childAt(this.#id, offset + 4, false, view))) as NodeField<"right">;
       case 33:
       case 34:
-      case 105:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 4, false, view))) as NodeField<"right">;
-      }
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.right, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 0), false, view))) as NodeField<"right">;
       default: return ast.value(this.#id, Field.right, kind) as NodeField<"right">;
     }
   }
@@ -2679,8 +2104,6 @@ export class NodeView<T extends Node = Node> {
       case 21:
       case 22:
       case 26:
-      case 33:
-      case 34:
       case 105:
         ast._writeNodeAt(id, 4, value);
         break;
@@ -2693,52 +2116,24 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 162:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (view.getUint8(offset + 8) !== 0) as NodeField<"selfClosing">;
-      }
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"selfClosing">;
       default: return ast.value(this.#id, Field.selfClosing, kind) as NodeField<"selfClosing">;
     }
   }
-  set selfClosing(value: FieldInput<"selfClosing">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 162:
-        ast._writeBoolAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.selfClosing, value);
-    }
-  }
+  set selfClosing(value: FieldInput<"selfClosing">) { this.#ast.writeNativeField(this.#id, Field.selfClosing, value); }
   get shorthand(): NodeField<"shorthand"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
       case 64:
-        return (view.getUint8(offset + 10) !== 0) as NodeField<"shorthand">;
+        return (((ast._flagsAt(this.#id) >> 3) & 1) !== 0) as NodeField<"shorthand">;
       case 20:
-        return (view.getUint8(offset + 8) !== 0) as NodeField<"shorthand">;
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"shorthand">;
       default: return ast.value(this.#id, Field.shorthand, kind) as NodeField<"shorthand">;
     }
   }
-  set shorthand(value: FieldInput<"shorthand">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 20:
-        ast._writeBoolAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.shorthand, value);
-    }
-  }
+  set shorthand(value: FieldInput<"shorthand">) { this.#ast.writeNativeField(this.#id, Field.shorthand, value); }
   get source(): NodeField<"source"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -2748,14 +2143,13 @@ export class NodeView<T extends Node = Node> {
     const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
       case 76:
+      case 77:
       case 107:
         return (ast._nodeAt(ast.childAt(this.#id, offset + 0, false, view))) as NodeField<"source">;
       case 84:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 4, false, view))) as NodeField<"source">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.source, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 0), false, view))) as NodeField<"source">;
       case 82:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 4, true, view))) as NodeField<"source">;
-      case 77:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.source, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 0), false, view))) as NodeField<"source">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.source, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 2), true, view))) as NodeField<"source">;
       default: return ast.value(this.#id, Field.source, kind) as NodeField<"source">;
     }
   }
@@ -2765,6 +2159,7 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 76:
+      case 77:
       case 107:
         ast._writeNodeAt(id, 0, value);
         break;
@@ -2782,32 +2177,17 @@ export class NodeView<T extends Node = Node> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
       case 50:
-        return (view.getUint8(offset + 1) !== 0) as NodeField<"static">;
       case 137:
-        return (view.getUint8(offset + 13) !== 0) as NodeField<"static">;
+        return (((ast._flagsAt(this.#id) >> 1) & 1) !== 0) as NodeField<"static">;
       case 49:
       case 88:
-        return (view.getUint8(offset + 6) !== 0) as NodeField<"static">;
+        return (((ast._flagsAt(this.#id) >> 3) & 1) !== 0) as NodeField<"static">;
       default: return ast.value(this.#id, Field.static, kind) as NodeField<"static">;
     }
   }
-  set static(value: FieldInput<"static">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 49:
-      case 88:
-        ast._writeBoolAt(id, 6, value);
-        break;
-      default: ast.writeNativeField(id, Field.static, value);
-    }
-  }
+  set static(value: FieldInput<"static">) { this.#ast.writeNativeField(this.#id, Field.static, value); }
   get superClass(): NodeField<"superClass"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -2818,7 +2198,7 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.superClass, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 2), true, view))) as NodeField<"superClass">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.superClass, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 3), true, view))) as NodeField<"superClass">;
       }
       default: return ast.value(this.#id, Field.superClass, kind) as NodeField<"superClass">;
     }
@@ -2834,7 +2214,7 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.superTypeArguments, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 3), true, view))) as NodeField<"superTypeArguments">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.superTypeArguments, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 4), true, view))) as NodeField<"superTypeArguments">;
       }
       default: return ast.value(this.#id, Field.superTypeArguments, kind) as NodeField<"superTypeArguments">;
     }
@@ -2846,26 +2226,11 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 76:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (view.getUint8(offset + 8) !== 0) as NodeField<"sync">;
-      }
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"sync">;
       default: return ast.value(this.#id, Field.sync, kind) as NodeField<"sync">;
     }
   }
-  set sync(value: FieldInput<"sync">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 76:
-        ast._writeBoolAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.sync, value);
-    }
-  }
+  set sync(value: FieldInput<"sync">) { this.#ast.writeNativeField(this.#id, Field.sync, value); }
   get tag(): NodeField<"tag"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -2898,26 +2263,11 @@ export class NodeView<T extends Node = Node> {
     const kind = this.#kind;
     switch (kind) {
       case 10:
-      {
-        const row = ast.row(this.#id);
-        const offset = ast._payloadAt(this.#id, row);
-        const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (view.getUint8(offset + 8) !== 0) as NodeField<"tail">;
-      }
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"tail">;
       default: return ast.value(this.#id, Field.tail, kind) as NodeField<"tail">;
     }
   }
-  set tail(value: FieldInput<"tail">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 10:
-        ast._writeBoolAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.tail, value);
-    }
-  }
+  set tail(value: FieldInput<"tail">) { this.#ast.writeNativeField(this.#id, Field.tail, value); }
   get test(): NodeField<"test"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -2930,12 +2280,12 @@ export class NodeView<T extends Node = Node> {
       case 29:
       case 55:
         return (ast._nodeAt(ast.childAt(this.#id, offset + 0, false, view))) as NodeField<"test">;
+      case 31:
+        return (ast._nodeAt(ast.childAt(this.#id, offset + 0, true, view))) as NodeField<"test">;
       case 56:
         return (ast._nodeAt(ast.childAt(this.#id, offset + 4, false, view))) as NodeField<"test">;
       case 32:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 4, true, view))) as NodeField<"test">;
-      case 31:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, true, view))) as NodeField<"test">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.test, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 0), true, view))) as NodeField<"test">;
       default: return ast.value(this.#id, Field.test, kind) as NodeField<"test">;
     }
   }
@@ -2962,26 +2312,15 @@ export class NodeView<T extends Node = Node> {
     switch (kind) {
       case 128:
       case 135:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 4, true, view))) as NodeField<"thisParam">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.thisParam, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 0), true, view))) as NodeField<"thisParam">;
       case 52:
       case 87:
       case 134:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.thisParam, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 0), true, view))) as NodeField<"thisParam">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.thisParam, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), true, view))) as NodeField<"thisParam">;
       default: return ast.value(this.#id, Field.thisParam, kind) as NodeField<"thisParam">;
     }
   }
-  set thisParam(value: FieldInput<"thisParam">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 128:
-      case 135:
-        ast._writeNodeAt(id, 4, value);
-        break;
-      default: ast.writeNativeField(id, Field.thisParam, value);
-    }
-  }
+  set thisParam(value: FieldInput<"thisParam">) { this.#ast.writeNativeField(this.#id, Field.thisParam, value); }
   get trueType(): NodeField<"trueType"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -2992,22 +2331,12 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, false, view))) as NodeField<"trueType">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.trueType, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), false, view))) as NodeField<"trueType">;
       }
       default: return ast.value(this.#id, Field.trueType, kind) as NodeField<"trueType">;
     }
   }
-  set trueType(value: FieldInput<"trueType">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 124:
-        ast._writeNodeAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.trueType, value);
-    }
-  }
+  set trueType(value: FieldInput<"trueType">) { this.#ast.writeNativeField(this.#id, Field.trueType, value); }
   get typeAnnotation(): NodeField<"typeAnnotation"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
@@ -3023,29 +2352,29 @@ export class NodeView<T extends Node = Node> {
       case 120:
       case 126:
       case 127:
+      case 137:
       case 153:
         return (ast._nodeAt(ast.childAt(this.#id, offset + 0, false, view))) as NodeField<"typeAnnotation">;
       case 150:
         return (ast._nodeAt(ast.childAt(this.#id, offset + 0, true, view))) as NodeField<"typeAnnotation">;
-      case 60:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 12, true, view))) as NodeField<"typeAnnotation">;
       case 151:
       case 152:
       case 160:
         return (ast._nodeAt(ast.childAt(this.#id, offset + 4, false, view))) as NodeField<"typeAnnotation">;
-      case 28:
-      case 36:
-      case 59:
       case 130:
       case 133:
         return (ast._nodeAt(ast.childAt(this.#id, offset + 4, true, view))) as NodeField<"typeAnnotation">;
-      case 137:
+      case 28:
+      case 36:
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.typeAnnotation, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 0), true, view))) as NodeField<"typeAnnotation">;
       case 138:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, false, view))) as NodeField<"typeAnnotation">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.typeAnnotation, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), false, view))) as NodeField<"typeAnnotation">;
+      case 59:
+      case 60:
       case 132:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.typeAnnotation, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 1), true, view))) as NodeField<"typeAnnotation">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.typeAnnotation, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 2), true, view))) as NodeField<"typeAnnotation">;
       case 50:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.typeAnnotation, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 3), true, view))) as NodeField<"typeAnnotation">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.typeAnnotation, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 3), true, view))) as NodeField<"typeAnnotation">;
       default: return ast.value(this.#id, Field.typeAnnotation, kind) as NodeField<"typeAnnotation">;
     }
   }
@@ -3061,6 +2390,7 @@ export class NodeView<T extends Node = Node> {
       case 120:
       case 126:
       case 127:
+      case 137:
       case 153:
         ast._writeNodeAt(id, 0, value);
         break;
@@ -3075,19 +2405,20 @@ export class NodeView<T extends Node = Node> {
     const offset = ast._payloadAt(this.#id, row);
     const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
-      case 72:
-      case 107:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 12, true, view))) as NodeField<"typeArguments">;
       case 155:
         return (ast._nodeAt(ast.childAt(this.#id, offset + 4, false, view))) as NodeField<"typeArguments">;
-      case 69:
-      case 71:
       case 104:
       case 106:
       case 141:
       case 142:
-      case 162:
         return (ast._nodeAt(ast.childAt(this.#id, offset + 4, true, view))) as NodeField<"typeArguments">;
+      case 69:
+      case 71:
+      case 72:
+      case 162:
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.typeArguments, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 0), true, view))) as NodeField<"typeArguments">;
+      case 107:
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.typeArguments, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 2), true, view))) as NodeField<"typeArguments">;
       default: return ast.value(this.#id, Field.typeArguments, kind) as NodeField<"typeArguments">;
     }
   }
@@ -3096,13 +2427,10 @@ export class NodeView<T extends Node = Node> {
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
     switch (kind) {
-      case 69:
-      case 71:
       case 104:
       case 106:
       case 141:
       case 142:
-      case 162:
         ast._writeNodeAt(id, 4, value);
         break;
       default: ast.writeNativeField(id, Field.typeArguments, value);
@@ -3174,13 +2502,14 @@ export class NodeView<T extends Node = Node> {
       case 135:
       case 136:
         return (ast._nodeAt(ast.childAt(this.#id, offset + 0, true, view))) as NodeField<"typeParameters">;
-      case 47:
       case 52:
       case 87:
       case 134:
       case 138:
       case 139:
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 4, true, view))) as NodeField<"typeParameters">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.typeParameters, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 0), true, view))) as NodeField<"typeParameters">;
+      case 47:
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.typeParameters, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 2), true, view))) as NodeField<"typeParameters">;
       default: return ast.value(this.#id, Field.typeParameters, kind) as NodeField<"typeParameters">;
     }
   }
@@ -3189,13 +2518,12 @@ export class NodeView<T extends Node = Node> {
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
     switch (kind) {
-      case 47:
-      case 52:
-      case 87:
-      case 134:
-      case 138:
-      case 139:
-        ast._writeNodeAt(id, 4, value);
+      case 66:
+      case 128:
+      case 129:
+      case 135:
+      case 136:
+        ast._writeNodeAt(id, 0, value);
         break;
       default: ast.writeNativeField(id, Field.typeParameters, value);
     }
@@ -3217,50 +2545,73 @@ export class NodeView<T extends Node = Node> {
         const row = ast.row(this.#id);
         const offset = ast._payloadAt(this.#id, row);
         const view = row === -1 ? ast._view : ast._arena!.view!;
-        return (ast._nodeAt(ast.childAt(this.#id, offset + 8, true, view))) as NodeField<"update">;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.update, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 1), true, view))) as NodeField<"update">;
       }
       default: return ast.value(this.#id, Field.update, kind) as NodeField<"update">;
     }
   }
-  set update(value: FieldInput<"update">) {
-    const ast = this.#ast, id = this.#id;
-    if (this.#version !== ast._editVersion) { this._refresh(); }
-    const kind = this.#kind;
-    switch (kind) {
-      case 32:
-        ast._writeNodeAt(id, 8, value);
-        break;
-      default: ast.writeNativeField(id, Field.update, value);
-    }
-  }
+  set update(value: FieldInput<"update">) { this.#ast.writeNativeField(this.#id, Field.update, value); }
   get value(): NodeField<"value"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
-    const row = ast.row(this.#id);
-    const offset = ast._payloadAt(this.#id, row);
-    const view = row === -1 ? ast._view : ast._arena!.view!;
     switch (kind) {
+      case 6:
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"value">;
       case 20:
       case 64:
       case 81:
+      {
+        const row = ast.row(this.#id);
+        const offset = ast._payloadAt(this.#id, row);
+        const view = row === -1 ? ast._view : ast._arena!.view!;
         return (ast._nodeAt(ast.childAt(this.#id, offset + 4, false, view))) as NodeField<"value">;
+      }
       case 170:
+      {
+        const row = ast.row(this.#id);
+        const offset = ast._payloadAt(this.#id, row);
+        const view = row === -1 ? ast._view : ast._arena!.view!;
         return (ast._nodeAt(ast.childAt(this.#id, offset + 4, true, view))) as NodeField<"value">;
-      case 3:
-      case 45:
+      }
       case 86:
       case 174:
+      {
+        const row = ast.row(this.#id);
+        const offset = ast._payloadAt(this.#id, row);
+        const view = row === -1 ? ast._view : ast._arena!.view!;
         return (ast.stringAt(offset + 0, false, view)) as NodeField<"value">;
+      }
       case 49:
       case 88:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.value, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 2), false, view))) as NodeField<"value">;
+      {
+        const row = ast.row(this.#id);
+        const offset = ast._payloadAt(this.#id, row);
+        const view = row === -1 ? ast._view : ast._arena!.view!;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.value, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 3), false, view))) as NodeField<"value">;
+      }
       case 50:
-        return (this.#id >= ast.nodeCount || view.getUint32(offset + 12, true) >= ast._extraCount ? ast.value(this.#id, Field.value, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 12, 4), true, view))) as NodeField<"value">;
+      {
+        const row = ast.row(this.#id);
+        const offset = ast._payloadAt(this.#id, row);
+        const view = row === -1 ? ast._view : ast._arena!.view!;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.value, kind) : ast._nodeAt(ast.childAt(this.#id, ast.extraOffset(offset, 4, 4), true, view))) as NodeField<"value">;
+      }
+      case 3:
+      case 45:
+      {
+        const row = ast.row(this.#id);
+        const offset = ast._payloadAt(this.#id, row);
+        const view = row === -1 ? ast._view : ast._arena!.view!;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.value, kind) : ast.stringAt(ast.extraOffset(offset, 4, 0, 2), false, view)) as NodeField<"value">;
+      }
       case 4:
-        return (view.getFloat64(offset + 0, true)) as NodeField<"value">;
-      case 6:
-        return (view.getUint8(offset + 0) !== 0) as NodeField<"value">;
+      {
+        const row = ast.row(this.#id);
+        const offset = ast._payloadAt(this.#id, row);
+        const view = row === -1 ? ast._view : ast._arena!.view!;
+        return (this.#id >= ast.nodeCount || view.getUint32(offset + 4, true) >= ast._extraCount ? ast.value(this.#id, Field.value, kind) : view.getFloat64(ast.extraOffset(offset, 4, 0, 2), true)) as NodeField<"value">;
+      }
       default: return ast.value(this.#id, Field.value, kind) as NodeField<"value">;
     }
   }
@@ -3269,11 +2620,10 @@ export class NodeView<T extends Node = Node> {
     if (this.#version !== ast._editVersion) { this._refresh(); }
     const kind = this.#kind;
     switch (kind) {
-      case 3:
-      case 45:
-      case 86:
-      case 174:
-        ast._writeStringAt(id, 0, false, value);
+      case 20:
+      case 64:
+      case 81:
+        ast._writeNodeAt(id, 4, value);
         break;
       default: ast.writeNativeField(id, Field.value, value);
     }

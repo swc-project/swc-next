@@ -8,6 +8,7 @@ export type EncodedAstParts = [
   header: Uint8Array,
   spans: Uint8Array,
   kinds: Uint8Array,
+  flags: Uint8Array,
   payloads: Uint8Array,
   extra: Uint8Array,
   strings: Uint8Array,

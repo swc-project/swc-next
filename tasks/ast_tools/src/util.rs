@@ -235,21 +235,46 @@ pub fn generate_field_to_extra_data(
                     (#value).unwrap_or(AstUtf8 { start: u32::MAX, end: 0 })
                 },
             ),
+            AstType::SubRange(_) => (
+                format_ident!("sub_range"),
+                quote! {
+                    (#value).map_or(
+                        SubRange::new(ExtraDataId::from_raw(u32::MAX), ExtraDataId::from_raw(u32::MAX)),
+                        |range| SubRange::new(range.start, range.end),
+                    )
+                },
+            ),
+            AstType::Primitive(primitive) if primitive.name == "Span" => (
+                format_ident!("span"),
+                quote! {
+                    (#value).unwrap_or(Span { start: u32::MAX, end: u32::MAX })
+                },
+            ),
             AstType::Primitive(primitive) if primitive.name == "ImportPhase" => (
                 format_ident!("optional_import_phase"),
                 quote! {
                     (#value).map_or(u32::from(u8::MAX), |phase| phase as u32)
                 },
             ),
-            _ => unreachable!("Unexpected extra-data option"),
+            _ => unreachable!("Unexpected extra-data option: {}", field_ty.name()),
         },
-        AstType::Primitive(primitive) => {
-            let member = match primitive.name {
-                "AstUtf8" => format_ident!("utf8"),
-                name => unreachable!("Unexpected extra-data primitive: {name}"),
-            };
-            (member, value)
-        }
+        AstType::Primitive(primitive) => match primitive.name {
+            "AstUtf8" => (format_ident!("utf8"), value),
+            "AstWtf8" => (format_ident!("wtf8"), value),
+            "Span" => (format_ident!("span"), value),
+            "f64" => (
+                format_ident!("units"),
+                quote! {{
+                    let bits = (#value).to_bits();
+                    [ExtraDataUnit { word: bits as u32 }, ExtraDataUnit { word: (bits >> 32) as u32 }]
+                }},
+            ),
+            "bool" => (format_ident!("word"), quote!(#value as u32)),
+            name if schema.repr_sizes.contains_key(name) => {
+                (format_ident!("word"), quote!(#value as u32))
+            }
+            name => unreachable!("Unexpected extra-data primitive: {name}"),
+        },
     };
     if extra_data_unit_count(field_ty, schema) == 2 {
         quote!(ExtraData { #member: #value })
@@ -285,18 +310,35 @@ pub fn generate_extra_data_to_field(
                 let value = (#data).utf8;
                 (value.start != u32::MAX || value.end != 0).then_some(value)
             }},
+            AstType::SubRange(_) => quote! {{
+                let range = (#data).sub_range;
+                (range.start.raw() != u32::MAX || range.end.raw() != u32::MAX)
+                    .then(|| SubRange::new(range.start, range.end))
+            }},
+            AstType::Primitive(primitive) if primitive.name == "Span" => quote! {{
+                let span = (#data).span;
+                (span.start != u32::MAX || span.end != u32::MAX).then_some(span)
+            }},
             AstType::Primitive(primitive) if primitive.name == "ImportPhase" => quote! {{
                 let raw = (#data).optional_import_phase as u8;
                 (raw != u8::MAX).then(|| std::mem::transmute::<u8, ImportPhase>(raw))
             }},
-            _ => unreachable!("Unexpected extra-data option"),
+            _ => unreachable!("Unexpected extra-data option: {}", field_ty.name()),
         },
-        AstType::Primitive(primitive) => {
-            let member = match primitive.name {
-                "AstUtf8" => format_ident!("utf8"),
-                name => unreachable!("Unexpected extra-data primitive: {name}"),
-            };
-            quote!((#data).#member)
-        }
+        AstType::Primitive(primitive) => match primitive.name {
+            "AstUtf8" => quote!((#data).utf8),
+            "AstWtf8" => quote!((#data).wtf8),
+            "Span" => quote!((#data).span),
+            "f64" => quote! {{
+                let units = (#data).units;
+                f64::from_bits(u64::from(units[0].word) | (u64::from(units[1].word) << 32))
+            }},
+            "bool" => quote!((#data).word != 0),
+            name if schema.repr_sizes.contains_key(name) => {
+                let ty = field_ty.repr_ident(schema);
+                quote!(std::mem::transmute::<u8, #ty>((#data).word as u8))
+            }
+            name => unreachable!("Unexpected extra-data primitive: {name}"),
+        },
     }
 }

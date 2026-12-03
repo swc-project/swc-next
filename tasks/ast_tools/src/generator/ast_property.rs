@@ -50,6 +50,13 @@ fn generate_property_for_struct(ast: &AstStruct, schema: &Schema) -> TokenStream
     let mut field_getters = TokenStream::new();
     let mut field_setters = TokenStream::new();
 
+    generate_flags_property_accessors(
+        ast,
+        schema,
+        &mut field_getters,
+        &mut field_setters,
+        &ast.layout,
+    );
     generate_inline_property_accessors(
         ast,
         schema,
@@ -70,6 +77,62 @@ fn generate_property_for_struct(ast: &AstStruct, schema: &Schema) -> TokenStream
             #field_getters
             #field_setters
         }
+    }
+}
+
+/// Generate getters/setters for bit-packed fields stored in NodeData::flags.
+fn generate_flags_property_accessors(
+    ast: &AstStruct,
+    schema: &Schema,
+    field_getters: &mut TokenStream,
+    field_setters: &mut TokenStream,
+    layout: &Layout,
+) {
+    for (field_idx, shift, mask) in layout.flags_fields() {
+        let field = &ast.fields[field_idx];
+        let field_name = format_ident!("{}", field.name);
+        let field_ty = &schema.types[field.type_id];
+        let getter_name = safe_ident(&field.name.to_case(Case::Snake));
+        let ret_ty = field_ty.repr_ident(schema);
+
+        assert!(
+            field.attrs.invalidates.is_empty(),
+            "flags fields do not support invalidations"
+        );
+        let raw_expr = if shift == 0 {
+            quote!(unsafe { *ast.nodes.flags_unchecked(self.0) } & #mask)
+        } else {
+            quote!((unsafe { *ast.nodes.flags_unchecked(self.0) } >> #shift) & #mask)
+        };
+        let read_expr = match field_ty {
+            AstType::Primitive(p) if p.name == "bool" => quote!((#raw_expr) != 0),
+            AstType::Primitive(_) => {
+                quote!(unsafe { std::mem::transmute::<u8, #ret_ty>(#raw_expr) })
+            }
+            _ => unreachable!("unexpected flags field type"),
+        };
+
+        field_getters.extend(quote! {
+            #[inline]
+            pub fn #getter_name<'a>(self, ast: &crate::Ast<'a>) -> #ret_ty {
+                #read_expr
+            }
+        });
+
+        let setter_name = format_ident!("set_{}", field_name);
+        let clear_mask = !(mask << shift);
+        let shifted_val = if shift == 0 {
+            quote!(#field_name as u8)
+        } else {
+            quote!((#field_name as u8) << #shift)
+        };
+        field_setters.extend(quote! {
+            #[inline]
+            pub fn #setter_name<'a>(self, ast: &mut crate::Ast<'a>, #field_name: #ret_ty) {
+                let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
+                *slot = (*slot & #clear_mask) | #shifted_val;
+            }
+        });
     }
 }
 

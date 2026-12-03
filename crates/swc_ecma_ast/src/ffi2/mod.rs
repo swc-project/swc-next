@@ -37,7 +37,7 @@ use crate::{
 };
 
 pub const SPAN_SIZE: usize = 8;
-pub const PAYLOAD_SIZE: usize = 16;
+pub const PAYLOAD_SIZE: usize = 8;
 pub(super) const POSITION_RUN_SIZE: usize = 16;
 const ASCII_SCAN_CHUNK_SIZE: usize = 64;
 const NONE: u32 = u32::MAX;
@@ -165,7 +165,8 @@ pub fn serialize(
     }
     let spans = 8;
     let kinds = add(spans, multiply(count, SPAN_SIZE)?)?;
-    let payloads = add(add(kinds, count)?, 7)? & !7;
+    let node_flags = add(kinds, count)?;
+    let payloads = add(add(node_flags, count)?, 7)? & !7;
     let extra_count_offset = add(payloads, multiply(count, PAYLOAD_SIZE)?)?;
     let extra = add(extra_count_offset, 4)?;
     let strings_info = add(extra, multiply(tree.extra_data.len(), 4)?)?;
@@ -216,6 +217,10 @@ pub fn serialize(
             tree.nodes.kind.as_ptr().cast::<u8>(),
             count,
         ));
+    }
+    // SAFETY: Node flags are initialized byte entries.
+    unsafe {
+        buffer.extend_from_slice(slice::from_raw_parts(tree.nodes.flags.as_ptr(), count));
     }
     buffer.resize(payloads, 0);
     #[cfg(target_endian = "little")]
@@ -384,10 +389,10 @@ mod tests {
         word(bytes, bytes.len() - 8)
     }
     fn payloads(bytes: &[u8]) -> usize {
-        (8 + nodes(bytes) as usize * 9 + 7) & !7
+        (8 + nodes(bytes) as usize * 10 + 7) & !7
     }
     fn extra_info(bytes: &[u8]) -> usize {
-        payloads(bytes) + nodes(bytes) as usize * 16
+        payloads(bytes) + nodes(bytes) as usize * PAYLOAD_SIZE
     }
     fn strings_info(bytes: &[u8]) -> usize {
         extra_info(bytes) + 4 + word(bytes, extra_info(bytes)) as usize * 4
@@ -444,8 +449,10 @@ mod tests {
             let row = 8 + index * 32;
             bytes[row..row + 8].copy_from_slice(&base[8..16]);
             bytes[row + 8] = base[8 + nodes(base) as usize * 8];
+            bytes[row + 9] = base[8 + nodes(base) as usize * 9];
             let payload = payloads(base);
-            bytes[row + 16..row + 32].copy_from_slice(&base[payload..payload + 16]);
+            bytes[row + 16..row + 16 + PAYLOAD_SIZE]
+                .copy_from_slice(&base[payload..payload + PAYLOAD_SIZE]);
         }
         bytes
     }
@@ -659,17 +666,18 @@ mod tests {
         base[kind] = crate::NodeKind::DebuggerStatement as u8;
         put(&mut base, 8, 1);
         put(&mut base, 12, 1);
-        let root_payload = payloads(&base) + root(&base) as usize * 16;
-        put(&mut base, root_payload + 12, extra_base + 2);
+        let root_payload = payloads(&base) + root(&base) as usize * PAYLOAD_SIZE;
+        let root_extra = word(&base, root_payload + 4) as usize;
+        let base_extra = extra_info(&base) + 4;
+        put(&mut base, base_extra + (root_extra + 2) * 4, extra_base);
+        put(&mut base, base_extra + (root_extra + 3) * 4, extra_base + 2);
         let mut extension = delta(&base, 1);
         extension[16] = crate::NodeKind::EmptyStatement as u8;
         let extra_info = 8 + word(&extension, 4) as usize * 32;
         let extra = extra_info + 8;
-        put(&mut extension, extra_info, 4);
+        put(&mut extension, extra_info, 2);
         put(&mut extension, extra, 0);
         put(&mut extension, extra + 4, new_id);
-        put(&mut extension, extra + 8, extra_base);
-        put(&mut extension, extra + 12, extra_base + 2);
         let owner = decoded(&base, &extension, &allocator).unwrap();
         let ast = unsafe { owner.ast() };
         let body = ast.root_program().body(ast);

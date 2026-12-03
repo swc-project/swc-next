@@ -25,10 +25,11 @@ export type FieldType =
   | "f64"
   | `enum:${string}`;
 export type FieldDescriptor = readonly [
-  extra: boolean,
+  location: 0 | 1 | 2,
   offset: number,
   type: FieldType,
   optional: boolean,
+  mask?: number,
 ];
 export interface NodeLayout {
   readonly name: string;

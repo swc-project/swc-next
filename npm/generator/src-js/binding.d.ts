@@ -28,4 +28,4 @@ export interface GeneratorConfig {
  * the validity, alignment, and immutability contracts of
  * `swc_next::js::generator::generate_from_parts`.
  */
-export declare function generateSync(header: Uint8Array, spans: Uint8Array, kinds: Uint8Array, payloads: Uint8Array, extra: Uint8Array, strings: Uint8Array, options: number): string
+export declare function generateSync(header: Uint8Array, spans: Uint8Array, kinds: Uint8Array, flags: Uint8Array, payloads: Uint8Array, extra: Uint8Array, strings: Uint8Array, options: number): string

@@ -11,8 +11,8 @@ const _: () = {
     assert!(align_of::<ExtraDataId>() == align_of::<u32>());
     assert!(size_of::<SubRange<()>>() == 8);
     assert!(align_of::<SubRange<()>>() == align_of::<u32>());
-    assert!(size_of::<NodePayload>() == 16);
-    assert!(align_of::<NodePayload>() == align_of::<f64>());
+    assert!(size_of::<NodePayload>() == 8);
+    assert!(align_of::<NodePayload>() == align_of::<u32>());
     assert!(size_of::<ExtraDataUnit>() == 4);
     assert!(align_of::<ExtraDataUnit>() == align_of::<u32>());
     assert!(size_of::<ExtraData>() == 2 * size_of::<ExtraDataUnit>());

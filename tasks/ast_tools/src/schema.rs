@@ -78,6 +78,7 @@ pub enum LayoutMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldLocation {
+    Flags { shift: u8, mask: u8 },
     Payload { offset: usize, size: usize },
     Extra { index: usize },
 }
@@ -93,13 +94,23 @@ pub struct Layout {
 }
 
 impl Layout {
+    pub fn flags_fields(&self) -> impl Iterator<Item = (usize, u8, u8)> + '_ {
+        self.fields
+            .iter()
+            .enumerate()
+            .filter_map(|(field_index, location)| match location {
+                FieldLocation::Flags { shift, mask } => Some((field_index, *shift, *mask)),
+                _ => None,
+            })
+    }
+
     pub fn payload_fields(&self) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
         self.fields
             .iter()
             .enumerate()
             .filter_map(|(field_index, location)| match location {
                 FieldLocation::Payload { offset, size } => Some((field_index, *offset, *size)),
-                FieldLocation::Extra { .. } => None,
+                _ => None,
             })
     }
 
@@ -108,8 +119,8 @@ impl Layout {
             .iter()
             .enumerate()
             .filter_map(|(field_index, location)| match location {
-                FieldLocation::Payload { .. } => None,
                 FieldLocation::Extra { index } => Some((field_index, *index)),
+                _ => None,
             })
     }
 

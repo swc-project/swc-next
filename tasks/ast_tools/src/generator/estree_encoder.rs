@@ -365,6 +365,13 @@ fn write_value(
         FieldLocation::Extra { index } => {
             format!("setExtra{kind}(extraId + {index}, {byte_offset}, {component});")
         }
+        FieldLocation::Flags { shift, mask } => {
+            if shift == 0 {
+                format!("nodeFlags[index] |= ({component}) & {mask};")
+            } else {
+                format!("nodeFlags[index] |= (({component}) & {mask}) << {shift};")
+            }
+        }
     };
 
     if let Some((string, optional)) = string_type(ty, schema) {
@@ -441,8 +448,9 @@ fn range_length(node: &str, field: &str) -> Option<&'static str> {
 
 fn buffer_destination(location: FieldLocation) -> String {
     match location {
-        FieldLocation::Payload { offset, .. } => format!("payload, index * 16 + {offset}"),
+        FieldLocation::Payload { offset, .. } => format!("payload, index * 8 + {offset}"),
         FieldLocation::Extra { index } => format!("extra, (extraId + {index}) * 4"),
+        FieldLocation::Flags { .. } => unreachable!("string field cannot live in flags"),
     }
 }
 
@@ -1236,7 +1244,7 @@ __ENUMS__
 // Maximum combined capacity of the reusable data buffers.
 const MAX_ENCODER_CACHE_BYTES = 32 * 1024 * 1024;
 let reusableBuffers;
-let nodeCapacity, spans, kinds, payloadBuffer, payload;
+let nodeCapacity, spans, kinds, nodeFlags, payloadBuffer, payload;
 let extraCapacity, extraBuffer, extra, poolCapacity, pool;
 let nodeCount = 0, extraCount = 0, poolLength = 0;
 let hasWtf8 = false, firstNonAsciiPos = NULL, isTs = 0;
@@ -1245,12 +1253,13 @@ function createBuffers(sizeHint) {
   const nodeCapacity = Math.max(512, (sizeHint / 7) | 0);
   const extraCapacity = Math.max(512, (sizeHint / 20) | 0);
   const poolCapacity = Math.max(4096, (sizeHint / 8) | 0);
-  const payloadBuffer = new ArrayBuffer(nodeCapacity * 16);
+  const payloadBuffer = new ArrayBuffer(nodeCapacity * 8);
   const extraBuffer = new ArrayBuffer(extraCapacity * 4);
   return {
     nodeCapacity, extraCapacity, poolCapacity,
     spans: new Uint32Array(nodeCapacity * 2),
     kinds: new Uint8Array(nodeCapacity),
+    nodeFlags: new Uint8Array(nodeCapacity),
     payloadBuffer, payload: new DataView(payloadBuffer),
     extraBuffer, extra: new DataView(extraBuffer),
     pool: new Uint8Array(poolCapacity),
@@ -1263,7 +1272,7 @@ function createBuffers(sizeHint) {
 
 const HELPERS: &str = r#"  function clearState() {
     // Uncached buffers must not remain reachable through the module state.
-    spans = kinds = payloadBuffer = payload = extraBuffer = extra = pool = undefined;
+    spans = kinds = nodeFlags = payloadBuffer = payload = extraBuffer = extra = pool = undefined;
   }
 
   function enumValue(enumIndex, value) {
@@ -1278,7 +1287,9 @@ const HELPERS: &str = r#"  function clearState() {
     nextSpans.set(spans); spans = nextSpans;
     const nextKinds = new Uint8Array(nodeCapacity);
     nextKinds.set(kinds); kinds = nextKinds;
-    const nextPayload = new ArrayBuffer(nodeCapacity * 16);
+    const nextNodeFlags = new Uint8Array(nodeCapacity);
+    nextNodeFlags.set(nodeFlags); nodeFlags = nextNodeFlags;
+    const nextPayload = new ArrayBuffer(nodeCapacity * 8);
     new Uint8Array(nextPayload).set(new Uint8Array(payloadBuffer));
     payloadBuffer = nextPayload; payload = new DataView(payloadBuffer);
   }
@@ -1288,6 +1299,7 @@ const HELPERS: &str = r#"  function clearState() {
     spans[index * 2] = start >>> 0;
     spans[index * 2 + 1] = end >>> 0;
     kinds[index] = kind;
+    nodeFlags[index] = 0;
     return index;
   }
   function allocExtra(count) {
@@ -1301,13 +1313,13 @@ const HELPERS: &str = r#"  function clearState() {
     }
     return start;
   }
-  function setPayloadU8(i, o, v) { payload.setUint8(i * 16 + o, v); }
-  function setPayloadI8(i, o, v) { payload.setInt8(i * 16 + o, v); }
-  function setPayloadU16(i, o, v) { payload.setUint16(i * 16 + o, v, true); }
-  function setPayloadI16(i, o, v) { payload.setInt16(i * 16 + o, v, true); }
-  function setPayloadU32(i, o, v) { payload.setUint32(i * 16 + o, v, true); }
-  function setPayloadI32(i, o, v) { payload.setInt32(i * 16 + o, v, true); }
-  function setPayloadF64(i, o, v) { payload.setFloat64(i * 16 + o, v, true); }
+  function setPayloadU8(i, o, v) { payload.setUint8(i * 8 + o, v); }
+  function setPayloadI8(i, o, v) { payload.setInt8(i * 8 + o, v); }
+  function setPayloadU16(i, o, v) { payload.setUint16(i * 8 + o, v, true); }
+  function setPayloadI16(i, o, v) { payload.setInt16(i * 8 + o, v, true); }
+  function setPayloadU32(i, o, v) { payload.setUint32(i * 8 + o, v, true); }
+  function setPayloadI32(i, o, v) { payload.setInt32(i * 8 + o, v, true); }
+  function setPayloadF64(i, o, v) { payload.setFloat64(i * 8 + o, v, true); }
   function setExtraU8(i, o, v) { extra.setUint8(i * 4 + o, v); }
   function setExtraI8(i, o, v) { extra.setInt8(i * 4 + o, v); }
   function setExtraU16(i, o, v) { extra.setUint16(i * 4 + o, v, true); }
@@ -1612,7 +1624,7 @@ function _encode(program) {
   const buffers = reusableBuffers ?? createBuffers(sizeHint);
   reusableBuffers = undefined;
   ({
-    nodeCapacity, spans, kinds, payloadBuffer, payload,
+    nodeCapacity, spans, kinds, nodeFlags, payloadBuffer, payload,
     extraCapacity, extraBuffer, extra, poolCapacity, pool,
   } = buffers);
   nodeCount = extraCount = poolLength = 0;
@@ -1621,7 +1633,7 @@ function _encode(program) {
   firstNonAsciiPos = NULL;
 
   // Fields and padding not explicitly written by a node must remain zero.
-  new Uint8Array(payloadBuffer).fill(0, 0, buffers.nodeCount * 16);
+  new Uint8Array(payloadBuffer).fill(0, 0, buffers.nodeCount * 8);
   new Uint8Array(extraBuffer).fill(0, 0, buffers.extraCount * 4);
 "#;
 
@@ -1655,15 +1667,16 @@ const POSTAMBLE: &str = r#"  const root = encProgram(program);
     header,
     spanBytes,
     kinds.subarray(0, nodeCount),
-    new Uint8Array(payloadBuffer, 0, nodeCount * 16),
+    nodeFlags.subarray(0, nodeCount),
+    new Uint8Array(payloadBuffer, 0, nodeCount * 8),
     new Uint8Array(extraBuffer, 0, extraCount * 4),
     pool.subarray(0, poolLength),
   ];
-  const bufferCapacityBytes = spans.byteLength + kinds.byteLength +
+  const bufferCapacityBytes = spans.byteLength + kinds.byteLength + nodeFlags.byteLength +
     payloadBuffer.byteLength + extraBuffer.byteLength + pool.byteLength;
   if (bufferCapacityBytes <= MAX_ENCODER_CACHE_BYTES) {
     Object.assign(buffers, {
-      nodeCapacity, spans, kinds, payloadBuffer, payload, nodeCount,
+      nodeCapacity, spans, kinds, nodeFlags, payloadBuffer, payload, nodeCount,
       extraCapacity, extraBuffer, extra, extraCount, poolCapacity, pool,
     });
     reusableBuffers = buffers;

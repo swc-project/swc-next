@@ -64,6 +64,7 @@ export class AstView {
   _view: DataView;
   _nodes = 0;
   _kinds = 0;
+  _nodeFlags = 0;
   _payloads = 0;
   _extra = 0;
   _extraCount = 0;
@@ -95,7 +96,8 @@ export class AstView {
     const encoding = view.getUint32(4, true);
     if (encoding !== 0) { throw new RangeError("Invalid AST string encoding"); }
     const kinds = nodes + nodeCount * SPAN_SIZE;
-    const payloads = Math.ceil((kinds + nodeCount) / 8) * 8;
+    const nodeFlags = kinds + nodeCount;
+    const payloads = Math.ceil((nodeFlags + nodeCount) / 8) * 8;
     const extraInfo = payloads + nodeCount * PAYLOAD_SIZE;
     const extraCount = view.getUint32(extraInfo, true), extra = extraInfo + 4;
     const stringsInfo = extra + extraCount * 4;
@@ -121,6 +123,7 @@ export class AstView {
     this._view = view;
     this._nodes = nodes;
     this._kinds = kinds;
+    this._nodeFlags = nodeFlags;
     this._payloads = payloads;
     this._extra = extra;
     this._extraCount = extraCount;
@@ -329,9 +332,15 @@ export class AstView {
   enumAt(offset: number, name: string, optional: boolean, view = this._view): import("#protocol/types").EnumValue | null {
     const value = view.getUint8(offset);
     if (optional && value === 255) { return null; }
+    return this._enumValue(name, value);
+  }
+  _enumValue(name: string, value: number): EnumValue {
     const values = enums[name];
     if (value >= values.length) { throw new RangeError("Unknown AST enum value"); }
     return values[value];
+  }
+  _flagsAt(id: number): number {
+    return id < this.#nodeCount ? this._bytes[this._nodeFlags + id] : this._arena!.nodeFlags(id);
   }
   fieldOffset(id: number, field: number, kind: number = this.kind(id)): FieldOffset | null {
     const row = this.row(id);
@@ -388,8 +397,14 @@ export class AstView {
   }
   /** Read a field with an already-resolved layout descriptor. */
   _valueAt(id: number, field: number, descriptor: FieldDescriptor, kind: number): unknown {
-    const { view, offset } = fieldLocation(this, id, descriptor, kind);
     const type = descriptor[2], optional = descriptor[3];
+    if (descriptor[0] === 2) {
+      const raw = (this._flagsAt(id) >> descriptor[1]) & descriptor[4]!;
+      if (type === "bool") { return raw !== 0; }
+      if (type.startsWith("enum:")) { return this._enumValue(type.slice(5), raw); }
+      throw new RangeError(`Unsupported AST flags field ${type}`);
+    }
+    const { view, offset } = fieldLocation(this, id, descriptor, kind);
     if (type === "node") {
       const child = this.childAt(id, offset, optional, view);
       return this._nodeAt(child);

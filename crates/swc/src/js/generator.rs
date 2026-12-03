@@ -90,10 +90,12 @@ pub unsafe fn generate_from_buffer(
 /// without section padding. They must come from the matching JavaScript encoder
 /// and remain immutable throughout this call. On native little-endian targets,
 /// spans must be aligned to four bytes, payloads and extra data to eight bytes.
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn generate_from_parts(
     header: &[u8],
     spans: &[u8],
     kinds: &[u8],
+    flags: &[u8],
     payloads: &[u8],
     extra: &[u8],
     strings: &[u8],
@@ -104,14 +106,16 @@ pub unsafe fn generate_from_parts(
         let allocator = Allocator::default();
         // SAFETY: The caller guarantees the section layout, alignment, and immutability.
         let tree = unsafe {
-            ast::deserialize_parts(header, spans, kinds, payloads, extra, strings, &allocator)
+            ast::deserialize_parts(
+                header, spans, kinds, flags, payloads, extra, strings, &allocator,
+            )
         }?;
         let result = generate(&tree, options.unwrap_or_default().into());
         Ok(GenerateOutput { code: result.code })
     }
     #[cfg(any(target_family = "wasm", target_endian = "big"))]
     {
-        let payload_offset = (header.len() + spans.len() + kinds.len() + 7) & !7;
+        let payload_offset = (header.len() + spans.len() + kinds.len() + flags.len() + 7) & !7;
         let extra_offset = payload_offset + payloads.len();
         let strings_offset = extra_offset + extra.len();
         let length = (strings_offset + strings.len() + 3) & !3;
@@ -121,7 +125,7 @@ pub unsafe fn generate_from_parts(
         let buffer =
             unsafe { std::slice::from_raw_parts_mut(words.as_mut_ptr().cast::<u8>(), length) };
         let mut offset = 0;
-        for part in [header, spans, kinds] {
+        for part in [header, spans, kinds, flags] {
             buffer[offset..offset + part.len()].copy_from_slice(part);
             offset += part.len();
         }
