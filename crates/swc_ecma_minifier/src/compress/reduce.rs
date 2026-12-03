@@ -87,6 +87,9 @@ pub(super) struct Reduction {
     removed_references: Vec<bool>,
     /// Number of references in removed code.
     removed_count: usize,
+    /// Symbols that lost a use since `update_moved` last ran, or `None`
+    /// when any symbol may have lost one.
+    lost_uses: Option<IdSet<SymbolId>>,
     /// All references, by start position, collected when code is first
     /// removed or moved functions are checked for shadowing.
     references: Vec<(u32, ReferenceId)>,
@@ -879,15 +882,29 @@ impl Reduction {
         declarations: &Declarations,
     ) {
         let mut moved = std::mem::take(&mut self.moved);
-        moved.update(ast, context, declarations, &|symbol| {
-            let mut uses = self.live_uses(context.semantic, symbol);
-            match (uses.next(), uses.next()) {
-                (None, _) => LiveUses::None,
-                (Some(id), None) => LiveUses::One(id),
-                _ => LiveUses::Many,
-            }
-        });
+        moved.update(
+            ast,
+            context,
+            declarations,
+            &|symbol| {
+                let mut uses = self.live_uses(context.semantic, symbol);
+                match (uses.next(), uses.next()) {
+                    (None, _) => LiveUses::None,
+                    (Some(id), None) => LiveUses::One(id),
+                    _ => LiveUses::Many,
+                }
+            },
+            &|symbol| {
+                self.lost_uses
+                    .as_ref()
+                    .is_none_or(|lost| lost.contains(symbol))
+            },
+        );
         self.moved = moved;
+        match &mut self.lost_uses {
+            Some(lost) => lost.clear(),
+            None => self.lost_uses = Some(IdSet::default()),
+        }
     }
 
     fn is_removed(&self, id: ReferenceId) -> bool {
@@ -1032,6 +1049,16 @@ impl Reduction {
         self.removed_references[id.index()] = true;
         self.removed_count += 1;
         let reference = semantic.reference(id);
+        if let Some(lost) = &mut self.lost_uses {
+            match reference.resolution() {
+                NameResolution::Resolved(symbol) => {
+                    lost.insert(symbol);
+                }
+                // The reference is a use of each candidate.
+                NameResolution::Uncertain { .. } => self.lost_uses = None,
+                NameResolution::Unresolved => {}
+            }
+        }
         let Some(target) = reference.symbol else {
             return;
         };

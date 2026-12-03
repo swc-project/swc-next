@@ -75,8 +75,9 @@ pub(super) struct MovedFunctions {
     /// annotation.
     kept: IdSet<NodeId>,
     /// Bindings that may name a function, until they have one use left
-    /// outside removed code.
-    pending: Vec<SymbolId>,
+    /// outside removed code, each with whether it is an alias that waits
+    /// for the binding it names to have one use left.
+    pending: Vec<(SymbolId, bool)>,
     loops: Loops,
     /// Start positions of the references and bindings named `await`,
     /// sorted.
@@ -94,7 +95,7 @@ impl MovedFunctions {
             .semantic
             .iter_symbols()
             .filter(|entry| may_name_function(ast, context, declarations, entry.id))
-            .map(|entry| entry.id)
+            .map(|entry| (entry.id, true))
             .collect();
         let awaits = if pending.is_empty() {
             Vec::new()
@@ -112,19 +113,30 @@ impl MovedFunctions {
     /// Adds the functions whose bindings have one use left outside removed
     /// code as candidates. Uses are only ever removed, so such a binding
     /// keeps that use or loses it.
+    ///
+    /// A binding that had more than one use left keeps them unless `lost`
+    /// accepts it, so only those and aliases are checked again.
     pub(super) fn update(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         live: &dyn Fn(SymbolId) -> LiveUses,
+        lost: &dyn Fn(SymbolId) -> bool,
     ) {
         let mut pending = std::mem::take(&mut self.pending);
-        pending.retain(|&symbol| {
+        pending.retain_mut(|(symbol, waits)| {
+            let symbol = *symbol;
+            if !*waits && !lost(symbol) {
+                return true;
+            }
             let use_id = match live(symbol) {
                 LiveUses::One(use_id) => use_id,
                 LiveUses::None => return false,
-                LiveUses::Many => return true,
+                LiveUses::Many => {
+                    *waits = false;
+                    return true;
+                }
             };
             let found = candidate(
                 ast,
@@ -154,7 +166,10 @@ impl MovedFunctions {
                     false
                 }
                 Found::Never => false,
-                Found::NotYet => true,
+                Found::NotYet => {
+                    *waits = true;
+                    true
+                }
             }
         });
         self.pending = pending;
