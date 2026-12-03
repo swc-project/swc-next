@@ -116,8 +116,8 @@ struct JsxConditionalCastTailPair<'ast> {
 struct ConditionalBoundary<'ast> {
     operator: &'static str,
     source_range: Span,
-    source_enclosed: bool,
-    source: Option<ConditionalSourceBoundary<'ast>>,
+    previous: Expr,
+    source: Option<&'ast ConditionalSourceBoundary<'ast>>,
 }
 
 struct ConditionalSourceBoundary<'ast> {
@@ -188,7 +188,6 @@ impl<'ast> ExpressionContext<'ast> {
 impl ConditionalBoundary<'_> {
     fn previous_mode(&self) -> ContentMode {
         self.source
-            .as_ref()
             .map_or(ContentMode::Formatted, |source| source.previous_mode)
     }
 }
@@ -547,7 +546,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !self.lint_gap_is_covered(covered_edge, gap.end) {
             return None;
         }
-        let source = prepared.question.source.as_ref();
+        let source = prepared.question.source;
         let operator = source
             .map(|source| source.operator_start)
             .or_else(|| self.find_source_token(gap, "?"))?;
@@ -668,6 +667,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     pub(super) fn ternary_rhs_layout(&self, node: ConditionalExpression) -> RhsLayout {
+        if self.has_conditional_branch(node) {
+            return RhsLayout::BreakAfterOperator;
+        }
         let consequent = node.consequent(self.ast).span(self.ast);
         let gaps = [
             Span::new(node.test(self.ast).span(self.ast).end, consequent.start),
@@ -711,14 +713,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 self.short_ternary_consequent(prepared.consequent.original)
                     && self.simple_ternary_test(test, 3)
-                    && prepared.question.source.as_ref().is_none_or(|source| {
+                    && prepared.question.source.is_none_or(|source| {
                         source.comments.iter().all(|comment| {
                             comment.span.end <= source.operator_start
                                 && self.line_breaks(prepared.test.source_end, comment.span.start)
                                     == 0
                         })
                     })
-                    && prepared.colon.source.as_ref().is_none_or(|source| {
+                    && prepared.colon.source.is_none_or(|source| {
                         source.comments.iter().all(|comment| {
                             comment.span.start > source.operator_start
                                 || self
@@ -1051,10 +1053,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let boundary = ConditionalBoundary {
             operator,
             source_range: span,
-            source_enclosed: matches!(
-                self.ast.expr_data(previous.original),
-                ExprData::ParenthesizedExpression(_)
-            ),
+            previous: previous.original,
             source: None,
         };
         let sensitive = self.diagnostic_range_is_sensitive(span);
@@ -1069,6 +1068,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if comments.is_empty() && !sensitive && !keeps_lint_line {
             return Ok(boundary);
         }
+        self.prepare_conditional_source_boundary(
+            boundary,
+            previous,
+            next,
+            comments,
+            sensitive,
+            keeps_lint_line,
+        )
+    }
+
+    #[cold]
+    fn prepare_conditional_source_boundary(
+        &self,
+        boundary: ConditionalBoundary<'ast>,
+        previous: &ConditionalOperand,
+        next: &ConditionalOperand,
+        comments: &'ast [Comment],
+        sensitive: bool,
+        keeps_lint_line: bool,
+    ) -> Result<ConditionalBoundary<'ast>, FormatError> {
+        let span = boundary.source_range;
+        let operator = boundary.operator;
         let source_operator =
             self.conditional_operator(span, comments, operator, previous.operand_end)?;
         let previous_mode = source_operator.previous_mode(self);
@@ -1175,7 +1196,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             before_operator = LineConstraint::SameLine;
         }
         Ok(ConditionalBoundary {
-            source: Some(ConditionalSourceBoundary {
+            source: Some(self.allocator.alloc(ConditionalSourceBoundary {
                 comments,
                 operator_start,
                 binding,
@@ -1186,7 +1207,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 suppression,
                 before_operator,
                 after_operator: operator_gap(operator_start + 1, next_start),
-            }),
+            })),
             ..boundary
         })
     }
@@ -1310,8 +1331,46 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         default_before_operator: LineConstraint,
         enclosed: bool,
     ) -> Result<(ResolvedConditionalBoundary<'ast>, ConditionalTail<'ast>), FormatError> {
-        let source = boundary.source.as_ref();
         let source_end = tail.map_or(boundary.source_range.start, |tail| tail.source_end);
+        if boundary.source.is_none() && source_end >= boundary.source_range.start {
+            let content = self.expression_content(next.original);
+            let next_binding = content
+                .parentheses
+                .map_or(CommentBinding::Unbound, |removed| removed.head.binding);
+            return Ok((
+                ResolvedConditionalBoundary {
+                    operator: boundary.operator,
+                    leading: &[],
+                    content,
+                    annotation: None,
+                    next_binding,
+                    next_mode: ContentMode::Formatted,
+                    before_operator: default_before_operator,
+                    after_operator: LineConstraint::Unconstrained,
+                    deferred_tail: DeferredConditionalTail::Empty,
+                },
+                ConditionalTail::Empty,
+            ));
+        }
+        self.resolve_conditional_source_boundary(
+            boundary,
+            next,
+            source_end,
+            default_before_operator,
+            enclosed,
+        )
+    }
+
+    #[cold]
+    fn resolve_conditional_source_boundary(
+        &mut self,
+        boundary: ConditionalBoundary<'ast>,
+        next: &ConditionalOperand,
+        source_end: u32,
+        default_before_operator: LineConstraint,
+        enclosed: bool,
+    ) -> Result<(ResolvedConditionalBoundary<'ast>, ConditionalTail<'ast>), FormatError> {
+        let source = boundary.source;
         let comments = if source_end < boundary.source_range.start {
             // Include the released closing pair in the source run even if a child
             // already emitted part of it. Its geometry still determines attachment.
@@ -1389,7 +1448,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let operator_provides_opening = before_operator != LineConstraint::SameLine
             && boundary
                 .source
-                .as_ref()
                 .is_some_and(|source| source.binding.allows_relocation(None));
         let after_operator = if after_operator == LineConstraint::Unconstrained
             && !operator_provides_opening
@@ -1403,6 +1461,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             LineConstraint::NewLine(1)
         } else {
             after_operator
+        };
+        let defer_exterior = |outer: &[Comment]| {
+            enclosed
+                && outer.first().is_some_and(|first| {
+                    boundary
+                        .previous
+                        .as_parenthesized_expression(self.ast)
+                        .is_some()
+                        && (first.kind == CommentKind::Line
+                            || self.comment_is_diagnostic_directive(*first))
+                        || self.line_breaks(boundary.source_range.start, first.span.start) != 0
+                })
         };
         let (tail, deferred_tail) = if trailing.is_empty() {
             (ConditionalTail::Empty, DeferredConditionalTail::Empty)
@@ -1418,14 +1488,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 outer.len()
             };
-            let defer_outer = enclosed
-                && outer.first().is_some_and(|first| {
-                    boundary.source_enclosed
-                        && (first.kind == swc_next_ecma_ast::CommentKind::Line
-                            || self.comment_is_diagnostic_directive(*first))
-                        || self.line_breaks(boundary.source_range.start, first.span.start) != 0
-                });
-            if defer_outer {
+            if defer_exterior(outer) {
                 let inside = if inner.is_empty() {
                     ConditionalTail::Empty
                 } else {
@@ -1473,13 +1536,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let prefix =
                 trailing.partition_point(|comment| comment.span.end <= boundary.source_range.start);
             let (inner, outer) = trailing.split_at(prefix);
-            let defer_outer = outer.first().is_some_and(|first| {
-                boundary.source_enclosed
-                    && (first.kind == swc_next_ecma_ast::CommentKind::Line
-                        || self.comment_is_diagnostic_directive(*first))
-                    || self.line_breaks(boundary.source_range.start, first.span.start) != 0
-            });
-            if defer_outer {
+            if defer_exterior(outer) {
                 let inside = if inner.is_empty() {
                     ConditionalTail::Empty
                 } else {
@@ -1535,7 +1592,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         source_end: u32,
         enclosed: bool,
     ) -> usize {
-        let before_operator = if let Some(source) = &boundary.source {
+        let before_operator = if let Some(source) = boundary.source {
             let count =
                 comments.partition_point(|comment| comment.span.end <= source.operator_start);
             if !source.binding.allows_relocation(None) {
@@ -1562,7 +1619,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Some(boundary.source_range.end),
         );
         // A released source pair cannot reclaim the following operator's head.
-        if enclosed && boundary.source_enclosed {
+        if enclosed
+            && boundary
+                .previous
+                .as_parenthesized_expression(self.ast)
+                .is_some()
+        {
             trailing.len().min(before_operator)
         } else {
             trailing.len()
@@ -2084,7 +2146,7 @@ mod tests {
             (&prepared.question, &prepared.test, &prepared.consequent),
             (&prepared.colon, &prepared.consequent, &prepared.alternate),
         ] {
-            if let Some(source) = &boundary.source {
+            if let Some(source) = boundary.source {
                 for (mode, operand) in [(source.previous_mode, previous), (source.next_mode, next)]
                 {
                     if mode == ContentMode::Verbatim {

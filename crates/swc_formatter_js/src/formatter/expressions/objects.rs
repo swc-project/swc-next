@@ -1118,22 +1118,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         data: ExprData,
         mode: ContentMode,
     ) -> PropertyContinuation {
-        if mode == ContentMode::Formatted && self.is_require_call(data) {
-            return PropertyContinuation::Independent(RhsLayout::NeverBreakAfterOperator);
-        }
-        let Some(content) = self.assignment_right_fluid_content(data) else {
-            return PropertyContinuation::Independent(RhsLayout::BreakAfterOperator);
-        };
         match data {
-            ExprData::ConditionalExpression(conditional) if self.options.experimental_ternaries => {
-                PropertyContinuation::Independent(self.ternary_rhs_layout(conditional))
-            }
             ExprData::BooleanLiteral(_)
             | ExprData::NumericLiteral(_)
             | ExprData::TemplateLiteral(_)
-            | ExprData::TaggedTemplateExpression(_)
-            | ExprData::Class(_) => PropertyContinuation::FixedKey,
-            _ => PropertyContinuation::ShortKey(content),
+            | ExprData::TaggedTemplateExpression(_) => PropertyContinuation::FixedKey,
+            ExprData::Class(class) if class.decorators(self.ast).is_empty() => {
+                PropertyContinuation::FixedKey
+            }
+            ExprData::CallExpression(_)
+                if mode == ContentMode::Formatted && self.is_require_call(data) =>
+            {
+                PropertyContinuation::Independent(RhsLayout::NeverBreakAfterOperator)
+            }
+            ExprData::ConditionalExpression(conditional) if self.options.experimental_ternaries => {
+                PropertyContinuation::Independent(self.ternary_rhs_layout(conditional))
+            }
+            _ => self.assignment_right_fluid_content(data).map_or(
+                PropertyContinuation::Independent(RhsLayout::BreakAfterOperator),
+                PropertyContinuation::ShortKey,
+            ),
         }
     }
 

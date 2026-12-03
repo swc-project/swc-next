@@ -214,7 +214,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     pub(super) fn preserve_object_break(&self, opening_end: u32, first_start: u32) -> bool {
         self.options.object_wrap == crate::ObjectWrap::Preserve
-            && self.line_breaks(opening_end, first_start) != 0
+            && memchr::memchr2(
+                b'\n',
+                b'\r',
+                &self.ast.source().as_bytes()[opening_end as usize..first_start as usize],
+            )
+            .is_some()
     }
 
     /// Layout counts CR/LF independently of semantic source line boundaries.

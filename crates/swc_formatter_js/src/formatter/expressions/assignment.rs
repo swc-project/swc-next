@@ -132,21 +132,21 @@ impl RhsLayout {
         right: impl FnOnce(&mut Writer<'ast>) -> T,
     ) -> T {
         match self {
-            Self::Fluid | Self::Ternary { .. } | Self::GenericCall(_) => {
+            Self::Fluid | Self::GenericCall(_) => {
+                let group = writer.named_group(false, |writer| writer.indent(separator));
+                writer.indent_if_break(group, right)
+            }
+            Self::Ternary { multiline_comment } => {
                 let group = writer.named_group(false, |writer| writer.indent(separator));
                 writer.indent_if_break(group, |writer| {
-                    if let Self::Ternary { multiline_comment } = self {
-                        writer.group(false, |writer| {
-                            writer.indent(|writer| {
-                                if !multiline_comment {
-                                    writer.soft_line();
-                                }
-                                right(writer)
-                            })
+                    writer.group(false, |writer| {
+                        writer.indent(|writer| {
+                            if !multiline_comment {
+                                writer.soft_line();
+                            }
+                            right(writer)
                         })
-                    } else {
-                        right(writer)
-                    }
+                    })
                 })
             }
             Self::BreakAfterOperator => writer.group(false, |writer| {
@@ -2566,6 +2566,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 prefix_start,
             );
         }
+        if let ExprData::ConditionalExpression(conditional) = data
+            && self.options.experimental_ternaries
+        {
+            return self.ternary_rhs_layout(conditional);
+        }
         self.assignment_right_fluid_content(data)
             .map_or(RhsLayout::BreakAfterOperator, |content| {
                 self.rhs_content_layout(content, prefix_start)
@@ -2573,12 +2578,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     pub(super) fn rhs_content_layout(&self, content: RhsContent, prefix_start: u32) -> RhsLayout {
-        if self.options.experimental_ternaries
-            && content.unary_operand.is_none()
-            && let ExprData::ConditionalExpression(conditional) = content.data
-        {
-            return self.ternary_rhs_layout(conditional);
-        }
         if self.assignment_right_prefers_operator_break(content, prefix_start) {
             return RhsLayout::BreakAfterOperator;
         }
