@@ -289,43 +289,31 @@ pub(crate) struct LineOffsetTables {
 
 impl LineOffsetTables {
     #[inline]
-    fn lookup(
-        &self,
-        original_loc: i32,
-        previous_line: usize,
-        has_prev_state: bool,
-    ) -> (usize, i32) {
+    fn find_line(&self, original_loc: i32, previous_line: usize, has_prev_state: bool) -> (usize, i32, i32) {
         let starts = self.line_starts.as_slice();
-        let original_line = if has_prev_state
-            && starts[previous_line] <= original_loc
-            && starts
-                .get(previous_line + 1)
-                .is_none_or(|&next| original_loc < next)
-        {
-            previous_line
-        } else if has_prev_state
-            && starts
-                .get(previous_line + 1)
-                .is_some_and(|&next| next <= original_loc)
-            && starts
-                .get(previous_line + 2)
-                .is_none_or(|&next2| original_loc < next2)
+        // `starts` ends with an `i32::MAX` sentinel, so `starts[line + 1]` is always valid.
+        let line = if has_prev_state
+            && let Some(&next_end) = starts.get(previous_line + 2)
+            && starts[previous_line + 1] <= original_loc
+            && original_loc < next_end
         {
             previous_line + 1
         } else {
-            starts
+            starts[..starts.len() - 1]
                 .partition_point(|&start| start <= original_loc)
                 .saturating_sub(1)
         };
-        let mut original_column = original_loc - starts[original_line];
-        if !self.non_ascii.is_empty()
-            && let Some(info) = self.non_ascii.get(&(original_line as u32))
-            && original_column >= info.byte_offset_to_first_non_ascii
+        (line, starts[line], starts[line + 1])
+    }
+
+    #[cold]
+    fn non_ascii_column(&self, original_line: usize, byte_column: i32) -> i32 {
+        if let Some(info) = self.non_ascii.get(&(original_line as u32))
+            && byte_column >= info.byte_offset_to_first_non_ascii
         {
-            original_column =
-                info.columns[(original_column - info.byte_offset_to_first_non_ascii) as usize];
+            return info.columns[(byte_column - info.byte_offset_to_first_non_ascii) as usize];
         }
-        (original_line, original_column)
+        byte_column
     }
 }
 
@@ -350,6 +338,7 @@ fn generate_line_offset_tables_ascii(contents: &[u8]) -> LineOffsetTables {
         line_start = index;
     }
     line_starts.push(line_start as i32);
+    line_starts.push(i32::MAX);
     LineOffsetTables {
         line_starts,
         non_ascii: FxHashMap::default(),
@@ -420,6 +409,7 @@ fn generate_line_offset_tables_unicode(contents: &[u8]) -> LineOffsetTables {
     }
 
     line_starts.push(line_byte_offset as i32);
+    line_starts.push(i32::MAX);
     LineOffsetTables {
         line_starts,
         non_ascii,
@@ -496,6 +486,8 @@ pub(crate) struct ChunkBuilder<'a> {
     line_offset_tables: LineOffsetTables,
     prev_original_name: &'a [u8],
     prev_state: SourceMapState,
+    prev_line_start: i32,
+    prev_line_end: i32,
     last_generated_update: usize,
     generated_column: i32,
     prev_generated_len: usize,
@@ -526,6 +518,8 @@ pub(crate) fn make_chunk_builder<'a>(
         line_offset_tables,
         prev_original_name: &[],
         prev_state: SourceMapState::default(),
+        prev_line_start: 0,
+        prev_line_end: 0,
         last_generated_update: 0,
         generated_column: 0,
         prev_generated_len: 0,
@@ -557,12 +551,27 @@ impl<'a> ChunkBuilder<'a> {
         self.prev_generated_len = output.len();
         self.prev_original_name = original_name;
 
-        let previous_line = self.prev_state.original_line as usize;
-        let (original_line, original_column) = self.line_offset_tables.lookup(
-            original_loc as i32,
-            previous_line,
-            self.has_prev_state,
-        );
+        let original_loc_i32 = original_loc as i32;
+        let original_line = if original_loc_i32 >= self.prev_line_start
+            && original_loc_i32 < self.prev_line_end
+        {
+            self.prev_state.original_line as usize
+        } else {
+            let (line, start, end) = self.line_offset_tables.find_line(
+                original_loc_i32,
+                self.prev_state.original_line as usize,
+                self.has_prev_state,
+            );
+            self.prev_line_start = start;
+            self.prev_line_end = end;
+            line
+        };
+        let mut original_column = original_loc_i32 - self.prev_line_start;
+        if !self.line_offset_tables.non_ascii.is_empty() {
+            original_column = self
+                .line_offset_tables
+                .non_ascii_column(original_line, original_column);
+        }
 
         self.update_generated_line_and_column(output);
 
@@ -634,7 +643,7 @@ impl<'a> ChunkBuilder<'a> {
                 let start = index;
                 while index < len {
                     let byte = output[index];
-                    if byte >= 0x80 || byte == b'\n' || byte == b'\r' {
+                    if byte.wrapping_sub(0x20) >= 0x60 {
                         found = true;
                         break;
                     }
@@ -663,25 +672,29 @@ impl<'a> ChunkBuilder<'a> {
                 generated_column = 0;
                 self.line_starts_with_mapping = false;
                 index += 1;
-            } else if b == b'\r' {
-                if output.get(index + 1) == Some(&b'\n') {
-                    index += 1;
-                    continue;
-                }
-                if self.cover_lines_without_mappings
-                    && !self.line_starts_with_mapping
-                    && self.has_prev_state
-                {
-                    debug_assert_eq!(self.source_map.last(), Some(&b';'));
-                    debug_assert_eq!(self.prev_state.generated_column, 0);
-                    self.source_map.extend_from_slice(b"AAAA;");
+            } else if b < 0x80 {
+                if b == b'\r' {
+                    if output.get(index + 1) == Some(&b'\n') {
+                        index += 1;
+                        continue;
+                    }
+                    if self.cover_lines_without_mappings
+                        && !self.line_starts_with_mapping
+                        && self.has_prev_state
+                    {
+                        debug_assert_eq!(self.source_map.last(), Some(&b';'));
+                        debug_assert_eq!(self.prev_state.generated_column, 0);
+                        self.source_map.extend_from_slice(b"AAAA;");
+                    } else {
+                        self.source_map.push(b';');
+                    }
+                    self.prev_state.generated_line += 1;
+                    self.prev_state.generated_column = 0;
+                    generated_column = 0;
+                    self.line_starts_with_mapping = false;
                 } else {
-                    self.source_map.push(b';');
+                    generated_column += 1;
                 }
-                self.prev_state.generated_line += 1;
-                self.prev_state.generated_column = 0;
-                generated_column = 0;
-                self.line_starts_with_mapping = false;
                 index += 1;
             } else {
                 let (code_point, width) = next_code_point(output, index);
