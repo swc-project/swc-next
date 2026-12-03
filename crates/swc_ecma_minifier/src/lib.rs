@@ -19,14 +19,16 @@
 //! statements, unneeded blocks, and `debugger` statements. Opt-in options
 //! replace user-defined global constants, such as `process.env.NODE_ENV`,
 //! before folding, and remove `console` calls and the unused calls of functions
-//! that the options mark as pure. Function declarations move before the
-//! statements they separate, and `const` declarations that nothing assigns
-//! change to `let`. Immediately called functions lose trailing parameters that
-//! are unused or receive no argument. `var` declarations without initializers
-//! join the first `var` declaration of their function. Mangling shortens the
-//! names of local bindings, reuses names across scopes, and builds names from
-//! the characters the rest of the code uses most. Enabled semantic
-//! optimizations and mangling share one analysis and one traversal.
+//! that the options mark as pure. With `toplevel`, unused top-level
+//! declarations are removed and top-level constants are inlined too. Function
+//! declarations move before the statements they separate, and `const`
+//! declarations that nothing assigns change to `let`. Immediately called
+//! functions lose trailing parameters that are unused or receive no argument.
+//! `var` declarations without initializers join the first `var` declaration of
+//! their function. Mangling shortens the names of local bindings, reuses names
+//! across scopes, and builds names from the characters the rest of the code
+//! uses most. Enabled semantic optimizations and mangling share one analysis
+//! and one traversal.
 
 #![deny(clippy::all)]
 #![deny(unused)]

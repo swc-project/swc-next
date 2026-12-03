@@ -229,6 +229,12 @@ pub struct CompressOptions {
     /// a primitive is compared directly, as in `a === void 0`. Enabled by
     /// default.
     pub typeofs: bool,
+    /// Optimize top-level bindings like local ones: remove unused top-level
+    /// declarations and inline top-level constants. Exported bindings, and
+    /// bindings that an `export { a }` specifier names, are kept. Enable it
+    /// only when no other script reads the top-level names of a script.
+    /// Disabled by default.
+    pub toplevel: bool,
     /// Remove unused local variables whose initializers have no side effects
     /// and unused local function declarations. Declarations whose only uses
     /// are in removed code are removed too. Enabled by default.
@@ -266,6 +272,7 @@ impl Default for CompressOptions {
             sequences: true,
             side_effects: true,
             typeofs: true,
+            toplevel: false,
             unused: true,
         }
     }
@@ -303,6 +310,7 @@ impl CompressOptions {
             sequences: false,
             side_effects: false,
             typeofs: false,
+            toplevel: false,
             unused: false,
         }
     }

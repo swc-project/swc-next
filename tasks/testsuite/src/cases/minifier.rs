@@ -154,6 +154,10 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
             sequences: option("sequences"),
             side_effects: option("side_effects"),
             typeofs: option("typeofs"),
+            // Terser's `module` implies `toplevel`. The variants `"funcs"` and
+            // `"vars"` of `toplevel` optimize only some declarations.
+            toplevel: config.get("toplevel") == Some(&Value::Bool(true))
+                || config.get("module") == Some(&Value::Bool(true)),
             unused: option("unused"),
         }),
         mangle: false,
