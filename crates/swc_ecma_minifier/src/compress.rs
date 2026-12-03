@@ -87,6 +87,9 @@ struct Candidates {
     moved: MovedFunctions,
     /// Calls and chains that `drop_console` replaces with `void 0`.
     dropped_calls: IdSet<NodeId>,
+    /// Reads that can be the root of a callee in `pure_funcs`: removing
+    /// them cannot make a declaration removable.
+    pure_roots: IdSet<NodeId>,
     renames: Renames,
     collapse: Collapse,
 }
@@ -108,6 +111,7 @@ impl Candidates {
             && !options.typeofs
             && !options.unused
             && !options.drop_console
+            && options.pure_funcs.is_empty()
             && !mangle
         {
             return candidates;
@@ -297,6 +301,33 @@ impl Candidates {
             .collapse
             .set_reads(reduction.collapse_reads, reduction.collapse_pairs);
 
+        if !options.pure_funcs.is_empty() {
+            for entry in semantic.iter_references() {
+                let reference = entry.reference;
+                let name = ast.get_utf8(reference.name);
+                if !reference.flags.is_read_only()
+                    || !options
+                        .pure_funcs
+                        .iter()
+                        .any(|callee| callee.split('.').next() == Some(name))
+                {
+                    continue;
+                }
+                // Removing the callee could leave its declaration without
+                // uses, which only a later pass would remove.
+                let removable = match reference.resolution() {
+                    NameResolution::Resolved(symbol)
+                    | NameResolution::Uncertain { candidate: symbol } => {
+                        reduction.removable.contains(symbol)
+                    }
+                    NameResolution::Unresolved => false,
+                };
+                if !removable {
+                    candidates.pure_roots.insert(reference.node);
+                }
+            }
+        }
+
         if options.side_effects {
             // A removed read could leave a declaration without uses, which
             // only a later pass would remove.
@@ -366,6 +397,7 @@ pub(super) fn compress(ast: &mut AstCtx<'_>, options: CompressOptions, mangle: b
         collapse_buffers: collapse::Buffers::default(),
         collapse_pure: collapse::PureReads::default(),
         collapse_depth: 0,
+        pure_calls: IdSet::default(),
         effects: Cell::default(),
         function_tail: Vec::new(),
         contexts: FxHashMap::default(),
@@ -414,6 +446,8 @@ struct Compressor {
     /// The number of expressions that enclose the expression that the
     /// current `collapse_vars` walk visits, from the outermost target.
     collapse_depth: u32,
+    /// Calls of `pure_funcs`, found before their callees are renamed.
+    pure_calls: IdSet<NodeId>,
     /// Buffer of `drop_value`.
     effects: Cell<Vec<Expr>>,
     /// Buffer of `compress_tail`.
@@ -1591,6 +1625,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<CallExpression> {
         self.mark_reference_position(ctx.ast, node.callee(ctx.ast));
+        if !self.options.pure_funcs.is_empty() && self.is_pure_call(ctx.ast, node) {
+            self.pure_calls.insert(node.node_id());
+        }
         TraverseAction::Continue
     }
 

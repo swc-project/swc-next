@@ -325,6 +325,22 @@ impl Compressor {
                     self.collect_effects(ast, value, effects);
                 }
             }
+            ExprData::CallExpression(call) if self.pure_calls.contains(expr.node_id()) => {
+                let mut arguments = Vec::new();
+                for id in call.arguments(ast).iter() {
+                    match ast.argument_data(ast.get_node_in_sub_range(id)) {
+                        ArgumentData::Expr(argument) => arguments.push(argument),
+                        // Spread runs the iterator protocol.
+                        ArgumentData::SpreadElement(_) => {
+                            effects.push(expr);
+                            return;
+                        }
+                    }
+                }
+                for argument in arguments {
+                    self.collect_effects(ast, argument, effects);
+                }
+            }
             // `ToString` of a constant cannot call user code or throw.
             ExprData::TemplateLiteral(template)
                 if template

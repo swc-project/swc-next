@@ -172,6 +172,15 @@ pub struct CompressOptions {
     /// Shorten property names: `a["b"]` to `a.b`, and `{ "a": b }` to
     /// `{ a: b }`. Only ASCII names are converted. Enabled by default.
     pub properties: bool,
+    /// Names of functions whose calls have no side effects, such as
+    /// `invariant` or `Math.floor`. A call of one whose value is unused is
+    /// replaced with the side effects of its arguments. As in terser, a callee
+    /// matches by spelling, even when it reads a local binding. Optional calls
+    /// such as `a?.b()`, calls with spread arguments, and callees that read a
+    /// local binding that unused declaration removal can remove are kept. A
+    /// call whose value is used, such as the initializer of an unused
+    /// variable, is not removed. Empty by default.
+    pub pure_funcs: Vec<String>,
     /// Move a local function that is referenced once to its reference:
     /// `function f(a){} f(b)` becomes `(function(a){})(b)`, and so does a
     /// binding initialized with a function or an arrow function. A function
@@ -238,6 +247,7 @@ impl Default for CompressOptions {
             negate_iife: true,
             pristine_globals: true,
             properties: true,
+            pure_funcs: Vec::new(),
             reduce_funcs: true,
             reduce_vars: true,
             sequences: true,
@@ -273,6 +283,7 @@ impl CompressOptions {
             negate_iife: false,
             pristine_globals: false,
             properties: false,
+            pure_funcs: Vec::new(),
             reduce_funcs: false,
             reduce_vars: false,
             sequences: false,

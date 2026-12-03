@@ -141,6 +141,7 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
             pristine_globals: [config.get("unsafe"), config.get("pristine_globals")]
                 .contains(&Some(&Value::Bool(true))),
             properties: option("properties"),
+            pure_funcs: strings(config.get("pure_funcs")),
             // Terser moves single-use functions as part of `reduce_vars`
             // when `unused` is enabled. A moved function loses its name,
             // which `keep_fnames` keeps; `defaults` does not enable it.
@@ -155,6 +156,16 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
         }),
         mangle: false,
     }
+}
+
+/// The strings of a JSON array, or nothing for another value.
+fn strings(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|value| Some(value.as_str()?.to_owned()))
+        .collect()
 }
 
 /// Terser compress tests, as ported to SWC's minifier test suite. The

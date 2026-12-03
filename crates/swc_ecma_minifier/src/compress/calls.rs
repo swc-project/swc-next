@@ -1,21 +1,22 @@
-//! Calls that options remove: `console` calls with `drop_console`.
+//! Calls that options remove: `console` calls with `drop_console`, and
+//! calls of `pure_funcs` whose values are unused.
 //!
 //! Removed calls are found before the traversal, so the analysis of unused
 //! declarations sees that the reads in their arguments are removed, and the
 //! traversal removes exactly the calls that the analysis expects.
 
 use swc_next_ecma_ast::{
-    Ast, CallExpression, Expr, ExprData, MemberExpression, NodeId, NodeKindData, PropertyKeyData,
-    Span,
+    Ast, CallExpression, Expr, ExprData, IdentifierReference, MemberExpression, NodeId,
+    NodeKindData, PropertyKeyData, Span,
 };
 
-use super::value::skip_parentheses;
+use super::{Compressor, value::skip_parentheses};
 use crate::id_set::IdSet;
 
 /// A chain of static property reads from an identifier, such as `a.b["c"]`.
 pub(super) struct MemberPath<'a> {
     /// The identifier reference at the root of the chain.
-    pub(super) root: NodeId,
+    pub(super) root: IdentifierReference,
     /// Property names from the root outward.
     pub(super) names: Vec<&'a str>,
     /// Whether a link of the chain is optional, as in `a?.b`.
@@ -32,12 +33,12 @@ pub(super) fn member_path<'a>(ast: &Ast<'a>, expr: Expr) -> Option<MemberPath<'a
         optional |= member.optional(ast);
         expr = skip_parentheses(ast, member.object(ast));
     }
-    if !matches!(ast.expr_data(expr), ExprData::IdentifierReference(_)) {
+    let ExprData::IdentifierReference(root) = ast.expr_data(expr) else {
         return None;
-    }
+    };
     names.reverse();
     Some(MemberPath {
-        root: expr.node_id(),
+        root,
         names,
         optional,
     })
@@ -71,7 +72,7 @@ fn is_console_call(
         return false;
     };
     (in_chain || !(path.optional || call.optional(ast)))
-        && console.contains(path.root)
+        && console.contains(path.root.node_id())
         && matches!(path.names[..], [_] | [_, "call" | "apply"])
 }
 
@@ -96,4 +97,25 @@ pub(super) fn console_calls(ast: &Ast<'_>, console: &IdSet<NodeId>) -> Vec<(Node
         }
     }
     calls
+}
+
+impl Compressor {
+    /// Whether `call` calls one of `pure_funcs`. Runs before the callee is
+    /// renamed. An optional call is kept, because it may skip its arguments.
+    pub(super) fn is_pure_call(&self, ast: &Ast<'_>, call: CallExpression) -> bool {
+        let Some(path) = member_path(ast, call.callee(ast)) else {
+            return false;
+        };
+        if path.optional
+            || call.optional(ast)
+            || !self.candidates.pure_roots.contains(path.root.node_id())
+        {
+            return false;
+        }
+        let root = ast.get_utf8(path.root.name(ast));
+        self.options.pure_funcs.iter().any(|callee| {
+            let mut names = callee.split('.');
+            names.next() == Some(root) && names.eq(path.names.iter().copied())
+        })
+    }
 }
