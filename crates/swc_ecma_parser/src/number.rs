@@ -2,6 +2,8 @@
 
 use std::borrow::Cow;
 
+mod uscale;
+
 pub(crate) fn parse_decimal_literal(raw: &str) -> f64 {
     const MAX_FAST_DECIMAL_LEN: usize = 19;
 
@@ -79,9 +81,11 @@ pub(crate) fn parse_binary_literal(raw: &str) -> f64 {
 
 fn parse_float(raw: &str, has_separator: bool) -> f64 {
     let clean = without_separators(raw, has_separator);
-    clean
-        .parse::<f64>()
-        .expect("the lexer only produces valid decimal numeric literals")
+    uscale::parse(clean.as_bytes()).unwrap_or_else(|| {
+        clean
+            .parse::<f64>()
+            .expect("the lexer only produces valid decimal numeric literals")
+    })
 }
 
 fn parse_radix(raw: &str, radix: u8, max_fast_len: usize, has_separator: bool) -> f64 {
