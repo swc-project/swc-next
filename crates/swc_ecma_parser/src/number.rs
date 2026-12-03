@@ -9,22 +9,51 @@ pub(crate) fn parse_decimal_literal(raw: &str) -> f64 {
         return f64::from(decimal_digit(*byte));
     }
 
-    if raw.len() <= MAX_FAST_DECIMAL_LEN {
-        let mut value = 0_u64;
-        for byte in raw.bytes() {
-            match byte {
-                b'0'..=b'9' => {
-                    value *= 10;
-                    value += u64::from(decimal_digit(byte));
-                }
-                b'_' => {}
-                _ => return parse_float(raw, raw.as_bytes().contains(&b'_')),
-            }
-        }
-        return value as f64;
+    if raw.len() <= MAX_FAST_DECIMAL_LEN
+        && let Some(value) = parse_short_decimal(raw.as_bytes())
+    {
+        return value;
     }
 
     parse_float(raw, raw.as_bytes().contains(&b'_'))
+}
+
+fn parse_short_decimal(bytes: &[u8]) -> Option<f64> {
+    let mut digits = bytes.iter();
+    let mut mantissa = 0_u64;
+    for &byte in digits.by_ref() {
+        match byte {
+            b'0'..=b'9' => mantissa = mantissa * 10 + u64::from(decimal_digit(byte)),
+            b'_' => {}
+            b'.' => break,
+            _ => return None,
+        }
+    }
+    if digits.as_slice().is_empty() {
+        return Some(mantissa as f64);
+    }
+
+    let mut decimal_places = 0;
+    for &byte in digits {
+        match byte {
+            b'0'..=b'9' => {
+                mantissa = mantissa * 10 + u64::from(decimal_digit(byte));
+                decimal_places += 1;
+            }
+            b'_' => {}
+            _ => return None,
+        }
+    }
+    // At most 18 digits follow the point. Each divisor is exactly representable,
+    // so an exact mantissa needs only the rounding performed by the division.
+    const POWERS_OF_TEN: [f64; 19] = [
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+        1e17, 1e18,
+    ];
+    if mantissa > 1 << f64::MANTISSA_DIGITS {
+        return None;
+    }
+    Some(mantissa as f64 / POWERS_OF_TEN[decimal_places])
 }
 
 pub(crate) fn parse_hex_literal(raw: &str) -> f64 {
@@ -186,7 +215,23 @@ fn radix_digit(byte: u8) -> u8 {
 mod tests {
     use std::borrow::Cow;
 
-    use super::{parse_binary_literal, parse_hex_literal, parse_octal_literal, without_separators};
+    use super::{
+        parse_binary_literal, parse_decimal_literal, parse_hex_literal, parse_octal_literal,
+        without_separators,
+    };
+
+    #[test]
+    fn decimal_fractions() {
+        assert_eq!(parse_decimal_literal("12_3.4_56"), 123.456);
+
+        assert_eq!(parse_decimal_literal(".000000000000000001"), 1e-18);
+
+        // Rounding the mantissa to f64 before division would produce 900719925474099.6.
+        assert_eq!(
+            parse_decimal_literal("900719925474099.5"),
+            900719925474099.5
+        );
+    }
 
     #[test]
     fn numeric_separators() {
