@@ -19,16 +19,17 @@ expression statements with the comma operator and declarations of the same
 kind, and it removes empty statements, unneeded blocks, and `debugger`
 statements. Opt-in options replace user-defined global constants, such as
 `process.env.NODE_ENV`, before folding, and remove `console` calls and the
-unused calls of functions that the options mark as pure. Function declarations
-move before the statements they separate, and `const` declarations that
-nothing assigns change to `let`. Immediately called functions lose trailing
-parameters that are unused or receive no argument. `var` declarations without
-initializers join the first `var` declaration of their function, and the
-opt-in `hoist_vars` option also replaces initialized ones with assignments
-when that is shorter. Mangling shortens the names of local bindings, reuses
-names in inner scopes that do not reference the outer binding, and builds
-names from the characters the rest of the code uses most, which compresses
-better; top-level names are kept.
+unused calls of functions that the options mark as pure. With `toplevel`,
+unused top-level declarations are removed and top-level constants are inlined
+too. Function declarations move before the statements they separate, and
+`const` declarations that nothing assigns change to `let`. Immediately called
+functions lose trailing parameters that are unused or receive no argument.
+`var` declarations without initializers join the first `var` declaration of
+their function, and the opt-in `hoist_vars` option also replaces initialized
+ones with assignments when that is shorter. Mangling shortens the names of
+local bindings, reuses names in inner scopes that do not reference the outer
+binding, and builds names from the characters the rest of the code uses most,
+which compresses better; top-level names are kept.
 
 Use `Minifier::minify(&mut ast, options)` on a valid JavaScript Program AST.
 Parsing, TypeScript/JSX lowering, and printing are separate operations. Print

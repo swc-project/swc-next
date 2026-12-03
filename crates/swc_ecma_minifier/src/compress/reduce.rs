@@ -11,8 +11,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     Ast, AstWtf8, BindingPatternData, DeclData, Expr, ExprData, ForStatementInitData,
     ForStatementLeft, ForStatementLeftData, Function, FunctionType, NodeId, NodeKind, NodeKindData,
-    ScopeId, Span, StmtData, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator,
-    VariableKind,
+    ScopeId, Span, Stmt, StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclaration,
+    VariableDeclarator, VariableKind,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -120,8 +120,8 @@ pub(super) struct Declarations {
     declarators: FxHashMap<NodeId, Option<(VariableDeclarator, VariableDeclaration)>>,
     /// Declarations in loop heads, which are not statements.
     loop_heads: IdSet<NodeId>,
-    /// `var` declarations directly in a function body, which run before
-    /// any statement that follows them.
+    /// `var` declarations directly in a function body or a program, which
+    /// run before any statement that follows them.
     pub(super) top_level: IdSet<NodeId>,
     /// Each function declaration, by its name.
     pub(super) functions: FxHashMap<NodeId, Option<Function>>,
@@ -219,16 +219,10 @@ impl Declarations {
                     declarations.deleted.insert(argument.node_id());
                 }
                 NodeKindData::FunctionBody(body) => {
-                    for id in body.body(ast).iter() {
-                        if let StmtData::Declaration(declaration) =
-                            ast.stmt_data(ast.get_node_in_sub_range(id))
-                            && let DeclData::VariableDeclaration(declaration) =
-                                ast.decl_data(declaration)
-                            && declaration.kind(ast) == VariableKind::Var
-                        {
-                            declarations.top_level.insert(declaration.node_id());
-                        }
-                    }
+                    declarations.top_level_vars(ast, body.body(ast));
+                }
+                NodeKindData::Program(program) => {
+                    declarations.top_level_vars(ast, program.body(ast));
                 }
                 NodeKindData::Function(function)
                     if function.function_type(ast) == FunctionType::FunctionDeclaration =>
@@ -252,6 +246,18 @@ impl Declarations {
         self.private_names
             .get(first)
             .is_some_and(|&start| start < span.end)
+    }
+
+    /// Records the `var` declarations of a function body or a program.
+    fn top_level_vars(&mut self, ast: &Ast<'_>, body: SubRange<Stmt>) {
+        for id in body.iter() {
+            if let StmtData::Declaration(declaration) = ast.stmt_data(ast.get_node_in_sub_range(id))
+                && let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
+                && declaration.kind(ast) == VariableKind::Var
+            {
+                self.top_level.insert(declaration.node_id());
+            }
+        }
     }
 
     fn loop_head(&mut self, ast: &Ast<'_>, left: ForStatementLeft) {
@@ -282,7 +288,9 @@ impl Declarations {
 pub(super) struct Context<'s, 'a> {
     pub(super) semantic: &'s Semantic<'a>,
     pub(super) options: &'s CompressOptions,
-    /// Whether each symbol is declared inside a function.
+    /// Symbols that only local code can see: those declared inside a
+    /// function, and with `toplevel`, top-level symbols that are not
+    /// exported.
     pub(super) in_function: &'s IdSet<SymbolId>,
     /// Constants of global reads and property chains.
     pub(super) globals: &'s FxHashMap<NodeId, Constant>,
@@ -961,13 +969,15 @@ fn is_removable_kind(
         // A function in a block can also bind a name in the function scope.
         // The name of a function that is the body of an `if` is declared in
         // the function's own scope.
-        return scope.kind == ScopeKind::Function
-            && declarations
-                .functions
-                .get(&declaration.node)
-                .copied()
-                .flatten()
-                .is_some_and(|function| ast.span(scope.node) != ast.span(function.node_id()));
+        return matches!(
+            scope.kind,
+            ScopeKind::Function | ScopeKind::Global | ScopeKind::Module
+        ) && declarations
+            .functions
+            .get(&declaration.node)
+            .copied()
+            .flatten()
+            .is_some_and(|function| ast.span(scope.node) != ast.span(function.node_id()));
     }
     declarations
         .declarators

@@ -121,6 +121,9 @@ pub struct JsCompressConfig {
     pub side_effects: Option<bool>,
     /// Shorten `typeof` comparisons with `"undefined"`.
     pub typeofs: Option<bool>,
+    /// Remove unused top-level declarations and inline top-level constants.
+    /// Exported bindings are kept. Defaults to false.
+    pub toplevel: Option<bool>,
     /// Remove unused variables whose initializers have no side effects.
     pub unused: Option<bool>,
 }
@@ -159,6 +162,7 @@ impl From<JsCompressConfig> for CompressOptions {
             sequences: options.sequences.unwrap_or(defaults.sequences),
             side_effects: options.side_effects.unwrap_or(defaults.side_effects),
             typeofs: options.typeofs.unwrap_or(defaults.typeofs),
+            toplevel: options.toplevel.unwrap_or(defaults.toplevel),
             unused: options.unused.unwrap_or(defaults.unused),
         }
     }

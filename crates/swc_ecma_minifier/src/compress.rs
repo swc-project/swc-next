@@ -166,15 +166,25 @@ impl Candidates {
                 local_vars.insert(entry.id, declaration.node);
             }
             let mut ancestor = Some(declaration.scope);
+            let mut top_level = true;
             while let Some(id) = ancestor {
                 let scope = semantic.scope(id);
                 if matches!(scope.kind, ScopeKind::Function | ScopeKind::FunctionBody) {
-                    if scope.node != ast.root_program().node_id() {
-                        in_function.insert(entry.id);
-                    }
+                    top_level = scope.node == ast.root_program().node_id();
                     break;
                 }
                 ancestor = scope.parent;
+            }
+            // Exports and `export { a }` specifiers, which are not identifier
+            // references, keep a top-level binding.
+            if !top_level
+                || options.toplevel
+                    && !entry.symbol.flags.contains(SymbolFlags::EXPORTED)
+                    && semantic.uses(entry.id).iter().all(|&id| {
+                        ast.node_kind(semantic.reference(id).node) == NodeKind::IdentifierReference
+                    })
+            {
+                in_function.insert(entry.id);
             }
             if options.unused
                 && in_function.contains(entry.id)
