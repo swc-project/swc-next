@@ -32,6 +32,7 @@ mod comparisons;
 mod conditionals;
 mod dead_code;
 mod declarations;
+mod defines;
 mod effects;
 mod inline;
 mod loops;
@@ -48,6 +49,7 @@ mod vars;
 use booleans::{Branches, Context};
 use collapse::Collapse;
 use dead_code::{Branch, Hoisted};
+use defines::Defines;
 use effects::may_have_side_effects;
 use inline::MovedFunctions;
 use reduce::{Constant, Reduction};
@@ -56,7 +58,9 @@ use value::{Value, skip_parentheses};
 
 #[derive(Default)]
 struct Candidates {
-    globals: FxHashMap<NodeId, Value<'static>>,
+    /// The constant that replaces each read of a global name or property
+    /// chain.
+    globals: FxHashMap<NodeId, Constant>,
     typeofs: FxHashMap<NodeId, NodeId>,
     /// Reads of the global constructors in `builtins::CONSTRUCTORS` that
     /// no binding, assignment, `eval`, or `with` statement can change, each
@@ -112,6 +116,7 @@ impl Candidates {
             && !options.unused
             && !options.drop_console
             && options.pure_funcs.is_empty()
+            && options.defines.is_empty()
             && !mangle
         {
             return candidates;
@@ -180,7 +185,9 @@ impl Candidates {
         }
         // Constructor names that the program assigns.
         let mut written_constructors = 0u16;
+        let defines = Defines::new(ast, &options.defines);
         let mut console = IdSet::default();
+        let mut chain_roots = IdSet::default();
         for entry in semantic.iter_references() {
             let reference = entry.reference;
             if let Some(collapse) = &mut collapse {
@@ -205,23 +212,22 @@ impl Candidates {
             }
             match reference.resolution() {
                 NameResolution::Unresolved
-                    if options.drop_console
-                        && reference.flags.is_read_only()
-                        && !dynamic.shadows(reference.scope)
-                        && ast.get_utf8(reference.name) == "console" =>
+                    if reference.flags.is_read_only() && !dynamic.shadows(reference.scope) =>
                 {
-                    console.insert(reference.node);
-                }
-                NameResolution::Unresolved
-                    if options.global_defs
-                        && reference.flags.is_read_only()
-                        && !dynamic.shadows(reference.scope) =>
-                {
-                    let global = match ast.get_utf8(reference.name).as_bytes() {
-                        b"undefined" => Value::Undefined,
-                        b"Infinity" => Value::Number(f64::INFINITY),
-                        b"NaN" => Value::Number(f64::NAN),
-                        _ => continue,
+                    let name = ast.get_utf8(reference.name);
+                    if options.drop_console && name == "console" {
+                        console.insert(reference.node);
+                    }
+                    if defines.is_chain_root(name) {
+                        chain_roots.insert(reference.node);
+                    }
+                    let global = match (defines.names.get(name), name) {
+                        (Some(&constant), _) => constant,
+                        (None, _) if !options.global_defs => continue,
+                        (None, "undefined") => Constant::Undefined,
+                        (None, "Infinity") => Constant::Number(f64::INFINITY),
+                        (None, "NaN") => Constant::Number(f64::NAN),
+                        (None, _) => continue,
                     };
                     candidates.globals.insert(reference.node, global);
                     candidates.replaced.insert(reference.node);
@@ -242,6 +248,13 @@ impl Candidates {
             .retain(|_, index| written_constructors & (1 << *index) == 0);
         if let Some(collapse) = collapse {
             collapse.finish(&mut candidates.collapse);
+        }
+
+        if !defines.chains.is_empty() {
+            for (node, constant) in defines.chain_reads(ast, &chain_roots) {
+                candidates.globals.insert(node, constant);
+                candidates.replaced.insert(node);
+            }
         }
 
         // Removed calls do not evaluate their arguments.
@@ -590,7 +603,7 @@ impl Compressor {
         if self.delete_depth != 0 {
             return None;
         }
-        let value = *self.candidates.globals.get(&node.node_id())?;
+        let value = self.candidates.globals.get(&node.node_id())?.value(ast);
         let span = node.span(ast);
         self.value_expr(ast, span, value)
     }
@@ -1813,7 +1826,9 @@ impl Compressor {
     /// if any.
     fn compress_expr(&mut self, ast: &mut Ast<'_>, node: Expr, context: Context) -> Option<Expr> {
         match ast.expr_data(node) {
-            ExprData::IdentifierReference(_) => self.global(ast, node),
+            ExprData::IdentifierReference(_) | ExprData::MemberExpression(_) => {
+                self.global(ast, node)
+            }
             // Deleting a declared binding does nothing and returns false.
             ExprData::UnaryExpression(unary)
                 if unary.operator(ast) == UnaryOperator::Delete

@@ -1,0 +1,1 @@
+{"source_type":"script","minify":{"compress":{"defines":{"DEBUG":false,"process.env.NODE_ENV":"production"}}}}

@@ -284,8 +284,8 @@ pub(super) struct Context<'s, 'a> {
     pub(super) options: &'s CompressOptions,
     /// Whether each symbol is declared inside a function.
     pub(super) in_function: &'s IdSet<SymbolId>,
-    /// Constants of global reads.
-    pub(super) globals: &'s FxHashMap<NodeId, Value<'static>>,
+    /// Constants of global reads and property chains.
+    pub(super) globals: &'s FxHashMap<NodeId, Constant>,
     /// The printed length of each binding's name.
     pub(super) name_length: &'s dyn Fn(&Ast<'_>, NodeId) -> usize,
     /// The names that mangling gives.
@@ -830,10 +830,10 @@ impl Reduction {
                 if let Some(constant) = self.inlined.get(&expr.node_id()) {
                     return Some(constant.value(ast));
                 }
-                if options.global_defs {
-                    return context.globals.get(&expr.node_id()).copied();
-                }
-                None
+                context.globals.get(&expr.node_id()).map(|c| c.value(ast))
+            }
+            ExprData::MemberExpression(_) => {
+                context.globals.get(&expr.node_id()).map(|c| c.value(ast))
             }
             ExprData::UnaryExpression(unary) if options.evaluate => {
                 let argument = self.constant(ast, context, unary.argument(ast))?;

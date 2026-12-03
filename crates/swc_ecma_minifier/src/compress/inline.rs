@@ -740,10 +740,9 @@ fn folded(ast: &Ast<'_>, context: &Context<'_, '_>, expr: Expr) -> Expr {
     let constant = |expr: Expr| {
         Value::of(ast, expr).or_else(|| {
             context
-                .options
-                .global_defs
-                .then(|| context.globals.get(&expr.node_id()).copied())
-                .flatten()
+                .globals
+                .get(&expr.node_id())
+                .map(|constant| constant.value(ast))
         })
     };
     match ast.expr_data(expr) {
