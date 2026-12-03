@@ -10,9 +10,9 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     Ast, AstWtf8, BindingPatternData, DeclData, Expr, ExprData, ForStatementInitData,
-    ForStatementLeft, ForStatementLeftData, Function, FunctionType, NodeId, NodeKind, NodeKindData,
-    ScopeId, Span, Stmt, StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclaration,
-    VariableDeclarator, VariableKind,
+    ForStatementLeft, ForStatementLeftData, Function, FunctionType, LogicalOperator, NodeId,
+    NodeKind, NodeKindData, ScopeId, Span, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
+    VariableDeclaration, VariableDeclarator, VariableKind,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -97,6 +97,29 @@ pub(super) struct Reduction {
     inline_candidates: Vec<InlineCandidate>,
     /// Single-use functions that move to their use.
     pub(super) moved: MovedFunctions,
+    /// Branches whose tests are constant, by the node of the `if`, `while`,
+    /// or `for` statement, or the conditional or logical expression, with
+    /// whether the traversal keeps the first branch: the consequent, the
+    /// loop body, or the left operand.
+    pub(super) branches: FxHashMap<NodeId, bool>,
+    /// Branches whose tests are not constant yet.
+    pending_branches: Vec<NodeId>,
+    /// Code that the decided branches skip, disjoint, by start.
+    dead_spans: Vec<Span>,
+}
+
+/// What the traversal does with a branch.
+enum BranchDecision {
+    /// The test is not constant yet.
+    Pending,
+    /// The traversal keeps the branch.
+    Never,
+    /// The test is constant. `first` tells whether the traversal keeps the
+    /// first branch, and `dead` holds the code that it removes.
+    Decided {
+        first: bool,
+        dead: [Option<Span>; 2],
+    },
 }
 
 /// A binding declared once, with an initializer that runs before every
@@ -123,6 +146,13 @@ pub(super) struct Declarations {
     /// `var` declarations directly in a function body or a program, which
     /// run before any statement that follows them.
     pub(super) top_level: IdSet<NodeId>,
+    /// `if`, `while`, and `for` statements, and conditional and logical
+    /// expressions, whose tests may become constant.
+    branches: Vec<NodeId>,
+    /// Functions, arrow functions, and static blocks, with whether each is
+    /// a function declaration, by start.
+    function_spans: Vec<(Span, bool)>,
+    function_spans_sorted: bool,
     /// Each function declaration, by its name.
     pub(super) functions: FxHashMap<NodeId, Option<Function>>,
     /// References that are the callee of a call that is not optional.
@@ -180,6 +210,7 @@ impl Declarations {
                 }
                 NodeKindData::ForStatement(statement) => {
                     declarations.loops.push(ast.span(node));
+                    declarations.branches.push(node);
                     if let Some(init) = statement.init(ast)
                         && let ForStatementInitData::VariableDeclaration(declaration) =
                             ast.for_statement_init_data(init)
@@ -195,8 +226,20 @@ impl Declarations {
                     declarations.loops.push(ast.span(node));
                     declarations.loop_head(ast, statement.left(ast));
                 }
-                NodeKindData::WhileStatement(_) | NodeKindData::DoWhileStatement(_) => {
+                NodeKindData::WhileStatement(_) => {
                     declarations.loops.push(ast.span(node));
+                    declarations.branches.push(node);
+                }
+                NodeKindData::DoWhileStatement(_) => {
+                    declarations.loops.push(ast.span(node));
+                }
+                NodeKindData::IfStatement(_)
+                | NodeKindData::ConditionalExpression(_)
+                | NodeKindData::LogicalExpression(_) => {
+                    declarations.branches.push(node);
+                }
+                NodeKindData::ArrowFunctionExpression(_) | NodeKindData::StaticBlock(_) => {
+                    declarations.function_spans.push((ast.span(node), false));
                 }
                 NodeKindData::PrivateIdentifier(_) => {
                     declarations.private_names.push(ast.span(node).start);
@@ -224,10 +267,13 @@ impl Declarations {
                 NodeKindData::Program(program) => {
                     declarations.top_level_vars(ast, program.body(ast));
                 }
-                NodeKindData::Function(function)
-                    if function.function_type(ast) == FunctionType::FunctionDeclaration =>
-                {
-                    if let Some(binding) = function.id(ast) {
+                NodeKindData::Function(function) => {
+                    let declaration =
+                        function.function_type(ast) == FunctionType::FunctionDeclaration;
+                    declarations
+                        .function_spans
+                        .push((ast.span(node), declaration));
+                    if declaration && let Some(binding) = function.id(ast) {
                         record(&mut declarations.functions, binding.node_id(), function);
                     }
                 }
@@ -258,6 +304,34 @@ impl Declarations {
                 self.top_level.insert(declaration.node_id());
             }
         }
+    }
+
+    /// Whether a function declaration in `span` is hoisted out of it: one
+    /// that is not in a function, arrow function, or static block in it.
+    /// The traversal keeps a branch that holds one.
+    fn hoists_function(&mut self, span: Span) -> bool {
+        if !self.function_spans_sorted {
+            self.function_spans
+                .sort_unstable_by_key(|(span, _)| span.start);
+            self.function_spans_sorted = true;
+        }
+        let first = self
+            .function_spans
+            .partition_point(|(function, _)| function.start < span.start);
+        let mut outer: Option<Span> = None;
+        for &(function, declaration) in &self.function_spans[first..] {
+            if function.start >= span.end {
+                break;
+            }
+            if outer.is_some_and(|outer| contains(outer, function)) {
+                continue;
+            }
+            if declaration {
+                return true;
+            }
+            outer = Some(function);
+        }
+        false
     }
 
     fn loop_head(&mut self, ast: &Ast<'_>, left: ForStatementLeft) {
@@ -359,11 +433,18 @@ impl Reduction {
             reduction.remove_references(ast, context.semantic, span, &mut ready);
         }
         reduction.ready = ready;
+        if options.dead_code {
+            reduction.pending_branches = std::mem::take(&mut declarations.branches);
+        }
         // Removing code can remove the writes that keep a binding from being
-        // inlined, and inlining can make an initializer constant. Within one
-        // round, an initializer reads only bindings inlined before it.
+        // inlined, and inlining can make an initializer or a test constant.
+        // Within one round, an initializer reads only bindings inlined before
+        // it.
         let mut removed_references = usize::MAX;
         loop {
+            if options.dead_code {
+                reduction.decide_branches(ast, context, &mut declarations);
+            }
             if options.unused {
                 reduction.remove_unused(ast, context, &declarations);
             }
@@ -699,14 +780,19 @@ impl Reduction {
             return Some((ast.span((*function)?.node_id()), false));
         }
         let (declarator, _) = declarations.statement(declaration.node)?;
+        let span = ast.span(declarator.node_id());
         let constant = match declarator.init(ast) {
             Some(init) if may_have_side_effects(ast, init) => {
-                self.constant(ast, context, init)?;
+                if self.constant(ast, context, init).is_none() {
+                    // The initializer of a declarator in skipped code never
+                    // runs.
+                    return self.is_dead(span).then_some((span, false));
+                }
                 true
             }
             _ => false,
         };
-        Some((ast.span(declarator.node_id()), constant))
+        Some((span, constant))
     }
 
     /// Collects the bindings declared once by a declarator that runs before
@@ -822,6 +908,165 @@ impl Reduction {
         changed
     }
 
+    /// Decides the branches whose tests became constant, and removes the
+    /// code that they skip.
+    fn decide_branches(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &mut Declarations,
+    ) {
+        let mut pending = std::mem::take(&mut self.pending_branches);
+        let mut decided = Vec::new();
+        pending.retain(|&node| match self.branch(ast, context, node) {
+            BranchDecision::Pending => true,
+            BranchDecision::Never => false,
+            BranchDecision::Decided { first, dead } => {
+                decided.push((node, first, dead));
+                false
+            }
+        });
+        self.pending_branches = pending;
+        let mut ready = std::mem::take(&mut self.ready);
+        for (node, first, dead) in decided {
+            match ast.kind_data(node) {
+                NodeKindData::IfStatement(_)
+                | NodeKindData::WhileStatement(_)
+                | NodeKindData::ForStatement(_) => {}
+                _ => {
+                    self.branches.insert(node, first);
+                    for span in dead.into_iter().flatten() {
+                        self.remove_dead(ast, context.semantic, span, &mut ready);
+                    }
+                    continue;
+                }
+            }
+            // A function declaration in a removed branch is hoisted, so
+            // the traversal keeps the statement.
+            if dead
+                .into_iter()
+                .flatten()
+                .any(|span| declarations.hoists_function(span))
+            {
+                continue;
+            }
+            self.branches.insert(node, first);
+            for span in dead.into_iter().flatten() {
+                self.remove_dead(ast, context.semantic, span, &mut ready);
+            }
+        }
+        self.ready = ready;
+    }
+
+    /// What the traversal does with the branch at `node`; see
+    /// `Compressor::exit_branch`, `Compressor::conditional`, and
+    /// `Compressor::logical`.
+    fn branch(&self, ast: &Ast<'_>, context: &Context<'_, '_>, node: NodeId) -> BranchDecision {
+        let test = |expr: Expr| {
+            self.constant(ast, context, expr)
+                .and_then(Value::to_boolean)
+        };
+        let (first, dead) = match ast.kind_data(node) {
+            NodeKindData::IfStatement(statement) => {
+                let Some(test) = test(statement.test(ast)) else {
+                    return BranchDecision::Pending;
+                };
+                let dead = if test {
+                    statement
+                        .alternate(ast)
+                        .map(|alternate| ast.span(alternate.node_id()))
+                } else {
+                    Some(ast.span(statement.consequent(ast).node_id()))
+                };
+                (test, [dead, None])
+            }
+            NodeKindData::WhileStatement(statement) => match test(statement.test(ast)) {
+                None => return BranchDecision::Pending,
+                Some(true) => return BranchDecision::Never,
+                Some(false) => (false, [Some(ast.span(statement.body(ast).node_id())), None]),
+            },
+            NodeKindData::ForStatement(statement) => {
+                // A lexical initializer is scoped to the loop.
+                let lexical = statement.init(ast).is_some_and(|init| {
+                    matches!(ast.for_statement_init_data(init),
+                        ForStatementInitData::VariableDeclaration(declaration)
+                            if declaration.kind(ast) != VariableKind::Var)
+                });
+                let Some(test_expr) = statement.test(ast).filter(|_| !lexical) else {
+                    return BranchDecision::Never;
+                };
+                match test(test_expr) {
+                    None => return BranchDecision::Pending,
+                    Some(true) => return BranchDecision::Never,
+                    Some(false) => (
+                        false,
+                        [
+                            Some(ast.span(statement.body(ast).node_id())),
+                            statement
+                                .update(ast)
+                                .map(|update| ast.span(update.node_id())),
+                        ],
+                    ),
+                }
+            }
+            NodeKindData::ConditionalExpression(conditional) => {
+                let Some(test) = test(conditional.test(ast)) else {
+                    return BranchDecision::Pending;
+                };
+                let dead = if test {
+                    conditional.alternate(ast)
+                } else {
+                    conditional.consequent(ast)
+                };
+                (test, [Some(ast.span(dead.node_id())), None])
+            }
+            NodeKindData::LogicalExpression(logical) => {
+                let Some(keep_left) = self
+                    .constant(ast, context, logical.left(ast))
+                    .and_then(|left| keeps_left(logical.operator(ast), left))
+                else {
+                    return BranchDecision::Pending;
+                };
+                let dead = keep_left.then(|| ast.span(logical.right(ast).node_id()));
+                (keep_left, [dead, None])
+            }
+            _ => return BranchDecision::Never,
+        };
+        BranchDecision::Decided { first, dead }
+    }
+
+    /// Marks the references in skipped code as removed.
+    fn remove_dead(
+        &mut self,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        span: Span,
+        ready: &mut Vec<SymbolId>,
+    ) {
+        if self.is_dead(span) {
+            return;
+        }
+        // Keep the spans disjoint: drop the ones that `span` holds.
+        let first = self
+            .dead_spans
+            .partition_point(|dead| dead.start < span.start);
+        let end = first
+            + self.dead_spans[first..]
+                .iter()
+                .take_while(|dead| dead.start < span.end)
+                .count();
+        self.dead_spans.splice(first..end, [span]);
+        self.remove_references(ast, semantic, span, ready);
+    }
+
+    /// Whether `span` is in code that a decided branch skips.
+    fn is_dead(&self, span: Span) -> bool {
+        let index = self
+            .dead_spans
+            .partition_point(|dead| dead.start <= span.start);
+        index > 0 && contains(self.dead_spans[index - 1], span)
+    }
+
     /// The value of an initializer, as the traversal would compute it.
     fn constant<'a>(
         &self,
@@ -852,6 +1097,14 @@ impl Reduction {
                 let right = self.constant(ast, context, binary.right(ast))?;
                 Value::binary(ast, binary.operator(ast), left, right)
             }
+            ExprData::LogicalExpression(logical) if options.dead_code => {
+                let left = self.constant(ast, context, logical.left(ast))?;
+                if keeps_left(logical.operator(ast), left)? {
+                    Some(left)
+                } else {
+                    self.constant(ast, context, logical.right(ast))
+                }
+            }
             ExprData::ConditionalExpression(conditional) if options.dead_code => {
                 let test = self.constant(ast, context, conditional.test(ast))?;
                 let kept = if test.to_boolean()? {
@@ -876,6 +1129,16 @@ impl Reduction {
             }
             _ => Value::of(ast, expr),
         }
+    }
+}
+
+/// Whether a logical expression evaluates to its left operand, whose value
+/// is `left`, or `None` when that is unknown.
+pub(super) fn keeps_left(operator: LogicalOperator, left: Value<'_>) -> Option<bool> {
+    match operator {
+        LogicalOperator::And => left.to_boolean().map(|value| !value),
+        LogicalOperator::Or => left.to_boolean(),
+        LogicalOperator::NullishCoalescing => Some(!matches!(left, Value::Undefined | Value::Null)),
     }
 }
 
