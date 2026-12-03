@@ -1,0 +1,1 @@
+function f(){function n(){return this}return function(){"use strict";return n()}}function h(){var n=()=>this;return function(){return n()}}function j(){return()=>(()=>this)()}function l(){function n(){return 1}return class{n=n()}}function o(){"use strict";return class{q=function(){return 1}()}}

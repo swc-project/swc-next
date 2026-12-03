@@ -12,7 +12,7 @@ use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, Ast, BindingIdentifier, Expr, ExprData, FormalParameterItemData,
     FormalParameterKind, FormalParameterPattern, FormalParameterPatternData, FormalParameters,
-    NodeId, NodeKind, NodeKindData, SymbolId,
+    FunctionType, NodeId, NodeKind, NodeKindData, SymbolId,
 };
 use swc_next_ecma_semantic::{NameResolution, ReferenceId, Semantic};
 
@@ -56,10 +56,13 @@ pub(super) fn is_function(ast: &Ast<'_>, callee: Expr) -> bool {
 ///
 /// `iife_calls` lists the calls of function expressions when another scan
 /// of the arena found them. Otherwise, and for `keep_fargs`, the arena is
-/// scanned here.
+/// scanned here. A call whose callee is a reference in `moved` calls the
+/// function that moves there; a function declaration loses its name when
+/// it moves.
 pub(super) fn trailing_parameters(
     ast: &Ast<'_>,
     iife_calls: Option<&[NodeId]>,
+    moved: &FxHashMap<NodeId, Expr>,
     context: &reduce::Context<'_, '_>,
     dynamic: &DynamicScopes,
     inlined: &mut FxHashMap<NodeId, Constant>,
@@ -84,9 +87,17 @@ pub(super) fn trailing_parameters(
     };
     let mut visit = |node: NodeId| match ast.kind_data(node) {
         NodeKindData::CallExpression(call) => {
-            let callee = skip_parentheses(ast, call.callee(ast));
+            let mut callee = skip_parentheses(ast, call.callee(ast));
+            if let Some(&function) = moved.get(&callee.node_id()) {
+                callee = function;
+            }
             let (params, name) = match ast.expr_data(callee) {
-                ExprData::Function(function) => (function.params(ast), function.id(ast)),
+                ExprData::Function(function) => (
+                    function.params(ast),
+                    function.id(ast).filter(|_| {
+                        function.function_type(ast) != FunctionType::FunctionDeclaration
+                    }),
+                ),
                 ExprData::ArrowFunctionExpression(arrow) => (arrow.params(ast), None),
                 _ => return,
             };
@@ -100,8 +111,8 @@ pub(super) fn trailing_parameters(
             }))
             .then_some(arguments.len());
             let function = callee.node_id();
-            // The call follows its callee in the arena, so this replaces a
-            // decision made without the call.
+            // Calls are visited after functions, so this replaces a decision
+            // made without the call.
             if let Some(kept) = context.decide(function, params, Some((name, count))) {
                 decisions.insert(function, kept);
             }
@@ -121,15 +132,16 @@ pub(super) fn trailing_parameters(
     match iife_calls {
         Some(calls) if options.keep_fargs => calls.iter().copied().for_each(&mut visit),
         _ => {
-            for index in 0..ast.node_count() {
-                let node = NodeId::from_usize(index);
-                if matches!(
-                    ast.node_kind(node),
-                    NodeKind::CallExpression
-                        | NodeKind::Function
-                        | NodeKind::ArrowFunctionExpression
-                ) {
-                    visit(node);
+            // A moved function can follow its call in the arena.
+            for kinds in [
+                [NodeKind::Function, NodeKind::ArrowFunctionExpression],
+                [NodeKind::CallExpression; 2],
+            ] {
+                for index in 0..ast.node_count() {
+                    let node = NodeId::from_usize(index);
+                    if kinds.contains(&ast.node_kind(node)) {
+                        visit(node);
+                    }
                 }
             }
         }

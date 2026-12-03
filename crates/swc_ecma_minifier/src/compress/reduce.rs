@@ -10,15 +10,20 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     Ast, AstWtf8, BindingPatternData, DeclData, Expr, ExprData, ForStatementInitData,
-    ForStatementLeft, ForStatementLeftData, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId,
-    Span, StmtData, SymbolId, VariableDeclaration, VariableDeclarator, VariableKind,
+    ForStatementLeft, ForStatementLeftData, Function, FunctionType, NodeId, NodeKind, NodeKindData,
+    ScopeId, Span, StmtData, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator,
+    VariableKind,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
 };
 
-use super::{effects::may_have_side_effects, value::Value};
-use crate::{CompressOptions, id_set::IdSet};
+use super::{
+    effects::may_have_side_effects,
+    inline::{LiveUses, MovedFunctions},
+    value::{Value, skip_parentheses},
+};
+use crate::{CompressOptions, id_set::IdSet, mangle::Renames};
 
 /// A constant that replaces the reads of an inlined binding.
 #[derive(Clone, Copy)]
@@ -81,7 +86,7 @@ pub(super) struct Reduction {
     /// Number of references in removed code.
     removed_count: usize,
     /// All references, by start position, collected when code is first
-    /// removed.
+    /// removed or moved functions are checked for shadowing.
     references: Vec<(u32, ReferenceId)>,
     /// Removable symbols that are not containers yet, because their
     /// initializers are not constant yet.
@@ -90,6 +95,8 @@ pub(super) struct Reduction {
     ready: Vec<SymbolId>,
     /// Bindings that may be inlined, in source order.
     inline_candidates: Vec<InlineCandidate>,
+    /// Single-use functions that move to their use.
+    pub(super) moved: MovedFunctions,
 }
 
 /// A binding declared once, with an initializer that runs before every
@@ -106,7 +113,7 @@ struct InlineCandidate {
 /// The declarations of the AST that removal and inlining inspect. The
 /// arena is scanned once, without walking the tree.
 #[derive(Default)]
-struct Declarations {
+pub(super) struct Declarations {
     /// The declarator of each binding identifier and the declaration that
     /// holds it, or `None` when more than one declarator or declaration holds
     /// it.
@@ -115,9 +122,17 @@ struct Declarations {
     loop_heads: IdSet<NodeId>,
     /// `var` declarations directly in a function body, which run before
     /// any statement that follows them.
-    top_level: IdSet<NodeId>,
-    /// The span of each function declaration, by its name.
-    functions: FxHashMap<NodeId, Option<Span>>,
+    pub(super) top_level: IdSet<NodeId>,
+    /// Each function declaration, by its name.
+    pub(super) functions: FxHashMap<NodeId, Option<Function>>,
+    /// References that are the callee of a call that is not optional.
+    pub(super) callees: IdSet<NodeId>,
+    /// The calls of `callees`, with their callees.
+    callee_calls: Vec<(NodeId, NodeId)>,
+    /// Operands of `delete`.
+    pub(super) deleted: IdSet<NodeId>,
+    /// Spans of loop statements.
+    pub(super) loops: Vec<Span>,
     /// Names of function declarations in blocks. Outside strict code, such
     /// a function also binds its name in the enclosing function unless a
     /// `let` or `const` of the name in an enclosing block prevents it.
@@ -162,6 +177,7 @@ impl Declarations {
                     }
                 }
                 NodeKindData::ForStatement(statement) => {
+                    declarations.loops.push(ast.span(node));
                     if let Some(init) = statement.init(ast)
                         && let ForStatementInitData::VariableDeclaration(declaration) =
                             ast.for_statement_init_data(init)
@@ -170,10 +186,32 @@ impl Declarations {
                     }
                 }
                 NodeKindData::ForInStatement(statement) => {
+                    declarations.loops.push(ast.span(node));
                     declarations.loop_head(ast, statement.left(ast));
                 }
                 NodeKindData::ForOfStatement(statement) => {
+                    declarations.loops.push(ast.span(node));
                     declarations.loop_head(ast, statement.left(ast));
+                }
+                NodeKindData::WhileStatement(_) | NodeKindData::DoWhileStatement(_) => {
+                    declarations.loops.push(ast.span(node));
+                }
+                NodeKindData::CallExpression(call) => {
+                    let callee = skip_parentheses(ast, call.callee(ast));
+                    if !call.optional(ast)
+                        && ast.node_kind(callee.node_id()) == NodeKind::IdentifierReference
+                    {
+                        declarations.callees.insert(callee.node_id());
+                        declarations.callee_calls.push((callee.node_id(), node));
+                    } else if super::parameters::is_function(ast, call.callee(ast)) {
+                        declarations.iife_calls.push(node);
+                    }
+                }
+                NodeKindData::UnaryExpression(unary)
+                    if unary.operator(ast) == UnaryOperator::Delete =>
+                {
+                    let argument = skip_parentheses(ast, unary.argument(ast));
+                    declarations.deleted.insert(argument.node_id());
                 }
                 NodeKindData::FunctionBody(body) => {
                     for id in body.body(ast).iter() {
@@ -191,17 +229,8 @@ impl Declarations {
                     if function.function_type(ast) == FunctionType::FunctionDeclaration =>
                 {
                     if let Some(binding) = function.id(ast) {
-                        record(
-                            &mut declarations.functions,
-                            binding.node_id(),
-                            ast.span(node),
-                        );
+                        record(&mut declarations.functions, binding.node_id(), function);
                     }
-                }
-                NodeKindData::CallExpression(call)
-                    if super::parameters::is_function(ast, call.callee(ast)) =>
-                {
-                    declarations.iife_calls.push(node);
                 }
                 _ => {}
             }
@@ -219,13 +248,16 @@ impl Declarations {
 
     /// Whether a `let` or `const` named `name` can keep a function in a
     /// nested block from binding its name in the enclosing function.
-    fn blocks_function(&self, ast: &Ast<'_>, name: AstWtf8) -> bool {
+    pub(super) fn blocks_function(&self, ast: &Ast<'_>, name: AstWtf8) -> bool {
         self.block_functions.contains(ast.get_wtf8(name).as_bytes())
     }
 
     /// The declarator of a binding and the declaration statement that holds
     /// it. Declarators in loop heads are excluded.
-    fn statement(&self, binding: NodeId) -> Option<(VariableDeclarator, VariableDeclaration)> {
+    pub(super) fn statement(
+        &self,
+        binding: NodeId,
+    ) -> Option<(VariableDeclarator, VariableDeclaration)> {
         let (declarator, declaration) = (*self.declarators.get(&binding)?)?;
         (!self.loop_heads.contains(declaration.node_id())).then_some((declarator, declaration))
     }
@@ -240,13 +272,19 @@ pub(super) struct Context<'s, 'a> {
     pub(super) globals: &'s FxHashMap<NodeId, Value<'static>>,
     /// The printed length of each binding's name.
     pub(super) name_length: &'s dyn Fn(&Ast<'_>, NodeId) -> usize,
+    /// The names that mangling gives.
+    pub(super) renames: &'s Renames,
 }
 
 impl Reduction {
     pub(super) fn build(ast: &mut Ast<'_>, context: &Context<'_, '_>) -> Self {
         let mut reduction = Self::default();
         let options = context.options;
-        if !options.unused && !options.reduce_vars && !options.collapse_vars {
+        if !options.unused
+            && !options.reduce_vars
+            && !options.collapse_vars
+            && !options.reduce_funcs
+        {
             return reduction;
         }
         let mut declarations = Declarations::scan(ast);
@@ -271,6 +309,10 @@ impl Reduction {
                 declarations.block_functions.insert(name);
             }
         }
+        if options.reduce_funcs {
+            reduction.moved = MovedFunctions::collect(ast, context, &declarations);
+            reduction.update_moved(ast, context, &declarations);
+        }
         if options.unused {
             for entry in context.semantic.iter_symbols() {
                 if is_removable_kind(ast, context, &declarations, entry.id) {
@@ -290,12 +332,46 @@ impl Reduction {
             if options.unused {
                 reduction.remove_unused(ast, context, &declarations);
             }
+            // Removed code can leave a function with one use.
+            if options.reduce_funcs {
+                reduction.update_moved(ast, context, &declarations);
+            }
             if !options.reduce_vars || reduction.removed_count == removed_references {
                 break;
             }
             removed_references = reduction.removed_count;
             if !reduction.inline(ast, context) {
                 break;
+            }
+        }
+        if options.reduce_funcs {
+            let mut moved = std::mem::take(&mut reduction.moved);
+            let mut references = std::mem::take(&mut reduction.references);
+            moved.decide(
+                ast,
+                context,
+                &|symbol| {
+                    reduction.removed_symbols.contains(symbol)
+                        || reduction.inlined_symbols.contains(symbol)
+                },
+                &|id| {
+                    reduction.is_removed(id)
+                        || reduction
+                            .inlined
+                            .contains_key(&context.semantic.reference(id).node)
+                },
+                &mut references,
+            );
+            reduction.moved = moved;
+            // A function that moves to a call is called immediately.
+            if let Some(calls) = &mut reduction.iife_calls {
+                calls.extend(
+                    declarations
+                        .callee_calls
+                        .iter()
+                        .filter(|(callee, _)| reduction.moved.uses.contains_key(callee))
+                        .map(|&(_, call)| call),
+                );
             }
         }
         let semantic = context.semantic;
@@ -370,6 +446,13 @@ impl Reduction {
             let (Some(declaration), None) = (iter.next(), iter.next()) else {
                 continue;
             };
+            // A function that moves to its use leaves its declarator, and a
+            // binding that keeps a function from moving stays.
+            if self.moved.declarators.contains(declaration.node)
+                || self.moved.blockers.contains(declaration.node)
+            {
+                continue;
+            }
             let Some((declarator, holder)) = declarations.statement(declaration.node) else {
                 continue;
             };
@@ -415,6 +498,26 @@ impl Reduction {
                 }
             }
         }
+    }
+
+    /// Adds the functions that removed code leaves with one use as
+    /// candidates to move.
+    fn update_moved(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
+        let mut moved = std::mem::take(&mut self.moved);
+        moved.update(ast, context, declarations, &|symbol| {
+            let mut uses = self.live_uses(context.semantic, symbol);
+            match (uses.next(), uses.next()) {
+                (None, _) => LiveUses::None,
+                (Some(id), None) => LiveUses::One(id),
+                _ => LiveUses::Many,
+            }
+        });
+        self.moved = moved;
     }
 
     fn is_removed(&self, id: ReferenceId) -> bool {
@@ -485,14 +588,9 @@ impl Reduction {
         span: Span,
         worklist: &mut Vec<SymbolId>,
     ) {
-        if self.references.is_empty() {
-            self.references = semantic
-                .iter_references()
-                .map(|entry| (ast.span(entry.reference.node).start, entry.id))
-                .collect();
-            // References are listed in source order.
-            if !self.references.is_sorted_by_key(|entry| entry.0) {
-                self.references.sort_unstable_by_key(|entry| entry.0);
+        if self.removed_references.is_empty() {
+            if self.references.is_empty() {
+                self.references = sorted_references(ast, semantic);
             }
             let count = self
                 .references
@@ -562,8 +660,8 @@ impl Reduction {
         symbol: SymbolId,
     ) -> Option<(Span, bool)> {
         let declaration = context.semantic.declarations(symbol).next()?;
-        if let Some(span) = declarations.functions.get(&declaration.node) {
-            return Some(((*span)?, false));
+        if let Some(function) = declarations.functions.get(&declaration.node) {
+            return Some((ast.span((*function)?.node_id()), false));
         }
         let (declarator, _) = declarations.statement(declaration.node)?;
         let constant = match declarator.init(ast) {
@@ -661,7 +759,7 @@ impl Reduction {
             // The declarator `a=value,` is removed.
             if uses.is_empty()
                 || uses.len() * cost > uses.len() * name + name + cost + 2
-                || !reads_follow(ast, semantic, &uses, symbol, scope, span)
+                || !reads_follow(ast, semantic, &self.moved, &uses, symbol, scope, span)
             {
                 continue;
             }
@@ -741,12 +839,27 @@ impl Reduction {
     }
 }
 
+/// All references, by start position.
+pub(super) fn sorted_references(ast: &Ast<'_>, semantic: &Semantic<'_>) -> Vec<(u32, ReferenceId)> {
+    let mut references: Vec<_> = semantic
+        .iter_references()
+        .map(|entry| (ast.span(entry.reference.node).start, entry.id))
+        .collect();
+    // References are listed in source order.
+    if !references.is_sorted_by_key(|entry| entry.0) {
+        references.sort_unstable_by_key(|entry| entry.0);
+    }
+    references
+}
+
 /// Whether every use of `symbol` is a read that runs after the
 /// declarator at `span`: it follows the declarator in the source, and it
-/// is not in a function declaration hoisted above it.
-fn reads_follow(
+/// is not in a function declaration hoisted above it. A read in a function
+/// that only its single use can call runs after that use.
+pub(super) fn reads_follow(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
+    moved: &MovedFunctions,
     uses: &[ReferenceId],
     symbol: SymbolId,
     declaration_scope: ScopeId,
@@ -756,13 +869,26 @@ fn reads_follow(
         let reference = semantic.reference(*id);
         if reference.resolution() != NameResolution::Resolved(symbol)
             || !reference.flags.is_read_only()
-            || ast.span(reference.node).start < span.end
         {
             return false;
         }
+        let mut position = ast.span(reference.node).start;
         let mut current = reference.scope;
+        // Following more uses than there are functions means that the
+        // functions contain each other's uses, so none of them runs.
+        let mut moves = moved.targets.len();
         while current != declaration_scope {
             let scope = semantic.scope(current);
+            if moves != 0
+                && moved.functions.contains(scope.node)
+                && let Some(&target) = moved.targets.get(&scope.node)
+            {
+                moves -= 1;
+                let target = semantic.reference(target);
+                position = ast.span(target.node).start;
+                current = target.scope;
+                continue;
+            }
             if scope.parent == Some(declaration_scope)
                 && let NodeKindData::Function(function) = ast.kind_data(scope.node)
                 && function.function_type(ast) == FunctionType::FunctionDeclaration
@@ -774,7 +900,7 @@ fn reads_follow(
             };
             current = parent;
         }
-        true
+        position >= span.end
     })
 }
 
@@ -809,7 +935,7 @@ fn is_removable_kind(
                 .get(&declaration.node)
                 .copied()
                 .flatten()
-                .is_some_and(|span| ast.span(scope.node) != span);
+                .is_some_and(|function| ast.span(scope.node) != ast.span(function.node_id()));
     }
     declarations
         .declarators
@@ -826,7 +952,7 @@ fn is_removable_kind(
 }
 
 /// Whether `inner` is within `outer`.
-fn contains(outer: Span, inner: Span) -> bool {
+pub(super) fn contains(outer: Span, inner: Span) -> bool {
     outer.start <= inner.start && inner.end <= outer.end
 }
 

@@ -96,6 +96,8 @@ pub struct JsCompressConfig {
     pub pristine_globals: Option<bool>,
     /// Shorten property names, such as `a["b"]` to `a.b`.
     pub properties: Option<bool>,
+    /// Move single-use local functions to their only reference.
+    pub reduce_funcs: Option<bool>,
     /// Inline safe local constants when the replacement is shorter.
     pub reduce_vars: Option<bool>,
     /// Join expression statements with comma operators.
@@ -133,6 +135,7 @@ impl From<JsCompressConfig> for CompressOptions {
                 .pristine_globals
                 .unwrap_or(defaults.pristine_globals),
             properties: options.properties.unwrap_or(defaults.properties),
+            reduce_funcs: options.reduce_funcs.unwrap_or(defaults.reduce_funcs),
             reduce_vars: options.reduce_vars.unwrap_or(defaults.reduce_vars),
             sequences: options.sequences.unwrap_or(defaults.sequences),
             side_effects: options.side_effects.unwrap_or(defaults.side_effects),

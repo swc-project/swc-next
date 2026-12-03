@@ -138,6 +138,9 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
             pristine_globals: [config.get("unsafe"), config.get("pristine_globals")]
                 .contains(&Some(&Value::Bool(true))),
             properties: option("properties"),
+            // Terser moves single-use functions as part of `reduce_vars`
+            // when `unused` is enabled.
+            reduce_funcs: option("reduce_vars") && option("unused"),
             reduce_vars: option("reduce_vars"),
             sequences: option("sequences"),
             side_effects: option("side_effects"),
