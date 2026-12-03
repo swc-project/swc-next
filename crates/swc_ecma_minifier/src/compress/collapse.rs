@@ -1,0 +1,1396 @@
+//! Moving values into the reads that follow them (`collapse_vars`).
+//!
+//! The initializer of a local variable that is read once replaces the read,
+//! and an assignment to a local variable replaces the first read of the
+//! variable that follows it, when nothing that runs in between can observe
+//! or change the move. The analysis phase finds the variables and the reads.
+//! The traversal moves values when it exits the node that owns a statement
+//! list or a sequence, so the statements and items are final. One forward
+//! scan keeps the values that later code can take on a stack, and each
+//! target takes the most recent values first, so chains such as
+//! `var a = f(), b = a.c; return b.d` collapse in one scan.
+//!
+//! A value with side effects or reads moves only to a read that runs first
+//! in the target, after constants and reads of variables that nothing
+//! writes. A value without side effects and reads, such as an array literal
+//! or a function expression, can move to any read that the target always
+//! runs once. Reads in branches, in loops, and in functions are not
+//! targets.
+
+use rustc_hash::FxHashMap;
+use swc_next_ecma_ast::{
+    Argument, ArgumentData, AssignmentOperator, AssignmentTargetData, Ast, AstUtf8, BinaryOperator,
+    BindingPatternData, DeclData, Expr, ExprData, ForStatementInit, ForStatementInitData,
+    ForStatementLeftData, NodeId, NodeKindData, ObjectPropertyKindData, PropertyKey,
+    PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Stmt, StmtData, SubRange, SymbolId,
+    UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind,
+};
+use swc_next_ecma_semantic::{
+    Declaration, NameResolution, Reference, Semantic, SymbolFlags, scope::ScopeKind,
+};
+
+use super::{
+    Compressor,
+    booleans::{self, Context, Flags, TRUTHY, UNUSED},
+    effects::may_have_side_effects,
+    initialized_from, is_global_var, is_initialized, statements,
+    value::{Value, skip_parentheses},
+};
+use crate::id_set::{IdMap, IdSet};
+
+/// The bindings and references that `collapse_vars` uses, decided before the
+/// traversal.
+#[derive(Default)]
+pub(super) struct Collapse {
+    /// The only read of each binding whose initializer can move into it, by
+    /// binding.
+    reads: FxHashMap<NodeId, NodeId>,
+    /// The two reads of each binding whose initializer can move into the
+    /// first read once the traversal removed the second, by binding.
+    pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    /// Reads that cannot throw, of bindings that no code assigns. A value
+    /// that moves past such a read does not change what it reads.
+    stable: IdSet<NodeId>,
+    /// Assigned references of local bindings that hold the assigned value
+    /// until the next write: not global object properties, function
+    /// expression names, constants, or imports.
+    assignable: IdSet<NodeId>,
+}
+
+impl Collapse {
+    /// Records the read of each binding whose initializer can move into it,
+    /// and the bindings with a second read that the traversal can remove.
+    pub(super) fn set_reads(
+        &mut self,
+        reads: FxHashMap<NodeId, NodeId>,
+        pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    ) {
+        self.reads = reads;
+        self.pairs = pairs;
+    }
+}
+
+/// Collects `Collapse` within the symbol and reference scans of the analysis.
+#[derive(Default)]
+pub(super) struct Builder {
+    /// Symbols that a reference writes.
+    written: IdSet<SymbolId>,
+    /// Functions whose parameters `arguments` aliases outside strict code,
+    /// so code that reaches it can write them.
+    aliased: IdSet<ScopeId>,
+    /// Symbols that cannot be read before they are initialized, with the
+    /// offset from which their reads are initialized, and the function of
+    /// a parameter.
+    initialized: IdMap<SymbolId, (u32, Option<ScopeId>)>,
+    /// Symbols whose writes `collapse_vars` can move.
+    assignable: IdSet<SymbolId>,
+    /// Reads of initialized symbols, which are stable if nothing writes the
+    /// symbol.
+    reads: Vec<(NodeId, SymbolId)>,
+}
+
+impl Builder {
+    /// Classifies a symbol with a single declaration that dynamic lookup
+    /// cannot see.
+    pub(super) fn symbol(
+        &mut self,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        symbol: SymbolId,
+        flags: SymbolFlags,
+        declaration: Declaration,
+    ) {
+        let scope = semantic.scope(declaration.scope);
+        if is_global_var(scope.kind, declaration.flags) {
+            return;
+        }
+        // A write to a function expression's name is ignored outside strict
+        // code.
+        if flags.intersects(
+            SymbolFlags::FUNCTION_SCOPED_VAR
+                | SymbolFlags::BLOCK_SCOPED_VAR
+                | SymbolFlags::PARAMETER
+                | SymbolFlags::CATCH_VAR
+                | SymbolFlags::FUNCTION,
+        ) && !flags.intersects(
+            SymbolFlags::FUNCTION_EXPRESSION
+                | SymbolFlags::CONST_VAR
+                | SymbolFlags::CLASS
+                | SymbolFlags::CLASS_EXPRESSION
+                | SymbolFlags::IMPORT
+                | SymbolFlags::IMPORT_EQUALS,
+        ) {
+            self.assignable.insert(symbol);
+        }
+        if !is_initialized(flags) {
+            return;
+        }
+        let initialized = if declaration
+            .flags
+            .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+        {
+            initialized_from(ast, flags, scope.node).map(|start| (start, Some(declaration.scope)))
+        } else {
+            Some((0, None))
+        };
+        if let Some(initialized) = initialized {
+            self.initialized.insert(symbol, initialized);
+        }
+    }
+
+    /// Records a reference.
+    pub(super) fn reference(
+        &mut self,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        collapse: &mut Collapse,
+        reference: Reference,
+    ) {
+        let name = ast.get_utf8(reference.name);
+        if name.len() == "arguments".len() && name == "arguments" {
+            let mut ancestor = Some(reference.scope);
+            while let Some(id) = ancestor {
+                let scope = semantic.scope(id);
+                if scope.kind == ScopeKind::Function
+                    && matches!(ast.kind_data(scope.node), NodeKindData::Function(_))
+                {
+                    self.aliased.insert(id);
+                    break;
+                }
+                ancestor = scope.parent;
+            }
+        }
+        let NameResolution::Resolved(symbol) = reference.resolution() else {
+            return;
+        };
+        if reference.flags.is_write() {
+            self.written.insert(symbol);
+            if self.assignable.contains(symbol) {
+                collapse.assignable.insert(reference.node);
+            }
+        } else if reference.flags.is_read()
+            && self
+                .initialized
+                .get(symbol)
+                .is_some_and(|(start, _)| *start == 0 || ast.span(reference.node).start >= *start)
+        {
+            self.reads.push((reference.node, symbol));
+        }
+    }
+
+    /// Records the reads of symbols that nothing writes as stable.
+    pub(super) fn finish(self, collapse: &mut Collapse) {
+        for (node, symbol) in self.reads {
+            if self.written.contains(symbol) {
+                continue;
+            }
+            if let Some((_, Some(function))) = self.initialized.get(symbol)
+                && self.aliased.contains(*function)
+            {
+                continue;
+            }
+            collapse.stable.insert(node);
+        }
+    }
+}
+
+/// A declarator or an expression item of a statement list or a sequence.
+#[derive(Clone, Copy)]
+enum Item {
+    Declarator(VariableDeclarator),
+    Expr(Expr),
+}
+
+/// A value that a read in later code can take.
+#[derive(Clone, Copy)]
+struct Pending {
+    /// The index of the item that holds the value.
+    item: usize,
+    search: Search,
+}
+
+/// The read to replace, and the value that replaces it.
+#[derive(Clone, Copy)]
+struct Search {
+    target: Option<Target>,
+    /// A declarator's initializer, or an assignment.
+    value: Expr,
+    /// Whether the value must run before any other code of the target. A
+    /// value without side effects and reads can run later.
+    strict: bool,
+    /// Whether the value can replace a callee or a tag: a member expression
+    /// there would pass its object as `this`.
+    callee: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Target {
+    /// The only read of a variable.
+    Read(NodeId),
+    /// The first read of an assigned name. Items of one list or sequence
+    /// are in one scope, so the name resolves to the assigned binding.
+    Name(AstUtf8),
+}
+
+impl Search {
+    fn matches(&self, ast: &Ast<'_>, expr: Expr) -> bool {
+        let ExprData::IdentifierReference(reference) = ast.expr_data(expr) else {
+            return false;
+        };
+        match self.target {
+            Some(Target::Read(node)) => expr.node_id() == node,
+            Some(Target::Name(name)) => ast.get_utf8(reference.name(ast)) == ast.get_utf8(name),
+            None => false,
+        }
+    }
+}
+
+/// The result of evaluating an expression in search of the read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Walk {
+    /// The read was replaced. Holds the expression that replaces the walked
+    /// one, if it is not the walked one.
+    Found(Option<Expr>),
+    /// The expression has no effects that a moved value can observe or
+    /// change.
+    Clean,
+    /// The expression may have such effects.
+    Dirty,
+    /// The read cannot be replaced.
+    Fail,
+}
+
+/// Reusable buffers of a statement list scan.
+#[derive(Default)]
+pub(super) struct Buffers {
+    /// The statements of the list, with merged blocks flattened. Removed
+    /// statements are `None`.
+    statements: Vec<Option<Stmt>>,
+    /// The items of the declarations and expression statements, and of a
+    /// sequence. Items whose values moved are `None`.
+    items: Vec<Option<Item>>,
+    /// The statement of each item.
+    owners: Vec<usize>,
+    stack: Vec<Pending>,
+    /// Whether the list is the body of a function, a program, or a class
+    /// static block, whose function declarations are initialized when the
+    /// scope is entered.
+    scope_list: bool,
+}
+
+impl Buffers {
+    fn clear(&mut self) {
+        self.statements.clear();
+        self.items.clear();
+        self.owners.clear();
+        self.stack.clear();
+    }
+
+    fn push(&mut self, item: Item, owner: usize, pending: Option<Option<Search>>) {
+        let index = self.items.len();
+        self.items.push(Some(item));
+        self.owners.push(owner);
+        match pending {
+            Some(Some(search)) => self.stack.push(Pending {
+                item: index,
+                search,
+            }),
+            Some(None) => {}
+            // Code that later values cannot move past, except values
+            // without side effects and reads.
+            None => self.stack.retain(|pending| !pending.search.strict),
+        }
+    }
+}
+
+impl Compressor {
+    /// Moves values into later reads of a statement list, and returns the new
+    /// list if a statement was removed or replaced.
+    ///
+    /// With `scope_list`, the list is the body of a function, a program, or
+    /// a class static block. Its function declarations do nothing when they
+    /// run, so values move past them, as they would after `hoist_funs` moved
+    /// the declarations.
+    pub(super) fn collapse_list(
+        &mut self,
+        ast: &mut Ast<'_>,
+        list: SubRange<Stmt>,
+        scope_list: bool,
+    ) -> Option<SubRange<Stmt>> {
+        // One statement can only move values between its own items.
+        if list.len() < 2
+            && list.first().is_none_or(|id| {
+                !has_items(ast, ast.get_node_in_sub_range(id), self.options.blocks)
+            })
+        {
+            return None;
+        }
+        if !self.has_pending(ast, list) {
+            return None;
+        }
+        let mut buffers = std::mem::take(&mut self.collapse_buffers);
+        buffers.clear();
+        buffers.scope_list = scope_list;
+        self.flatten(ast, list, &mut buffers.statements);
+        let mut changed = false;
+        for index in 0..buffers.statements.len() {
+            changed |= self.collapse_statement(ast, &mut buffers, index);
+        }
+        let list = changed.then(|| rebuild(ast, &mut buffers));
+        self.collapse_buffers = buffers;
+        // A declaration whose declarators all moved is removed, so the `var`
+        // names of the function cannot join it; see `vars::declare`.
+        if let Some(Some(scope)) = self.var_scopes.last_mut()
+            && scope
+                .target
+                .is_some_and(|target| target.declarators(ast).is_empty())
+        {
+            scope.target = None;
+        }
+        list
+    }
+
+    /// Moves assignments into later reads of the sequences that a compressed
+    /// statement list built in the leading expressions of its statements,
+    /// as the traversal moves them in other sequences. Splitting
+    /// `if (a) b = c; else return; if (b) d()` and joining the assignment
+    /// into the next test builds `if (b = c, b) d()`.
+    pub(super) fn collapse_leading_sequences(&mut self, ast: &mut Ast<'_>, list: SubRange<Stmt>) {
+        for id in list.iter() {
+            let statement = ast.get_node_in_sub_range(id);
+            let (expr, flags) = match ast.stmt_data(statement) {
+                StmtData::ExpressionStatement(statement) => {
+                    (statement.expression(ast), TRUTHY | UNUSED)
+                }
+                StmtData::IfStatement(statement) => (statement.test(ast), TRUTHY),
+                StmtData::ReturnStatement(statement) => match statement.argument(ast) {
+                    Some(argument) => (argument, 0),
+                    None => continue,
+                },
+                StmtData::ThrowStatement(statement) => (statement.argument(ast), 0),
+                StmtData::SwitchStatement(statement) => (statement.discriminant(ast), 0),
+                StmtData::ForStatement(statement) => match statement
+                    .init(ast)
+                    .map(|init| ast.for_statement_init_data(init))
+                {
+                    Some(ForStatementInitData::Expr(init)) => (init, TRUTHY | UNUSED),
+                    _ => continue,
+                },
+                StmtData::ForInStatement(statement) => (statement.right(ast), 0),
+                StmtData::ForOfStatement(statement) => (statement.right(ast), 0),
+                _ => continue,
+            };
+            if !matches!(ast.expr_data(expr), ExprData::SequenceExpression(_)) {
+                continue;
+            }
+            let context = Context::at(ast, expr, flags);
+            let Some(collapsed) = self.collapse_sequence(ast, expr, context) else {
+                continue;
+            };
+            match ast.stmt_data(statement) {
+                StmtData::ExpressionStatement(statement) => {
+                    statement.set_expression(ast, collapsed)
+                }
+                StmtData::IfStatement(statement) => statement.set_test(ast, collapsed),
+                StmtData::ReturnStatement(statement) => {
+                    statement.set_argument(ast, Some(collapsed))
+                }
+                StmtData::ThrowStatement(statement) => statement.set_argument(ast, collapsed),
+                StmtData::SwitchStatement(statement) => {
+                    statement.set_discriminant(ast, collapsed);
+                }
+                StmtData::ForStatement(statement) => {
+                    statement.set_init(ast, Some(ForStatementInit::Expr(collapsed)));
+                }
+                StmtData::ForInStatement(statement) => statement.set_right(ast, collapsed),
+                StmtData::ForOfStatement(statement) => statement.set_right(ast, collapsed),
+                _ => unreachable!(),
+            }
+        }
+    }
+
+    /// Whether a statement of `list`, or of a block that it merges, holds a
+    /// value that later code could take. Most lists hold none.
+    fn has_pending(&self, ast: &Ast<'_>, list: SubRange<Stmt>) -> bool {
+        list.iter().any(|id| {
+            let statement = ast.get_node_in_sub_range(id);
+            match ast.stmt_data(statement) {
+                StmtData::ExpressionStatement(expression_statement) => {
+                    let expression = expression_statement.expression(ast);
+                    match ast.expr_data(expression) {
+                        ExprData::SequenceExpression(sequence) => {
+                            sequence.expressions(ast).iter().any(|id| {
+                                self.pending_assignment(ast, ast.get_node_in_sub_range(id))
+                                    .is_some()
+                            })
+                        }
+                        _ => self.pending_assignment(ast, expression).is_some(),
+                    }
+                }
+                StmtData::Declaration(declaration) => {
+                    matches!(ast.decl_data(declaration), DeclData::VariableDeclaration(declaration)
+                    if declaration.declarators(ast).iter().any(|id| {
+                        matches!(
+                            ast.binding_pattern_data(ast.get_node_in_sub_range(id).id(ast)),
+                            BindingPatternData::BindingIdentifier(binding)
+                                if self.candidates.collapse.reads.contains_key(&binding.node_id())
+                                    || self.candidates.collapse.pairs.contains_key(&binding.node_id())
+                        )
+                    }))
+                }
+                StmtData::BlockStatement(block) if self.options.blocks => {
+                    !statements::declares_lexical(ast, block)
+                        && self.has_pending(ast, block.body(ast))
+                }
+                _ => false,
+            }
+        })
+    }
+
+    /// Appends the statements of `list`, with the statements of the blocks
+    /// that the statement list merges.
+    fn flatten(&self, ast: &Ast<'_>, list: SubRange<Stmt>, statements: &mut Vec<Option<Stmt>>) {
+        for id in list.iter() {
+            let statement = ast.get_node_in_sub_range(id);
+            match ast.stmt_data(statement) {
+                StmtData::BlockStatement(block)
+                    if self.options.blocks && !statements::declares_lexical(ast, block) =>
+                {
+                    self.flatten(ast, block.body(ast), statements);
+                }
+                _ => statements.push(Some(statement)),
+            }
+        }
+    }
+
+    /// Moves pending values into the statement at `index`, and adds its
+    /// items to the pending values. Returns whether the statement changed.
+    fn collapse_statement(
+        &mut self,
+        ast: &mut Ast<'_>,
+        buffers: &mut Buffers,
+        index: usize,
+    ) -> bool {
+        let Some(statement) = buffers.statements[index] else {
+            return false;
+        };
+        let mut changed = false;
+        match ast.stmt_data(statement) {
+            StmtData::EmptyStatement(_) => {}
+            StmtData::Declaration(declaration)
+                if buffers.scope_list
+                    && matches!(ast.decl_data(declaration), DeclData::Function(_)) => {}
+            StmtData::ExpressionStatement(expression_statement) => {
+                let expression = expression_statement.expression(ast);
+                if let Some(collapsed) =
+                    self.collapse_into(ast, buffers, expression, TRUTHY | UNUSED)
+                {
+                    changed = true;
+                    if collapsed != expression {
+                        expression_statement.set_expression(ast, collapsed);
+                    }
+                    // An empty statement replaces a statement with nothing
+                    // to evaluate.
+                    if (self.options.side_effects || self.options.negate_iife)
+                        && let Some(replacement) = self.drop_statement_values(ast, statement)
+                    {
+                        buffers.statements[index] = Some(replacement);
+                        return true;
+                    }
+                }
+                self.push_expression_items(
+                    ast,
+                    buffers,
+                    index,
+                    expression_statement.expression(ast),
+                );
+            }
+            StmtData::Declaration(declaration)
+                if let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
+                    && matches!(
+                        declaration.kind(ast),
+                        VariableKind::Var | VariableKind::Let | VariableKind::Const
+                    )
+                    && !declaration.declare(ast) =>
+            {
+                let kind = declaration.kind(ast);
+                for id in declaration.declarators(ast).iter() {
+                    let declarator = ast.get_node_in_sub_range(id);
+                    if let Some(init) = declarator.init(ast)
+                        && let Some(collapsed) = self.collapse_into(ast, buffers, init, 0)
+                    {
+                        changed = true;
+                        if collapsed != init {
+                            declarator.set_init(ast, Some(collapsed));
+                        }
+                        // An unused binding whose initializer lost its side
+                        // effects is removed, as a later pass would.
+                        if self.removable(ast, declarator) {
+                            buffers.push(Item::Declarator(declarator), index, Some(None));
+                            *buffers.items.last_mut().unwrap() = None;
+                            continue;
+                        }
+                    }
+                    let pending = self.pending_declarator(ast, kind, declarator);
+                    buffers.push(Item::Declarator(declarator), index, pending);
+                }
+            }
+            _ => {
+                if buffers.stack.is_empty() {
+                    return false;
+                }
+                changed = self.collapse_leading(ast, buffers, index, statement);
+                // A rewritten `if` can become an expression statement.
+                if let Some(replacement) = buffers.statements[index]
+                    && replacement != statement
+                    && let StmtData::ExpressionStatement(expression_statement) =
+                        ast.stmt_data(replacement)
+                {
+                    let expression = expression_statement.expression(ast);
+                    self.push_expression_items(ast, buffers, index, expression);
+                } else {
+                    buffers.stack.clear();
+                }
+            }
+        }
+        changed
+    }
+
+    /// Adds the items of the expression of the expression statement at
+    /// `index` to the pending values.
+    fn push_expression_items(
+        &mut self,
+        ast: &mut Ast<'_>,
+        buffers: &mut Buffers,
+        index: usize,
+        expression: Expr,
+    ) {
+        if let ExprData::SequenceExpression(sequence) = ast.expr_data(expression) {
+            for id in sequence.expressions(ast).iter() {
+                let item = ast.get_node_in_sub_range(id);
+                let pending = self.pending_item(ast, buffers, item);
+                buffers.push(Item::Expr(item), index, pending);
+            }
+        } else {
+            let pending = self.pending_item(ast, buffers, expression);
+            buffers.push(Item::Expr(expression), index, pending);
+        }
+    }
+
+    /// Moves pending values into the expression that a statement other than
+    /// a declaration or an expression statement runs first.
+    fn collapse_leading(
+        &mut self,
+        ast: &mut Ast<'_>,
+        buffers: &mut Buffers,
+        index: usize,
+        statement: Stmt,
+    ) -> bool {
+        match ast.stmt_data(statement) {
+            StmtData::IfStatement(if_statement) => {
+                let test = if_statement.test(ast);
+                let Some(collapsed) = self.collapse_into(ast, buffers, test, TRUTHY) else {
+                    return false;
+                };
+                if collapsed != test {
+                    if_statement.set_test(ast, collapsed);
+                }
+                // The `if` was compressed with its old test.
+                if self.options.conditionals
+                    && let Some(replacement) = self.compress_if(ast, statement)
+                {
+                    let replacement = if self.options.side_effects || self.options.negate_iife {
+                        self.drop_statement_values(ast, replacement)
+                            .unwrap_or(replacement)
+                    } else {
+                        replacement
+                    };
+                    buffers.statements[index] = Some(replacement);
+                }
+                true
+            }
+            StmtData::ReturnStatement(return_statement) => {
+                let Some(argument) = return_statement.argument(ast) else {
+                    return false;
+                };
+                let Some(collapsed) = self.collapse_into(ast, buffers, argument, 0) else {
+                    return false;
+                };
+                return_statement.set_argument(ast, Some(collapsed));
+                true
+            }
+            StmtData::ThrowStatement(throw_statement) => {
+                let argument = throw_statement.argument(ast);
+                let Some(collapsed) = self.collapse_into(ast, buffers, argument, 0) else {
+                    return false;
+                };
+                throw_statement.set_argument(ast, collapsed);
+                true
+            }
+            StmtData::SwitchStatement(switch_statement) => {
+                let discriminant = switch_statement.discriminant(ast);
+                let Some(collapsed) = self.collapse_into(ast, buffers, discriminant, 0) else {
+                    return false;
+                };
+                switch_statement.set_discriminant(ast, collapsed);
+                true
+            }
+            StmtData::ForStatement(for_statement) => {
+                match for_statement
+                    .init(ast)
+                    .map(|init| ast.for_statement_init_data(init))
+                {
+                    Some(ForStatementInitData::Expr(init)) => {
+                        let Some(collapsed) =
+                            self.collapse_into(ast, buffers, init, TRUTHY | UNUSED)
+                        else {
+                            return false;
+                        };
+                        for_statement.set_init(ast, Some(ForStatementInit::Expr(collapsed)));
+                        true
+                    }
+                    // A lexical declaration is in the scope of the loop, where
+                    // a moved value could read its names.
+                    Some(ForStatementInitData::VariableDeclaration(declaration))
+                        if declaration.kind(ast) == VariableKind::Var =>
+                    {
+                        self.collapse_first_init(ast, buffers, declaration)
+                    }
+                    _ => false,
+                }
+            }
+            StmtData::ForInStatement(for_in) => {
+                if !is_plain_loop_left(ast, ast.for_statement_left_data(for_in.left(ast))) {
+                    return false;
+                }
+                let right = for_in.right(ast);
+                let Some(collapsed) = self.collapse_into(ast, buffers, right, 0) else {
+                    return false;
+                };
+                for_in.set_right(ast, collapsed);
+                true
+            }
+            StmtData::ForOfStatement(for_of) => {
+                if !is_plain_loop_left(ast, ast.for_statement_left_data(for_of.left(ast))) {
+                    return false;
+                }
+                let right = for_of.right(ast);
+                let Some(collapsed) = self.collapse_into(ast, buffers, right, 0) else {
+                    return false;
+                };
+                for_of.set_right(ast, collapsed);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Moves pending values into the first initializer of a `var`
+    /// declaration in a loop head. Later initializers run after a write.
+    fn collapse_first_init(
+        &mut self,
+        ast: &mut Ast<'_>,
+        buffers: &mut Buffers,
+        declaration: VariableDeclaration,
+    ) -> bool {
+        for id in declaration.declarators(ast).iter() {
+            let declarator = ast.get_node_in_sub_range(id);
+            let Some(init) = declarator.init(ast) else {
+                if matches!(
+                    ast.binding_pattern_data(declarator.id(ast)),
+                    BindingPatternData::BindingIdentifier(_)
+                ) {
+                    continue;
+                }
+                return false;
+            };
+            let Some(collapsed) = self.collapse_into(ast, buffers, init, 0) else {
+                return false;
+            };
+            declarator.set_init(ast, Some(collapsed));
+            return true;
+        }
+        false
+    }
+
+    /// Moves the pending values into reads in `target`. Returns the
+    /// expression that replaces `target` if a value moved.
+    ///
+    /// Values without side effects and reads move first, as if an earlier
+    /// pass had moved them. The others move most recent first: a value that
+    /// stays runs before `target`, so an older value cannot move past it.
+    ///
+    /// `flags` describe how the statement uses the value of `target`; see
+    /// `booleans::child_flags`.
+    fn collapse_into(
+        &mut self,
+        ast: &mut Ast<'_>,
+        buffers: &mut Buffers,
+        target: Expr,
+        flags: Flags,
+    ) -> Option<Expr> {
+        let mut current = target;
+        let mut collapsed = false;
+        for strict in [false, true] {
+            let mut index = buffers.stack.len();
+            while index > 0 {
+                index -= 1;
+                let pending = buffers.stack[index];
+                if pending.search.strict != strict {
+                    continue;
+                }
+                // Moved values come from code before `target`, so a read
+                // after its end is not in it.
+                let found = match pending.search.target {
+                    Some(Target::Read(read))
+                        if ast.span(read).start >= ast.span(current.node_id()).end =>
+                    {
+                        Walk::Fail
+                    }
+                    _ => self.walk(ast, &pending.search, current, flags),
+                };
+                let Walk::Found(replacement) = found else {
+                    if strict {
+                        break;
+                    }
+                    continue;
+                };
+                collapsed = true;
+                if let Some(replacement) = replacement {
+                    current = replacement;
+                }
+                buffers.stack.remove(index);
+                buffers.items[pending.item] = None;
+            }
+        }
+        collapsed.then_some(current)
+    }
+
+    /// The value of a declarator that a later read can take: `Some(None)`
+    /// for a `var` declarator without initializer, which runs no code, and
+    /// `None` for a declarator that later values cannot move past.
+    fn pending_declarator(
+        &self,
+        ast: &Ast<'_>,
+        kind: VariableKind,
+        declarator: VariableDeclarator,
+    ) -> Option<Option<Search>> {
+        let BindingPatternData::BindingIdentifier(binding) =
+            ast.binding_pattern_data(declarator.id(ast))
+        else {
+            return None;
+        };
+        let Some(init) = declarator.init(ast) else {
+            return (kind == VariableKind::Var).then_some(None);
+        };
+        let collapse = &self.candidates.collapse;
+        let read = match collapse.reads.get(&binding.node_id()) {
+            Some(&read) => read,
+            // The second read is the repeated read of a conditional, which
+            // the rewrite removed.
+            None => {
+                let &(read, repeated) = collapse.pairs.get(&binding.node_id())?;
+                if !self.removed_reads.borrow().contains(&repeated) {
+                    return None;
+                }
+                read
+            }
+        };
+        Some(Some(Search {
+            target: Some(Target::Read(read)),
+            value: init,
+            strict: may_have_side_effects(ast, init),
+            callee: !is_member(ast, init),
+        }))
+    }
+
+    /// The value of an expression item that a later read can take:
+    /// `Some(None)` for an item without effects, which values can move
+    /// past, and `None` for other items that are not assignments to a local
+    /// variable.
+    fn pending_item(
+        &mut self,
+        ast: &mut Ast<'_>,
+        buffers: &Buffers,
+        item: Expr,
+    ) -> Option<Option<Search>> {
+        if let Some(search) = self.pending_assignment(ast, item) {
+            return Some(Some(search));
+        }
+        // Only values that must run first stop at an item.
+        let waiting = buffers.stack.iter().any(|pending| pending.search.strict);
+        (waiting && self.is_clean(ast, item)).then_some(None)
+    }
+
+    /// The assignment to a local variable that a later read can take.
+    fn pending_assignment(&self, ast: &Ast<'_>, item: Expr) -> Option<Search> {
+        let ExprData::AssignmentExpression(assignment) = ast.expr_data(skip_parentheses(ast, item))
+        else {
+            return None;
+        };
+        let AssignmentTargetData::SimpleAssignmentTarget(target) =
+            ast.assignment_target_data(assignment.left(ast))
+        else {
+            return None;
+        };
+        let SimpleAssignmentTargetData::IdentifierReference(reference) =
+            ast.simple_assignment_target_data(target)
+        else {
+            return None;
+        };
+        if !self
+            .candidates
+            .collapse
+            .assignable
+            .contains(reference.node_id())
+        {
+            return None;
+        }
+        Some(Search {
+            target: Some(Target::Name(reference.name(ast))),
+            value: item,
+            strict: true,
+            callee: true,
+        })
+    }
+
+    /// Moves assignments into later reads of the items of a sequence, and
+    /// returns the expression that replaces `node` if an item moved.
+    /// `context` is how the value of the sequence is used.
+    pub(super) fn collapse_sequence(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        context: Context,
+    ) -> Option<Expr> {
+        let ExprData::SequenceExpression(sequence) = ast.expr_data(node) else {
+            return None;
+        };
+        let expressions = sequence.expressions(ast);
+        let count = expressions.len();
+        // Most sequences have no assignment to move.
+        if !expressions.iter().take(count - 1).any(|id| {
+            self.pending_assignment(ast, ast.get_node_in_sub_range(id))
+                .is_some()
+        }) {
+            return None;
+        }
+        // Moved values can contain sequences, so the buffers are local.
+        let mut buffers = Buffers::default();
+        let mut changed = false;
+        let flags = context.flags();
+        for id in expressions.iter() {
+            let mut item = ast.get_node_in_sub_range(id);
+            let item_flags = booleans::child_flags(ast, node, flags, item);
+            if let Some(collapsed) = self.collapse_into(ast, &mut buffers, item, item_flags) {
+                changed = true;
+                item = collapsed;
+            }
+            let pending = self.pending_item(ast, &buffers, item);
+            buffers.push(Item::Expr(item), 0, pending);
+        }
+        if !changed {
+            return None;
+        }
+        let kept: Vec<_> = buffers
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Some(Item::Expr(expr)) => Some(*expr),
+                _ => None,
+            })
+            .collect();
+        Some(statements::sequence(ast, &kept))
+    }
+
+    /// Whether `expr` has no effects that a moved value can observe or
+    /// change. Nothing is replaced.
+    fn is_clean(&mut self, ast: &mut Ast<'_>, expr: Expr) -> bool {
+        let search = Search {
+            target: None,
+            value: expr,
+            strict: true,
+            callee: true,
+        };
+        self.walk(ast, &search, expr, 0) == Walk::Clean
+    }
+
+    /// Evaluates `expr` in order in search of the read, and replaces the
+    /// read if every expression that runs before it allows the move.
+    /// Expressions that may not run are not searched. Ancestors of a
+    /// replaced read are compressed again, as the traversal would compress
+    /// them with the new child.
+    ///
+    /// `flags` describe how the value of `expr` is used, so the compressed
+    /// ancestors and the moved value use the context that the traversal
+    /// would have given them.
+    fn walk(&mut self, ast: &mut Ast<'_>, search: &Search, expr: Expr, flags: Flags) -> Walk {
+        if search.matches(ast, expr) {
+            return Walk::Found(Some(self.compress_moved(ast, search.value, flags)));
+        }
+        // Walks a child that always runs, and applies its replacement.
+        macro_rules! visit {
+            ($child:expr, $new:ident => $apply:expr) => {
+                let child = $child;
+                let child_flags = booleans::child_flags(ast, expr, flags, child);
+                match self.walk(ast, search, child, child_flags) {
+                    Walk::Found(replacement) => {
+                        if let Some($new) = replacement {
+                            $apply;
+                        }
+                        return Walk::Found(self.recompress(ast, expr, flags));
+                    }
+                    // A value without effects moves past effects.
+                    Walk::Clean => {}
+                    Walk::Dirty if !search.strict => {}
+                    _ => return Walk::Fail,
+                }
+            };
+        }
+        // An effect before later children.
+        macro_rules! effect {
+            () => {
+                if search.strict {
+                    return Walk::Fail;
+                }
+            };
+        }
+        // A child that may not run. It is not searched.
+        macro_rules! maybe {
+            ($child:expr) => {
+                if search.strict && !self.is_clean(ast, $child) {
+                    return Walk::Fail;
+                }
+            };
+        }
+        // Call arguments, which run in order.
+        macro_rules! arguments {
+            ($arguments:expr) => {
+                let arguments = $arguments;
+                for id in arguments.iter() {
+                    match ast.argument_data(ast.get_node_in_sub_range(id)) {
+                        ArgumentData::Expr(argument) => {
+                            visit!(argument, new => arguments.replace_slot(ast, id, Argument::Expr(new)));
+                        }
+                        // Spread runs the iterator protocol.
+                        ArgumentData::SpreadElement(spread) => {
+                            visit!(spread.argument(ast), new => spread.set_argument(ast, new));
+                            effect!();
+                        }
+                    }
+                }
+            };
+        }
+        match ast.expr_data(expr) {
+            ExprData::IdentifierReference(_) => {
+                return if self.candidates.collapse.stable.contains(expr.node_id()) {
+                    Walk::Clean
+                } else {
+                    Walk::Dirty
+                };
+            }
+            ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::RegExpLiteral(_)
+            | ExprData::MetaProperty(_)
+            | ExprData::Function(_)
+            | ExprData::ArrowFunctionExpression(_) => return Walk::Clean,
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                visit!(parenthesized.expression(ast), new => parenthesized.set_expression(ast, new));
+            }
+            ExprData::SequenceExpression(sequence) => {
+                let expressions = sequence.expressions(ast);
+                for id in expressions.iter() {
+                    let item = ast.get_node_in_sub_range(id);
+                    visit!(item, new => expressions.replace_slot(ast, id, new));
+                }
+            }
+            ExprData::UnaryExpression(unary) => match unary.operator(ast) {
+                UnaryOperator::Delete => return Walk::Dirty,
+                UnaryOperator::Typeof | UnaryOperator::Void | UnaryOperator::LogicalNot => {
+                    visit!(unary.argument(ast), new => unary.set_argument(ast, new));
+                }
+                // Numeric conversion can call `valueOf`.
+                UnaryOperator::Negate | UnaryOperator::Positive | UnaryOperator::BitwiseNot => {
+                    visit!(unary.argument(ast), new => unary.set_argument(ast, new));
+                    if Value::of(ast, expr).is_none() {
+                        return Walk::Dirty;
+                    }
+                }
+            },
+            ExprData::BinaryExpression(binary) => {
+                visit!(binary.left(ast), new => binary.set_left(ast, new));
+                visit!(binary.right(ast), new => binary.set_right(ast, new));
+                // Other operators convert their operands.
+                if !matches!(
+                    binary.operator(ast),
+                    BinaryOperator::StrictEqual | BinaryOperator::StrictNotEqual
+                ) && Value::of(ast, expr).is_none()
+                {
+                    return Walk::Dirty;
+                }
+            }
+            ExprData::LogicalExpression(logical) => {
+                visit!(logical.left(ast), new => logical.set_left(ast, new));
+                maybe!(logical.right(ast));
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                visit!(conditional.test(ast), new => conditional.set_test(ast, new));
+                maybe!(conditional.consequent(ast));
+                maybe!(conditional.alternate(ast));
+            }
+            ExprData::AssignmentExpression(assignment) => {
+                let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                    ast.assignment_target_data(assignment.left(ast))
+                else {
+                    return Walk::Dirty;
+                };
+                let compound = assignment.operator(ast) != AssignmentOperator::Assign;
+                match ast.simple_assignment_target_data(target) {
+                    // A compound assignment reads the target first.
+                    SimpleAssignmentTargetData::IdentifierReference(_) => {
+                        if compound {
+                            effect!();
+                        }
+                    }
+                    SimpleAssignmentTargetData::MemberExpression(member) => {
+                        // Like terser, `a = b; a.c = d` keeps its form.
+                        if search.matches(ast, skip_parentheses(ast, member.object(ast)))
+                            && assigns_identifier(ast, search.value)
+                        {
+                            return Walk::Fail;
+                        }
+                        visit!(member.object(ast), new => member.set_object(ast, new));
+                        if member.computed(ast)
+                            && let PropertyKeyData::Expr(key) =
+                                ast.property_key_data(member.property(ast))
+                        {
+                            visit!(key, new => member.set_property(ast, PropertyKey::Expr(new)));
+                        }
+                        if compound {
+                            effect!();
+                        }
+                    }
+                    _ => return Walk::Dirty,
+                }
+                visit!(assignment.right(ast), new => assignment.set_right(ast, new));
+                return Walk::Dirty;
+            }
+            ExprData::MemberExpression(member) => {
+                // An optional link is in a chain, which is walked separately.
+                if member.optional(ast) {
+                    return Walk::Dirty;
+                }
+                visit!(member.object(ast), new => member.set_object(ast, new));
+                if member.computed(ast)
+                    && let PropertyKeyData::Expr(key) = ast.property_key_data(member.property(ast))
+                {
+                    visit!(key, new => member.set_property(ast, PropertyKey::Expr(new)));
+                }
+                // A getter can run.
+                return Walk::Dirty;
+            }
+            ExprData::CallExpression(call) => {
+                if call.optional(ast) {
+                    return Walk::Dirty;
+                }
+                let callee = call.callee(ast);
+                // A `super` call evaluates its arguments first.
+                if !matches!(ast.expr_data(callee), ExprData::Super(_)) {
+                    if !search.callee && search.matches(ast, skip_parentheses(ast, callee)) {
+                        return Walk::Fail;
+                    }
+                    visit!(callee, new => call.set_callee(ast, new));
+                }
+                arguments!(call.arguments(ast));
+                return Walk::Dirty;
+            }
+            ExprData::NewExpression(new_expression) => {
+                visit!(new_expression.callee(ast), new => new_expression.set_callee(ast, new));
+                arguments!(new_expression.arguments(ast));
+                return Walk::Dirty;
+            }
+            ExprData::ChainExpression(chain) => {
+                // The parts before the first optional link always run.
+                let mut node = chain.expression(ast);
+                let mut head = None;
+                loop {
+                    match ast.expr_data(node) {
+                        ExprData::MemberExpression(member) => {
+                            if member.optional(ast) {
+                                head = Some(node);
+                            }
+                            node = member.object(ast);
+                        }
+                        ExprData::CallExpression(call) => {
+                            if call.optional(ast) {
+                                head = Some(node);
+                            }
+                            node = call.callee(ast);
+                        }
+                        _ => break,
+                    }
+                }
+                match head.map(|head| ast.expr_data(head)) {
+                    Some(ExprData::MemberExpression(member)) => {
+                        visit!(member.object(ast), new => member.set_object(ast, new));
+                    }
+                    Some(ExprData::CallExpression(call)) => {
+                        let callee = call.callee(ast);
+                        if !search.callee && search.matches(ast, skip_parentheses(ast, callee)) {
+                            return Walk::Fail;
+                        }
+                        visit!(callee, new => call.set_callee(ast, new));
+                    }
+                    _ => {}
+                }
+                return Walk::Dirty;
+            }
+            ExprData::TaggedTemplateExpression(tagged) => {
+                let tag = tagged.tag(ast);
+                if !search.callee && search.matches(ast, skip_parentheses(ast, tag)) {
+                    return Walk::Fail;
+                }
+                visit!(tag, new => tagged.set_tag(ast, new));
+                let expressions = tagged.quasi(ast).expressions(ast);
+                for id in expressions.iter() {
+                    let item = ast.get_node_in_sub_range(id);
+                    visit!(item, new => expressions.replace_slot(ast, id, new));
+                }
+                return Walk::Dirty;
+            }
+            ExprData::TemplateLiteral(template) => {
+                let expressions = template.expressions(ast);
+                for id in expressions.iter() {
+                    let item = ast.get_node_in_sub_range(id);
+                    visit!(item, new => expressions.replace_slot(ast, id, new));
+                    // `ToString` can call user code.
+                    if Value::of(ast, ast.get_node_in_sub_range(id)).is_none() {
+                        effect!();
+                    }
+                }
+            }
+            ExprData::ArrayExpression(array) => {
+                let elements = array.elements(ast);
+                for id in elements.iter() {
+                    let Some(element) = ast.get_node_in_sub_range(id) else {
+                        continue;
+                    };
+                    match ast.argument_data(element) {
+                        ArgumentData::Expr(element) => {
+                            visit!(element, new => elements.replace_slot(ast, id, Some(Argument::Expr(new))));
+                        }
+                        ArgumentData::SpreadElement(spread) => {
+                            visit!(spread.argument(ast), new => spread.set_argument(ast, new));
+                            effect!();
+                        }
+                    }
+                }
+            }
+            ExprData::ObjectExpression(object) => {
+                for id in object.properties(ast).iter() {
+                    match ast.object_property_kind_data(ast.get_node_in_sub_range(id)) {
+                        ObjectPropertyKindData::ObjectProperty(property) => {
+                            if let PropertyKeyData::Expr(key) =
+                                ast.property_key_data(property.key(ast))
+                            {
+                                visit!(key, new => property.set_key(ast, PropertyKey::Expr(new)));
+                                // `ToPropertyKey` can call user code.
+                                if Value::of(ast, key).is_none() {
+                                    effect!();
+                                }
+                            }
+                            visit!(property.value(ast), new => {
+                                property.set_value(ast, new);
+                                property.set_shorthand(ast, false);
+                            });
+                        }
+                        // Spread runs getters.
+                        ObjectPropertyKindData::SpreadElement(spread) => {
+                            visit!(spread.argument(ast), new => spread.set_argument(ast, new));
+                            effect!();
+                        }
+                    }
+                }
+            }
+            ExprData::AwaitExpression(await_expression) => {
+                visit!(await_expression.argument(ast), new => await_expression.set_argument(ast, new));
+                return Walk::Dirty;
+            }
+            ExprData::YieldExpression(yield_expression) => {
+                if let Some(argument) = yield_expression.argument(ast) {
+                    visit!(argument, new => yield_expression.set_argument(ast, Some(new)));
+                }
+                return Walk::Dirty;
+            }
+            _ => return Walk::Dirty,
+        }
+        Walk::Clean
+    }
+
+    /// Compresses a value that moved to a position with `flags` again, with
+    /// the operands whose context changed, as the traversal would have
+    /// compressed it there. Moved values come from positions whose value is
+    /// used, so only the operands that the new context reaches change.
+    fn compress_moved(&mut self, ast: &mut Ast<'_>, expr: Expr, flags: Flags) -> Expr {
+        if Context::at(ast, expr, flags).flags() == 0 {
+            return expr;
+        }
+        let operand = |this: &mut Self, ast: &mut Ast<'_>, child: Expr| {
+            let child_flags = booleans::child_flags(ast, expr, flags, child);
+            if child_flags == booleans::child_flags(ast, expr, 0, child) {
+                return None;
+            }
+            let new = this.compress_moved(ast, child, child_flags);
+            (new != child).then_some(new)
+        };
+        match ast.expr_data(expr) {
+            ExprData::ConditionalExpression(conditional) => {
+                if let Some(new) = operand(self, ast, conditional.consequent(ast)) {
+                    conditional.set_consequent(ast, new);
+                }
+                if let Some(new) = operand(self, ast, conditional.alternate(ast)) {
+                    conditional.set_alternate(ast, new);
+                }
+            }
+            ExprData::LogicalExpression(logical) => {
+                if let Some(new) = operand(self, ast, logical.left(ast)) {
+                    logical.set_left(ast, new);
+                }
+                if let Some(new) = operand(self, ast, logical.right(ast)) {
+                    logical.set_right(ast, new);
+                }
+            }
+            ExprData::SequenceExpression(sequence) => {
+                let expressions = sequence.expressions(ast);
+                if let Some(id) = expressions.iter().next_back()
+                    && let Some(new) = operand(self, ast, ast.get_node_in_sub_range(id))
+                {
+                    expressions.replace_slot(ast, id, new);
+                }
+            }
+            // The operand of `!` has the same context everywhere.
+            _ => {}
+        }
+        let context = Context::at(ast, expr, flags);
+        self.compress_expr(ast, expr, context).unwrap_or(expr)
+    }
+
+    /// Compresses an expression whose child was replaced, as its exit hooks
+    /// would. Returns the expression that replaces it, if any.
+    fn recompress(&mut self, ast: &mut Ast<'_>, expr: Expr, flags: Flags) -> Option<Expr> {
+        match ast.expr_data(expr) {
+            ExprData::BinaryExpression(binary) => self.compress_binary(ast, binary),
+            ExprData::MemberExpression(member) if self.options.properties => {
+                super::properties::member(ast, member);
+            }
+            _ => {}
+        }
+        let context = Context::at(ast, expr, flags);
+        self.compress_expr(ast, expr, context)
+    }
+}
+
+/// Whether a statement can hold a value that its later items read: a
+/// declaration of more than one name, or a block that the list merges.
+fn has_items(ast: &Ast<'_>, statement: Stmt, blocks: bool) -> bool {
+    match ast.stmt_data(statement) {
+        StmtData::Declaration(declaration) => matches!(ast.decl_data(declaration),
+            DeclData::VariableDeclaration(declaration) if declaration.declarators(ast).len() > 1),
+        StmtData::BlockStatement(_) => blocks,
+        _ => false,
+    }
+}
+
+/// Whether the left side of a `for`-`in` or `for`-`of` loop is evaluated in
+/// the scope of the statement list: an assignment target, or a `var`
+/// declaration without initializer.
+fn is_plain_loop_left(ast: &Ast<'_>, left: ForStatementLeftData) -> bool {
+    match left {
+        ForStatementLeftData::AssignmentTarget(_) => true,
+        ForStatementLeftData::VariableDeclaration(declaration) => {
+            declaration.kind(ast) == VariableKind::Var
+                && declaration
+                    .declarators(ast)
+                    .iter()
+                    .all(|id| ast.get_node_in_sub_range(id).init(ast).is_none())
+        }
+    }
+}
+
+/// Whether `expr` assigns the value of an identifier.
+fn assigns_identifier(ast: &Ast<'_>, expr: Expr) -> bool {
+    matches!(ast.expr_data(skip_parentheses(ast, expr)), ExprData::AssignmentExpression(assignment)
+    if matches!(
+        ast.expr_data(skip_parentheses(ast, assignment.right(ast))),
+        ExprData::IdentifierReference(_)
+    ))
+}
+
+/// Whether `expr` is a member reference, which a call would use as `this`.
+fn is_member(ast: &Ast<'_>, expr: Expr) -> bool {
+    matches!(
+        ast.expr_data(skip_parentheses(ast, expr)),
+        ExprData::MemberExpression(_) | ExprData::ChainExpression(_)
+    )
+}
+
+/// Applies the moves of a scan to the declarations and expression statements
+/// that held the moved values, and returns the list without removed
+/// statements.
+fn rebuild(ast: &mut Ast<'_>, buffers: &mut Buffers) -> SubRange<Stmt> {
+    let mut start = 0;
+    while start < buffers.items.len() {
+        let owner = buffers.owners[start];
+        let mut end = start;
+        while end < buffers.items.len() && buffers.owners[end] == owner {
+            end += 1;
+        }
+        let items = &buffers.items[start..end];
+        if items.iter().any(Option::is_none)
+            && let Some(statement) = buffers.statements[owner]
+        {
+            let kept = items.iter().flatten().copied();
+            match ast.stmt_data(statement) {
+                StmtData::Declaration(declaration) => {
+                    let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
+                    else {
+                        unreachable!();
+                    };
+                    let declarators: Vec<_> = kept
+                        .map(|item| match item {
+                            Item::Declarator(declarator) => declarator,
+                            Item::Expr(_) => unreachable!(),
+                        })
+                        .collect();
+                    // Records of hoisted names read the declarators.
+                    let range = ast.add_sub_range(declarators.iter().copied());
+                    declaration.set_declarators(ast, range);
+                    if declarators.is_empty() {
+                        buffers.statements[owner] = None;
+                    }
+                }
+                StmtData::ExpressionStatement(expression_statement) => {
+                    let expressions: Vec<_> = kept
+                        .map(|item| match item {
+                            Item::Expr(expr) => expr,
+                            Item::Declarator(_) => unreachable!(),
+                        })
+                        .collect();
+                    if expressions.is_empty() {
+                        buffers.statements[owner] = None;
+                    } else {
+                        let expression = statements::sequence(ast, &expressions);
+                        expression_statement.set_expression(ast, expression);
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+        start = end;
+    }
+    ast.add_sub_range(buffers.statements.iter().flatten().copied())
+}

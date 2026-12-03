@@ -11,6 +11,8 @@
 //! `!a || !b`, and each operand of the result is negated in the shortest
 //! form, so `!(!a && b == c)` can become `a || b != c`.
 
+use std::cell::RefCell;
+
 use swc_next_ecma_ast::{
     Ast, Expr, ExprData, ForStatementInitData, GetSpan, LogicalExpression, LogicalOperator, Span,
     Stmt, StmtData, UnaryExpression, UnaryOperator,
@@ -28,9 +30,9 @@ use super::{
 /// Bits of `Compressor::contexts`.
 pub(super) type Flags = u8;
 /// Only the truthiness of the value is used.
-const TRUTHY: Flags = 1;
+pub(super) const TRUTHY: Flags = 1;
 /// The value is not used.
-const UNUSED: Flags = 2;
+pub(super) const UNUSED: Flags = 2;
 /// A truthiness position where `a || b` needs parentheses.
 const AND_OPERAND: Flags = 4;
 /// The operand of `!`.
@@ -47,6 +49,120 @@ pub(super) struct Context {
     negated: bool,
     /// `a || b` needs no parentheses in place of the expression.
     or_safe: bool,
+}
+
+impl Context {
+    /// The context of an expression that reads its context, at a position
+    /// with `flags`.
+    fn from_flags(flags: Flags) -> Self {
+        let truthy = flags & TRUTHY != 0;
+        let negated = flags & NEGATED != 0;
+        Self {
+            truthy,
+            unused: flags & UNUSED != 0,
+            negated,
+            or_safe: truthy && flags & AND_OPERAND == 0 && !negated,
+        }
+    }
+
+    /// The context of `expr` at a position with `flags`, as `exit_contexts`
+    /// returns it: only the expressions that read their context have one.
+    pub(super) fn at(ast: &Ast<'_>, expr: Expr, flags: Flags) -> Self {
+        if reads_context(ast, expr) {
+            Self::from_flags(flags)
+        } else {
+            Self::default()
+        }
+    }
+
+    /// The flags of the position that this context describes.
+    pub(super) fn flags(self) -> Flags {
+        let mut flags = 0;
+        if self.truthy {
+            flags |= TRUTHY;
+        }
+        if self.unused {
+            flags |= UNUSED;
+        }
+        if self.negated {
+            flags |= NEGATED;
+        }
+        if self.truthy && !self.negated && !self.or_safe {
+            flags |= AND_OPERAND;
+        }
+        flags
+    }
+}
+
+/// Whether the rewrites of `expr` depend on how its value is used.
+fn reads_context(ast: &Ast<'_>, expr: Expr) -> bool {
+    match ast.expr_data(skip_parentheses(ast, expr)) {
+        ExprData::UnaryExpression(unary) => unary.operator(ast) == UnaryOperator::LogicalNot,
+        ExprData::ConditionalExpression(_)
+        | ExprData::LogicalExpression(_)
+        | ExprData::SequenceExpression(_) => true,
+        _ => false,
+    }
+}
+
+/// The flags of the position of `child`, an operand of `parent` at a
+/// position with `flags`, as `mark_expression_contexts` marks them when
+/// `child` reads its context; see `Context::at`. Rewrites that compress an
+/// expression again after the traversal left it, or that move a value to
+/// the position, use this to find the context that the traversal would have
+/// used.
+pub(super) fn child_flags(ast: &Ast<'_>, parent: Expr, flags: Flags, child: Expr) -> Flags {
+    if !reads_context(ast, parent) {
+        return 0;
+    }
+    let truthy = flags & TRUTHY != 0;
+    let unused = flags & UNUSED != 0;
+    let is = |operand: Expr| {
+        skip_parentheses(ast, operand).node_id() == skip_parentheses(ast, child).node_id()
+    };
+    match ast.expr_data(skip_parentheses(ast, parent)) {
+        ExprData::UnaryExpression(unary) if is(unary.argument(ast)) => TRUTHY | NEGATED,
+        ExprData::ConditionalExpression(conditional) => {
+            if is(conditional.test(ast)) {
+                TRUTHY
+            } else if unused {
+                TRUTHY | UNUSED
+            } else if truthy {
+                TRUTHY
+            } else {
+                0
+            }
+        }
+        ExprData::LogicalExpression(logical) if truthy => {
+            let operator = logical.operator(ast);
+            let mut child_flags = 0;
+            if is(logical.left(ast)) {
+                if operator != LogicalOperator::NullishCoalescing {
+                    child_flags |= TRUTHY;
+                }
+            } else if unused {
+                child_flags |= TRUTHY | UNUSED;
+            } else {
+                child_flags |= TRUTHY;
+            }
+            if operator != LogicalOperator::Or {
+                child_flags |= AND_OPERAND;
+            }
+            child_flags
+        }
+        ExprData::SequenceExpression(sequence) => {
+            let last = sequence.expressions(ast).iter().next_back();
+            let is_last = last.is_some_and(|id| is(ast.get_node_in_sub_range(id)));
+            if unused || !is_last {
+                TRUTHY | UNUSED
+            } else if truthy {
+                TRUTHY
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    }
 }
 
 /// Logical expressions nested deeper than this are negated as a whole.
@@ -155,14 +271,7 @@ impl Compressor {
     /// read their context are marked.
     fn mark(&mut self, ast: &Ast<'_>, expr: Expr, flags: Flags) {
         let expr = skip_parentheses(ast, expr);
-        let reads = match ast.expr_data(expr) {
-            ExprData::UnaryExpression(unary) => unary.operator(ast) == UnaryOperator::LogicalNot,
-            ExprData::ConditionalExpression(_)
-            | ExprData::LogicalExpression(_)
-            | ExprData::SequenceExpression(_) => true,
-            _ => false,
-        };
-        if reads {
+        if reads_context(ast, expr) {
             *self.contexts.entry(expr.node_id()).or_default() |= flags;
         }
     }
@@ -187,14 +296,7 @@ impl Compressor {
             return Context::default();
         }
         let flags = self.contexts.remove(&node.node_id()).unwrap_or(0);
-        let truthy = flags & TRUTHY != 0;
-        let negated = flags & NEGATED != 0;
-        Context {
-            truthy,
-            unused: flags & UNUSED != 0,
-            negated,
-            or_safe: truthy && flags & AND_OPERAND == 0 && !negated,
-        }
+        Context::from_flags(flags)
     }
 
     /// Shortens a logical negation: `!!a` becomes `a` when only the
@@ -265,6 +367,8 @@ pub(super) struct Branches<'a> {
     /// References to local bindings. A read may be removed after a read of
     /// the same binding; see `read_branch`.
     pub(super) local_references: &'a IdSet<NodeId>,
+    /// Receives the reads that `read_branch` removes.
+    pub(super) removed_reads: &'a RefCell<Vec<NodeId>>,
 }
 
 impl Branches<'_> {
@@ -284,14 +388,7 @@ impl Branches<'_> {
         {
             return Some(expr);
         }
-        read_branch(
-            ast,
-            self.local_references,
-            span,
-            test,
-            consequent,
-            alternate,
-        )
+        read_branch(ast, self, span, test, consequent, alternate)
     }
 }
 
@@ -301,7 +398,7 @@ impl Branches<'_> {
 /// `a ? b || c : c` as `a && b || c`.
 fn read_branch(
     ast: &mut Ast<'_>,
-    local_references: &IdSet<NodeId>,
+    branches: Branches<'_>,
     span: Span,
     test: Expr,
     consequent: Expr,
@@ -317,13 +414,16 @@ fn read_branch(
         let guarded = chain(ast, span, test, left, LogicalOperator::And);
         return Some(chain(ast, span, guarded, alternate, LogicalOperator::Or));
     }
-    let (operator, other) = if same_read(ast, local_references, test, consequent) {
-        (LogicalOperator::Or, alternate)
+    let local_references = branches.local_references;
+    let (operator, other, removed) = if same_read(ast, local_references, test, consequent) {
+        (LogicalOperator::Or, alternate, consequent)
     } else if same_read(ast, local_references, test, alternate) {
-        (LogicalOperator::And, consequent)
+        (LogicalOperator::And, consequent, alternate)
     } else {
         return None;
     };
+    let removed = skip_parentheses(ast, removed).node_id();
+    branches.removed_reads.borrow_mut().push(removed);
     Some(chain(ast, span, test, other, operator))
 }
 

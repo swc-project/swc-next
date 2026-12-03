@@ -1,1 +1,1 @@
-function f(){let n=function n(){return n},t=class n{method(){return n}};return[n,t]}
+function f(){return[function n(){return n},class n{method(){return n}}]}

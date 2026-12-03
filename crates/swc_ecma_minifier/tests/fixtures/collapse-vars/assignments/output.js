@@ -1,0 +1,1 @@
+export function member(r){var t;return(t=r()).p=1,t}export function call(r){var t;return(t=r).a(),t}export function test(r){var t;return(t=r())?1:t}export function comparison(r){var t;return(t=r())===!1?1:t}export function compound(r){return(r+=1).toFixed()}

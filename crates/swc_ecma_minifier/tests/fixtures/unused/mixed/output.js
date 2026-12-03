@@ -1,1 +1,1 @@
-function f(){var r=run();return r}
+function f(){return run()}

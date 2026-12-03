@@ -4,26 +4,27 @@ JavaScript AST optimization for SWC Next. Compression folds constant
 expressions, removes branches that constant conditions never run, shortens
 booleans, negations, and unshadowed global constants, shortens `typeof`
 comparisons with `"undefined"`, inlines local constants, and removes unused
-local declarations
-and computations whose values are unused and have no side effects. It
-rewrites `if` statements and returns as shorter expressions and shortens
-comparisons, such as `===` to `==` for operands of the same type, and
-property names, such as `a["b"]` to `a.b`. It calls global constructors
-whose result does not depend on `new`, such as `new Error(a)`, without `new`;
-this assumes that the program does not replace them. It shortens loops, such
-as `while (true)` to `for (;;)`, and moves a leading `if (a) break;` into the
-loop test. It also joins adjacent statements: expression statements with the
-comma operator and declarations of the same kind, and it removes empty
-statements and unneeded blocks. Function declarations move before the
-statements they separate, and `const` declarations that nothing assigns
-change to `let`. Immediately called functions lose trailing parameters that
-are unused or receive no argument. `var` declarations without initializers
-join the first `var` declaration of their function, and the opt-in
-`hoist_vars` option also replaces initialized ones with assignments when that
-is shorter. Mangling shortens the names of local bindings, reuses names in
-inner scopes that do not reference the outer binding, and builds names from
-the characters the rest of the code uses most, which compresses better;
-top-level names are kept.
+local declarations and computations whose values are unused and have no side
+effects. It rewrites `if` statements and returns as shorter expressions and
+shortens comparisons, such as `===` to `==` for operands of the same type, and
+property names, such as `a["b"]` to `a.b`. It calls global constructors whose
+result does not depend on `new`, such as `new Error(a)`, without `new`; this
+assumes that the program does not replace them. It shortens loops, such as
+`while (true)` to `for (;;)`, and moves a leading `if (a) break;` into the
+loop test. It moves the value of a local variable that is read once, and an
+assignment to a local variable, into the read that follows, such as `var a =
+f(); return a.b` to `return f().b`. It also joins adjacent statements:
+expression statements with the comma operator and declarations of the same
+kind, and it removes empty statements and unneeded blocks. Function
+declarations move before the statements they separate, and `const`
+declarations that nothing assigns change to `let`. Immediately called
+functions lose trailing parameters that are unused or receive no argument.
+`var` declarations without initializers join the first `var` declaration of
+their function, and the opt-in `hoist_vars` option also replaces initialized
+ones with assignments when that is shorter. Mangling shortens the names of
+local bindings, reuses names in inner scopes that do not reference the outer
+binding, and builds names from the characters the rest of the code uses most,
+which compresses better; top-level names are kept.
 
 Use `Minifier::minify(&mut ast, options)` on a valid JavaScript Program AST.
 Parsing, TypeScript/JSX lowering, and printing are separate operations. Print

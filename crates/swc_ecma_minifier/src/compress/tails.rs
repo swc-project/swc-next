@@ -233,10 +233,20 @@ impl Compressor {
         let body = ast.add_sub_range(statements.iter().copied());
         let block = ast.block_statement(span, body);
         self.compress_held_list(ast, block);
-        if jump == Jump::Return
-            && let Some(body) = self.join_tail_returns(ast, block.body(ast))
-        {
-            block.set_body(ast, body);
+        if jump == Jump::Return {
+            let mut removed = self.removed_reads.borrow().len();
+            if let Some(body) = self.join_tail_returns(ast, block.body(ast)) {
+                block.set_body(ast, body);
+            }
+            // The joined returns can leave one read of a value that moves.
+            while let Some(body) = self.collapse_again(ast, block.body(ast), false, removed) {
+                block.set_body(ast, body);
+                removed = self.removed_reads.borrow().len();
+                self.compress_held_list(ast, block);
+                if let Some(body) = self.join_tail_returns(ast, block.body(ast)) {
+                    block.set_body(ast, body);
+                }
+            }
         }
         statements::unwrap_block(ast, Stmt::BlockStatement(block))
     }

@@ -1,1 +1,1 @@
-function f(){var e;return e=source,"u"<typeof e}
+function f(){var e;return"u"<typeof(e=source)}
