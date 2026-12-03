@@ -327,9 +327,10 @@ impl Compressor {
     /// `if` statement with a branch that always jumps is split in two; see
     /// `statements::split_jump_else`.
     ///
-    /// `var` statements without initializers that the list would remove are
-    /// removed here, so a jump before them still ends the body. Returns
-    /// whether a statement was split or removed.
+    /// Empty statements, such as removed declarations, and `var` statements
+    /// without initializers that the list would remove are removed here, so
+    /// a jump before them still ends the body. Returns whether a statement
+    /// was split or removed.
     fn flatten_held_blocks(
         &mut self,
         ast: &mut Ast<'_>,
@@ -364,6 +365,7 @@ impl Compressor {
                 self.flatten_statement(ast, rest, statements);
                 true
             }
+            StmtData::EmptyStatement(_) if self.options.blocks => true,
             _ if self.hoist_uninitialized(ast, statement) => true,
             _ => {
                 statements.push(statement);
