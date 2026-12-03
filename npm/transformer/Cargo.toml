@@ -18,5 +18,8 @@ swc_next_bridge   = { workspace = true }
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 mimalloc = { workspace = true, features = ["v2"] }
 
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = { workspace = true, features = ["v2", "local_dynamic_tls"] }
+
 [build-dependencies]
 napi-build = { workspace = true }
