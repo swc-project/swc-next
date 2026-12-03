@@ -557,7 +557,7 @@ impl<'a> ChunkBuilder<'a> {
 
     pub(crate) fn generate_chunk(mut self, output: &[u8]) -> Chunk<'a> {
         self.update_generated_line_and_column(output);
-        let should_ignore = self.source_map.iter().all(|&byte| byte == b';');
+        let should_ignore = !self.has_prev_state;
         Chunk {
             buffer: MappingsBuffer {
                 data: self.source_map,
@@ -570,62 +570,113 @@ impl<'a> ChunkBuilder<'a> {
         }
     }
 
+    #[inline]
     fn update_generated_line_and_column(&mut self, output: &[u8]) {
+        let len = output.len();
         let mut index = self.last_generated_update;
-        while index < output.len() {
-            while let Some(chunk) = output[index..].first_chunk::<16>() {
-                let bytes = u8x16::from_array(*chunk);
-                let special = bytes.simd_ge(u8x16::splat(0x80))
-                    | bytes.simd_eq(u8x16::splat(b'\n'))
-                    | bytes.simd_eq(u8x16::splat(b'\r'));
-                let run = special.first_set().unwrap_or(16);
-                index += run;
-                self.generated_column += run as i32;
-                if run < 16 {
-                    break;
-                }
-            }
-            let start = index;
-            while let Some(&byte) = output.get(index) {
-                if !byte.is_ascii() || byte == b'\r' || byte == b'\n' {
-                    break;
-                }
-                index += 1;
-            }
-            self.generated_column += (index - start) as i32;
-            if index == output.len() {
-                break;
-            }
-            let (code_point, width) = next_code_point(output, index);
-            match code_point {
-                0x0d | 0x0a | 0x2028 | 0x2029 => {
-                    if code_point == 0x0d && output.get(index + 1) == Some(&b'\n') {
-                        index += width;
-                        continue;
-                    }
-
-                    if self.cover_lines_without_mappings
-                        && !self.line_starts_with_mapping
-                        && self.has_prev_state
-                    {
-                        debug_assert_eq!(self.source_map.last(), Some(&b';'));
-                        debug_assert_eq!(self.prev_state.generated_column, 0);
-                        self.source_map.extend_from_slice(b"AAAA;");
-                    } else {
-                        self.source_map.push(b';');
-                    }
-
-                    self.prev_state.generated_line += 1;
-                    self.prev_state.generated_column = 0;
-                    self.generated_column = 0;
-                    self.line_starts_with_mapping = false;
-                }
-                _ if code_point <= 0xffff => self.generated_column += 1,
-                _ => self.generated_column += 2,
-            }
-            index += width;
+        if index == len {
+            return;
         }
-        self.last_generated_update = output.len();
+        let mut generated_column = self.generated_column;
+
+        while index < len {
+            let mut found = false;
+            if len - index >= 16 {
+                while let Some(chunk) = output[index..].first_chunk::<16>() {
+                    let bytes = u8x16::from_array(*chunk);
+                    let special = bytes.simd_ge(u8x16::splat(0x80))
+                        | bytes.simd_eq(u8x16::splat(b'\n'))
+                        | bytes.simd_eq(u8x16::splat(b'\r'));
+                    let run = special.first_set().unwrap_or(16);
+                    index += run;
+                    generated_column += run as i32;
+                    if run < 16 {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            if !found {
+                let start = index;
+                while index < len {
+                    let byte = output[index];
+                    if byte >= 0x80 || byte == b'\n' || byte == b'\r' {
+                        found = true;
+                        break;
+                    }
+                    index += 1;
+                }
+                generated_column += (index - start) as i32;
+                if !found {
+                    break;
+                }
+            }
+
+            let b = output[index];
+            if b == b'\n' {
+                if self.cover_lines_without_mappings
+                    && !self.line_starts_with_mapping
+                    && self.has_prev_state
+                {
+                    debug_assert_eq!(self.source_map.last(), Some(&b';'));
+                    debug_assert_eq!(self.prev_state.generated_column, 0);
+                    self.source_map.extend_from_slice(b"AAAA;");
+                } else {
+                    self.source_map.push(b';');
+                }
+                self.prev_state.generated_line += 1;
+                self.prev_state.generated_column = 0;
+                generated_column = 0;
+                self.line_starts_with_mapping = false;
+                index += 1;
+            } else if b == b'\r' {
+                if output.get(index + 1) == Some(&b'\n') {
+                    index += 1;
+                    continue;
+                }
+                if self.cover_lines_without_mappings
+                    && !self.line_starts_with_mapping
+                    && self.has_prev_state
+                {
+                    debug_assert_eq!(self.source_map.last(), Some(&b';'));
+                    debug_assert_eq!(self.prev_state.generated_column, 0);
+                    self.source_map.extend_from_slice(b"AAAA;");
+                } else {
+                    self.source_map.push(b';');
+                }
+                self.prev_state.generated_line += 1;
+                self.prev_state.generated_column = 0;
+                generated_column = 0;
+                self.line_starts_with_mapping = false;
+                index += 1;
+            } else {
+                let (code_point, width) = next_code_point(output, index);
+                match code_point {
+                    0x2028 | 0x2029 => {
+                        if self.cover_lines_without_mappings
+                            && !self.line_starts_with_mapping
+                            && self.has_prev_state
+                        {
+                            debug_assert_eq!(self.source_map.last(), Some(&b';'));
+                            debug_assert_eq!(self.prev_state.generated_column, 0);
+                            self.source_map.extend_from_slice(b"AAAA;");
+                        } else {
+                            self.source_map.push(b';');
+                        }
+                        self.prev_state.generated_line += 1;
+                        self.prev_state.generated_column = 0;
+                        generated_column = 0;
+                        self.line_starts_with_mapping = false;
+                    }
+                    _ if code_point <= 0xffff => generated_column += 1,
+                    _ => generated_column += 2,
+                }
+                index += width;
+            }
+        }
+
+        self.generated_column = generated_column;
+        self.last_generated_update = len;
     }
 
     fn append_mapping(&mut self, original_name: &'a [u8], mut current_state: SourceMapState) {
