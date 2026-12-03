@@ -697,7 +697,7 @@ fn may_name_function(
     }
     declarations
         .statement(declaration.node)
-        .and_then(|(declarator, _)| declarator.init(ast))
+        .and_then(|declarator| declarator.init)
         .is_some_and(|init| {
             matches!(
                 ast.expr_data(folded(ast, context, init)),
@@ -810,8 +810,8 @@ fn candidate(
             removed,
             declarations
                 .statement(declaration.node)
-                .map_or(removed.start, |(_, holder)| {
-                    ast.span(holder.node_id()).start
+                .map_or(removed.start, |declarator| {
+                    ast.span(declarator.holder.node_id()).start
                 }),
         ),
         None => (span, span.start),
@@ -987,10 +987,10 @@ fn function_of(
         }
         return Ok((Expr::Function(function), None, None));
     }
-    let (declarator, holder) = declarations
+    let declarator = declarations
         .statement(declaration.node)
         .ok_or(Found::Never)?;
-    let init = declarator.init(ast).ok_or(Found::Never)?;
+    let init = declarator.init.ok_or(Found::Never)?;
     // An anonymous function takes its name from the binding, which it loses
     // when it moves.
     if crate::mangle::takes_name(ast, init, context.options.keep_fnames, false) {
@@ -999,9 +999,10 @@ fn function_of(
     let init = folded(ast, context, init);
     // The declarator must run before every statement that follows it. A
     // `var` declaration can join the top level when a branch is decided.
-    let dominates = match holder.kind(ast) {
-        VariableKind::Var if !declarations.top_level.contains(holder.node_id()) => {
-            return Err(if declarations.joinable(holder.node_id()) {
+    let holder = declarator.holder.node_id();
+    let dominates = match declarator.kind {
+        VariableKind::Var if !declarations.top_level.contains(holder) => {
+            return Err(if declarations.joinable(holder) {
                 Found::NotYet
             } else {
                 Found::Never
@@ -1018,7 +1019,7 @@ fn function_of(
     if !dominates {
         return Err(Found::Never);
     }
-    let declarator = Some(ast.span(declarator.node_id()));
+    let declarator = Some(declarator.span);
     match ast.expr_data(init) {
         ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
             Ok((init, declarator, None))
