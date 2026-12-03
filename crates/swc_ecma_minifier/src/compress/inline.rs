@@ -1236,6 +1236,9 @@ fn shadowed(
             },
             None => None,
         };
+        // The binding that shadowed the candidate still shadows the name of
+        // the reference that the last round found, unless it is removed now.
+        let kept = resume.filter(|shadow| !removed(shadow.blocker));
         let mut bound = false;
         for &scope in &candidate.between {
             let names = scopes.entry(scope).or_insert_with(|| {
@@ -1297,6 +1300,29 @@ fn shadowed(
                 }
             }
         }
+        // Whether a reference with a shadowed name is shadowed. A moved
+        // reference is replaced, and a binding declared in moved code moves
+        // with it. A reference in a nested function that stays sees the
+        // bindings of that function.
+        let shadows = |id: ReferenceId| {
+            let reference = semantic.reference(id);
+            let position = ast.span(reference.node);
+            !replaced(id)
+                && !reference.symbol.is_some_and(|symbol| {
+                    semantic.declarations(symbol).all(|declaration| {
+                        let declared = ast.span(declaration.node);
+                        spans.iter().any(|&(span, moving)| {
+                            contains(span, declared) && (moving || contains(span, position))
+                        })
+                    })
+                })
+        };
+        if let Some(shadow) = kept
+            && shadows(references[shadow.reference].1)
+        {
+            shadowed[index] = Some(shadow);
+            continue;
+        }
         // Spans are visited in the same order in each round.
         let first_span = resume.map_or(0, |shadow| shadow.span);
         shadowed[index] =
@@ -1315,24 +1341,18 @@ fn shadowed(
                         .take_while(|(_, (start, _))| *start < span.end)
                         .find_map(|(reference_offset, &(_, id))| {
                             let reference = semantic.reference(id);
-                            let name = ast.get_utf8(reference.name).as_bytes();
-                            // A moved reference is replaced, and a binding declared
-                            // in moved code moves with it. A reference in a nested
-                            // function that stays sees the bindings of that
-                            // function.
-                            let blocker = binding(printed(renames, reference.node, name))?;
-                            let position = ast.span(reference.node);
-                            (!replaced(id)
-                                && !reference.symbol.is_some_and(|symbol| {
-                                    semantic.declarations(symbol).all(|declaration| {
-                                        let declared = ast.span(declaration.node);
-                                        spans.iter().any(|&(span, moving)| {
-                                            contains(span, declared)
-                                                && (moving || contains(span, position))
-                                        })
-                                    })
-                                }))
-                            .then_some(Shadow {
+                            // Only a resolved reference of a renamed symbol is
+                            // renamed, so its symbol has its slot.
+                            let name = match reference.resolution() {
+                                NameResolution::Resolved(symbol) => renames.symbol_slot(symbol),
+                                _ => None,
+                            }
+                            .map_or_else(
+                                || ast.get_utf8(reference.name).as_bytes(),
+                                |slot| renames.names[slot].as_bytes(),
+                            );
+                            let blocker = binding(name)?;
+                            shadows(id).then_some(Shadow {
                                 blocker,
                                 span: span_index,
                                 reference: first + reference_offset,
