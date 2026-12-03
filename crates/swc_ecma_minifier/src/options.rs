@@ -13,8 +13,8 @@ pub struct MinifierOptions {
     /// `None` disables mangling. In JSON, `true` selects the default settings
     /// and `false` disables mangling. Enabled by default.
     #[serde(
-        deserialize_with = "deserialize_mangle",
-        serialize_with = "serialize_mangle"
+        deserialize_with = "deserialize_bool_or",
+        serialize_with = "serialize_bool_or"
     )]
     pub mangle: Option<MangleOptions>,
 }
@@ -47,6 +47,15 @@ pub struct MangleOptions {
     /// moves anonymous functions out of the bindings that name them, unless
     /// `CompressOptions::keep_fnames` is set too. Disabled by default.
     pub keep_fnames: bool,
+    /// Property mangling settings. `None` keeps property names. In JSON,
+    /// `true` selects the default settings and `false` keeps property names.
+    /// Disabled by default.
+    #[serde(
+        alias = "properties",
+        deserialize_with = "deserialize_bool_or",
+        serialize_with = "serialize_bool_or"
+    )]
+    pub props: Option<PropertyMangleOptions>,
     /// Names that are never mangled and that mangled names never take.
     /// Empty by default.
     pub reserved: Vec<String>,
@@ -57,6 +66,37 @@ pub struct MangleOptions {
     pub toplevel: bool,
 }
 
+/// Settings for property name mangling, which renames the property names
+/// that the program reads and writes through static names, such as `b` in
+/// `a.b`, `{ b: 1 }`, `class { b() {} }`, `const { b } = a`, `"b" in a`, and
+/// `Object.defineProperty(a, "b", c)`.
+///
+/// As in terser, this is only safe for programs that never compute a
+/// property name, such as `a[name]`, for a mangled name, and never read one
+/// from data, such as parsed JSON. Names that a property of an undeclared
+/// global reads, such as `b` in `window.b`, are kept unless `undeclared` is
+/// set, and so are the names of DOM and JavaScript builtin properties.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PropertyMangleOptions {
+    /// Mangle the names of DOM and JavaScript builtin properties too.
+    /// Disabled by default.
+    pub builtins: bool,
+    /// Keep every name that is written quoted somewhere, as in `a["b"]` or
+    /// `{ "b": 1 }`. Disabled by default.
+    pub keep_quoted: bool,
+    /// A regular expression in the syntax of the `regex` crate. Only names
+    /// that it matches are mangled, such as `^_` for names that start with an
+    /// underscore. All names when absent. A pattern that does not compile
+    /// mangles no name.
+    pub regex: Option<String>,
+    /// Property names that are never mangled. Empty by default.
+    pub reserved: Vec<String>,
+    /// Mangle the names that properties of undeclared globals read too, such
+    /// as `b` in `window.b`. Disabled by default.
+    pub undeclared: bool,
+}
+
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum BoolOr<T> {
@@ -64,18 +104,19 @@ enum BoolOr<T> {
     Options(T),
 }
 
-fn deserialize_mangle<'de, D: Deserializer<'de>>(
+/// Reads `true` as the default settings and `false` as `None`.
+fn deserialize_bool_or<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(
     deserializer: D,
-) -> Result<Option<MangleOptions>, D::Error> {
+) -> Result<Option<T>, D::Error> {
     Ok(match BoolOr::deserialize(deserializer)? {
-        BoolOr::Bool(true) => Some(MangleOptions::default()),
+        BoolOr::Bool(true) => Some(T::default()),
         BoolOr::Bool(false) => None,
         BoolOr::Options(options) => Some(options),
     })
 }
 
-fn serialize_mangle<S: Serializer>(
-    options: &Option<MangleOptions>,
+fn serialize_bool_or<S: Serializer, T: Serialize>(
+    options: &Option<T>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     match options {
