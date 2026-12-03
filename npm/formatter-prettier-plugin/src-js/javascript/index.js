@@ -118,6 +118,8 @@ export const printers = {
     },
     print,
     getVisitorKeys: () => [],
+    // TODO: Return a normalized ESTree program for Prettier's --debug-check.
+    massageAstNode: () => true,
     getRangeNodes(startNodeAndAncestors, _endNodes, options) {
       const root = startNodeAndAncestors.at(-1);
       // Prettier trims its printed replacement and splices the original tail back.

@@ -264,3 +264,19 @@ test("printing reports syntax errors at the original UTF-16 location", async () 
     },
   );
 });
+
+test("Prettier's debug check accepts quote style changes", async () => {
+  const options = { parser: "swc", plugins: [javascript] };
+  const debug = { massage: true };
+  const before = await prettier.__debug.parse(
+    "const x = 'a';\n",
+    options,
+    debug,
+  );
+  const after = await prettier.__debug.parse(
+    'const x = "a";\n',
+    options,
+    debug,
+  );
+  assert.deepEqual(before.ast, after.ast);
+});
