@@ -2,7 +2,9 @@ use std::borrow::Cow;
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_parser::{NoTokenParserConfig, Parser};
-use swc_next_type_strip::{Lang, Options, Severity, SourceType, StripResult, strip_types};
+use swc_next_type_strip::{
+    Lang, Options, Severity, SourceType, StripResult, strip_types, strip_types_from_ast,
+};
 
 fn options(lang: Lang) -> Options {
     Options {
@@ -172,4 +174,40 @@ fn unsupported_lang_variants() {
     assert!(matches!(result.code, Cow::Borrowed(value) if value == source));
     assert_eq!(result.diagnostics.len(), 1);
     assert_eq!(result.diagnostics[0].severity, Severity::Error);
+}
+
+#[test]
+fn strip_from_ast() {
+    fn parse_and_strip<'a>(
+        allocator: &'a Allocator,
+        source: &'a str,
+        lang: Lang,
+    ) -> (StripResult<'a>, usize) {
+        let parsed =
+            Parser::init(allocator, source, options(lang).into(), NoTokenParserConfig).parse();
+        (strip_types_from_ast(&parsed.ast), parsed.diagnostics.len())
+    }
+
+    let allocator = Allocator::default();
+
+    let source = "const value: number = 1;";
+    let (result, parse_errors) = parse_and_strip(&allocator, source, Lang::Ts);
+    assert_eq!(parse_errors, 0);
+    assert_eq!(result, strip_types(source, options(Lang::Ts)));
+
+    let (result, parse_errors) = parse_and_strip(&allocator, "enum E { A }", Lang::Ts);
+    assert_eq!(parse_errors, 0);
+    assert_eq!(result.diagnostics.len(), 1);
+    assert!(result.unsupported_syntax.is_some());
+
+    let (result, parse_errors) = parse_and_strip(&allocator, "let value: = 1;", Lang::Ts);
+    assert!(parse_errors > 0);
+    assert!(result.diagnostics.is_empty());
+    assert!(result.unsupported_syntax.is_none());
+
+    let source = "const value = 1;";
+    let (result, _) = parse_and_strip(&allocator, source, Lang::Js);
+    assert!(matches!(result.code, Cow::Borrowed(value) if value == source));
+    assert_eq!(result.diagnostics.len(), 1);
+    assert!(result.unsupported_syntax.is_none());
 }

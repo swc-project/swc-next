@@ -8,8 +8,8 @@ use std::borrow::Cow;
 use edit::{EditPlan, FixedSubstitution};
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 use swc_next_ecma_ast::{
-    Accessibility, ArrowFunctionExpression, Ast, BinaryExpression, CallExpression, ChainExpression,
-    Class, ClassElement, Decl, DeclData, Decorator, Directive, DoWhileStatement,
+    Accessibility, ArrowFunctionExpression, Ast, AstCtx, BinaryExpression, CallExpression,
+    ChainExpression, Class, ClassElement, Decl, DeclData, Decorator, Directive, DoWhileStatement,
     ExportAllDeclaration, ExportDefaultDeclaration, ExportNamedDeclaration, Expr, ExprData,
     ForInStatement, ForOfStatement, ForStatement, FormalParameter, FunctionBody, GetSpan,
     IfStatement, ImportDeclaration, ImportOrExportKind, JsxAttribute, JsxChild, JsxClosingElement,
@@ -136,7 +136,8 @@ impl From<Options> for ParserOptions {
     }
 }
 
-/// Stripped output and diagnostics returned by [`strip_types`].
+/// Stripped output and diagnostics returned by [`strip_types`] and
+/// [`strip_types_from_ast`].
 #[derive(Debug, Eq, PartialEq)]
 pub struct StripResult<'source> {
     /// Stripped source with the same UTF-16 length and line layout as the input.
@@ -146,9 +147,10 @@ pub struct StripResult<'source> {
     pub code: Cow<'source, str>,
     /// Diagnostics in source order.
     ///
-    /// Contains parser diagnostics and at most one error for syntax that cannot be
-    /// safely erased. When non-empty, [`Self::code`] is recovery output and may not
-    /// preserve program semantics.
+    /// For [`strip_types`], contains parser diagnostics and at most one error for
+    /// syntax that cannot be safely erased. For [`strip_types_from_ast`], contains
+    /// only the error from type stripping itself, if any. When non-empty,
+    /// [`Self::code`] is recovery output and may not preserve program semantics.
     pub diagnostics: Vec<Diagnostic>,
     /// Non-erasable syntax reported in [`Self::diagnostics`], if any.
     ///
@@ -179,11 +181,7 @@ pub struct StripResult<'source> {
 #[cfg_attr(feature = "benchmarking", inline(never))]
 pub fn strip_types(source: &str, options: Options) -> StripResult<'_> {
     if !matches!(options.lang, Lang::Ts | Lang::Tsx) {
-        return StripResult {
-            code: Cow::Borrowed(source),
-            diagnostics: vec![Diagnostic::error(UNSUPPORTED_LANG_MESSAGE, Span::new(0, 0))],
-            unsupported_syntax: None,
-        };
+        return unsupported_lang_result(source);
     }
 
     let allocator = Allocator::default();
@@ -195,27 +193,8 @@ pub fn strip_types(source: &str, options: Options) -> StripResult<'_> {
         mut diagnostics,
         ..
     } = parse;
-    // SAFETY: The eraser only reads handles obtained from this AST.
-    let ast = unsafe { ast.ast() };
 
-    let program = ast.root_program();
-    let mut eraser = TypeEraser {
-        ast,
-        tokens: TokenCursor::new(&allocator, source, options.into()),
-        restricted_argument: None,
-        edits: EditPlan::default(),
-        diagnostic: None,
-        unsupported_syntax: None,
-        item_context: ItemContext::default(),
-        expr_frames: ArenaVec::new_in(&allocator),
-    };
-    program.visit_with(&mut eraser);
-    let TypeEraser {
-        edits,
-        diagnostic,
-        unsupported_syntax,
-        ..
-    } = eraser;
+    let (edits, diagnostic, unsupported_syntax) = erase_ast(&ast);
     diagnostics.extend(diagnostic);
     diagnostics.sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
 
@@ -224,6 +203,64 @@ pub fn strip_types(source: &str, options: Options) -> StripResult<'_> {
         diagnostics,
         unsupported_syntax,
     }
+}
+
+/// Strips erasable TypeScript syntax from a parsed [`AstCtx`] while preserving
+/// UTF-16 offsets and line layout.
+///
+/// Use this function when you have already parsed the source (for example, to
+/// inspect the AST with [`Ast::node_kinds`] or a visitor) and want to avoid a
+/// second parse.
+///
+/// The AST must be parsed with [`Options::into`] (which enables
+/// `preserve_parens`). Only [`Lang::Ts`] and [`Lang::Tsx`] are supported; other
+/// [`Lang`] variants return the source unchanged with an error diagnostic.
+///
+/// Unlike [`strip_types`], this function does not parse the source or include
+/// parser diagnostics in [`StripResult::diagnostics`].
+pub fn strip_types_from_ast<'a>(ast: &AstCtx<'a>) -> StripResult<'a> {
+    let source = ast.source();
+    if !matches!(ast.lang(), Lang::Ts | Lang::Tsx) {
+        return unsupported_lang_result(source);
+    }
+
+    let (edits, diagnostic, unsupported_syntax) = erase_ast(ast);
+
+    StripResult {
+        code: edits.render(source),
+        diagnostics: diagnostic.into_iter().collect(),
+        unsupported_syntax,
+    }
+}
+
+fn unsupported_lang_result(source: &str) -> StripResult<'_> {
+    StripResult {
+        code: Cow::Borrowed(source),
+        diagnostics: vec![Diagnostic::error(UNSUPPORTED_LANG_MESSAGE, Span::new(0, 0))],
+        unsupported_syntax: None,
+    }
+}
+
+#[inline(always)]
+fn erase_ast(ast_ctx: &AstCtx<'_>) -> (EditPlan, Option<Diagnostic>, Option<UnsupportedSyntax>) {
+    // SAFETY: The eraser only reads handles obtained from this AST.
+    let ast = unsafe { ast_ctx.ast() };
+    let options = Options {
+        source_type: ast.source_type(),
+        lang: ast.lang(),
+    };
+    let mut eraser = TypeEraser {
+        ast,
+        tokens: TokenCursor::new(ast.allocator(), ast.source(), options.into()),
+        restricted_argument: None,
+        edits: EditPlan::default(),
+        diagnostic: None,
+        unsupported_syntax: None,
+        item_context: ItemContext::default(),
+        expr_frames: ArenaVec::new_in(ast.allocator()),
+    };
+    ast.root_program().visit_with(&mut eraser);
+    (eraser.edits, eraser.diagnostic, eraser.unsupported_syntax)
 }
 
 #[cfg(feature = "benchmarking")]
@@ -241,9 +278,9 @@ struct ItemContext {
     erased: bool,
 }
 
-struct TypeEraser<'ast, 'tokens> {
-    ast: &'ast Ast<'ast>,
-    tokens: TokenCursor<'tokens>,
+struct TypeEraser<'borrow, 'ast> {
+    ast: &'borrow Ast<'ast>,
+    tokens: TokenCursor<'ast>,
     /// The `return`, `throw`, or `yield` keyword start and the start of its
     /// argument, for the most recently visited keyword with an argument.
     restricted_argument: Option<Span>,
@@ -847,7 +884,7 @@ impl TypeEraser<'_, '_> {
     }
 }
 
-impl<'ast> Visit<'ast> for TypeEraser<'ast, '_> {
+impl<'ast> Visit<'ast> for TypeEraser<'_, 'ast> {
     fn ast(&self) -> &Ast<'ast> {
         self.ast
     }
