@@ -396,6 +396,7 @@ impl VarScopedDecls<'_, '_> {
 }
 
 impl<'ast> VisitMut<'ast> for VarScopedDecls<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }

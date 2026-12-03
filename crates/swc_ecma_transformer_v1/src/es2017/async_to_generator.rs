@@ -71,6 +71,7 @@ impl AsyncToGeneratorPass<'_, '_, '_, '_> {
 
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/lib.rs#L175>.
 impl<'ast> VisitMut<'ast> for AsyncToGeneratorPass<'_, '_, 'ast, '_> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.context.ast
     }
@@ -774,6 +775,7 @@ struct ReplaceThis<'a, 'ast> {
     binding: BindingIdentifier,
 }
 impl<'ast> VisitMut<'ast> for ReplaceThis<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn visit_mut_function(&mut self, _: Function) -> Option<Function> {
         None
     }

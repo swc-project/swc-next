@@ -6,6 +6,7 @@ pub(super) struct UsedNameCollector<'a, 'ast> {
 }
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/used_name.rs#L23>.
 impl<'ast> Visit<'ast> for UsedNameCollector<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&self) -> &Ast<'ast> {
         self.ast
     }

@@ -313,6 +313,7 @@ fn is_simple_lit(ast: &Ast<'_>, expr: Expr) -> bool {
 }
 
 impl<'ast> VisitMut<'ast> for TscDecorator<'_, 'ast, '_> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }

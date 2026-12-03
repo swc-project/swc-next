@@ -204,6 +204,7 @@ impl FnEnvHoister<'_, '_> {
 }
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/function/fn_env_hoister.rs#L364>.
 impl<'ast> VisitMut<'ast> for FnEnvHoister<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
@@ -410,6 +411,7 @@ struct InitThis<'a, 'ast> {
     binding: BindingIdentifier,
 }
 impl<'ast> VisitMut<'ast> for InitThis<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn visit_mut_function(&mut self, node: Function) -> Option<Function> {
         node.visit_mut_children_with(self);
         None

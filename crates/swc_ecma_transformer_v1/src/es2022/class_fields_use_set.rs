@@ -59,6 +59,7 @@ impl ClassFieldsUseSet<'_, '_> {
     }
 }
 impl<'ast> VisitMut<'ast> for ClassFieldsUseSet<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
@@ -74,6 +75,7 @@ struct FieldsHandler<'a, 'ast> {
 }
 
 impl<'ast> VisitMut<'ast> for FieldsHandler<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
@@ -168,6 +170,7 @@ struct ComputedFieldsHandler<'a, 'ast> {
     static_init_blocks: Vec<Stmt>,
 }
 impl<'ast> VisitMut<'ast> for ComputedFieldsHandler<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }

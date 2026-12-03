@@ -298,6 +298,7 @@ impl PrivateAccessVisitor<'_, '_, '_> {
 }
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L195>.
 impl<'ast> VisitMut<'ast> for PrivateAccessVisitor<'_, 'ast, '_> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
@@ -431,6 +432,7 @@ pub(super) struct BrandCheckHandler<'a, 'ast, 'r> {
     pub(super) private: &'a PrivateRecord,
 }
 impl<'ast> VisitMut<'ast> for BrandCheckHandler<'_, 'ast, '_> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }

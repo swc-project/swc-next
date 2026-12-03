@@ -3,6 +3,8 @@ use crate::visit::{TraverseCtx, TraverseMutCtx, WalkMut, traverse_mut_slot};
 use crate::*;
 use swc_next_allocator::Idx;
 pub trait Visit<'a> {
+    /// Whether default visitor methods traverse pure TypeScript type subtrees.
+    const VISIT_TS_TYPES: bool = true;
     fn ast(&self) -> &Ast<'a>;
     #[inline]
     fn enter_node(&mut self, node: NodeKindData) {}
@@ -604,7 +606,9 @@ pub trait Visit<'a> {
     }
     #[inline]
     fn visit_ts_type(&mut self, node: TsType) {
-        <TsType as VisitWith<'a, Self>>::visit_children_with(node, self)
+        if Self::VISIT_TS_TYPES {
+            <TsType as VisitWith<'a, Self>>::visit_children_with(node, self);
+        }
     }
     #[inline]
     fn visit_ts_type_name(&mut self, node: TsTypeName) {
@@ -668,9 +672,11 @@ pub trait Visit<'a> {
     }
     #[inline]
     fn visit_ts_type_annotation(&mut self, node: TsTypeAnnotation) {
-        self.enter_node(NodeKindData::TsTypeAnnotation(node));
-        <TsTypeAnnotation as VisitWith<'a, Self>>::visit_children_with(node, self);
-        self.leave_node(NodeKindData::TsTypeAnnotation(node));
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsTypeAnnotation(node));
+            <TsTypeAnnotation as VisitWith<'a, Self>>::visit_children_with(node, self);
+            self.leave_node(NodeKindData::TsTypeAnnotation(node));
+        }
     }
     #[inline]
     fn visit_ts_any_keyword(&mut self, node: TsAnyKeyword) {
@@ -788,15 +794,19 @@ pub trait Visit<'a> {
     }
     #[inline]
     fn visit_ts_type_parameter_declaration(&mut self, node: TsTypeParameterDeclaration) {
-        self.enter_node(NodeKindData::TsTypeParameterDeclaration(node));
-        <TsTypeParameterDeclaration as VisitWith<'a, Self>>::visit_children_with(node, self);
-        self.leave_node(NodeKindData::TsTypeParameterDeclaration(node));
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsTypeParameterDeclaration(node));
+            <TsTypeParameterDeclaration as VisitWith<'a, Self>>::visit_children_with(node, self);
+            self.leave_node(NodeKindData::TsTypeParameterDeclaration(node));
+        }
     }
     #[inline]
     fn visit_ts_type_parameter_instantiation(&mut self, node: TsTypeParameterInstantiation) {
-        self.enter_node(NodeKindData::TsTypeParameterInstantiation(node));
-        <TsTypeParameterInstantiation as VisitWith<'a, Self>>::visit_children_with(node, self);
-        self.leave_node(NodeKindData::TsTypeParameterInstantiation(node));
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsTypeParameterInstantiation(node));
+            <TsTypeParameterInstantiation as VisitWith<'a, Self>>::visit_children_with(node, self);
+            self.leave_node(NodeKindData::TsTypeParameterInstantiation(node));
+        }
     }
     #[inline]
     fn visit_ts_literal_type(&mut self, node: TsLiteralType) {
@@ -956,21 +966,27 @@ pub trait Visit<'a> {
     }
     #[inline]
     fn visit_ts_index_signature(&mut self, node: TsIndexSignature) {
-        self.enter_node(NodeKindData::TsIndexSignature(node));
-        <TsIndexSignature as VisitWith<'a, Self>>::visit_children_with(node, self);
-        self.leave_node(NodeKindData::TsIndexSignature(node));
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsIndexSignature(node));
+            <TsIndexSignature as VisitWith<'a, Self>>::visit_children_with(node, self);
+            self.leave_node(NodeKindData::TsIndexSignature(node));
+        }
     }
     #[inline]
     fn visit_ts_type_alias_declaration(&mut self, node: TsTypeAliasDeclaration) {
-        self.enter_node(NodeKindData::TsTypeAliasDeclaration(node));
-        <TsTypeAliasDeclaration as VisitWith<'a, Self>>::visit_children_with(node, self);
-        self.leave_node(NodeKindData::TsTypeAliasDeclaration(node));
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsTypeAliasDeclaration(node));
+            <TsTypeAliasDeclaration as VisitWith<'a, Self>>::visit_children_with(node, self);
+            self.leave_node(NodeKindData::TsTypeAliasDeclaration(node));
+        }
     }
     #[inline]
     fn visit_ts_interface_declaration(&mut self, node: TsInterfaceDeclaration) {
-        self.enter_node(NodeKindData::TsInterfaceDeclaration(node));
-        <TsInterfaceDeclaration as VisitWith<'a, Self>>::visit_children_with(node, self);
-        self.leave_node(NodeKindData::TsInterfaceDeclaration(node));
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsInterfaceDeclaration(node));
+            <TsInterfaceDeclaration as VisitWith<'a, Self>>::visit_children_with(node, self);
+            self.leave_node(NodeKindData::TsInterfaceDeclaration(node));
+        }
     }
     #[inline]
     fn visit_ts_interface_body(&mut self, node: TsInterfaceBody) {
@@ -986,9 +1002,11 @@ pub trait Visit<'a> {
     }
     #[inline]
     fn visit_ts_class_implements(&mut self, node: TsClassImplements) {
-        self.enter_node(NodeKindData::TsClassImplements(node));
-        <TsClassImplements as VisitWith<'a, Self>>::visit_children_with(node, self);
-        self.leave_node(NodeKindData::TsClassImplements(node));
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsClassImplements(node));
+            <TsClassImplements as VisitWith<'a, Self>>::visit_children_with(node, self);
+            self.leave_node(NodeKindData::TsClassImplements(node));
+        }
     }
     #[inline]
     fn visit_ts_enum_declaration(&mut self, node: TsEnumDeclaration) {
@@ -1022,9 +1040,11 @@ pub trait Visit<'a> {
     }
     #[inline]
     fn visit_ts_global_declaration(&mut self, node: TsGlobalDeclaration) {
-        self.enter_node(NodeKindData::TsGlobalDeclaration(node));
-        <TsGlobalDeclaration as VisitWith<'a, Self>>::visit_children_with(node, self);
-        self.leave_node(NodeKindData::TsGlobalDeclaration(node));
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsGlobalDeclaration(node));
+            <TsGlobalDeclaration as VisitWith<'a, Self>>::visit_children_with(node, self);
+            self.leave_node(NodeKindData::TsGlobalDeclaration(node));
+        }
     }
     #[inline]
     fn visit_ts_parameter_property(&mut self, node: TsParameterProperty) {
@@ -1034,9 +1054,11 @@ pub trait Visit<'a> {
     }
     #[inline]
     fn visit_ts_this_parameter(&mut self, node: TsThisParameter) {
-        self.enter_node(NodeKindData::TsThisParameter(node));
-        <TsThisParameter as VisitWith<'a, Self>>::visit_children_with(node, self);
-        self.leave_node(NodeKindData::TsThisParameter(node));
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsThisParameter(node));
+            <TsThisParameter as VisitWith<'a, Self>>::visit_children_with(node, self);
+            self.leave_node(NodeKindData::TsThisParameter(node));
+        }
     }
     #[inline]
     fn visit_ts_as_expression(&mut self, node: TsAsExpression) {
@@ -1076,9 +1098,11 @@ pub trait Visit<'a> {
     }
     #[inline]
     fn visit_ts_namespace_export_declaration(&mut self, node: TsNamespaceExportDeclaration) {
-        self.enter_node(NodeKindData::TsNamespaceExportDeclaration(node));
-        <TsNamespaceExportDeclaration as VisitWith<'a, Self>>::visit_children_with(node, self);
-        self.leave_node(NodeKindData::TsNamespaceExportDeclaration(node));
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsNamespaceExportDeclaration(node));
+            <TsNamespaceExportDeclaration as VisitWith<'a, Self>>::visit_children_with(node, self);
+            self.leave_node(NodeKindData::TsNamespaceExportDeclaration(node));
+        }
     }
     #[inline]
     fn visit_ts_import_equals_declaration(&mut self, node: TsImportEqualsDeclaration) {
@@ -5982,6 +6006,8 @@ impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for Option<JsxAttributeValue> {
 /// to keep the existing node. Child replacements are applied directly to their
 /// containing node while walking it.
 pub trait VisitMut<'a> {
+    /// Whether default visitor methods traverse pure TypeScript type subtrees.
+    const VISIT_TS_TYPES: bool = true;
     fn ast(&mut self) -> &mut Ast<'a>;
     #[inline]
     fn visit_mut_program(&mut self, node: Program) -> Option<Program> {
@@ -6503,7 +6529,11 @@ pub trait VisitMut<'a> {
     }
     #[inline]
     fn visit_mut_ts_type(&mut self, node: TsType) -> Option<TsType> {
-        <TsType as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        if Self::VISIT_TS_TYPES {
+            <TsType as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        } else {
+            None
+        }
     }
     #[inline]
     fn visit_mut_ts_type_name(&mut self, node: TsTypeName) -> Option<TsTypeName> {
@@ -6584,7 +6614,11 @@ pub trait VisitMut<'a> {
     }
     #[inline]
     fn visit_mut_ts_type_annotation(&mut self, node: TsTypeAnnotation) -> Option<TsTypeAnnotation> {
-        <TsTypeAnnotation as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        if Self::VISIT_TS_TYPES {
+            <TsTypeAnnotation as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        } else {
+            None
+        }
     }
     #[inline]
     fn visit_mut_ts_any_keyword(&mut self, node: TsAnyKeyword) -> Option<TsAnyKeyword> {
@@ -6673,16 +6707,26 @@ pub trait VisitMut<'a> {
         &mut self,
         node: TsTypeParameterDeclaration,
     ) -> Option<TsTypeParameterDeclaration> {
-        <TsTypeParameterDeclaration as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        if Self::VISIT_TS_TYPES {
+            <TsTypeParameterDeclaration as VisitMutWith<'a, Self>>::visit_mut_children_with(
+                node, self,
+            )
+        } else {
+            None
+        }
     }
     #[inline]
     fn visit_mut_ts_type_parameter_instantiation(
         &mut self,
         node: TsTypeParameterInstantiation,
     ) -> Option<TsTypeParameterInstantiation> {
-        <TsTypeParameterInstantiation as VisitMutWith<'a, Self>>::visit_mut_children_with(
-            node, self,
-        )
+        if Self::VISIT_TS_TYPES {
+            <TsTypeParameterInstantiation as VisitMutWith<'a, Self>>::visit_mut_children_with(
+                node, self,
+            )
+        } else {
+            None
+        }
     }
     #[inline]
     fn visit_mut_ts_literal_type(&mut self, node: TsLiteralType) -> Option<TsLiteralType> {
@@ -6834,21 +6878,33 @@ pub trait VisitMut<'a> {
     }
     #[inline]
     fn visit_mut_ts_index_signature(&mut self, node: TsIndexSignature) -> Option<TsIndexSignature> {
-        <TsIndexSignature as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        if Self::VISIT_TS_TYPES {
+            <TsIndexSignature as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        } else {
+            None
+        }
     }
     #[inline]
     fn visit_mut_ts_type_alias_declaration(
         &mut self,
         node: TsTypeAliasDeclaration,
     ) -> Option<TsTypeAliasDeclaration> {
-        <TsTypeAliasDeclaration as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        if Self::VISIT_TS_TYPES {
+            <TsTypeAliasDeclaration as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        } else {
+            None
+        }
     }
     #[inline]
     fn visit_mut_ts_interface_declaration(
         &mut self,
         node: TsInterfaceDeclaration,
     ) -> Option<TsInterfaceDeclaration> {
-        <TsInterfaceDeclaration as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        if Self::VISIT_TS_TYPES {
+            <TsInterfaceDeclaration as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        } else {
+            None
+        }
     }
     #[inline]
     fn visit_mut_ts_interface_body(&mut self, node: TsInterfaceBody) -> Option<TsInterfaceBody> {
@@ -6866,7 +6922,11 @@ pub trait VisitMut<'a> {
         &mut self,
         node: TsClassImplements,
     ) -> Option<TsClassImplements> {
-        <TsClassImplements as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        if Self::VISIT_TS_TYPES {
+            <TsClassImplements as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        } else {
+            None
+        }
     }
     #[inline]
     fn visit_mut_ts_enum_declaration(
@@ -6899,7 +6959,11 @@ pub trait VisitMut<'a> {
         &mut self,
         node: TsGlobalDeclaration,
     ) -> Option<TsGlobalDeclaration> {
-        <TsGlobalDeclaration as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        if Self::VISIT_TS_TYPES {
+            <TsGlobalDeclaration as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        } else {
+            None
+        }
     }
     #[inline]
     fn visit_mut_ts_parameter_property(
@@ -6910,7 +6974,11 @@ pub trait VisitMut<'a> {
     }
     #[inline]
     fn visit_mut_ts_this_parameter(&mut self, node: TsThisParameter) -> Option<TsThisParameter> {
-        <TsThisParameter as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        if Self::VISIT_TS_TYPES {
+            <TsThisParameter as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+        } else {
+            None
+        }
     }
     #[inline]
     fn visit_mut_ts_as_expression(&mut self, node: TsAsExpression) -> Option<TsAsExpression> {
@@ -6953,9 +7021,13 @@ pub trait VisitMut<'a> {
         &mut self,
         node: TsNamespaceExportDeclaration,
     ) -> Option<TsNamespaceExportDeclaration> {
-        <TsNamespaceExportDeclaration as VisitMutWith<'a, Self>>::visit_mut_children_with(
-            node, self,
-        )
+        if Self::VISIT_TS_TYPES {
+            <TsNamespaceExportDeclaration as VisitMutWith<'a, Self>>::visit_mut_children_with(
+                node, self,
+            )
+        } else {
+            None
+        }
     }
     #[inline]
     fn visit_mut_ts_import_equals_declaration(

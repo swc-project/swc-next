@@ -51,6 +51,7 @@ struct SpecialRefRewriter<'a, 'b, 'ast> {
 }
 
 impl<'ast> VisitMut<'ast> for SpecialRefRewriter<'_, '_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.cx.ast
     }

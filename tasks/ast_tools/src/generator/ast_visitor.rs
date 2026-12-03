@@ -17,6 +17,23 @@ use crate::{
 use super::ast_node::concrete_node_kinds;
 use super::ast_payload::payload_member;
 
+fn is_ts_type_root(name: &str) -> bool {
+    matches!(
+        name,
+        "TsType"
+            | "TsTypeAnnotation"
+            | "TsTypeParameterDeclaration"
+            | "TsTypeParameterInstantiation"
+            | "TsInterfaceDeclaration"
+            | "TsTypeAliasDeclaration"
+            | "TsClassImplements"
+            | "TsIndexSignature"
+            | "TsThisParameter"
+            | "TsNamespaceExportDeclaration"
+            | "TsGlobalDeclaration"
+    )
+}
+
 pub fn ast_visitor(schema: &Schema) -> RawOutput {
     let mut visit_functions = TokenStream::new();
     let mut visit_with_impls = TokenStream::new();
@@ -24,6 +41,9 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
     let mut visit_mut_with_impls = TokenStream::new();
 
     visit_functions.extend(quote! {
+        /// Whether default visitor methods traverse pure TypeScript type subtrees.
+        const VISIT_TS_TYPES: bool = true;
+
         fn ast(&self) -> &Ast<'a>;
 
         #[inline]
@@ -33,6 +53,9 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
     });
 
     visit_mut_functions.extend(quote! {
+        /// Whether default visitor methods traverse pure TypeScript type subtrees.
+        const VISIT_TS_TYPES: bool = true;
+
         fn ast(&mut self) -> &mut Ast<'a>;
     });
 
@@ -44,21 +67,47 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
                 let ty_ident = ty.repr_ident(schema);
 
                 // Visit/VisitMut
-                visit_functions.extend(quote! {
-                    #[inline]
-                    fn #fn_name(&mut self, node: #ty_ident) {
-                        self.enter_node(NodeKindData::#ty_ident(node));
-                        <#ty_ident as VisitWith<'a, Self>>::visit_children_with(node, self);
-                        self.leave_node(NodeKindData::#ty_ident(node));
-                    }
-                });
-
-                visit_mut_functions.extend(quote! {
-                    #[inline]
-                    fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
-                        <#ty_ident as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
-                    }
-                });
+                let visit_body = quote! {
+                    self.enter_node(NodeKindData::#ty_ident(node));
+                    <#ty_ident as VisitWith<'a, Self>>::visit_children_with(node, self);
+                    self.leave_node(NodeKindData::#ty_ident(node));
+                };
+                let visit_mut_body = quote! {
+                    <#ty_ident as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+                };
+                if is_ts_type_root(&ast.name) {
+                    visit_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_name(&mut self, node: #ty_ident) {
+                            if Self::VISIT_TS_TYPES {
+                                #visit_body
+                            }
+                        }
+                    });
+                    visit_mut_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
+                            if Self::VISIT_TS_TYPES {
+                                #visit_mut_body
+                            } else {
+                                None
+                            }
+                        }
+                    });
+                } else {
+                    visit_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_name(&mut self, node: #ty_ident) {
+                            #visit_body
+                        }
+                    });
+                    visit_mut_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
+                            #visit_mut_body
+                        }
+                    });
+                }
                 // VisitWith/VisitMutWith
                 let mut field_loads = TokenStream::new();
                 let mut visit_children = TokenStream::new();
@@ -187,18 +236,39 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
                 let ty_ident = ty.repr_ident(schema);
 
                 // Visit/VisitMut
-                visit_functions.extend(quote! {
-                    #[inline]
-                    fn #fn_name(&mut self, node: #ty_ident) {
-                        <#ty_ident as VisitWith<'a, Self>>::visit_children_with(node, self)
-                    }
-                });
-                visit_mut_functions.extend(quote! {
-                    #[inline]
-                    fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
-                        <#ty_ident as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
-                    }
-                });
+                if is_ts_type_root(&ast.name) {
+                    visit_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_name(&mut self, node: #ty_ident) {
+                            if Self::VISIT_TS_TYPES {
+                                <#ty_ident as VisitWith<'a, Self>>::visit_children_with(node, self);
+                            }
+                        }
+                    });
+                    visit_mut_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
+                            if Self::VISIT_TS_TYPES {
+                                <#ty_ident as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+                            } else {
+                                None
+                            }
+                        }
+                    });
+                } else {
+                    visit_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_name(&mut self, node: #ty_ident) {
+                            <#ty_ident as VisitWith<'a, Self>>::visit_children_with(node, self)
+                        }
+                    });
+                    visit_mut_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
+                            <#ty_ident as VisitMutWith<'a, Self>>::visit_mut_children_with(node, self)
+                        }
+                    });
+                }
                 // VisitWith/VisitMutWith
                 let mut visit_children_arms = TokenStream::new();
                 let mut visit_mut_children_arms = TokenStream::new();

@@ -9,6 +9,7 @@ pub(super) struct ClassNameTdzFolder<'a, 'ast, 'r> {
 
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/class_name_tdz.rs#L15>.
 impl<'ast> VisitMut<'ast> for ClassNameTdzFolder<'_, 'ast, '_> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }

@@ -13,6 +13,7 @@ struct OptionalCatchBindingPass<'a, 'ast> {
     resolver: &'a mut Resolver,
 }
 impl<'ast> VisitMut<'ast> for OptionalCatchBindingPass<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }

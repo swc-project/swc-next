@@ -102,6 +102,7 @@ struct LoopHeadUsages<'a, 'ast> {
 }
 
 impl<'ast> Visit<'ast> for LoopHeadUsages<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&self) -> &Ast<'ast> {
         self.ast
     }

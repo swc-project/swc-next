@@ -72,6 +72,7 @@ pub(crate) fn class_properties(
         found: bool,
     }
     impl<'ast> Visit<'ast> for ShouldWork<'_, 'ast> {
+        const VISIT_TS_TYPES: bool = false;
         fn ast(&self) -> &Ast<'ast> {
             self.ast
         }
@@ -567,6 +568,7 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
 }
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L140>.
 impl<'ast> VisitMut<'ast> for ClassProperties<'_, 'ast, '_> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
@@ -695,6 +697,7 @@ fn contains_super<'a, 'ast>(ast: &'a Ast<'ast>, key: PropertyKey) -> bool {
         found: bool,
     }
     impl<'ast> Visit<'ast> for SuperVisitor<'_, 'ast> {
+        const VISIT_TS_TYPES: bool = false;
         fn ast(&self) -> &Ast<'ast> {
             self.ast
         }
@@ -721,6 +724,7 @@ fn replace_class(
         replacement: BindingIdentifier,
     }
     impl<'ast> VisitMut<'ast> for Replacer<'_, 'ast> {
+        const VISIT_TS_TYPES: bool = false;
         fn ast(&mut self) -> &mut Ast<'ast> {
             self.ast
         }
