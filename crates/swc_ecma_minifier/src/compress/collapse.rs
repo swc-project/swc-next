@@ -50,6 +50,8 @@ pub(super) struct Collapse {
     /// The two reads of each binding whose initializer can move into the
     /// first read once the traversal removed the second, by binding.
     pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    /// The keys of `reads` and `pairs`. Most bindings are neither.
+    bindings: IdSet<NodeId>,
     /// Reads that cannot throw, of bindings that no code assigns. A value
     /// that moves past such a read does not change what it reads.
     stable: IdSet<NodeId>,
@@ -67,6 +69,9 @@ impl Collapse {
         reads: FxHashMap<NodeId, NodeId>,
         pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
     ) {
+        for &binding in reads.keys().chain(pairs.keys()) {
+            self.bindings.insert(binding);
+        }
         self.reads = reads;
         self.pairs = pairs;
     }
@@ -490,8 +495,7 @@ impl Compressor {
                         matches!(
                             ast.binding_pattern_data(ast.get_node_in_sub_range(id).id(ast)),
                             BindingPatternData::BindingIdentifier(binding)
-                                if self.candidates.collapse.reads.contains_key(&binding.node_id())
-                                    || self.candidates.collapse.pairs.contains_key(&binding.node_id())
+                                if self.candidates.collapse.bindings.contains(binding.node_id())
                         )
                     }))
                 }
@@ -880,6 +884,9 @@ impl Compressor {
             return None;
         }
         let collapse = &self.candidates.collapse;
+        if !collapse.bindings.contains(binding.node_id()) {
+            return None;
+        }
         let read = match collapse.reads.get(&binding.node_id()) {
             Some(&read) => read,
             // The second read is the repeated read of a conditional, which
