@@ -84,6 +84,7 @@ impl StatementList {
     /// `hoisted_names`, which the caller declares in `var_target`. The run
     /// that holds `var_target` is kept. Expression statements before a run
     /// stay open until the run is decided, so they can join its assignments.
+    #[expect(clippy::too_many_arguments)]
     pub(super) fn compress(
         &mut self,
         ast: &mut Ast<'_>,
