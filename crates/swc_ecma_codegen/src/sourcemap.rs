@@ -624,19 +624,19 @@ impl<'a> ChunkBuilder<'a> {
 
         while index < len {
             let mut found = false;
-            if len - index >= 16 {
-                while let Some(chunk) = output[index..].first_chunk::<16>() {
-                    let bytes = u8x16::from_array(*chunk);
-                    let special = bytes.simd_ge(u8x16::splat(0x80))
-                        | bytes.simd_eq(u8x16::splat(b'\n'))
-                        | bytes.simd_eq(u8x16::splat(b'\r'));
-                    let run = special.first_set().unwrap_or(16);
+            while let Some(chunk) = output[index..].first_chunk::<8>() {
+                let word = u64::from_le_bytes(*chunk);
+                let special =
+                    (word | word.wrapping_sub(0x2020_2020_2020_2020)) & 0x8080_8080_8080_8080;
+                if special == 0 {
+                    index += 8;
+                    generated_column += 8;
+                } else {
+                    let run = (special.trailing_zeros() >> 3) as usize;
                     index += run;
                     generated_column += run as i32;
-                    if run < 16 {
-                        found = true;
-                        break;
-                    }
+                    found = true;
+                    break;
                 }
             }
             if !found {
