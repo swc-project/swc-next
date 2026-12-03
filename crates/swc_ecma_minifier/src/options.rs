@@ -73,7 +73,8 @@ pub struct CompressOptions {
     /// `if (a) return;` at the end of a function into `if (!a)`, and those
     /// after `if (a) { b(); continue; }` at the end of a loop body into its
     /// `else` branch. At the end of a function, `return a ? void 0 : b`
-    /// becomes `if (!a) return b`. Enabled by default.
+    /// becomes `if (!a) return b`, and `if (a) return b; if (c) return d;
+    /// e()` becomes `return a ? b : c ? d : void e()`. Enabled by default.
     pub if_return: bool,
     /// Join adjacent `var`, `let`, or `const` declarations of the same kind,
     /// such as `var a; var b` to `var a, b`, and move `var` declarations into

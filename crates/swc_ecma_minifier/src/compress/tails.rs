@@ -10,9 +10,14 @@
 //! These rewrites run on the final statements of a body, before its list is
 //! compressed, and compress each statement they build once.
 
-use swc_next_ecma_ast::{Ast, Expr, GetSpan, LogicalOperator, Span, Stmt, StmtData, SubRange};
+use swc_next_ecma_ast::{
+    Ast, Expr, GetSpan, LogicalOperator, Span, Stmt, StmtData, SubRange, UnaryOperator,
+};
 
-use super::{Compressor, booleans::negate, conditionals::chain, dead_code::is_lexical, statements};
+use super::{
+    Compressor, booleans::negate, conditionals::chain, conditionals::conditional,
+    dead_code::is_lexical, statements, undefined,
+};
 
 /// The jump that a body ends with.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -109,14 +114,17 @@ impl Compressor {
         jump: Jump,
     ) -> bool {
         let mut changed = false;
-        if let Some(&last) = statements.last() {
-            if jump.is(ast, last) {
-                statements.pop();
-                changed = true;
-            } else if let Some(replacement) = self.tail_of(ast, last, jump) {
-                *statements.last_mut().unwrap() = replacement;
-                changed = true;
-            }
+        if let Some(&last) = statements.last()
+            && jump.is(ast, last)
+        {
+            statements.pop();
+            changed = true;
+        }
+        if let Some(&last) = statements.last()
+            && let Some(replacement) = self.tail_of(ast, last, jump)
+        {
+            *statements.last_mut().unwrap() = replacement;
+            changed = true;
         }
         let mut index = statements.len();
         while index > 0 {
@@ -153,7 +161,7 @@ impl Compressor {
                         ast.stmt_if_statement(span, test, body, None)
                     }
                     Some(tail) => {
-                        let body = self.new_block(ast, span, &tail);
+                        let body = self.new_block(ast, span, &tail, jump);
                         let test = negate(ast, test, true);
                         ast.stmt_if_statement(span, test, body, None)
                     }
@@ -162,8 +170,8 @@ impl Compressor {
                 let span = Span::new(statements[index].span(ast).start, end);
                 // The statements before the jump end the body too.
                 self.compress_tail_statements(ast, &mut body, jump);
-                let consequent = self.new_block(ast, span, &body);
-                let alternate = tail.map(|tail| self.new_block(ast, span, &tail));
+                let consequent = self.new_block(ast, span, &body, jump);
+                let alternate = tail.map(|tail| self.new_block(ast, span, &tail, jump));
                 let statement = ast.if_statement(span, test, consequent, alternate);
                 statements::unwrap_if(ast, statement);
                 Stmt::IfStatement(statement)
@@ -171,6 +179,10 @@ impl Compressor {
             let replacement = self.compress_built_if(ast, replacement);
             statements.truncate(index);
             statements.push(replacement);
+            changed = true;
+        }
+        // `join_tail_returns` joins them once the list is compressed.
+        if jump == Jump::Return && return_chain(ast, statements).is_some() {
             changed = true;
         }
         changed
@@ -188,7 +200,7 @@ impl Compressor {
                 if !self.compress_tail_statements(ast, &mut statements, jump) {
                     return None;
                 }
-                Some(self.new_block(ast, span, &statements))
+                Some(self.new_block(ast, span, &statements, jump))
             }
             StmtData::IfStatement(branch) => {
                 let consequent = self.tail_of(ast, branch.consequent(ast), jump);
@@ -209,12 +221,70 @@ impl Compressor {
         }
     }
 
-    /// Builds a compressed block of `statements`, or its only statement.
-    fn new_block(&mut self, ast: &mut Ast<'_>, span: Span, statements: &[Stmt]) -> Stmt {
+    /// Builds a compressed block of `statements`, which end a body that
+    /// `jump` ends, or its only statement.
+    fn new_block(
+        &mut self,
+        ast: &mut Ast<'_>,
+        span: Span,
+        statements: &[Stmt],
+        jump: Jump,
+    ) -> Stmt {
         let body = ast.add_sub_range(statements.iter().copied());
         let block = ast.block_statement(span, body);
         self.compress_held_list(ast, block);
+        if jump == Jump::Return
+            && let Some(body) = self.join_tail_returns(ast, block.body(ast))
+        {
+            block.set_body(ast, body);
+        }
         statements::unwrap_block(ast, Stmt::BlockStatement(block))
+    }
+
+    /// Joins the two or more `if (a) return b;` statements and the
+    /// expression statements that end a compressed function body, or a list
+    /// at its end, into one `return a ? b : ... : void c();`. A function that
+    /// ends returns `undefined` too. One `if` statement is shorter than the
+    /// joined form.
+    pub(super) fn join_tail_returns(
+        &self,
+        ast: &mut Ast<'_>,
+        list: SubRange<Stmt>,
+    ) -> Option<SubRange<Stmt>> {
+        let mut statements: Vec<_> = list
+            .iter()
+            .map(|id| ast.get_node_in_sub_range(id))
+            .collect();
+        let (effects, start) = return_chain(ast, &statements)?;
+        let last = *statements.last()?;
+        let span = Span::new(statements[start].span(ast).start, last.span(ast).end);
+        let mut value = if effects == 0 {
+            undefined(ast, last.span(ast))
+        } else {
+            let mut expressions = Vec::new();
+            for statement in statements.drain(statements.len() - effects..) {
+                if let StmtData::ExpressionStatement(statement) = ast.stmt_data(statement) {
+                    statements::push_expressions(ast, statement.expression(ast), &mut expressions);
+                }
+            }
+            let effects = statements::sequence(ast, &expressions);
+            let span = effects.span(ast);
+            Expr::UnaryExpression(ast.unary_expression(span, effects, UnaryOperator::Void))
+        };
+        let branches = self.branches();
+        for statement in statements.drain(start..).rev().collect::<Vec<_>>() {
+            let StmtData::IfStatement(branch) = ast.stmt_data(statement) else {
+                unreachable!();
+            };
+            let StmtData::ReturnStatement(returned) = ast.stmt_data(branch.consequent(ast)) else {
+                unreachable!();
+            };
+            let test = branch.test(ast);
+            let consequent = returned.argument(ast)?;
+            value = conditional(ast, branches, span, test, consequent, value, false);
+        }
+        statements.push(ast.stmt_return_statement(span, Some(value)));
+        Some(ast.add_sub_range(statements))
     }
 
     /// Compresses the list of a block that no exit hook compresses.
@@ -284,6 +354,30 @@ impl Compressor {
             }
         }
     }
+}
+
+/// The number of expression statements that end `statements`, and the
+/// start of the two or more `if (a) return b;` statements before them.
+fn return_chain(ast: &Ast<'_>, statements: &[Stmt]) -> Option<(usize, usize)> {
+    let effects = statements
+        .iter()
+        .rev()
+        .take_while(|statement| {
+            matches!(ast.stmt_data(**statement), StmtData::ExpressionStatement(_))
+        })
+        .count();
+    let end = statements.len() - effects;
+    let returns = statements[..end]
+        .iter()
+        .rev()
+        .take_while(|statement| {
+            matches!(ast.stmt_data(**statement), StmtData::IfStatement(branch)
+                if branch.alternate(ast).is_none()
+                    && matches!(ast.stmt_data(branch.consequent(ast)),
+                        StmtData::ReturnStatement(statement) if statement.argument(ast).is_some()))
+        })
+        .count();
+    (returns >= 2).then_some((effects, end - returns))
 }
 
 /// The test of `if (test) jump;`, or of `if (test) { a(); jump; }` with the

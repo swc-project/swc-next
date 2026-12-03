@@ -1083,6 +1083,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             node.set_body(ast, body);
         }
         if self.options.if_return
+            && let Some(body) = self.join_tail_returns(ast, node.body(ast))
+        {
+            node.set_body(ast, body);
+        }
+        if self.options.if_return
             && let Some(body) = conditionals::conditional_tail(ast, node.body(ast))
         {
             node.set_body(ast, body);

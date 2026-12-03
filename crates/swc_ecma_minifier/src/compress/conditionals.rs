@@ -295,7 +295,7 @@ pub(super) fn chain(
 /// Builds `test ? consequent : alternate`, negating `test` and swapping the
 /// branches when the negation prints shorter. With `truthy`, only the
 /// truthiness of the result is used.
-fn conditional(
+pub(super) fn conditional(
     ast: &mut Ast<'_>,
     branches: Branches<'_>,
     span: Span,
