@@ -67,6 +67,7 @@ pub(in crate::formatter) enum AssignmentParent {
 #[derive(Clone, Copy)]
 pub(in crate::formatter) enum RhsLayout {
     Fluid,
+    Ternary { multiline_comment: bool },
     BreakAfterOperator,
     NeverBreakAfterOperator,
     GenericCall(GenericCallContinuation),
@@ -116,9 +117,10 @@ impl RhsLayout {
 
     pub(in crate::formatter) fn operand_indent(self) -> super::OperandIndent {
         match self {
-            Self::Fluid | Self::BreakAfterOperator | Self::GenericCall(_) => {
-                super::OperandIndent::Parent
-            }
+            Self::Fluid
+            | Self::Ternary { .. }
+            | Self::BreakAfterOperator
+            | Self::GenericCall(_) => super::OperandIndent::Parent,
             Self::NeverBreakAfterOperator => super::OperandIndent::Expression,
         }
     }
@@ -133,6 +135,19 @@ impl RhsLayout {
             Self::Fluid | Self::GenericCall(_) => {
                 let group = writer.named_group(false, |writer| writer.indent(separator));
                 writer.indent_if_break(group, right)
+            }
+            Self::Ternary { multiline_comment } => {
+                let group = writer.named_group(false, |writer| writer.indent(separator));
+                writer.indent_if_break(group, |writer| {
+                    writer.group(false, |writer| {
+                        writer.indent(|writer| {
+                            if !multiline_comment {
+                                writer.soft_line();
+                            }
+                            right(writer)
+                        })
+                    })
+                })
             }
             Self::BreakAfterOperator => writer.group(false, |writer| {
                 writer.indent(|writer| {
@@ -2551,6 +2566,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 prefix_start,
             );
         }
+        if let ExprData::ConditionalExpression(conditional) = data
+            && self.options.experimental_ternaries
+        {
+            return self.ternary_rhs_layout(conditional);
+        }
         self.assignment_right_fluid_content(data)
             .map_or(RhsLayout::BreakAfterOperator, |content| {
                 self.rhs_content_layout(content, prefix_start)
@@ -2607,6 +2627,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .then_some(content);
             }
             ExprData::ConditionalExpression(conditional) => {
+                if self.options.experimental_ternaries {
+                    return (!self.has_conditional_branch(conditional)).then_some(content);
+                }
                 let test = self.expression_data(conditional.test(self.ast));
                 let break_after = BinaryLike::from_data(test, self.ast).is_some_and(|binary| {
                     !self.inline_logical_operand(binary.operator, binary.right)

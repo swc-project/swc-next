@@ -141,6 +141,7 @@ enum IntersectionPrefix<'ast> {
         boundary: CommentBoundary<'ast>,
         member_start: u32,
         leading_own_line: bool,
+        leading_operator: bool,
         continuation: IntersectionContinuation,
         // This inline prefix leaves the formatted left owner's Line queued.
         body_opening: BodyOpening,
@@ -1155,10 +1156,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     boundary,
                     member_start,
                     leading_own_line,
+                    leading_operator,
                     continuation,
                     ..
                 } => {
-                    if leading_own_line {
+                    if leading_operator {
+                        writer.line();
+                        writer.text("& ");
+                    } else if leading_own_line {
                         writer.line();
                     } else {
                         match continuation {
@@ -1262,6 +1267,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 boundary: after,
                 member_start: *member_start,
                 leading_own_line: true,
+                leading_operator: false,
                 continuation,
                 body_opening: BodyOpening::Plain,
             });
@@ -1309,14 +1315,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             self.format_intersection_before(&before, tail_has_line, writer)?;
         }
-        if self.comment_run_has_own_line_tail(before.comments(), before.source_end()) {
+        let before_has_line =
+            self.comment_run_has_own_line_tail(before.comments(), before.source_end());
+        let leading_operator = self.options.experimental_operator_position
+            == crate::OperatorPosition::Start
+            && matches!(continuation, IntersectionContinuation::Line)
+            && !before_has_line;
+        if before_has_line {
             before
                 .line_constraint()
                 .write(writer, FlatSeparator::Space, Writer::space);
-        } else {
+        } else if !leading_operator {
             writer.space();
         }
-        writer.text("&");
+        if !leading_operator {
+            writer.text("&");
+        }
         // A following leading run or line owns the handoff instead of the body.
         let body_opening = if matches!(continuation, IntersectionContinuation::Inline { .. })
             && !leading_own_line
@@ -1334,6 +1348,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             boundary: after,
             member_start,
             leading_own_line,
+            leading_operator,
             continuation,
             body_opening,
         })
@@ -1706,6 +1721,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             | TypeLayout::AliasRhs
             | TypeLayout::ContinuationRoot
             | TypeLayout::CallerIndented
+            | TypeLayout::ConditionalTest
             | TypeLayout::ConditionalConsequent
             | TypeLayout::ConditionalAlternate => content(writer),
             TypeLayout::Root

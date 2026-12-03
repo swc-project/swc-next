@@ -1776,7 +1776,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     operator_start,
                 ))
             };
-            separator.write(writer, Writer::space);
+            let leading_operator = !inline
+                && self.options.experimental_operator_position == crate::OperatorPosition::Start;
+            separator.write(writer, |writer| {
+                if leading_operator {
+                    writer.line();
+                } else {
+                    writer.space();
+                }
+            });
             writer.text(operator);
             self.format_comment_run(after, CommentRunLayout::SourceAfter(operator_end), writer)?;
             let previous = after
@@ -1798,13 +1806,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             return Ok(OperandBoundary::Constrained {
                 separator,
-                inline,
+                inline: inline || leading_operator,
                 mode,
             });
         }
         let comparison_gap = self.comparison_list_operator_gap(entry.binary);
-        let break_before =
-            !inline && matches!(comparison_gap, Some(ComparisonOperatorGap::BreakBefore));
+        let break_before = !inline
+            && (self.options.experimental_operator_position == crate::OperatorPosition::Start
+                || matches!(comparison_gap, Some(ComparisonOperatorGap::BreakBefore)));
         if source_comments.is_empty() {
             if break_before {
                 writer.line();
@@ -1863,6 +1872,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             source_comments.len()
         };
+        // An own-line comment leading the right operand precedes a leading
+        // operator. Keep the same split when the input already uses this layout.
+        if break_before
+            && self.options.experimental_operator_position == crate::OperatorPosition::Start
+            && mode == ContentMode::Formatted
+            && trailing_limit == source_comments.len()
+            && let Some(first) = source_comments
+                .iter()
+                .position(|comment| self.source_position_starts_line(comment.span.start))
+            && let Some(last) = source_comments.last()
+            && self.source_line_breaks(last.span.end, right_start) != 0
+            && source_comments
+                .iter()
+                .all(|&comment| self.comment_roles(comment).is_empty())
+        {
+            let (trailing, leading) = source_comments.split_at(first);
+            let trailing = self.comments.pending_suffix(trailing);
+            let leading = self.comments.pending_suffix(leading);
+            self.comments.claim(comments)?;
+            self.format_comment_run(trailing, CommentRunLayout::SourceAfter(left_end), writer)?;
+            writer.space();
+            writer.hard_line();
+            self.format_comment_run(leading, CommentRunLayout::Source, writer)?;
+            writer.hard_line();
+            writer.text(operator);
+            return Ok(OperandBoundary::Inline);
+        }
         let before_operator = &source_comments[..split];
         let retains_operator_gap = matches!(
             comparison_gap,

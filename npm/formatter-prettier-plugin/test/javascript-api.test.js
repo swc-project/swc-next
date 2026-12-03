@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { printDocBufferSync } from "@swc-next/formatter";
+import * as javascript from "@swc-next/formatter-prettier-plugin/javascript";
+import { encodeFormatterConfig } from "@swc-next/protocol/formatter";
+import * as prettier from "prettier";
 import { formatJsDocBufferSync } from "../dist/binding.js";
 import { formatJsDoc } from "../src-js/javascript/format.js";
 
@@ -45,6 +48,60 @@ test("invalid API options are rejected before formatting", () => {
   assert.throws(
     () => formatDocBufferSync("", script, { indentWidth: 65 }),
     RangeError,
+  );
+  assert.throws(
+    () => formatDocBufferSync("", script, { objectWrap: true }),
+    TypeError,
+  );
+  assert.throws(
+    () =>
+      formatDocBufferSync("", script, { experimentalOperatorPosition: "left" }),
+    TypeError,
+  );
+  assert.throws(
+    () => formatDocBufferSync("", script, { experimentalTernaries: "true" }),
+    TypeError,
+  );
+});
+
+test("older configuration buffers preserve their syntax options", () => {
+  const source = 'const text = "hello";';
+  const legacy = encodeFormatterConfig(syntax).subarray(0, 22);
+  const buffer = formatJsDocBufferSync(source, 0, legacy);
+  assert.deepEqual(buffer, formatDocBufferSync(source, null, syntax));
+});
+
+test("Prettier forwards JavaScript and TypeScript layout options", async () => {
+  async function check(source, options) {
+    const config = { printWidth: 30, ...options };
+    const expected = await prettier.format(source, {
+      parser: "typescript",
+      ...config,
+    });
+    const defaults = await prettier.format(source, {
+      parser: "typescript",
+      printWidth: 30,
+    });
+    assert.notEqual(expected, defaults);
+    const plugin = { parser: "swc-ts", plugins: [javascript], ...config };
+    assert.equal(await prettier.format(source, plugin), expected);
+    assert.equal(await prettier.format(expected, plugin), expected);
+  }
+
+  await check("const x = {\n  ready: true\n};", { objectWrap: "collapse" });
+  await check("type Mix = FirstType & SecondType & ThirdType;", {
+    experimentalOperatorPosition: "start",
+  });
+  await check("const x = first ? yes : second ? maybe : no;", {
+    experimentalTernaries: true,
+  });
+  await check(
+    "const x = firstCondition && secondCondition ? {\n ready: true\n} : fallback;",
+    {
+      objectWrap: "collapse",
+      experimentalOperatorPosition: "start",
+      experimentalTernaries: true,
+    },
   );
 });
 

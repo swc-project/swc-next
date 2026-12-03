@@ -42,7 +42,7 @@ Markdown uses the available Prettier plugins for fenced code blocks and YAML or 
 
 Whole-file formatting is supported in Node.js through native or WebAssembly bindings. Browser standalone is not packaged.
 
-Range formatting and pragma options are unsupported. The JavaScript and TypeScript entry also rejects `objectWrap: "collapse"`, `experimentalTernaries`, and `experimentalOperatorPosition: "start"`.
+Range formatting and pragma options are unsupported.
 
 ## Testing
 

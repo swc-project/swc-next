@@ -3,21 +3,21 @@ formatter * prettier 3.10.1 * js
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
 Fixture files: 859
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 1035/1094 (94.61%)
-Snapshot matched: 1035/1094
-AST parity: 1094/1094
-AST mismatched: 0/1094
-AST format errors: 0/1094
-Mismatched: 59/1094
-Known mismatches: 32/1094
-Unclassified mismatches: 27/1094
-Format errors: 0/1094
-Panicked: 0/1094
-Not idempotent: 0/1094
+Passed: 1097/1157 (94.81%)
+Snapshot matched: 1097/1157
+AST parity: 1157/1157
+AST mismatched: 0/1157
+AST format errors: 0/1157
+Mismatched: 60/1157
+Known mismatches: 32/1157
+Unclassified mismatches: 28/1157
+Format errors: 0/1157
+Panicked: 0/1157
+Not idempotent: 0/1157
 Ignored files: 244
-Parse errors: 0/1094
-Expected parser errors: 133
-Unsupported option sets: 16
+Parse errors: 0/1157
+Expected parser errors: 135
+Unsupported option sets: 3
 
 # Expected parser errors
 
@@ -69,6 +69,7 @@ Unsupported option sets: 16
 - js/filtered-namespaces/dangling-comments.js: 1 expected parser error(s)
 - js/filtered-namespaces/namespace-export-filter.js: 1 expected parser error(s)
 - js/filtered-namespaces/namespace-import-filter.js: 1 expected parser error(s)
+- js/filtered-namespaces/object-wrap/object-wrap.js: 2 expected parser error(s)
 - js/filtered-namespaces/parse/comments-trailing-comma.js: 1 expected parser error(s)
 - js/filtered-namespaces/parse/comments.js: 1 expected parser error(s)
 - js/filtered-namespaces/parse/export-attributes.js: 1 expected parser error(s)
@@ -222,7 +223,7 @@ Unsupported option sets: 16
 
 - js/arrow-function/arrow-chain-with-trailing-comments.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
 - js/arrow-function/comments/multiple-comments-before-arrow.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/binary-expression/inline-object-array.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/binary-expression/inline-object-array.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
 - js/binary-math/parens.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/class-comment/superclass.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/comments-closure-typecast/nullish-coalescing.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
@@ -246,19 +247,6 @@ Unsupported option sets: 16
 
 # Unsupported option sets
 
-- js/binary-expression/format.test.js - unsupported Prettier option experimentalOperatorPosition="start"
-- js/binary-expression/mutiple-comments/format.test.js - unsupported Prettier option experimentalOperatorPosition="start"
-- js/call-expression/boolean/format.test.js - unsupported Prettier option experimentalOperatorPosition="start"
-- js/conditional-expression/format.test.js - unsupported Prettier option experimentalTernaries=true
 - js/cursor/require-pragma/format.test.js - unsupported Prettier option requirePragma=true
-- js/filtered-namespaces/object-wrap/format.test.js - unsupported Prettier option objectWrap="collapse"
-- js/filtered-namespaces/object-wrap/format.test.js - unsupported Prettier option objectWrap="preserve"
-- js/logical-expression/multiple-comments/format.test.js - unsupported Prettier option experimentalOperatorPosition="start"
 - js/multiparser-html/format.test.js - unsupported Prettier option htmlWhitespaceSensitivity="ignore"
 - js/multiparser-markdown/format.test.js - unsupported Prettier option proseWrap="always"
-- js/object-multiline/format.test.js - unsupported Prettier option objectWrap="collapse"
-- js/ternaries/format.test.js - unsupported Prettier option experimentalTernaries=true
-- js/ternaries/format.test.js - unsupported Prettier option experimentalTernaries=true
-- js/ternaries/format.test.js - unsupported Prettier option experimentalTernaries=true
-- js/ternaries/format.test.js - unsupported Prettier option experimentalTernaries=true
-- js/ternaries/parenthesis/format.test.js - unsupported Prettier option experimentalTernaries=true

@@ -1,0 +1,13 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const result = cached ? cached : read(  key  ) /* prettier-ignore */ ? hit : miss;
+---------- Options ----------
+{"experimentalOperatorPosition":"start","experimentalTernaries":true,"indentStyle":"space","lineWidth":25,"semicolons":"as-needed"}
+---------- Output ----------
+const result =
+  cached ? cached
+  : read(  key  ) /* prettier-ignore */ ?
+    hit
+  : miss

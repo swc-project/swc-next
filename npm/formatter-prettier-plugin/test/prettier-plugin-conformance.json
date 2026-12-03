@@ -9095,6 +9095,32 @@
         "prettierNative": "class C {\n  value = other;\n  @dec [key](\n    argument\n  ) {\n    return argument\n  }\n}\n"
       }
     ],
+    "js/experimental-ternaries/ignored-test.js": [
+      {
+        "options": {
+          "lineWidth": 25,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "experimentalOperatorPosition": "start",
+          "experimentalTernaries": true
+        },
+        "swcPlugin": "const result =\n  cached ? cached\n  : read(  key  ) /* prettier-ignore */ ?\n    hit\n  : miss\n",
+        "prettierNative": "const result =\n  cached ? cached\n  : (\n    read(  key  ) /* prettier-ignore */\n  ) ?\n    hit\n  : miss\n"
+      }
+    ],
+    "js/experimental-ternaries/statement-boundary.js": [
+      {
+        "options": {
+          "lineWidth": 25,
+          "indentStyle": "space",
+          "semicolons": "as-needed",
+          "experimentalOperatorPosition": "start",
+          "experimentalTernaries": true
+        },
+        "swcPlugin": "flush()\nisReadyToSend\n&& hasConnection ?\n  send()\n: retry()\n",
+        "prettierNative": "flush()\n(\n  isReadyToSend\n  && hasConnection\n) ?\n  send()\n: retry()\n"
+      }
+    ],
     "js/expressions/annotations/binary-right.js": [
       {
         "options": {

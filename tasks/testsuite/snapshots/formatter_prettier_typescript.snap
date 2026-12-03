@@ -3,21 +3,21 @@ formatter * prettier 3.10.1 * typescript
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
 Fixture files: 683
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 755/777 (97.17%)
-Snapshot matched: 755/777
-AST parity: 777/777
-AST mismatched: 0/777
-AST format errors: 0/777
-Mismatched: 22/777
-Known mismatches: 13/777
-Unclassified mismatches: 9/777
-Format errors: 0/777
-Panicked: 0/777
-Not idempotent: 0/777
+Passed: 766/788 (97.21%)
+Snapshot matched: 766/788
+AST parity: 788/788
+AST mismatched: 0/788
+AST format errors: 0/788
+Mismatched: 22/788
+Known mismatches: 13/788
+Unclassified mismatches: 9/788
+Format errors: 0/788
+Panicked: 0/788
+Not idempotent: 0/788
 Ignored files: 79
-Parse errors: 0/777
+Parse errors: 0/788
 Expected parser errors: 8
-Unsupported option sets: 4
+Unsupported option sets: 0
 
 # Expected parser errors
 
@@ -73,10 +73,3 @@ Unsupported option sets: 4
 - typescript/prettier-ignore/no-semi/class-property.ts: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
 - typescript/top-level-await/test.cts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/type-alias/conditional.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-
-# Unsupported option sets
-
-- typescript/conditional-types/format.test.js - unsupported Prettier option experimentalTernaries=true
-- typescript/intersection/format.test.js - unsupported Prettier option experimentalOperatorPosition="start"
-- typescript/method-chain/object/format.test.js - unsupported Prettier option objectWrap="collapse"
-- typescript/object-type/object-multiline/format.test.js - unsupported Prettier option objectWrap="collapse"

@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use swc_next_formatter::js::{
-    JsArrowParentheses, JsFormatterConfig, JsQuoteProperties, JsQuoteStyle, JsSemicolons,
-    JsTrailingCommas,
+    JsArrowParentheses, JsFormatterConfig, JsObjectWrap, JsOperatorPosition, JsQuoteProperties,
+    JsQuoteStyle, JsSemicolons, JsTrailingCommas,
 };
 use swc_next_formatter::{IndentStyle, LineEnding};
 use swc_next_formatter_js::FormatOptions;
@@ -26,6 +26,9 @@ struct PrettierOptions {
     bracket_same_line: Option<bool>,
     jsx_bracket_same_line: Option<bool>,
     single_attribute_per_line: Option<bool>,
+    object_wrap: Option<JsObjectWrap>,
+    experimental_operator_position: Option<JsOperatorPosition>,
+    experimental_ternaries: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -93,6 +96,9 @@ impl PrettierOptions {
                     || self.jsx_bracket_same_line.unwrap_or(false),
             ),
             single_attribute_per_line: self.single_attribute_per_line,
+            object_wrap: self.object_wrap,
+            experimental_operator_position: self.experimental_operator_position,
+            experimental_ternaries: self.experimental_ternaries,
         }
     }
 }

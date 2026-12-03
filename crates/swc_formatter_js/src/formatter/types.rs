@@ -344,6 +344,7 @@ pub(super) enum TypeLayout {
     MultipleTupleElement,
     /// The active tuple element can supply the check's opening.
     TupleCheckOpening,
+    ConditionalTest,
     ConditionalConsequent,
     ConditionalAlternate,
 }
@@ -3717,16 +3718,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.text(")");
                 return Ok(TypeOutput::closed());
             }
+            let body_layout = if self.options.experimental_ternaries
+                && matches!(
+                    context,
+                    TypeContext::ConditionalCheck | TypeContext::ConditionalExtends
+                )
+                && matches!(data, TsTypeData::TsConditionalType(_))
+            {
+                TypeLayout::ConditionalTest
+            } else {
+                TypeLayout::CallerIndented
+            };
             return writer.group(false, |writer| {
                 writer.text("(");
                 let gap = writer.indent(|writer| {
                     writer.soft_line();
-                    let output = print(
-                        self,
-                        TypeLayout::CallerIndented,
-                        TypeEnclosure::Parentheses,
-                        writer,
-                    )?;
+                    let output = print(self, body_layout, TypeEnclosure::Parentheses, writer)?;
                     let gap = self.type_tail_closing_gap(output.pending.as_ref());
                     self.format_expression_tail(output.pending, writer)?;
                     Ok::<_, FormatError>(gap)

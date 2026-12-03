@@ -3056,7 +3056,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 mode: context.content_mode,
             };
         }
-        if Self::conditional_test_pair_is_enclosed(child_data, context.position) {
+        if Self::conditional_test_pair_is_enclosed(child_data, context.position)
+            && (!self.options.experimental_ternaries
+                || !comments.head.is_empty()
+                || !comments.tail.is_empty())
+        {
             return SourceParenthesesChoice::Retained {
                 kind: RetainedParentheses::Operand,
                 mode: context.content_mode,
@@ -4073,7 +4077,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && Self::conditional_test_pair_is_enclosed(data, context.position)
         {
             let _scope = self.recursion_scope(conditional)?;
-            return writer.group(false, |writer| {
+            return writer.group(self.options.experimental_ternaries, |writer| {
                 self.format_parenthesized_operand(writer, |formatter, writer| {
                     formatter.format_conditional(
                         conditional,

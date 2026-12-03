@@ -228,6 +228,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     {
                         self.restricted_binary_envelope(argument, span, content.expression)
                     }
+                    ExprData::ConditionalExpression(node)
+                        if self.options.experimental_ternaries
+                            && matches!(grammar, RestrictedGrammar::ReturnOrThrow)
+                            && self.has_conditional_branch(node) =>
+                    {
+                        ArgumentEnvelope::Breakable(RestrictedTail::Released)
+                    }
                     ExprData::ParenthesizedExpression(_) => ArgumentEnvelope::Source,
                     _ => ArgumentEnvelope::Inline,
                 }

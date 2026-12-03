@@ -18,6 +18,9 @@ const syntax = [
   ["bracketSpacing", [false, true]],
   ["bracketSameLine", [false, true]],
   ["singleAttributePerLine", [false, true]],
+  ["objectWrap", ["preserve", "collapse"]],
+  ["experimentalOperatorPosition", ["end", "start"]],
+  ["experimentalTernaries", [false, true]],
 ];
 
 function encodeConfig(options, fields) {

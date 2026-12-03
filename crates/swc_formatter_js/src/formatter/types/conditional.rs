@@ -1,11 +1,11 @@
 //! Conditional type children retain their grammar roles and prepared token gaps.
 
 use swc_next_ecma_ast::{
-    CommentKind, GetSpan, Span, TsConditionalType, TsTypeData, TsTypeNameData,
+    Comment, CommentKind, GetSpan, Span, TsConditionalType, TsTypeData, TsTypeNameData,
 };
 
 use super::compound::{PendingTypeHead, PreparedTypeContent};
-use super::context::TypeContext;
+use super::context::{TypeContext, type_without_parentheses};
 use super::{
     Formatter, PreparedPrecedingTypePacket, PreparedType, RhsLayout, SuppressedTypeHead,
     SuppressedTypeHeadRole, TypeLayout, TypeOperatorSlot, TypeOutput,
@@ -14,6 +14,7 @@ use crate::formatter::comments::{CommentBinding, CommentBoundary};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::SourceKeywordSpacing;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::ternary::{TernaryBranch, TernaryLayout, parentheses_on_break};
 use crate::{FormatError, IndentStyle, document::Writer};
 
 #[derive(Clone, Copy)]
@@ -35,7 +36,7 @@ impl ConditionalTypeSeparator {
 
 struct ConditionalTypeBoundary<'ast> {
     separator: ConditionalTypeSeparator,
-    layout: ConditionalTypeLayout<'ast>,
+    source: Option<&'ast mut ConditionalTypeLayout<'ast>>,
 }
 
 struct ConditionalTypeBranch<'ast> {
@@ -94,6 +95,9 @@ enum ConditionalCheck<'ast> {
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn conditional_type_rhs_layout(&self, node: TsConditionalType) -> Option<RhsLayout> {
+        if self.options.experimental_ternaries {
+            return Some(RhsLayout::BreakAfterOperator);
+        }
         let ast = self.ast;
         let is_generic = |mut node| loop {
             let types = match ast.ts_type_data(node) {
@@ -259,12 +263,37 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             consequent,
             alternate,
             head,
-            question,
+            mut question,
             mut colon,
             ..
         } = body;
         let content = |writer: &mut Writer<'ast>| {
-            if layout == TypeLayout::ConditionalConsequent {
+            let groups = options.experimental_ternaries.then(|| {
+                let nested_consequent = matches!(
+                    type_without_parentheses(consequent.data, self.ast),
+                    TsTypeData::TsConditionalType(_)
+                );
+                let nested_alternate = matches!(
+                    type_without_parentheses(alternate.data, self.ast),
+                    TsTypeData::TsConditionalType(_)
+                );
+                let chain = nested_alternate || layout == TypeLayout::ConditionalAlternate;
+                TernaryLayout {
+                    chain,
+                    nested_alternate,
+                    break_consequent: nested_consequent,
+                    force_break: nested_consequent || nested_alternate,
+                    group_head: chain
+                        || !matches!(
+                            layout,
+                            TypeLayout::ConditionalConsequent | TypeLayout::ConditionalTest
+                        ),
+                    parenthesize_alternate: false,
+                    jsx: false,
+                }
+                .begin(writer)
+            });
+            if !options.experimental_ternaries && layout == TypeLayout::ConditionalConsequent {
                 writer.if_flat("(");
             }
             let print_head = |writer: &mut Writer<'ast>| {
@@ -300,16 +329,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     },
                 )?;
                 self.format_expression_tail(output.pending, writer)?;
-                let extends = self.format_conditional_type_extends(head, extends, writer)?;
+                let extends =
+                    self.format_conditional_type_extends(head, extends, &mut question, writer)?;
                 self.format_expression_tail(extends.pending, writer)?;
                 Ok::<_, FormatError>(())
             };
-            if layout == TypeLayout::ConditionalAlternate {
+            if !options.experimental_ternaries && layout == TypeLayout::ConditionalAlternate {
                 writer.align(2, print_head)?;
             } else {
                 print_head(writer)?;
             }
             let branches = |writer: &mut Writer<'ast>| {
+                let (question_layout, colon_layout) = groups.unzip();
                 let consequent_tail = self.take_conditional_consequent_tail(consequent, &mut colon);
                 self.format_conditional_type_branch(
                     ConditionalTypeBranch {
@@ -317,6 +348,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         node: consequent,
                         role: ConditionalBranchRole::Consequent(consequent_tail),
                     },
+                    question_layout,
                     writer,
                     |formatter, output, writer| {
                         formatter.format_expression_tail(output.pending, writer)
@@ -328,11 +360,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         node: alternate,
                         role: ConditionalBranchRole::Alternate,
                     },
+                    colon_layout,
                     writer,
                     |_, output, _| Ok(output),
                 )
             };
             let output = match layout {
+                _ if options.experimental_ternaries => branches(writer),
                 TypeLayout::ConditionalConsequent => match options.indent_style {
                     IndentStyle::Space => writer.align(
                         usize::from(options.indent_width.value()).saturating_sub(2),
@@ -348,7 +382,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if let Some(trailing) = trailing {
                     self.format_comment_boundary(&trailing.pending(&self.comments), writer)?;
                 }
-                writer.if_flat(")");
+                if !options.experimental_ternaries {
+                    writer.if_flat(")");
+                }
                 Ok(TypeOutput::closed())
             } else {
                 Ok(output)
@@ -356,7 +392,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         if matches!(
             layout,
-            TypeLayout::ConditionalConsequent | TypeLayout::ConditionalAlternate
+            TypeLayout::ConditionalConsequent
+                | TypeLayout::ConditionalAlternate
+                | TypeLayout::ConditionalTest
         ) {
             content(writer)
         } else {
@@ -377,7 +415,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return None;
         }
-        let ConditionalTypeLayout::Formatted { before, after } = &mut colon.layout else {
+        let Some(ConditionalTypeLayout::Formatted { before, after }) = colon.source.as_deref_mut()
+        else {
             return None;
         };
         let comments = before.comments();
@@ -417,6 +456,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ));
         };
         let operator_span = Span::new(operator, operator + token.len() as u32);
+        let source = if comments.is_empty() && !self.diagnostic_range_is_sensitive(gap) {
+            None
+        } else {
+            let layout = self.conditional_type_source_layout(
+                left,
+                right,
+                separator,
+                gap,
+                operator_span,
+                comments,
+            );
+            Some(self.allocator.alloc(layout))
+        };
+        Ok(ConditionalTypeBoundary { separator, source })
+    }
+
+    #[cold]
+    fn conditional_type_source_layout(
+        &self,
+        left: &mut PreparedType,
+        right: &mut PreparedType,
+        separator: ConditionalTypeSeparator,
+        gap: Span,
+        operator_span: Span,
+        comments: &'ast [Comment],
+    ) -> ConditionalTypeLayout<'ast> {
+        let operator = operator_span.start;
         let split = comments.partition_point(|comment| comment.span.end <= operator);
         let (before, after) = comments.split_at(split);
         let mut source = matches!(separator, ConditionalTypeSeparator::Extends)
@@ -458,10 +524,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     )
                 {
                     left.source_owner = Some(left.node);
-                    return Ok(ConditionalTypeBoundary {
-                        separator,
-                        layout: ConditionalTypeLayout::Preceding { packet, after },
-                    });
+                    return ConditionalTypeLayout::Preceding { packet, after };
                 }
                 source = true;
                 if matches!(position, SuppressionPosition::OwnLine) {
@@ -492,10 +555,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     )
                 {
                     left.source_owner = Some(left.node);
-                    return Ok(ConditionalTypeBoundary {
-                        separator,
-                        layout: ConditionalTypeLayout::Preceding { packet, after },
-                    });
+                    return ConditionalTypeLayout::Preceding { packet, after };
                 }
                 source = true;
                 if selected.preceding() {
@@ -522,12 +582,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         let binding = self.comment_binding(comments, gap, Some(right.node.span(self.ast)));
-        let layout = if let Some(head) = suppressed_head {
+        if let Some(head) = suppressed_head {
             ConditionalTypeLayout::Suppressed(head)
         } else if source || !matches!(binding, CommentBinding::Unbound) {
             let last_end = after
                 .last()
-                .map_or(operator + token.len() as u32, |comment| comment.span.end);
+                .map_or(operator_span.end, |comment| comment.span.end);
             // The source boundary owns any line before the operand. Carry that
             // opening forward so a formatted union does not emit a second one.
             let opening = if self.line_breaks(last_end, gap.end) == 0 {
@@ -554,17 +614,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             };
             ConditionalTypeLayout::Formatted {
-                before: self.prepare_comment_boundary(before, gap.start, operator),
-                after: self.prepare_comment_boundary(after, operator + token.len() as u32, gap.end),
+                before: self.prepare_comment_boundary(before, gap.start, operator_span.start),
+                after: self.prepare_comment_boundary(after, operator_span.end, gap.end),
             }
-        };
-        Ok(ConditionalTypeBoundary { separator, layout })
+        }
     }
 
     /// The separator owns the complete following packet, including escaped type heads.
     fn format_conditional_type_branch<T>(
         &mut self,
         branch: ConditionalTypeBranch<'ast>,
+        experimental: Option<TernaryBranch>,
         writer: &mut Writer<'ast>,
         finish: impl FnOnce(&mut Self, TypeOutput<'ast>, &mut Writer<'ast>) -> Result<T, FormatError>,
     ) -> Result<T, FormatError> {
@@ -581,42 +641,48 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let context = TypeContext::Root;
         let head = self.type_movable_head(node, context);
-        let emitted_prefix = !matches!(&boundary.layout, ConditionalTypeLayout::Source { .. });
-        let leading = match boundary.layout {
-            ConditionalTypeLayout::Suppressed(head) => {
+        let source = boundary.source.as_deref();
+        let emitted_prefix = !matches!(source, Some(ConditionalTypeLayout::Source { .. }));
+        let (leading, operator_gap) = match source {
+            None => (&[][..], Some(LineConstraint::Unconstrained)),
+            Some(ConditionalTypeLayout::Suppressed(head)) => {
                 writer.space();
                 writer.text(boundary.separator.token());
                 writer.space();
-                self.format_suppressed_type_head(&head, writer)?;
-                &[][..]
+                self.format_suppressed_type_head(head, writer)?;
+                (&[][..], None)
             }
-            ConditionalTypeLayout::Preceding { packet, after } => {
-                self.format_preceding_type_packet(&packet, writer)?;
+            Some(ConditionalTypeLayout::Preceding { packet, after }) => {
+                self.format_preceding_type_packet(packet, writer)?;
                 writer.space();
                 writer.text(boundary.separator.token());
                 writer.space();
-                after.comments()
+                (after.comments(), None)
             }
-            ConditionalTypeLayout::Source { span: gap, .. } => {
+            Some(ConditionalTypeLayout::Source { span: gap, .. }) => {
                 self.format_verbatim_with_comments(
-                    gap,
-                    self.source_comments_in_range(gap),
+                    *gap,
+                    self.source_comments_in_range(*gap),
                     writer,
                 )?;
-                &[][..]
+                (&[][..], None)
             }
-            ConditionalTypeLayout::Formatted { before, after } => {
+            Some(ConditionalTypeLayout::Formatted { before, after }) => {
                 let before = before.pending(&self.comments);
                 self.format_comment_boundary(&before, writer)?;
-                before
-                    .line_constraint()
-                    .write_breakable(writer, FlatSeparator::Space);
-                writer.text(boundary.separator.token());
-                writer.space();
-                after.comments()
+                (after.comments(), Some(before.line_constraint()))
             }
         };
-        let indent_style = self.options.indent_style;
+        if let Some(gap) = operator_gap {
+            if let Some(branch) = &experimental {
+                branch.operator(gap, writer);
+            } else {
+                gap.write_breakable(writer, FlatSeparator::Space);
+                writer.text(boundary.separator.token());
+                writer.space();
+            }
+        }
+        let options = self.options;
         let print = |writer: &mut Writer<'ast>| {
             let mut pending = PendingTypeHead::new(
                 self.comments.pending_suffix(leading),
@@ -669,7 +735,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             finish(self, output, writer)
         };
-        match indent_style {
+        if let Some(branch) = experimental {
+            return branch.value(
+                operator_gap.map(|_| LineConstraint::Unconstrained),
+                options,
+                writer,
+                print,
+            );
+        }
+        match options.indent_style {
             IndentStyle::Space => writer.align(2, print),
             IndentStyle::Tab => writer.indent(print),
         }
@@ -679,26 +753,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         boundary: ConditionalTypeBoundary<'ast>,
         node: PreparedType,
+        question: &mut ConditionalTypeBoundary<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
-        let layout = match boundary.layout {
-            ConditionalTypeLayout::Suppressed(head) => {
+        let layout = match boundary.source.as_deref() {
+            None => {
                 writer.space();
                 writer.text(boundary.separator.token());
                 writer.space();
-                self.format_suppressed_type_head(&head, writer)?;
                 TypeLayout::Root
             }
-            ConditionalTypeLayout::Preceding { packet, after } => {
+            Some(ConditionalTypeLayout::Suppressed(head)) => {
+                writer.space();
+                writer.text(boundary.separator.token());
+                writer.space();
+                self.format_suppressed_type_head(head, writer)?;
+                TypeLayout::Root
+            }
+            Some(ConditionalTypeLayout::Preceding { packet, after }) => {
                 // Later conditional boundaries can select this operand as a raw
                 // owner. Resolve its complete head from that final selection.
                 let head = self.prepare_binary_type_head(
                     node,
                     TypeContext::ConditionalExtends,
-                    &after,
+                    after,
                     after.source_end(),
                 );
-                self.format_preceding_type_packet(&packet, writer)?;
+                self.format_preceding_type_packet(packet, writer)?;
                 writer.space();
                 writer.text(boundary.separator.token());
                 writer.space();
@@ -718,15 +799,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     },
                 );
             }
-            ConditionalTypeLayout::Source {
+            Some(ConditionalTypeLayout::Source {
                 span,
                 spacing,
                 opening,
-            } => {
-                spacing.write(writer, |writer| self.format_source_gap(span, writer))?;
-                opening
+            }) => {
+                spacing.write(writer, |writer| self.format_source_gap(*span, writer))?;
+                *opening
             }
-            ConditionalTypeLayout::Formatted { before, after } => {
+            Some(ConditionalTypeLayout::Formatted { before, after }) => {
                 let before = before.pending(&self.comments);
                 self.format_comment_boundary(&before, writer)?;
                 before
@@ -752,13 +833,57 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let span = node.node.span(self.ast);
         let layout = self.continuation_type_layout(span, layout);
-        self.format_type_body_before_continuation(span, writer, |formatter, writer| {
-            formatter.format_prepared_type_body(
-                node,
-                TypeContext::ConditionalExtends,
-                layout,
-                writer,
-            )
+        let wrap = self.options.experimental_ternaries
+            && !matches!(
+                type_without_parentheses(node.data, self.ast),
+                TsTypeData::TsConditionalType(_) | TsTypeData::TsMappedType(_)
+            );
+        let print = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+            formatter.format_type_body_before_continuation(span, writer, |formatter, writer| {
+                formatter.format_prepared_type_body(
+                    node,
+                    TypeContext::ConditionalExtends,
+                    layout,
+                    writer,
+                )
+            })
+        };
+        if !wrap {
+            return print(self, writer);
+        }
+        let tail = match question.source.as_deref_mut() {
+            Some(ConditionalTypeLayout::Formatted { before, .. })
+                if before
+                    .comments()
+                    .first()
+                    .is_some_and(|first| self.line_breaks(span.end, first.span.start) == 0)
+                    && before
+                        .comments()
+                        .iter()
+                        .all(|&comment| self.comment_roles(comment).is_empty())
+                    && !self.diagnostic_range_is_sensitive(Span::new(span.end, before.end())) =>
+            {
+                let adjacent = CommentBoundary::adjacent(before.end());
+                Some(std::mem::replace(before, adjacent))
+            }
+            _ => None,
+        };
+        writer.group(false, |writer| {
+            parentheses_on_break(writer, |writer| {
+                let output = print(self, writer)?;
+                if let Some(tail) = tail {
+                    self.format_expression_tail(output.pending, writer)?;
+                    self.format_comment_boundary(&tail.pending(&self.comments), writer)?;
+                    if tail.comments().iter().any(|comment| {
+                        comment.kind == CommentKind::Line
+                            || self.line_breaks(comment.span.start, comment.span.end) != 0
+                    }) {
+                        writer.break_parent();
+                    }
+                    return Ok(TypeOutput::closed());
+                }
+                Ok(output)
+            })
         })
     }
 }
@@ -779,13 +904,14 @@ mod tests {
                 let tokens = [&body.head, &body.question, &body.colon];
                 (
                     types.map(|t| (t.source_owner, t.source_head)),
-                    tokens.map(|b| match &b.layout {
-                        ConditionalTypeLayout::Formatted { after, .. } => {
+                    tokens.map(|b| match b.source.as_deref() {
+                        None => ("formatted", None),
+                        Some(ConditionalTypeLayout::Formatted { after, .. }) => {
                             ("formatted", Some(after.source_end()))
                         }
-                        ConditionalTypeLayout::Source { .. } => ("source", None),
-                        ConditionalTypeLayout::Preceding { .. } => ("preceding", None),
-                        ConditionalTypeLayout::Suppressed(_) => ("suppressed", None),
+                        Some(ConditionalTypeLayout::Source { .. }) => ("source", None),
+                        Some(ConditionalTypeLayout::Preceding { .. }) => ("preceding", None),
+                        Some(ConditionalTypeLayout::Suppressed(_)) => ("suppressed", None),
                     }),
                 )
             };

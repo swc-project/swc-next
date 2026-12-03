@@ -1473,6 +1473,62 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         position: ExpressionPosition,
         mode: ContentMode,
     ) -> Option<bool> {
+        if mode == ContentMode::Formatted
+            && matches!(
+                position,
+                ExpressionPosition::ForInitializer {
+                    parentheses: true,
+                    ..
+                } | ExpressionPosition::ForInInitializer
+            )
+        {
+            // An opaque source pair already supplies this header's grammar boundary.
+            return Some(match data {
+                ExprData::ParenthesizedExpression(_) => false,
+                ExprData::IdentifierReference(_) => {
+                    !matches!(position, ExpressionPosition::ForInInitializer)
+                }
+                _ => true,
+            });
+        }
+        if matches!(position, ExpressionPosition::Decorator) {
+            // An ignored source pair already satisfies decorator grammar.
+            return Some(
+                !(mode == ContentMode::Verbatim
+                    && matches!(data, ExprData::ParenthesizedExpression(_)))
+                    && !self.decorator_expression_is_unparenthesized(data),
+            );
+        }
+        // Atomic operands have no child operator whose precedence or right edge
+        // can require a pair. Lexical head protection is handled by their caller.
+        match data {
+            ExprData::IdentifierReference(_)
+            | ExprData::ThisExpression(_)
+            | ExprData::Super(_)
+            | ExprData::MetaProperty(_)
+            | ExprData::PrivateIdentifier(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::RegExpLiteral(_) => return Some(false),
+            ExprData::NumericLiteral(_) => {
+                return Some(matches!(
+                    position,
+                    ExpressionPosition::MemberObject(_)
+                        | ExpressionPosition::MemberAssignmentObject
+                ));
+            }
+            ExprData::StringLiteral(_) => {
+                return Some(
+                    mode == ContentMode::Formatted
+                        && matches!(
+                            position,
+                            ExpressionPosition::Statement(StringStatement::Parenthesized)
+                        ),
+                );
+            }
+            _ => {}
+        }
         if let ExpressionPosition::BinaryOperand { operator, side } = position
             && self.ts_binary_operand_needs_parentheses(data, operator, side, mode)
         {
@@ -1494,24 +1550,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 return Some(true);
             }
-        }
-        if mode == ContentMode::Formatted
-            && matches!(
-                position,
-                ExpressionPosition::ForInitializer {
-                    parentheses: true,
-                    ..
-                } | ExpressionPosition::ForInInitializer
-            )
-        {
-            // An opaque source pair already supplies this header's grammar boundary.
-            return Some(match data {
-                ExprData::ParenthesizedExpression(_) => false,
-                ExprData::IdentifierReference(_) => {
-                    !matches!(position, ExpressionPosition::ForInInitializer)
-                }
-                _ => true,
-            });
         }
         let data = if matches!(position, ExpressionPosition::Superclass) {
             let mut operand = data;
@@ -1559,14 +1597,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && self.expression_has_declaration_head(data, mode)
         {
             return Some(true);
-        }
-        if matches!(position, ExpressionPosition::Decorator) {
-            // An ignored source pair already satisfies decorator grammar.
-            return Some(
-                !(mode == ContentMode::Verbatim
-                    && matches!(data, ExprData::ParenthesizedExpression(_)))
-                    && !self.decorator_expression_is_unparenthesized(data),
-            );
         }
         if matches!(
             position,
@@ -1789,8 +1819,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ) => true,
             (
                 ExpressionPosition::MemberObject(_) | ExpressionPosition::MemberAssignmentObject,
-                ExprData::NumericLiteral(_)
-                | ExprData::UnaryExpression(_)
+                ExprData::UnaryExpression(_)
                 | ExprData::UpdateExpression(_)
                 | ExprData::BinaryExpression(_)
                 | ExprData::LogicalExpression(_)
@@ -1861,10 +1890,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             (ExpressionPosition::BinaryOperand { operator, side }, _) => {
                 operator.operand_needs_parentheses(data, side, self.ast)
             }
-            (
-                ExpressionPosition::Statement(StringStatement::Parenthesized),
-                ExprData::StringLiteral(_),
-            ) => mode == ContentMode::Formatted,
             (
                 ExpressionPosition::Statement(_),
                 ExprData::ObjectExpression(_) | ExprData::Function(_) | ExprData::Class(_),

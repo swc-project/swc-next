@@ -4,6 +4,7 @@ use swc_next_ecma_ast::{
     Comment, CommentKind, ConditionalExpression, Expr, ExprData, GetSpan, Span,
 };
 
+use super::assignment::RhsLayout;
 use super::parentheses::{
     EmittedHeadAnnotation, ExpressionContent, PreparedGeneratedEnclosure, ReleasedExpressionHead,
     ResolvedExpressionHead,
@@ -19,6 +20,7 @@ use crate::formatter::comments::{
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::ternary::{TernaryBranch, TernaryLayout, parentheses_on_break};
 use crate::{FormatError, IndentStyle, document::Writer};
 
 /// Continuation responsibility follows only an operation's actual head edge.
@@ -51,6 +53,7 @@ pub(super) enum ConditionalChain {
     Root,
     Standard,
     Jsx { first: Expr },
+    JsxContainer,
 }
 
 impl ConditionalChain {
@@ -92,6 +95,7 @@ struct PreparedConditionalTest<'ast> {
 
 struct ConditionalBranch<'ast> {
     operand: ConditionalOperand,
+    previous_end: u32,
     operand_indent: OperandIndent,
     position: ExpressionPosition,
     boundary: ResolvedConditionalBoundary<'ast>,
@@ -112,8 +116,8 @@ struct JsxConditionalCastTailPair<'ast> {
 struct ConditionalBoundary<'ast> {
     operator: &'static str,
     source_range: Span,
-    source_enclosed: bool,
-    source: Option<ConditionalSourceBoundary<'ast>>,
+    previous: Expr,
+    source: Option<&'ast ConditionalSourceBoundary<'ast>>,
 }
 
 struct ConditionalSourceBoundary<'ast> {
@@ -184,7 +188,6 @@ impl<'ast> ExpressionContext<'ast> {
 impl ConditionalBoundary<'_> {
     fn previous_mode(&self) -> ContentMode {
         self.source
-            .as_ref()
             .map_or(ContentMode::Formatted, |source| source.previous_mode)
     }
 }
@@ -253,12 +256,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let chain = self.resolve_conditional_chain(context.conditional_chain, prepared.node);
         let context = context.with_conditional_chain(chain);
         let continuation = context.conditional_envelope == ConditionalEnvelope::OperationHead;
-        let closing_line = continuation
-            || !chain.is_jsx() && Self::conditional_grammar_pair_has_breakable_close(context);
+        let closing_line = if continuation {
+            !self.options.experimental_ternaries
+        } else {
+            !chain.is_jsx() && Self::conditional_grammar_pair_has_breakable_close(context)
+        };
         // With a static lookup, the branches and the closing parenthesis on
         // their own lines are one layout. A continuation can wrap the whole
         // receiver while its conditional fits on a single indented line.
-        let layout = if closing_line && !continuation {
+        let layout = if (closing_line && !continuation)
+            || (continuation && self.options.experimental_ternaries)
+        {
             ConditionalLayout::Enclosed
         } else {
             ConditionalLayout::Root
@@ -330,7 +338,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         layout: ConditionalLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        let chain = self.resolve_conditional_chain(context.conditional_chain, prepared.node);
+        let chain = if self.options.experimental_ternaries
+            && context.position == ExpressionPosition::JsxExpression
+            && context.operand_indent == OperandIndent::Expression
+        {
+            ConditionalChain::JsxContainer
+        } else {
+            self.resolve_conditional_chain(context.conditional_chain, prepared.node)
+        };
         let operand_indent = context.conditional_operand_indent();
         let mut test = PreparedConditionalTest {
             content: self.expression_content(prepared.test.original),
@@ -391,10 +406,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         ) {
             test.context = self.format_released_source_cast_head(released, test.context, writer)?;
         }
+        let indent_return = self.options.experimental_ternaries
+            && context.position == ExpressionPosition::RestrictedArgument
+            && context.operand_indent == OperandIndent::Expression;
         let write = |writer: &mut Writer<'ast>| {
             self.format_conditional_contents(prepared, test, context, layout, chain, writer)
         };
         match layout {
+            ConditionalLayout::Root if indent_return => {
+                writer.group(false, |writer| writer.indent(write))
+            }
             ConditionalLayout::Root | ConditionalLayout::Test => writer.group(false, write),
             ConditionalLayout::Enclosed
             | ConditionalLayout::Consequent
@@ -427,7 +448,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         conditional: ConditionalExpression,
     ) -> ConditionalChain {
         match chain {
-            ConditionalChain::Root if self.ast.is_jsx() => self.conditional_chain(conditional),
+            ConditionalChain::Root if self.ast.is_jsx() && !self.options.experimental_ternaries => {
+                self.conditional_chain(conditional)
+            }
             ConditionalChain::Root => ConditionalChain::Standard,
             chain => chain,
         }
@@ -523,7 +546,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !self.lint_gap_is_covered(covered_edge, gap.end) {
             return None;
         }
-        let source = prepared.question.source.as_ref();
+        let source = prepared.question.source;
         let operator = source
             .map(|source| source.operator_start)
             .or_else(|| self.find_source_token(gap, "?"))?;
@@ -550,6 +573,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn conditional_test_chain(&self, chain: ConditionalChain, test: Expr) -> ConditionalChain {
+        if chain == ConditionalChain::JsxContainer {
+            return ConditionalChain::Standard;
+        }
         let ConditionalChain::Jsx { first } = chain else {
             return chain;
         };
@@ -629,6 +655,195 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok((test, parent.conditional_test(mode)))
     }
 
+    pub(in crate::formatter) fn has_conditional_branch(&self, node: ConditionalExpression) -> bool {
+        [node.consequent(self.ast), node.alternate(self.ast)]
+            .into_iter()
+            .any(|branch| {
+                matches!(
+                    self.expression_data(branch),
+                    ExprData::ConditionalExpression(_)
+                )
+            })
+    }
+
+    pub(super) fn ternary_rhs_layout(&self, node: ConditionalExpression) -> RhsLayout {
+        if self.has_conditional_branch(node) {
+            return RhsLayout::BreakAfterOperator;
+        }
+        let consequent = node.consequent(self.ast).span(self.ast);
+        let gaps = [
+            Span::new(node.test(self.ast).span(self.ast).end, consequent.start),
+            Span::new(
+                consequent.end,
+                node.alternate(self.ast).span(self.ast).start,
+            ),
+        ];
+        let multiline_comment = gaps.into_iter().any(|gap| {
+            self.source_comments_in_range(gap).iter().any(|comment| {
+                comment.kind == CommentKind::Block
+                    && self.line_breaks(comment.span.start, comment.span.end) != 0
+            })
+        });
+        RhsLayout::Ternary { multiline_comment }
+    }
+
+    fn experimental_conditional_layout(
+        &self,
+        prepared: &PreparedConditional<'ast>,
+        layout: ConditionalLayout,
+        container: ConditionalChain,
+    ) -> TernaryLayout {
+        let consequent = self.expression_data(prepared.consequent.original);
+        let nested_consequent = matches!(consequent, ExprData::ConditionalExpression(_));
+        let nested_alternate = matches!(
+            self.expression_data(prepared.alternate.original),
+            ExprData::ConditionalExpression(_)
+        );
+        let nested = matches!(
+            layout,
+            ConditionalLayout::Consequent | ConditionalLayout::Alternate | ConditionalLayout::Test
+        );
+        let chain = nested_alternate || matches!(layout, ConditionalLayout::Alternate);
+        let jsx = container == ConditionalChain::JsxContainer;
+        let test = prepared.test.original;
+        let parenthesize_alternate = !nested
+            && !nested_alternate
+            && if jsx {
+                matches!(consequent, ExprData::NullLiteral(_))
+            } else {
+                self.short_ternary_consequent(prepared.consequent.original)
+                    && self.simple_ternary_test(test, 3)
+                    && prepared.question.source.is_none_or(|source| {
+                        source.comments.iter().all(|comment| {
+                            comment.span.end <= source.operator_start
+                                && self.line_breaks(prepared.test.source_end, comment.span.start)
+                                    == 0
+                        })
+                    })
+                    && prepared.colon.source.is_none_or(|source| {
+                        source.comments.iter().all(|comment| {
+                            comment.span.start > source.operator_start
+                                || self
+                                    .line_breaks(prepared.consequent.source_end, comment.span.start)
+                                    != 0
+                        })
+                    })
+            };
+        TernaryLayout {
+            chain,
+            nested_alternate,
+            parenthesize_alternate,
+            jsx,
+            group_head: chain
+                || parenthesize_alternate
+                || nested && self.simple_ternary_test(test, 1),
+            break_consequent: nested_consequent
+                || jsx
+                    && (nested
+                        || chain
+                        || matches!(
+                            consequent,
+                            ExprData::JsxElement(_) | ExprData::JsxFragment(_)
+                        )),
+            force_break: nested_consequent || nested_alternate,
+        }
+    }
+
+    fn simple_ternary_test(&self, expression: Expr, max_children: u8) -> bool {
+        self.ternary_test_budget(expression, max_children + 1)
+            .is_some()
+    }
+
+    /// Count scalar child nodes, stopping as soon as the small layout budget is spent.
+    /// List elements such as call arguments do not contribute to this heuristic.
+    fn ternary_test_budget(&self, expression: Expr, budget: u8) -> Option<u8> {
+        let ast = self.ast;
+        let remaining = budget.checked_sub(1)?;
+        let data = self.expression_data(expression);
+        if let Some(binary) = super::binary::BinaryLike::from_data(data, ast) {
+            let remaining = self.ternary_test_budget(binary.left, remaining)?;
+            return self.ternary_test_budget(binary.right, remaining);
+        }
+        match data {
+            ExprData::MemberExpression(node) => {
+                let remaining = self.ternary_test_budget(node.object(ast), remaining)?;
+                match ast.property_key_data(node.property(ast)) {
+                    swc_next_ecma_ast::PropertyKeyData::Expr(key) => {
+                        self.ternary_test_budget(key, remaining)
+                    }
+                    _ => remaining.checked_sub(1),
+                }
+            }
+            ExprData::CallExpression(node) => self.ternary_test_budget(node.callee(ast), remaining),
+            ExprData::ChainExpression(node) => {
+                self.ternary_test_budget(node.expression(ast), remaining)
+            }
+            ExprData::UnaryExpression(node) => {
+                self.ternary_test_budget(node.argument(ast), remaining)
+            }
+            ExprData::AwaitExpression(node) => {
+                self.ternary_test_budget(node.argument(ast), remaining)
+            }
+            ExprData::IdentifierReference(_)
+            | ExprData::ThisExpression(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::StringLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::RegExpLiteral(_)
+            | ExprData::ArrayExpression(_)
+            | ExprData::ObjectExpression(_)
+            | ExprData::TemplateLiteral(_) => Some(remaining),
+            _ => None,
+        }
+    }
+
+    fn short_ternary_consequent(&self, mut expression: Expr) -> bool {
+        let ast = self.ast;
+        if self.source_has_comment_in_range(expression.span(ast)) {
+            return false;
+        }
+        let limit = usize::from(self.options.line_width) / 4;
+        loop {
+            let content = self.expression_content(expression);
+            let text = || self.source(content.expression.span(ast));
+            match content.data {
+                ExprData::UnaryExpression(node) => expression = node.argument(ast),
+                ExprData::IdentifierReference(_) | ExprData::StringLiteral(_) => {
+                    return text().encode_utf16().count() <= limit;
+                }
+                ExprData::RegExpLiteral(node) => {
+                    return ast.get_utf8(node.pattern(ast)).encode_utf16().count() <= limit;
+                }
+                ExprData::TemplateLiteral(node) => {
+                    return node.expressions(ast).is_empty()
+                        && !text().contains('\n')
+                        && text().encode_utf16().count() <= limit + 2;
+                }
+                ExprData::CallExpression(node) => {
+                    return node.arguments(ast).is_empty()
+                        && matches!(
+                            self.expression_data(node.callee(ast)),
+                            ExprData::IdentifierReference(_)
+                        )
+                        && self
+                            .source(node.callee(ast).span(ast))
+                            .encode_utf16()
+                            .count()
+                            + 2
+                            <= limit;
+                }
+                ExprData::ThisExpression(_)
+                | ExprData::NumericLiteral(_)
+                | ExprData::BooleanLiteral(_)
+                | ExprData::NullLiteral(_)
+                | ExprData::BigIntLiteral(_) => return true,
+                _ => return false,
+            }
+        }
+    }
+
     fn format_conditional_contents(
         &mut self,
         prepared: PreparedConditional<'ast>,
@@ -638,6 +853,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         chain: ConditionalChain,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
+        let experimental = self
+            .options
+            .experimental_ternaries
+            .then(|| self.experimental_conditional_layout(&prepared, layout, chain));
+        let wrap_test = experimental.is_some()
+            // A generated opening pair must not change an ASI boundary or
+            // become part of an ignored operand on the next formatting pass.
+            && !context.expression_start.needs_statement_guard()
+            && prepared.question.previous_mode() == ContentMode::Formatted
+            && !self.expression_is_parenthesized(prepared_test.content.data, prepared_test.context);
+        let nested_test = matches!(
+            prepared_test.content.data,
+            ExprData::ConditionalExpression(_)
+        );
+        let groups = experimental.map(|layout| layout.begin(writer));
         let PreparedConditional {
             test,
             consequent,
@@ -652,13 +882,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             LineConstraint::Unconstrained
         };
-        let write_test = |writer: &mut Writer<'ast>| {
-            let mut test_context = prepared_test.context;
-            if question.previous_mode() == ContentMode::Verbatim {
-                test_context.ignored_parentheses_closing =
-                    Some(Span::new(test.operand_end, test.source_end));
-            }
-            self.format_prepared_expression_with_leading_comments(
+        let mut test_context = prepared_test.context;
+        if question.previous_mode() == ContentMode::Verbatim {
+            test_context.ignored_parentheses_closing =
+                Some(Span::new(test.operand_end, test.source_end));
+        }
+        let write_test = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+            formatter.format_prepared_expression_with_leading_comments(
                 test.original,
                 prepared_test.content,
                 NodeHead {
@@ -671,29 +901,69 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             )
         };
-        let tail = if matches!(layout, ConditionalLayout::Alternate) {
-            writer.align(2, write_test)?
-        } else {
-            write_test(writer)?
+        let finish_test = |formatter: &mut Self, tail| {
+            let (mut question, mut tail) = formatter.resolve_conditional_boundary(
+                question,
+                &consequent,
+                tail,
+                default_before_operator,
+                false,
+            )?;
+            if let Some(constraint) = prepared_test.before_question {
+                question.before_operator = constraint;
+            }
+            let head = (!chain.is_jsx())
+                .then(|| formatter.split_conditional_operator_head(&mut tail))
+                .flatten();
+            Ok::<_, FormatError>((question, tail, head))
         };
-        let (mut question, mut tail) = self.resolve_conditional_boundary(
-            question,
-            &consequent,
-            tail,
-            default_before_operator,
-            false,
-        )?;
-        if let Some(constraint) = prepared_test.before_question {
-            question.before_operator = constraint;
+        let (question, tail, question_head) = if wrap_test {
+            parentheses_on_break(writer, |writer| {
+                let tail = write_test(self, writer)?;
+                let (mut question, tail, head) = finish_test(self, tail)?;
+                // An ordinary trailing comment belongs to the test inside its
+                // broken pair. The closing delimiter takes the operator's gap.
+                if let ConditionalTail::Whole { comments, .. } = &tail
+                    && !comments.is_empty()
+                    && head.is_none()
+                    && prepared_test.before_question.is_none()
+                    && comments
+                        .iter()
+                        .all(|&comment| self.comment_roles(comment).is_empty())
+                    && !self.diagnostic_range_is_sensitive(Span::new(
+                        test.operand_end,
+                        consequent.source_start,
+                    ))
+                {
+                    self.format_conditional_tail(&tail, writer)?;
+                    if matches!(question.before_operator, LineConstraint::NewLine(_))
+                        || comments.iter().any(|comment| {
+                            self.line_breaks(comment.span.start, comment.span.end) != 0
+                        })
+                    {
+                        writer.break_parent();
+                        question.before_operator = LineConstraint::SameLine;
+                    }
+                    Ok((question, ConditionalTail::Empty, head))
+                } else {
+                    Ok((question, tail, head))
+                }
+            })?
+        } else if groups.is_none() && matches!(layout, ConditionalLayout::Alternate) {
+            let tail = writer.align(2, |writer| write_test(self, writer))?;
+            finish_test(self, tail)?
+        } else {
+            let tail = write_test(self, writer)?;
+            finish_test(self, tail)?
+        };
+        if groups.is_some() && nested_test {
+            writer.break_parent();
         }
-        let question_head = if chain.is_jsx() {
-            None
-        } else {
-            self.split_conditional_operator_head(&mut tail)
-        };
         self.format_conditional_tail(&tail, writer)?;
         let options = self.options;
+        let consequent_end = consequent.source_end;
         let write_branches = |writer: &mut Writer<'ast>| {
+            let (question_layout, colon_layout) = groups.unzip();
             if let Some(head) = question_head {
                 self.format_comment_run_after(
                     head.comments,
@@ -705,6 +975,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let colon = self.format_conditional_branch(
                 ConditionalBranch {
                     operand: consequent,
+                    previous_end: test.source_end,
                     operand_indent,
                     position: ExpressionPosition::ConditionalConsequent,
                     boundary: question,
@@ -712,6 +983,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     retain_tail: false,
                 },
                 chain,
+                question_layout,
                 writer,
                 |formatter, tail, enclosed, writer| {
                     let (boundary, tail) = formatter.resolve_conditional_boundary(
@@ -729,6 +1001,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_conditional_branch(
                 ConditionalBranch {
                     operand: alternate,
+                    previous_end: consequent_end,
                     operand_indent,
                     position: ExpressionPosition::ConditionalAlternate,
                     boundary: colon,
@@ -738,6 +1011,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         || matches!(context.position, ExpressionPosition::SequenceMember),
                 },
                 chain,
+                colon_layout,
                 writer,
                 |formatter, tail, enclosed, writer| {
                     if enclosed {
@@ -753,7 +1027,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 },
             )
         };
-        if chain.is_jsx() {
+        if chain.is_jsx() || options.experimental_ternaries {
             return write_branches(writer);
         }
         match layout {
@@ -779,10 +1053,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let boundary = ConditionalBoundary {
             operator,
             source_range: span,
-            source_enclosed: matches!(
-                self.ast.expr_data(previous.original),
-                ExprData::ParenthesizedExpression(_)
-            ),
+            previous: previous.original,
             source: None,
         };
         let sensitive = self.diagnostic_range_is_sensitive(span);
@@ -797,6 +1068,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if comments.is_empty() && !sensitive && !keeps_lint_line {
             return Ok(boundary);
         }
+        self.prepare_conditional_source_boundary(
+            boundary,
+            previous,
+            next,
+            comments,
+            sensitive,
+            keeps_lint_line,
+        )
+    }
+
+    #[cold]
+    fn prepare_conditional_source_boundary(
+        &self,
+        boundary: ConditionalBoundary<'ast>,
+        previous: &ConditionalOperand,
+        next: &ConditionalOperand,
+        comments: &'ast [Comment],
+        sensitive: bool,
+        keeps_lint_line: bool,
+    ) -> Result<ConditionalBoundary<'ast>, FormatError> {
+        let span = boundary.source_range;
+        let operator = boundary.operator;
         let source_operator =
             self.conditional_operator(span, comments, operator, previous.operand_end)?;
         let previous_mode = source_operator.previous_mode(self);
@@ -903,7 +1196,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             before_operator = LineConstraint::SameLine;
         }
         Ok(ConditionalBoundary {
-            source: Some(ConditionalSourceBoundary {
+            source: Some(self.allocator.alloc(ConditionalSourceBoundary {
                 comments,
                 operator_start,
                 binding,
@@ -914,7 +1207,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 suppression,
                 before_operator,
                 after_operator: operator_gap(operator_start + 1, next_start),
-            }),
+            })),
             ..boundary
         })
     }
@@ -1038,8 +1331,46 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         default_before_operator: LineConstraint,
         enclosed: bool,
     ) -> Result<(ResolvedConditionalBoundary<'ast>, ConditionalTail<'ast>), FormatError> {
-        let source = boundary.source.as_ref();
         let source_end = tail.map_or(boundary.source_range.start, |tail| tail.source_end);
+        if boundary.source.is_none() && source_end >= boundary.source_range.start {
+            let content = self.expression_content(next.original);
+            let next_binding = content
+                .parentheses
+                .map_or(CommentBinding::Unbound, |removed| removed.head.binding);
+            return Ok((
+                ResolvedConditionalBoundary {
+                    operator: boundary.operator,
+                    leading: &[],
+                    content,
+                    annotation: None,
+                    next_binding,
+                    next_mode: ContentMode::Formatted,
+                    before_operator: default_before_operator,
+                    after_operator: LineConstraint::Unconstrained,
+                    deferred_tail: DeferredConditionalTail::Empty,
+                },
+                ConditionalTail::Empty,
+            ));
+        }
+        self.resolve_conditional_source_boundary(
+            boundary,
+            next,
+            source_end,
+            default_before_operator,
+            enclosed,
+        )
+    }
+
+    #[cold]
+    fn resolve_conditional_source_boundary(
+        &mut self,
+        boundary: ConditionalBoundary<'ast>,
+        next: &ConditionalOperand,
+        source_end: u32,
+        default_before_operator: LineConstraint,
+        enclosed: bool,
+    ) -> Result<(ResolvedConditionalBoundary<'ast>, ConditionalTail<'ast>), FormatError> {
+        let source = boundary.source;
         let comments = if source_end < boundary.source_range.start {
             // Include the released closing pair in the source run even if a child
             // already emitted part of it. Its geometry still determines attachment.
@@ -1117,7 +1448,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let operator_provides_opening = before_operator != LineConstraint::SameLine
             && boundary
                 .source
-                .as_ref()
                 .is_some_and(|source| source.binding.allows_relocation(None));
         let after_operator = if after_operator == LineConstraint::Unconstrained
             && !operator_provides_opening
@@ -1131,6 +1461,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             LineConstraint::NewLine(1)
         } else {
             after_operator
+        };
+        let defer_exterior = |outer: &[Comment]| {
+            enclosed
+                && outer.first().is_some_and(|first| {
+                    boundary
+                        .previous
+                        .as_parenthesized_expression(self.ast)
+                        .is_some()
+                        && (first.kind == CommentKind::Line
+                            || self.comment_is_diagnostic_directive(*first))
+                        || self.line_breaks(boundary.source_range.start, first.span.start) != 0
+                })
         };
         let (tail, deferred_tail) = if trailing.is_empty() {
             (ConditionalTail::Empty, DeferredConditionalTail::Empty)
@@ -1146,14 +1488,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 outer.len()
             };
-            let defer_outer = enclosed
-                && outer.first().is_some_and(|first| {
-                    boundary.source_enclosed
-                        && (first.kind == swc_next_ecma_ast::CommentKind::Line
-                            || self.comment_is_diagnostic_directive(*first))
-                        || self.line_breaks(boundary.source_range.start, first.span.start) != 0
-                });
-            if defer_outer {
+            if defer_exterior(outer) {
                 let inside = if inner.is_empty() {
                     ConditionalTail::Empty
                 } else {
@@ -1201,13 +1536,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let prefix =
                 trailing.partition_point(|comment| comment.span.end <= boundary.source_range.start);
             let (inner, outer) = trailing.split_at(prefix);
-            let defer_outer = outer.first().is_some_and(|first| {
-                boundary.source_enclosed
-                    && (first.kind == swc_next_ecma_ast::CommentKind::Line
-                        || self.comment_is_diagnostic_directive(*first))
-                    || self.line_breaks(boundary.source_range.start, first.span.start) != 0
-            });
-            if defer_outer {
+            if defer_exterior(outer) {
                 let inside = if inner.is_empty() {
                     ConditionalTail::Empty
                 } else {
@@ -1263,7 +1592,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         source_end: u32,
         enclosed: bool,
     ) -> usize {
-        let before_operator = if let Some(source) = &boundary.source {
+        let before_operator = if let Some(source) = boundary.source {
             let count =
                 comments.partition_point(|comment| comment.span.end <= source.operator_start);
             if !source.binding.allows_relocation(None) {
@@ -1290,7 +1619,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Some(boundary.source_range.end),
         );
         // A released source pair cannot reclaim the following operator's head.
-        if enclosed && boundary.source_enclosed {
+        if enclosed
+            && boundary
+                .previous
+                .as_parenthesized_expression(self.ast)
+                .is_some()
+        {
             trailing.len().min(before_operator)
         } else {
             trailing.len()
@@ -1551,6 +1885,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         branch: ConditionalBranch<'ast>,
         chain: ConditionalChain,
+        experimental: Option<TernaryBranch>,
         writer: &mut Writer<'ast>,
         finish: impl FnOnce(
             &mut Self,
@@ -1561,17 +1896,43 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<T, FormatError> {
         let ConditionalBranch {
             operand,
+            previous_end,
             operand_indent,
             position,
-            boundary,
+            mut boundary,
             following_mode,
             retain_tail,
         } = branch;
-        boundary
-            .before_operator
-            .write_breakable(writer, FlatSeparator::Space);
-        writer.text(boundary.operator);
-        writer.space();
+        if let Some(branch) = &experimental {
+            if position == ExpressionPosition::ConditionalAlternate
+                && let Some(first) = boundary.leading.first()
+                && first.span.start >= previous_end
+                && self.line_breaks(previous_end, first.span.start) != 0
+                && boundary.next_mode == ContentMode::Formatted
+                && matches!(boundary.next_binding, CommentBinding::Unbound)
+                && boundary.annotation.is_none()
+                && boundary.leading.iter().all(|&comment| {
+                    self.comment_roles(comment).is_empty()
+                        && (comment.kind == CommentKind::Line
+                            || self.line_breaks(comment.span.start, comment.span.end) != 0)
+                })
+            {
+                writer.indent(|writer| {
+                    writer.hard_line();
+                    self.format_comment_run(boundary.leading, CommentRunLayout::Source, writer)
+                })?;
+                boundary.leading = &[];
+                boundary.before_operator = LineConstraint::NewLine(1);
+                boundary.after_operator = LineConstraint::Unconstrained;
+            }
+            branch.operator(boundary.before_operator, writer);
+        } else {
+            boundary
+                .before_operator
+                .write_breakable(writer, FlatSeparator::Space);
+            writer.text(boundary.operator);
+            writer.space();
+        }
         let mut content = boundary.content;
         let ConditionalOperand {
             original,
@@ -1627,18 +1988,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.line_constraint(end, end),
             )
         });
-        let nested_consequent = !chain.is_jsx()
+        let nested_consequent = experimental.is_none()
+            && !chain.is_jsx()
             && matches!(position, ExpressionPosition::ConditionalConsequent)
             && matches!(content.data, ExprData::ConditionalExpression(_))
             && mode == ContentMode::Formatted;
         if nested_consequent {
             writer.if_flat("(");
         }
-        let indent_style = self.options.indent_style;
+        let options = self.options;
+        let after_operator = boundary.after_operator;
+        let legacy = experimental.is_none();
         let write = |writer: &mut Writer<'ast>| {
-            boundary
-                .after_operator
-                .write(writer, FlatSeparator::Empty, |_| {});
+            if legacy {
+                after_operator.write(writer, FlatSeparator::Empty, |_| {});
+            }
             let head = self.conditional_branch_head(
                 boundary.leading,
                 source_start,
@@ -1713,6 +2077,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             finish(self, tail, jsx_pair, writer)
         };
+        if let Some(branch) = experimental {
+            return branch.value(Some(after_operator), options, writer, write);
+        }
         if let Some((opening, closing)) = pair_lines {
             writer.if_break("(");
             let result = writer.indent(|writer| {
@@ -1726,7 +2093,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if chain.is_jsx() {
             return write(writer);
         }
-        match indent_style {
+        match options.indent_style {
             IndentStyle::Space => writer.align(2, write),
             IndentStyle::Tab => writer.indent(write),
         }
@@ -1779,7 +2146,7 @@ mod tests {
             (&prepared.question, &prepared.test, &prepared.consequent),
             (&prepared.colon, &prepared.consequent, &prepared.alternate),
         ] {
-            if let Some(source) = &boundary.source {
+            if let Some(source) = boundary.source {
                 for (mode, operand) in [(source.previous_mode, previous), (source.next_mode, next)]
                 {
                     if mode == ContentMode::Verbatim {

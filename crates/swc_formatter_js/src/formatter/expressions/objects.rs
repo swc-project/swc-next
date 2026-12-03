@@ -179,7 +179,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         object.properties(ast).first().is_some_and(|id| {
             let property: ObjectPropertyKind = ast.get_node_in_sub_range(id);
-            self.line_breaks(object.span(ast).start + 1, property.span(ast).start) != 0
+            self.preserve_object_break(object.span(ast).start + 1, property.span(ast).start)
         })
     }
 
@@ -1118,19 +1118,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         data: ExprData,
         mode: ContentMode,
     ) -> PropertyContinuation {
-        if mode == ContentMode::Formatted && self.is_require_call(data) {
-            return PropertyContinuation::Independent(RhsLayout::NeverBreakAfterOperator);
-        }
-        let Some(content) = self.assignment_right_fluid_content(data) else {
-            return PropertyContinuation::Independent(RhsLayout::BreakAfterOperator);
-        };
         match data {
             ExprData::BooleanLiteral(_)
             | ExprData::NumericLiteral(_)
             | ExprData::TemplateLiteral(_)
-            | ExprData::TaggedTemplateExpression(_)
-            | ExprData::Class(_) => PropertyContinuation::FixedKey,
-            _ => PropertyContinuation::ShortKey(content),
+            | ExprData::TaggedTemplateExpression(_) => PropertyContinuation::FixedKey,
+            ExprData::Class(class) if class.decorators(self.ast).is_empty() => {
+                PropertyContinuation::FixedKey
+            }
+            ExprData::CallExpression(_)
+                if mode == ContentMode::Formatted && self.is_require_call(data) =>
+            {
+                PropertyContinuation::Independent(RhsLayout::NeverBreakAfterOperator)
+            }
+            ExprData::ConditionalExpression(conditional) if self.options.experimental_ternaries => {
+                PropertyContinuation::Independent(self.ternary_rhs_layout(conditional))
+            }
+            _ => self.assignment_right_fluid_content(data).map_or(
+                PropertyContinuation::Independent(RhsLayout::BreakAfterOperator),
+                PropertyContinuation::ShortKey,
+            ),
         }
     }
 
