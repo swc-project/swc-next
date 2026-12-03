@@ -69,6 +69,14 @@ pub struct CompressOptions {
     /// Negate a function expression that an expression statement calls, so
     /// `(function(){})()` prints as `!function(){}()`. Enabled by default.
     pub negate_iife: bool,
+    /// Assume that the program runs with the standard global constructors,
+    /// and call those that behave the same with and without `new`, such as
+    /// `new Error(a)` to `Error(a)`. This applies to `Array`, `Function`,
+    /// `Object`, `Error` and its subclasses, and `RegExp` with a string
+    /// pattern or string flags. A name is skipped when a binding, an
+    /// assignment in the program, `eval`, or a `with` statement can change
+    /// it. Enabled by default.
+    pub pristine_globals: bool,
     /// Shorten property names: `a["b"]` to `a.b`, and `{ "a": b }` to
     /// `{ a: b }`. Only ASCII names are converted. Enabled by default.
     pub properties: bool,
@@ -112,6 +120,7 @@ impl Default for CompressOptions {
             if_return: true,
             join_vars: true,
             negate_iife: true,
+            pristine_globals: true,
             properties: true,
             reduce_vars: true,
             sequences: true,
@@ -136,6 +145,7 @@ impl CompressOptions {
             if_return: false,
             join_vars: false,
             negate_iife: false,
+            pristine_globals: false,
             properties: false,
             reduce_vars: false,
             sequences: false,

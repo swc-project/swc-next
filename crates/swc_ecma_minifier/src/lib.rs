@@ -11,8 +11,9 @@
 //! unused and have no side effects. It
 //! rewrites `if` statements and returns as shorter expressions and shortens
 //! comparisons, such as `===` to `==` for operands of the same type, and
-//! property names. It also joins adjacent expression statements and
-//! declarations, and removes empty statements and unneeded blocks.
+//! property names. It calls global constructors such as `Error` without
+//! `new`. It also joins adjacent expression statements and declarations, and
+//! removes empty statements and unneeded blocks.
 //! Mangling shortens the names of local bindings, reuses names across scopes,
 //! and builds names from the characters the rest of the code uses most.
 //! Enabled semantic optimizations and mangling share one analysis and one

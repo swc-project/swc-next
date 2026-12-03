@@ -7,7 +7,9 @@ booleans and unshadowed global constants, shortens `typeof` comparisons with
 and computations whose values are unused and have no side effects. It
 rewrites `if` statements and returns as shorter expressions and shortens
 comparisons, such as `===` to `==` for operands of the same type, and
-property names, such as `a["b"]` to `a.b`. It also joins
+property names, such as `a["b"]` to `a.b`. It calls global constructors
+whose result does not depend on `new`, such as `new Error(a)`, without `new`;
+this assumes that the program does not replace them. It also joins
 adjacent statements: expression statements with the comma operator and
 declarations of the same kind, and it removes empty statements and unneeded
 blocks. Mangling shortens the names of local bindings, reuses names in

@@ -119,6 +119,9 @@ fn minifier_options(config: &Map<String, Value>) -> MinifierOptions {
             if_return: option("if_return"),
             join_vars: option("join_vars"),
             negate_iife: option("negate_iife") && !expression,
+            // Terser drops `new` from global constructors only with `unsafe`.
+            pristine_globals: [config.get("unsafe"), config.get("pristine_globals")]
+                .contains(&Some(&Value::Bool(true))),
             properties: option("properties"),
             reduce_vars: option("reduce_vars"),
             sequences: option("sequences"),

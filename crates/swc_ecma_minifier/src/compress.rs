@@ -23,6 +23,7 @@ use crate::{
     mangle::Renames,
 };
 
+mod builtins;
 mod comparisons;
 mod conditionals;
 mod dead_code;
@@ -44,6 +45,10 @@ use value::{Value, skip_parentheses};
 struct Candidates {
     globals: FxHashMap<NodeId, Value<'static>>,
     typeofs: FxHashMap<NodeId, NodeId>,
+    /// Reads of the global constructors in `builtins::CONSTRUCTORS` that
+    /// no binding, assignment, `eval`, or `with` statement can change, each
+    /// with the index of its name.
+    constructors: FxHashMap<NodeId, usize>,
     unused: IdSet<NodeId>,
     /// Names of function declarations that are removed.
     removed_functions: IdSet<NodeId>,
@@ -65,6 +70,7 @@ impl Candidates {
         let mut candidates = Self::default();
         if !options.global_defs
             && !options.comparisons
+            && !options.pristine_globals
             && !options.reduce_vars
             && !options.side_effects
             && !options.typeofs
@@ -128,8 +134,27 @@ impl Candidates {
                 candidates.unused.insert(declaration.node);
             }
         }
+        // Constructor names that the program assigns.
+        let mut written_constructors = 0u16;
         for entry in semantic.iter_references() {
             let reference = entry.reference;
+            if options.pristine_globals
+                && reference.resolution() == NameResolution::Unresolved
+                && let Some(index) = builtins::CONSTRUCTORS
+                    .iter()
+                    .position(|name| *name == ast.get_utf8(reference.name).as_bytes())
+            {
+                if reference.flags.is_write() {
+                    written_constructors |= 1 << index;
+                } else if !dynamic.shadows(reference.scope)
+                    && matches!(
+                        ast.kind_data(reference.node),
+                        NodeKindData::IdentifierReference(_)
+                    )
+                {
+                    candidates.constructors.insert(reference.node, index);
+                }
+            }
             match reference.resolution() {
                 NameResolution::Unresolved
                     if options.global_defs
@@ -153,6 +178,9 @@ impl Candidates {
                 _ => {}
             }
         }
+        candidates
+            .constructors
+            .retain(|_, index| written_constructors & (1 << *index) == 0);
 
         let renames = &candidates.renames;
         let name_length = |ast: &Ast<'_>, node: NodeId| match renames.slot(node) {
@@ -1302,6 +1330,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                 if self.options.evaluate =>
             {
                 self.fold(ast, node)
+            }
+            ExprData::NewExpression(new) if self.options.pristine_globals => {
+                self.drop_new(ast, node, new)
             }
             ExprData::BooleanLiteral(literal) if self.options.booleans => {
                 let span = node.span(ast);

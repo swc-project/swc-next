@@ -72,6 +72,9 @@ pub struct JsCompressConfig {
     pub join_vars: Option<bool>,
     /// Negate immediately invoked function expressions in statement position.
     pub negate_iife: Option<bool>,
+    /// Assume standard global constructors, and call those that behave the
+    /// same without `new`.
+    pub pristine_globals: Option<bool>,
     /// Shorten property names, such as `a["b"]` to `a.b`.
     pub properties: Option<bool>,
     /// Inline safe local constants when the replacement is shorter.
@@ -100,6 +103,9 @@ impl From<JsCompressConfig> for CompressOptions {
             if_return: options.if_return.unwrap_or(defaults.if_return),
             join_vars: options.join_vars.unwrap_or(defaults.join_vars),
             negate_iife: options.negate_iife.unwrap_or(defaults.negate_iife),
+            pristine_globals: options
+                .pristine_globals
+                .unwrap_or(defaults.pristine_globals),
             properties: options.properties.unwrap_or(defaults.properties),
             reduce_vars: options.reduce_vars.unwrap_or(defaults.reduce_vars),
             sequences: options.sequences.unwrap_or(defaults.sequences),

@@ -1,0 +1,1 @@
+x=[Object(),Array(3),Function("a","return a"),Error("a"),TypeError(),AggregateError([]),EvalError(),RangeError(),ReferenceError(),SyntaxError(),URIError()],x=Error("a").stack,x=[new Date,new Map,new String("a"),new Promise(f)];

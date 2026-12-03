@@ -1,0 +1,7 @@
+{
+  "minify": {
+    "compress": {
+      "pristine_globals": false
+    }
+  }
+}
