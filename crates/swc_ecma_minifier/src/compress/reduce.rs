@@ -398,6 +398,15 @@ impl Reduction {
                 &|symbol| {
                     reduction.removed_symbols.contains(symbol)
                         || reduction.inlined_symbols.contains(symbol)
+                        // A function expression loses an unused name.
+                        || options.unused
+                            && !options.keep_fnames
+                            && context
+                                .semantic
+                                .symbol(symbol)
+                                .flags
+                                .contains(SymbolFlags::FUNCTION_EXPRESSION)
+                            && context.semantic.uses(symbol).is_empty()
                 },
                 &|id| {
                     reduction.is_removed(id)

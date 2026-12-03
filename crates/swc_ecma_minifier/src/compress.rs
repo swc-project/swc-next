@@ -4,10 +4,10 @@ use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArrowFunctionExpression, Ast, AstCtx, AstUtf8, BinaryExpression, BinaryOperator,
     BindingIdentifier, BindingPattern, BindingPatternData, BindingProperty, BlockStatement,
-    CallExpression, CatchClause, ConditionalExpression, DeclData, Expr, ExprData, ForStatement,
-    ForStatementInitData, Function, FunctionBody, FunctionType, GetSpan, IdentifierReference,
-    IfStatement, LogicalExpression, LogicalOperator, MemberExpression, NodeId, NodeKind,
-    NodeKindData, ObjectProperty, Program, PropertyKey, PropertyKeyData,
+    CallExpression, CatchClause, Class, ClassType, ConditionalExpression, DeclData, Expr, ExprData,
+    ForStatement, ForStatementInitData, Function, FunctionBody, FunctionType, GetSpan,
+    IdentifierReference, IfStatement, LogicalExpression, LogicalOperator, MemberExpression, NodeId,
+    NodeKind, NodeKindData, ObjectProperty, Program, PropertyKey, PropertyKeyData,
     SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData, SubRange, SwitchCase,
     TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith,
     UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind,
@@ -69,6 +69,8 @@ struct Candidates {
     unused: IdSet<NodeId>,
     /// Names of function declarations that are removed.
     removed_functions: IdSet<NodeId>,
+    /// Unused names of function and class expressions that are removed.
+    unused_names: IdSet<NodeId>,
     /// The constant that replaces each read of an inlined binding.
     inlined: FxHashMap<NodeId, Constant>,
     /// Removed bindings whose initializers are constants that are not
@@ -158,6 +160,18 @@ impl Candidates {
                 collapse.symbol(ast, &semantic, entry.id, entry.symbol.flags, declaration);
             }
             let scope = semantic.scope(declaration.scope);
+            if options.unused
+                && semantic.uses(entry.id).is_empty()
+                && (!options.keep_fnames
+                    && entry
+                        .symbol
+                        .flags
+                        .contains(SymbolFlags::FUNCTION_EXPRESSION)
+                    || !options.keep_classnames
+                        && entry.symbol.flags.contains(SymbolFlags::CLASS_EXPRESSION))
+            {
+                candidates.unused_names.insert(declaration.node);
+            }
             if options.typeofs
                 && declaration.flags == SymbolFlags::FUNCTION_SCOPED_VAR
                 && matches!(scope.kind, ScopeKind::Function | ScopeKind::FunctionBody)
@@ -364,6 +378,10 @@ impl Candidates {
                 .filter(|entry| {
                     is_initialized(entry.symbol.flags)
                         && !reduction.removable.contains(entry.id)
+                        // A function expression loses an unused name.
+                        && !(options.unused
+                            && !options.keep_fnames
+                            && entry.symbol.flags.contains(SymbolFlags::FUNCTION_EXPRESSION))
                         && !dynamic.contains(&semantic, entry.id)
                         && !semantic.declarations(entry.id).any(|declaration| {
                             is_global_var(semantic.scope(declaration.scope).kind, declaration.flags)
@@ -1559,6 +1577,13 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: Function,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Function> {
+        if node.function_type(ctx.ast) == FunctionType::FunctionExpression
+            && node
+                .id(ctx.ast)
+                .is_some_and(|id| self.candidates.unused_names.contains(id.node_id()))
+        {
+            node.set_id(ctx.ast, None);
+        }
         if self.options.dead_code
             && node.function_type(ctx.ast) == FunctionType::FunctionDeclaration
         {
@@ -1647,6 +1672,21 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             node.set_body(ast, body);
         }
         self.exit_function_scope();
+        TraverseAction::Continue
+    }
+
+    fn enter_class(
+        &mut self,
+        node: Class,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<Class> {
+        if node.class_type(ctx.ast) == ClassType::ClassExpression
+            && node
+                .id(ctx.ast)
+                .is_some_and(|id| self.candidates.unused_names.contains(id.node_id()))
+        {
+            node.set_id(ctx.ast, None);
+        }
         TraverseAction::Continue
     }
 
@@ -1793,7 +1833,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                 && function.function_type(ctx.ast) == FunctionType::FunctionDeclaration
             {
                 function.set_function_type(ctx.ast, FunctionType::FunctionExpression);
-                function.set_id(ctx.ast, None);
+                // The name of a function expression is visible only inside
+                // it and through `name`.
+                if !self.options.keep_fnames {
+                    function.set_id(ctx.ast, None);
+                }
             }
             return TraverseAction::ReplaceContinue(function);
         }

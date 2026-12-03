@@ -100,9 +100,13 @@ pub struct JsCompressConfig {
     /// Join adjacent declarations of the same kind, and move uninitialized
     /// `var` declarations of a function to its first `var` declaration.
     pub join_vars: Option<bool>,
+    /// Keep the unused names of class expressions. Defaults to false.
+    pub keep_classnames: Option<bool>,
     /// Keep unused trailing parameters of functions that are not called
     /// immediately.
     pub keep_fargs: Option<bool>,
+    /// Keep the unused names of function expressions. Defaults to false.
+    pub keep_fnames: Option<bool>,
     /// Shorten loops, such as `while (true)` to `for (;;)`, and move a
     /// leading `if (a) break;` into the loop test.
     pub loops: Option<bool>,
@@ -154,7 +158,9 @@ impl From<JsCompressConfig> for CompressOptions {
             if_return: options.if_return.unwrap_or(defaults.if_return),
             iife_params: options.iife_params.unwrap_or(defaults.iife_params),
             join_vars: options.join_vars.unwrap_or(defaults.join_vars),
+            keep_classnames: options.keep_classnames.unwrap_or(defaults.keep_classnames),
             keep_fargs: options.keep_fargs.unwrap_or(defaults.keep_fargs),
+            keep_fnames: options.keep_fnames.unwrap_or(defaults.keep_fnames),
             loops: options.loops.unwrap_or(defaults.loops),
             negate_iife: options.negate_iife.unwrap_or(defaults.negate_iife),
             pristine_globals: options
@@ -181,6 +187,10 @@ impl From<JsCompressConfig> for CompressOptions {
 )]
 #[derive(Clone, Debug, Default)]
 pub struct JsMangleConfig {
+    /// Keep class names. Defaults to false.
+    pub keep_class_names: Option<bool>,
+    /// Keep function names. Defaults to false.
+    pub keep_fn_names: Option<bool>,
     /// Names that are never mangled and that mangled names never take.
     pub reserved: Option<Vec<String>>,
     /// Mangle top-level names too. Exported names are kept. Defaults to
@@ -192,6 +202,8 @@ impl From<JsMangleConfig> for MangleOptions {
     fn from(options: JsMangleConfig) -> Self {
         let defaults = Self::default();
         Self {
+            keep_classnames: options.keep_class_names.unwrap_or(defaults.keep_classnames),
+            keep_fnames: options.keep_fn_names.unwrap_or(defaults.keep_fnames),
             reserved: options.reserved.unwrap_or(defaults.reserved),
             toplevel: options.top_level.unwrap_or(defaults.toplevel),
         }
