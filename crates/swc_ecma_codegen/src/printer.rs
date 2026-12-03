@@ -10,7 +10,7 @@ use crate::util::{next_code_point, push_code_point_escape, push_u16_escape, quot
 
 use crate::{
     SourceMap,
-    sourcemap::{ChunkBuilder, generate_line_offset_tables, make_chunk_builder},
+    sourcemap::{ChunkBuilder, LineOffsetTables, generate_line_offset_tables, make_chunk_builder},
 };
 
 #[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
@@ -330,7 +330,7 @@ impl<'a> Printer<'a> {
         let line_offset_tables = if options.source_map_path.is_some() {
             generate_line_offset_tables(ast.source().as_bytes())
         } else {
-            Vec::new()
+            LineOffsetTables::default()
         };
         Self {
             ast,

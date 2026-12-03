@@ -275,57 +275,148 @@ impl<'a> Chunk<'a> {
     }
 }
 
-pub(crate) struct LineOffsetTable {
-    columns_for_non_ascii: Option<Vec<i32>>,
+struct NonAsciiLine {
     byte_offset_to_first_non_ascii: i32,
-    byte_offset_to_start_of_line: i32,
+    columns: Vec<i32>,
 }
 
-pub(crate) fn generate_line_offset_tables(contents: &[u8]) -> Vec<LineOffsetTable> {
-    let mut columns_for_non_ascii = None::<Vec<i32>>;
-    let mut byte_offset_to_first_non_ascii = 0i32;
-    let mut line_byte_offset = 0usize;
-    let mut column_byte_offset = 0usize;
-    let mut column = 0i32;
-    let mut line_offset_tables = Vec::new();
+#[derive(Default)]
+pub(crate) struct LineOffsetTables {
+    line_starts: Vec<i32>,
+    non_ascii: FxHashMap<u32, NonAsciiLine>,
+}
 
-    let mut index = 0;
-    while index < contents.len() {
-        if column == 0 {
-            line_byte_offset = index;
+impl LineOffsetTables {
+    #[inline]
+    fn lookup(
+        &self,
+        original_loc: i32,
+        previous_line: usize,
+        has_prev_state: bool,
+    ) -> (usize, i32) {
+        let starts = self.line_starts.as_slice();
+        let original_line = if has_prev_state
+            && starts[previous_line] <= original_loc
+            && starts
+                .get(previous_line + 1)
+                .is_none_or(|&next| original_loc < next)
+        {
+            previous_line
+        } else if has_prev_state
+            && starts
+                .get(previous_line + 1)
+                .is_some_and(|&next| next <= original_loc)
+            && starts
+                .get(previous_line + 2)
+                .is_none_or(|&next2| original_loc < next2)
+        {
+            previous_line + 1
+        } else {
+            starts
+                .partition_point(|&start| start <= original_loc)
+                .saturating_sub(1)
+        };
+        let mut original_column = original_loc - starts[original_line];
+        if !self.non_ascii.is_empty()
+            && let Some(info) = self.non_ascii.get(&(original_line as u32))
+            && original_column >= info.byte_offset_to_first_non_ascii
+        {
+            original_column =
+                info.columns[(original_column - info.byte_offset_to_first_non_ascii) as usize];
         }
-        // Before the first non-ASCII byte, byte and UTF-16 columns coincide.
-        if columns_for_non_ascii.is_none() {
-            while let Some(chunk) = contents[index..].first_chunk::<16>() {
-                let bytes = u8x16::from_array(*chunk);
-                let special = bytes.simd_ge(u8x16::splat(0x80))
-                    | bytes.simd_eq(u8x16::splat(b'\n'))
-                    | bytes.simd_eq(u8x16::splat(b'\r'));
-                let run = special.first_set().unwrap_or(16);
-                index += run;
-                column += run as i32;
-                if run < 16 {
-                    break;
-                }
-            }
-            if index == contents.len() {
+        (original_line, original_column)
+    }
+}
+
+pub(crate) fn generate_line_offset_tables(contents: &[u8]) -> LineOffsetTables {
+    let mut line_starts = Vec::with_capacity((contents.len() >> 5).max(16));
+    let mut non_ascii = FxHashMap::default();
+    let mut line_byte_offset = 0usize;
+    let mut index = 0usize;
+    let len = contents.len();
+
+    while index < len {
+        let mut found = false;
+        while let Some(chunk) = contents[index..].first_chunk::<16>() {
+            let bytes = u8x16::from_array(*chunk);
+            let special = bytes.simd_ge(u8x16::splat(0x80))
+                | bytes.simd_eq(u8x16::splat(b'\n'))
+                | bytes.simd_eq(u8x16::splat(b'\r'));
+            let run = special.first_set().unwrap_or(16);
+            index += run;
+            if run < 16 {
+                found = true;
                 break;
             }
         }
-        let (code_point, width) = next_code_point(contents, index);
-
-        if code_point > 0x7f && columns_for_non_ascii.is_none() {
-            column_byte_offset = index - line_byte_offset;
-            byte_offset_to_first_non_ascii = column_byte_offset as i32;
-            columns_for_non_ascii = Some(Vec::new());
+        if !found {
+            while index < len {
+                let b = contents[index];
+                if b >= 0x80 || b == b'\n' || b == b'\r' {
+                    found = true;
+                    break;
+                }
+                index += 1;
+            }
+            if !found {
+                break;
+            }
         }
 
-        if let Some(columns) = &mut columns_for_non_ascii {
-            let line_bytes_so_far = index - line_byte_offset;
-            while column_byte_offset <= line_bytes_so_far {
-                columns.push(column);
-                column_byte_offset += 1;
-            }
+        let b = contents[index];
+        if b == b'\n' {
+            line_starts.push(line_byte_offset as i32);
+            index += 1;
+            line_byte_offset = index;
+        } else if b == b'\r' {
+            line_starts.push(line_byte_offset as i32);
+            index += if contents.get(index + 1) == Some(&b'\n') {
+                2
+            } else {
+                1
+            };
+            line_byte_offset = index;
+        } else if let Some(next_start) = scan_non_ascii_line(
+            contents,
+            line_byte_offset,
+            index,
+            &mut line_starts,
+            &mut non_ascii,
+        ) {
+            index = next_start;
+            line_byte_offset = index;
+        } else {
+            break;
+        }
+    }
+
+    line_starts.push(line_byte_offset as i32);
+    LineOffsetTables {
+        line_starts,
+        non_ascii,
+    }
+}
+
+#[cold]
+fn scan_non_ascii_line(
+    contents: &[u8],
+    line_byte_offset: usize,
+    mut index: usize,
+    line_starts: &mut Vec<i32>,
+    non_ascii: &mut FxHashMap<u32, NonAsciiLine>,
+) -> Option<usize> {
+    let mut column_byte_offset = index - line_byte_offset;
+    let byte_offset_to_first_non_ascii = column_byte_offset as i32;
+    let mut column = byte_offset_to_first_non_ascii;
+    let mut columns = Vec::new();
+    let len = contents.len();
+
+    while index < len {
+        let (code_point, width) = next_code_point(contents, index);
+        let line_bytes_so_far = index - line_byte_offset;
+        while column_byte_offset <= line_bytes_so_far {
+            columns.push(column);
+            column_byte_offset += 1;
         }
 
         match code_point {
@@ -335,18 +426,17 @@ pub(crate) fn generate_line_offset_tables(contents: &[u8]) -> Vec<LineOffsetTabl
                     index += width;
                     continue;
                 }
-
-                if let Some(columns) = &mut columns_for_non_ascii {
-                    columns.extend(std::iter::repeat_n(column, width - 1));
-                }
-                line_offset_tables.push(LineOffsetTable {
-                    byte_offset_to_start_of_line: line_byte_offset as i32,
-                    byte_offset_to_first_non_ascii,
-                    columns_for_non_ascii: columns_for_non_ascii.take(),
-                });
-                column_byte_offset = 0;
-                byte_offset_to_first_non_ascii = 0;
-                column = 0;
+                columns.extend(std::iter::repeat_n(column, width - 1));
+                let line_idx = line_starts.len() as u32;
+                line_starts.push(line_byte_offset as i32);
+                non_ascii.insert(
+                    line_idx,
+                    NonAsciiLine {
+                        byte_offset_to_first_non_ascii,
+                        columns,
+                    },
+                );
+                return Some(index + width);
             }
             _ if code_point <= 0xffff => column += 1,
             _ => column += 2,
@@ -354,31 +444,27 @@ pub(crate) fn generate_line_offset_tables(contents: &[u8]) -> Vec<LineOffsetTabl
         index += width;
     }
 
-    if column == 0 {
-        line_byte_offset = contents.len();
+    let line_bytes_so_far = len - line_byte_offset;
+    while column_byte_offset <= line_bytes_so_far {
+        columns.push(column);
+        column_byte_offset += 1;
     }
-
-    if let Some(columns) = &mut columns_for_non_ascii {
-        let line_bytes_so_far = contents.len() - line_byte_offset;
-        while column_byte_offset <= line_bytes_so_far {
-            columns.push(column);
-            column_byte_offset += 1;
-        }
-    }
-
-    line_offset_tables.push(LineOffsetTable {
-        byte_offset_to_start_of_line: line_byte_offset as i32,
-        byte_offset_to_first_non_ascii,
-        columns_for_non_ascii,
-    });
-    line_offset_tables
+    let line_idx = line_starts.len() as u32;
+    non_ascii.insert(
+        line_idx,
+        NonAsciiLine {
+            byte_offset_to_first_non_ascii,
+            columns,
+        },
+    );
+    None
 }
 
 pub(crate) struct ChunkBuilder<'a> {
     source_map: Vec<u8>,
     quoted_names: Vec<&'a [u8]>,
     names_map: FxHashMap<&'a [u8], u32>,
-    line_offset_tables: Vec<LineOffsetTable>,
+    line_offset_tables: LineOffsetTables,
     prev_original_name: &'a [u8],
     prev_state: SourceMapState,
     last_generated_update: usize,
@@ -391,7 +477,7 @@ pub(crate) struct ChunkBuilder<'a> {
     cover_lines_without_mappings: bool,
 }
 
-pub(crate) fn make_chunk_builder<'a>(line_offset_tables: Vec<LineOffsetTable>) -> ChunkBuilder<'a> {
+pub(crate) fn make_chunk_builder<'a>(line_offset_tables: LineOffsetTables) -> ChunkBuilder<'a> {
     ChunkBuilder {
         source_map: Vec::new(),
         quoted_names: Vec::new(),
@@ -431,40 +517,11 @@ impl<'a> ChunkBuilder<'a> {
         self.prev_original_name = original_name;
 
         let previous_line = self.prev_state.original_line as usize;
-        let original_line = if self.has_prev_state
-            && self.line_offset_tables[previous_line].byte_offset_to_start_of_line
-                <= original_loc as i32
-            && self
-                .line_offset_tables
-                .get(previous_line + 1)
-                .is_none_or(|line| (original_loc as i32) < line.byte_offset_to_start_of_line)
-        {
-            previous_line
-        } else if self.has_prev_state
-            && self
-                .line_offset_tables
-                .get(previous_line + 1)
-                .is_some_and(|line| line.byte_offset_to_start_of_line <= original_loc as i32)
-            && self
-                .line_offset_tables
-                .get(previous_line + 2)
-                .is_none_or(|line| (original_loc as i32) < line.byte_offset_to_start_of_line)
-        {
-            // Sequential source lines do not need a search through the whole table.
-            previous_line + 1
-        } else {
-            self.line_offset_tables
-                .partition_point(|line| line.byte_offset_to_start_of_line <= original_loc as i32)
-                .saturating_sub(1)
-        };
-        let line = &self.line_offset_tables[original_line];
-        let mut original_column = original_loc as i32 - line.byte_offset_to_start_of_line;
-        if let Some(columns) = &line.columns_for_non_ascii
-            && original_column >= line.byte_offset_to_first_non_ascii
-        {
-            original_column =
-                columns[(original_column - line.byte_offset_to_first_non_ascii) as usize];
-        }
+        let (original_line, original_column) = self.line_offset_tables.lookup(
+            original_loc as i32,
+            previous_line,
+            self.has_prev_state,
+        );
 
         self.update_generated_line_and_column(output);
 
