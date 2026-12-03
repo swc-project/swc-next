@@ -1,15 +1,29 @@
 //! Parsing JavaScript numeric literals into their ECMAScript `Number` value.
 
+use crate::TokenTag;
+
 mod uscale;
 
-pub(crate) fn parse_decimal_literal(raw: &str) -> f64 {
+/// Converts a Number token already validated by the lexer.
+#[inline]
+pub(crate) fn parse_number_literal(tag: TokenTag, raw: &str) -> f64 {
+    // A one-byte numeric literal is always a decimal digit.
+    if let [digit] = raw.as_bytes() {
+        return f64::from(decimal_digit(*digit));
+    }
+    match tag {
+        TokenTag::NumericLiteral => parse_decimal_literal(raw),
+        TokenTag::HexLiteral => parse_hex_literal(raw),
+        TokenTag::OctalLiteral => parse_octal_literal(raw),
+        TokenTag::BinaryLiteral => parse_binary_literal(raw),
+        _ => unreachable!(),
+    }
+}
+
+fn parse_decimal_literal(raw: &str) -> f64 {
     const MAX_FAST_DECIMAL_LEN: usize = 19;
 
     let bytes = raw.as_bytes();
-    if let [digit] = bytes {
-        return f64::from(decimal_digit(*digit));
-    }
-
     if let [first, rest @ ..] = bytes
         && rest.len() < MAX_FAST_DECIMAL_LEN
         && let Some(value) = parse_short_decimal(*first, rest)
@@ -66,12 +80,12 @@ fn parse_short_fraction(mut mantissa: u64, digits: &[u8]) -> Option<f64> {
     Some(mantissa as f64 / POWERS_OF_TEN[decimal_places])
 }
 
-pub(crate) fn parse_hex_literal(raw: &str) -> f64 {
+fn parse_hex_literal(raw: &str) -> f64 {
     let has_separator = raw.as_bytes().contains(&b'_');
     parse_radix(&raw[2..], 16, 16, has_separator)
 }
 
-pub(crate) fn parse_octal_literal(raw: &str) -> f64 {
+fn parse_octal_literal(raw: &str) -> f64 {
     let bytes = raw.as_bytes();
     let digits = if matches!(bytes.get(1), Some(b'o' | b'O')) {
         &raw[2..]
@@ -82,7 +96,7 @@ pub(crate) fn parse_octal_literal(raw: &str) -> f64 {
     parse_radix(digits, 8, 21, has_separator)
 }
 
-pub(crate) fn parse_binary_literal(raw: &str) -> f64 {
+fn parse_binary_literal(raw: &str) -> f64 {
     let has_separator = raw.as_bytes().contains(&b'_');
     parse_radix(&raw[2..], 2, 64, has_separator)
 }
