@@ -356,57 +356,34 @@ fn generate_line_offset_tables_unicode(contents: &[u8]) -> LineOffsetTables {
     let len = contents.len();
 
     while index < len {
-        let mut found = false;
-        while let Some(chunk) = contents[index..].first_chunk::<16>() {
-            let bytes = u8x16::from_array(*chunk);
-            let special = bytes.simd_ge(u8x16::splat(0x80))
-                | bytes.simd_eq(u8x16::splat(b'\n'))
-                | bytes.simd_eq(u8x16::splat(b'\r'));
-            let run = special.first_set().unwrap_or(16);
-            index += run;
-            if run < 16 {
-                found = true;
-                break;
-            }
-        }
-        if !found {
-            while index < len {
-                let b = contents[index];
-                if b >= 0x80 || b == b'\n' || b == b'\r' {
-                    found = true;
-                    break;
+        let next_nl = memchr2(b'\n', b'\r', &contents[index..]).map(|pos| index + pos);
+        let seg_end = next_nl.unwrap_or(len);
+        let seg = &contents[line_byte_offset..seg_end];
+        if seg.is_ascii() {
+            if let Some(nl) = next_nl {
+                line_starts.push(line_byte_offset as i32);
+                index = nl + 1;
+                if contents[nl] == b'\r' && contents.get(index) == Some(&b'\n') {
+                    index += 1;
                 }
-                index += 1;
-            }
-            if !found {
+                line_byte_offset = index;
+            } else {
                 break;
             }
-        }
-
-        let b = contents[index];
-        if b == b'\n' {
-            line_starts.push(line_byte_offset as i32);
-            index += 1;
-            line_byte_offset = index;
-        } else if b == b'\r' {
-            line_starts.push(line_byte_offset as i32);
-            index += if contents.get(index + 1) == Some(&b'\n') {
-                2
-            } else {
-                1
-            };
-            line_byte_offset = index;
-        } else if let Some(next_start) = scan_non_ascii_line(
-            contents,
-            line_byte_offset,
-            index,
-            &mut line_starts,
-            &mut non_ascii,
-        ) {
-            index = next_start;
-            line_byte_offset = index;
         } else {
-            break;
+            let first_non_ascii = seg.iter().position(|&b| b >= 0x80).unwrap();
+            if let Some(next_start) = scan_non_ascii_line(
+                contents,
+                line_byte_offset,
+                line_byte_offset + first_non_ascii,
+                &mut line_starts,
+                &mut non_ascii,
+            ) {
+                index = next_start;
+                line_byte_offset = index;
+            } else {
+                break;
+            }
         }
     }
 
@@ -538,6 +515,7 @@ pub(crate) struct ChunkBuilder<'a> {
     prev_state: SourceMapState,
     prev_line_start: i32,
     prev_line_end: i32,
+    prev_line_non_ascii_start: i32,
     last_generated_update: usize,
     generated_column: i32,
     prev_generated_len: usize,
@@ -570,6 +548,7 @@ pub(crate) fn make_chunk_builder<'a>(
         prev_state: SourceMapState::default(),
         prev_line_start: 0,
         prev_line_end: 0,
+        prev_line_non_ascii_start: i32::MAX,
         last_generated_update: 0,
         generated_column: 0,
         prev_generated_len: 0,
@@ -638,10 +617,18 @@ impl<'a> ChunkBuilder<'a> {
             );
             self.prev_line_start = start;
             self.prev_line_end = end;
+            self.prev_line_non_ascii_start = if self.line_offset_tables.non_ascii.is_empty() {
+                i32::MAX
+            } else {
+                self.line_offset_tables
+                    .non_ascii
+                    .get(&(line as u32))
+                    .map_or(i32::MAX, |info| info.byte_offset_to_first_non_ascii)
+            };
             line
         };
         let mut original_column = original_loc_i32 - self.prev_line_start;
-        if !self.line_offset_tables.non_ascii.is_empty() {
+        if original_column >= self.prev_line_non_ascii_start {
             original_column = self
                 .line_offset_tables
                 .non_ascii_column(original_line, original_column);
