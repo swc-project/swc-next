@@ -4,6 +4,7 @@ use swc_next_ecma_ast::*;
 pub(crate) struct LogicalAssignmentOperatorsPass;
 
 impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for LogicalAssignmentOperatorsPass {
+    const VISIT_TS_TYPES: bool = false;
     /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2021/logical_assignment_operators.rs#L48>.
     fn enter_expr(
         &mut self,

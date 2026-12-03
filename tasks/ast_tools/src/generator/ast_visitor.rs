@@ -659,6 +659,13 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
                     });
                 }
 
+                let guard = is_ts_type_root(&ast.name).then(|| {
+                    quote! {
+                        if !T::VISIT_TS_TYPES {
+                            return;
+                        }
+                    }
+                });
                 walks.extend(quote! {
                     #[inline]
                     fn #walk_fn<'a, State, T: ?Sized + #trait_name<'a, State>>(
@@ -666,12 +673,17 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
                         traverser: &mut T,
                         ctx: &mut #ctx_ty<'_, 'a, State>,
                     ) {
+                        #guard
                         traverser.#enter_fn(node, ctx);
                         #children
                         traverser.#exit_fn(node, ctx);
                     }
                 });
-                traverse_child(ty, schema, walk_prefix, quote!(self), true)
+                let child = traverse_child(ty, schema, walk_prefix, quote!(self), true);
+                quote! {
+                    #guard
+                    #child
+                }
             }
             AstType::Enum(ast) => {
                 let walk_fn = format_ident!("{walk_prefix}_{}", ast.name.to_case(Case::Snake));
@@ -735,6 +747,13 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
                         });
                     }
                 }
+                let guard = is_ts_type_root(&ast.name).then(|| {
+                    quote! {
+                        if !T::VISIT_TS_TYPES {
+                            return;
+                        }
+                    }
+                });
                 walks.extend(quote! {
                     #[inline]
                     fn #walk_fn<'a, State, T: ?Sized + #trait_name<'a, State>>(
@@ -742,6 +761,7 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
                         traverser: &mut T,
                         ctx: &mut #ctx_ty<'_, 'a, State>,
                     ) {
+                        #guard
                         let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
                         match kind {
                             #arms
@@ -749,7 +769,11 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
                         }
                     }
                 });
-                traverse_child(ty, schema, walk_prefix, quote!(self), true)
+                let child = traverse_child(ty, schema, walk_prefix, quote!(self), true);
+                quote! {
+                    #guard
+                    #child
+                }
             }
             AstType::Option(ast) => {
                 if !should_visit_type(ast.inner_type_id, schema) {
@@ -787,6 +811,9 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
         /// when nested enums describe the same node. Direct traversal uses the
         /// same ordering for the root node.
         pub trait #trait_name<'a, State = ()> {
+            /// Whether traversal enters pure TypeScript type subtrees.
+            const VISIT_TS_TYPES: bool = true;
+
             #[inline]
             fn enter_node(&mut self, node_id: NodeId, ctx: &mut #ctx_ty<'_, 'a, State>) {}
 
@@ -953,11 +980,26 @@ fn generate_traverse_mut(schema: &Schema) -> TokenStream {
                     }
                     _ => unreachable!(),
                 };
+                let walk_guard = is_ts_type_root(ty.name()).then(|| {
+                    quote! {
+                        if !T::VISIT_TS_TYPES {
+                            return WalkMut::Continue;
+                        }
+                    }
+                });
+                let action_guard = is_ts_type_root(ty.name()).then(|| {
+                    quote! {
+                        if !T::VISIT_TS_TYPES {
+                            return TraverseAction::Continue;
+                        }
+                    }
+                });
                 walks.extend(quote! {
                     #[inline]
                     fn #walk<'a, State, T: ?Sized + TraverseMut<'a, State>>(
                         node: #ty_ident, traverser: &mut T, ctx: &mut TraverseMutCtx<'_, 'a, State>,
                     ) -> WalkMut {
+                        #walk_guard
                         match traverser.#enter(node, ctx) {
                             TraverseAction::Continue => {},
                             action => {
@@ -976,6 +1018,7 @@ fn generate_traverse_mut(schema: &Schema) -> TokenStream {
                     }
                 });
                 quote! {
+                    #action_guard
                     let original = self.node_id();
                     traverser.enter_node(original, ctx);
                     let result = #walk(self, traverser, ctx);
@@ -1034,6 +1077,9 @@ fn generate_traverse_mut(schema: &Schema) -> TokenStream {
         /// Use a union hook such as exit_expr for changes between node kinds.
         /// Prepare semantic information before returning newly generated nodes.
         pub trait TraverseMut<'a, State = ()> {
+            /// Whether traversal enters pure TypeScript type subtrees.
+            const VISIT_TS_TYPES: bool = true;
+
             #[inline]
             fn enter_node(&mut self, node: NodeId, ctx: &mut TraverseMutCtx<'_, 'a, State>) {}
             #[inline]

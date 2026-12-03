@@ -14514,6 +14514,8 @@ impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for Option<JsxAttributeVa
 /// when nested enums describe the same node. Direct traversal uses the
 /// same ordering for the root node.
 pub trait Traverse<'a, State = ()> {
+    /// Whether traversal enters pure TypeScript type subtrees.
+    const VISIT_TS_TYPES: bool = true;
     #[inline]
     fn enter_node(&mut self, node_id: NodeId, ctx: &mut TraverseCtx<'_, 'a, State>) {}
     #[inline]
@@ -18481,6 +18483,9 @@ impl<'a, State> TraverseWith<'a, State> for TsType {
         traverser: &mut T,
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
+        if !T::VISIT_TS_TYPES {
+            return;
+        }
         {
             let node_id = (self).node_id();
             traverser.enter_node(node_id, ctx);
@@ -18732,6 +18737,9 @@ impl<'a, State> TraverseWith<'a, State> for TsTypeAnnotation {
         traverser: &mut T,
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
+        if !T::VISIT_TS_TYPES {
+            return;
+        }
         {
             let node_id = (self).node_id();
             traverser.enter_node(node_id, ctx);
@@ -19032,6 +19040,9 @@ impl<'a, State> TraverseWith<'a, State> for TsTypeParameterDeclaration {
         traverser: &mut T,
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
+        if !T::VISIT_TS_TYPES {
+            return;
+        }
         {
             let node_id = (self).node_id();
             traverser.enter_node(node_id, ctx);
@@ -19047,6 +19058,9 @@ impl<'a, State> TraverseWith<'a, State> for TsTypeParameterInstantiation {
         traverser: &mut T,
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
+        if !T::VISIT_TS_TYPES {
+            return;
+        }
         {
             let node_id = (self).node_id();
             traverser.enter_node(node_id, ctx);
@@ -19452,6 +19466,9 @@ impl<'a, State> TraverseWith<'a, State> for TsIndexSignature {
         traverser: &mut T,
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
+        if !T::VISIT_TS_TYPES {
+            return;
+        }
         {
             let node_id = (self).node_id();
             traverser.enter_node(node_id, ctx);
@@ -19467,6 +19484,9 @@ impl<'a, State> TraverseWith<'a, State> for TsTypeAliasDeclaration {
         traverser: &mut T,
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
+        if !T::VISIT_TS_TYPES {
+            return;
+        }
         {
             let node_id = (self).node_id();
             traverser.enter_node(node_id, ctx);
@@ -19482,6 +19502,9 @@ impl<'a, State> TraverseWith<'a, State> for TsInterfaceDeclaration {
         traverser: &mut T,
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
+        if !T::VISIT_TS_TYPES {
+            return;
+        }
         {
             let node_id = (self).node_id();
             traverser.enter_node(node_id, ctx);
@@ -19527,6 +19550,9 @@ impl<'a, State> TraverseWith<'a, State> for TsClassImplements {
         traverser: &mut T,
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
+        if !T::VISIT_TS_TYPES {
+            return;
+        }
         {
             let node_id = (self).node_id();
             traverser.enter_node(node_id, ctx);
@@ -19617,6 +19643,9 @@ impl<'a, State> TraverseWith<'a, State> for TsGlobalDeclaration {
         traverser: &mut T,
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
+        if !T::VISIT_TS_TYPES {
+            return;
+        }
         {
             let node_id = (self).node_id();
             traverser.enter_node(node_id, ctx);
@@ -19647,6 +19676,9 @@ impl<'a, State> TraverseWith<'a, State> for TsThisParameter {
         traverser: &mut T,
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
+        if !T::VISIT_TS_TYPES {
+            return;
+        }
         {
             let node_id = (self).node_id();
             traverser.enter_node(node_id, ctx);
@@ -19752,6 +19784,9 @@ impl<'a, State> TraverseWith<'a, State> for TsNamespaceExportDeclaration {
         traverser: &mut T,
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
+        if !T::VISIT_TS_TYPES {
+            return;
+        }
         {
             let node_id = (self).node_id();
             traverser.enter_node(node_id, ctx);
@@ -24126,6 +24161,9 @@ fn walk_ts_type<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
+    if !T::VISIT_TS_TYPES {
+        return;
+    }
     let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0) };
     match kind {
         NodeKind::TsAnyKeyword => {
@@ -24628,6 +24666,9 @@ fn walk_ts_type_annotation<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
+    if !T::VISIT_TS_TYPES {
+        return;
+    }
     traverser.enter_ts_type_annotation(node, ctx);
     let child = node.type_annotation(ctx.ast);
     {
@@ -24936,6 +24977,9 @@ fn walk_ts_type_parameter_declaration<'a, State, T: ?Sized + Traverse<'a, State>
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
+    if !T::VISIT_TS_TYPES {
+        return;
+    }
     traverser.enter_ts_type_parameter_declaration(node, ctx);
     let child = node.params(ctx.ast);
     for child_idx in child.iter() {
@@ -24955,6 +24999,9 @@ fn walk_ts_type_parameter_instantiation<'a, State, T: ?Sized + Traverse<'a, Stat
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
+    if !T::VISIT_TS_TYPES {
+        return;
+    }
     traverser.enter_ts_type_parameter_instantiation(node, ctx);
     let child = node.params(ctx.ast);
     for child_idx in child.iter() {
@@ -25660,6 +25707,9 @@ fn walk_ts_index_signature<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
+    if !T::VISIT_TS_TYPES {
+        return;
+    }
     traverser.enter_ts_index_signature(node, ctx);
     let child = node.parameters(ctx.ast);
     for child_idx in child.iter() {
@@ -25686,6 +25736,9 @@ fn walk_ts_type_alias_declaration<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
+    if !T::VISIT_TS_TYPES {
+        return;
+    }
     traverser.enter_ts_type_alias_declaration(node, ctx);
     let child = node.id(ctx.ast);
     {
@@ -25720,6 +25773,9 @@ fn walk_ts_interface_declaration<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
+    if !T::VISIT_TS_TYPES {
+        return;
+    }
     traverser.enter_ts_interface_declaration(node, ctx);
     let child = node.id(ctx.ast);
     {
@@ -25810,6 +25866,9 @@ fn walk_ts_class_implements<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
+    if !T::VISIT_TS_TYPES {
+        return;
+    }
     traverser.enter_ts_class_implements(node, ctx);
     let child = node.expression(ctx.ast);
     {
@@ -25977,6 +26036,9 @@ fn walk_ts_global_declaration<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
+    if !T::VISIT_TS_TYPES {
+        return;
+    }
     traverser.enter_ts_global_declaration(node, ctx);
     let child = node.id(ctx.ast);
     {
@@ -26026,6 +26088,9 @@ fn walk_ts_this_parameter<'a, State, T: ?Sized + Traverse<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
+    if !T::VISIT_TS_TYPES {
+        return;
+    }
     traverser.enter_ts_this_parameter(node, ctx);
     let child = node.type_annotation(ctx.ast);
     if let Some(child) = child {
@@ -26186,6 +26251,9 @@ fn walk_ts_namespace_export_declaration<'a, State, T: ?Sized + Traverse<'a, Stat
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State>,
 ) {
+    if !T::VISIT_TS_TYPES {
+        return;
+    }
     traverser.enter_ts_namespace_export_declaration(node, ctx);
     let child = node.id(ctx.ast);
     {
@@ -26758,6 +26826,8 @@ fn walk_jsx_spread_child<'a, State, T: ?Sized + Traverse<'a, State>>(
 /// Use a union hook such as exit_expr for changes between node kinds.
 /// Prepare semantic information before returning newly generated nodes.
 pub trait TraverseMut<'a, State = ()> {
+    /// Whether traversal enters pure TypeScript type subtrees.
+    const VISIT_TS_TYPES: bool = true;
     #[inline]
     fn enter_node(&mut self, node: NodeId, ctx: &mut TraverseMutCtx<'_, 'a, State>) {}
     #[inline]
@@ -32305,6 +32375,9 @@ impl<'a, State> TraverseMutWith<'a, State> for TsType {
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State>,
     ) -> TraverseAction<Self> {
+        if !T::VISIT_TS_TYPES {
+            return TraverseAction::Continue;
+        }
         let original = self.node_id();
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type(self, traverser, ctx);
@@ -32605,6 +32678,9 @@ impl<'a, State> TraverseMutWith<'a, State> for TsTypeAnnotation {
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State>,
     ) -> TraverseAction<Self> {
+        if !T::VISIT_TS_TYPES {
+            return TraverseAction::Continue;
+        }
         let original = self.node_id();
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_annotation(self, traverser, ctx);
@@ -33005,6 +33081,9 @@ impl<'a, State> TraverseMutWith<'a, State> for TsTypeParameterDeclaration {
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State>,
     ) -> TraverseAction<Self> {
+        if !T::VISIT_TS_TYPES {
+            return TraverseAction::Continue;
+        }
         let original = self.node_id();
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_parameter_declaration(self, traverser, ctx);
@@ -33025,6 +33104,9 @@ impl<'a, State> TraverseMutWith<'a, State> for TsTypeParameterInstantiation {
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State>,
     ) -> TraverseAction<Self> {
+        if !T::VISIT_TS_TYPES {
+            return TraverseAction::Continue;
+        }
         let original = self.node_id();
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_parameter_instantiation(self, traverser, ctx);
@@ -33565,6 +33647,9 @@ impl<'a, State> TraverseMutWith<'a, State> for TsIndexSignature {
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State>,
     ) -> TraverseAction<Self> {
+        if !T::VISIT_TS_TYPES {
+            return TraverseAction::Continue;
+        }
         let original = self.node_id();
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_index_signature(self, traverser, ctx);
@@ -33585,6 +33670,9 @@ impl<'a, State> TraverseMutWith<'a, State> for TsTypeAliasDeclaration {
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State>,
     ) -> TraverseAction<Self> {
+        if !T::VISIT_TS_TYPES {
+            return TraverseAction::Continue;
+        }
         let original = self.node_id();
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_alias_declaration(self, traverser, ctx);
@@ -33605,6 +33693,9 @@ impl<'a, State> TraverseMutWith<'a, State> for TsInterfaceDeclaration {
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State>,
     ) -> TraverseAction<Self> {
+        if !T::VISIT_TS_TYPES {
+            return TraverseAction::Continue;
+        }
         let original = self.node_id();
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_interface_declaration(self, traverser, ctx);
@@ -33665,6 +33756,9 @@ impl<'a, State> TraverseMutWith<'a, State> for TsClassImplements {
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State>,
     ) -> TraverseAction<Self> {
+        if !T::VISIT_TS_TYPES {
+            return TraverseAction::Continue;
+        }
         let original = self.node_id();
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_class_implements(self, traverser, ctx);
@@ -33785,6 +33879,9 @@ impl<'a, State> TraverseMutWith<'a, State> for TsGlobalDeclaration {
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State>,
     ) -> TraverseAction<Self> {
+        if !T::VISIT_TS_TYPES {
+            return TraverseAction::Continue;
+        }
         let original = self.node_id();
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_global_declaration(self, traverser, ctx);
@@ -33825,6 +33922,9 @@ impl<'a, State> TraverseMutWith<'a, State> for TsThisParameter {
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State>,
     ) -> TraverseAction<Self> {
+        if !T::VISIT_TS_TYPES {
+            return TraverseAction::Continue;
+        }
         let original = self.node_id();
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_this_parameter(self, traverser, ctx);
@@ -33965,6 +34065,9 @@ impl<'a, State> TraverseMutWith<'a, State> for TsNamespaceExportDeclaration {
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State>,
     ) -> TraverseAction<Self> {
+        if !T::VISIT_TS_TYPES {
+            return TraverseAction::Continue;
+        }
         let original = self.node_id();
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_namespace_export_declaration(self, traverser, ctx);
@@ -39593,6 +39696,9 @@ fn walk_mut_ts_type<'a, State, T: ?Sized + TraverseMut<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseMutCtx<'_, 'a, State>,
 ) -> WalkMut {
+    if !T::VISIT_TS_TYPES {
+        return WalkMut::Continue;
+    }
     match traverser.enter_ts_type(node, ctx) {
         TraverseAction::Continue => {}
         action => {
@@ -40313,6 +40419,9 @@ fn walk_mut_ts_type_annotation<'a, State, T: ?Sized + TraverseMut<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseMutCtx<'_, 'a, State>,
 ) -> WalkMut {
+    if !T::VISIT_TS_TYPES {
+        return WalkMut::Continue;
+    }
     match traverser.enter_ts_type_annotation(node, ctx) {
         TraverseAction::Continue => {}
         action => {
@@ -40873,6 +40982,9 @@ fn walk_mut_ts_type_parameter_declaration<'a, State, T: ?Sized + TraverseMut<'a,
     traverser: &mut T,
     ctx: &mut TraverseMutCtx<'_, 'a, State>,
 ) -> WalkMut {
+    if !T::VISIT_TS_TYPES {
+        return WalkMut::Continue;
+    }
     match traverser.enter_ts_type_parameter_declaration(node, ctx) {
         TraverseAction::Continue => {}
         action => {
@@ -40903,6 +41015,9 @@ fn walk_mut_ts_type_parameter_instantiation<'a, State, T: ?Sized + TraverseMut<'
     traverser: &mut T,
     ctx: &mut TraverseMutCtx<'_, 'a, State>,
 ) -> WalkMut {
+    if !T::VISIT_TS_TYPES {
+        return WalkMut::Continue;
+    }
     match traverser.enter_ts_type_parameter_instantiation(node, ctx) {
         TraverseAction::Continue => {}
         action => {
@@ -41960,6 +42075,9 @@ fn walk_mut_ts_index_signature<'a, State, T: ?Sized + TraverseMut<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseMutCtx<'_, 'a, State>,
 ) -> WalkMut {
+    if !T::VISIT_TS_TYPES {
+        return WalkMut::Continue;
+    }
     match traverser.enter_ts_index_signature(node, ctx) {
         TraverseAction::Continue => {}
         action => {
@@ -42002,6 +42120,9 @@ fn walk_mut_ts_type_alias_declaration<'a, State, T: ?Sized + TraverseMut<'a, Sta
     traverser: &mut T,
     ctx: &mut TraverseMutCtx<'_, 'a, State>,
 ) -> WalkMut {
+    if !T::VISIT_TS_TYPES {
+        return WalkMut::Continue;
+    }
     match traverser.enter_ts_type_alias_declaration(node, ctx) {
         TraverseAction::Continue => {}
         action => {
@@ -42050,6 +42171,9 @@ fn walk_mut_ts_interface_declaration<'a, State, T: ?Sized + TraverseMut<'a, Stat
     traverser: &mut T,
     ctx: &mut TraverseMutCtx<'_, 'a, State>,
 ) -> WalkMut {
+    if !T::VISIT_TS_TYPES {
+        return WalkMut::Continue;
+    }
     match traverser.enter_ts_interface_declaration(node, ctx) {
         TraverseAction::Continue => {}
         action => {
@@ -42173,6 +42297,9 @@ fn walk_mut_ts_class_implements<'a, State, T: ?Sized + TraverseMut<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseMutCtx<'_, 'a, State>,
 ) -> WalkMut {
+    if !T::VISIT_TS_TYPES {
+        return WalkMut::Continue;
+    }
     match traverser.enter_ts_class_implements(node, ctx) {
         TraverseAction::Continue => {}
         action => {
@@ -42404,6 +42531,9 @@ fn walk_mut_ts_global_declaration<'a, State, T: ?Sized + TraverseMut<'a, State>>
     traverser: &mut T,
     ctx: &mut TraverseMutCtx<'_, 'a, State>,
 ) -> WalkMut {
+    if !T::VISIT_TS_TYPES {
+        return WalkMut::Continue;
+    }
     match traverser.enter_ts_global_declaration(node, ctx) {
         TraverseAction::Continue => {}
         action => {
@@ -42482,6 +42612,9 @@ fn walk_mut_ts_this_parameter<'a, State, T: ?Sized + TraverseMut<'a, State>>(
     traverser: &mut T,
     ctx: &mut TraverseMutCtx<'_, 'a, State>,
 ) -> WalkMut {
+    if !T::VISIT_TS_TYPES {
+        return WalkMut::Continue;
+    }
     match traverser.enter_ts_this_parameter(node, ctx) {
         TraverseAction::Continue => {}
         action => {
@@ -42749,6 +42882,9 @@ fn walk_mut_ts_namespace_export_declaration<'a, State, T: ?Sized + TraverseMut<'
     traverser: &mut T,
     ctx: &mut TraverseMutCtx<'_, 'a, State>,
 ) -> WalkMut {
+    if !T::VISIT_TS_TYPES {
+        return WalkMut::Continue;
+    }
     match traverser.enter_ts_namespace_export_declaration(node, ctx) {
         TraverseAction::Continue => {}
         action => {
