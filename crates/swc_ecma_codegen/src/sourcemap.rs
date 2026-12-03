@@ -510,14 +510,19 @@ pub(crate) fn make_chunk_builder<'a>(
     line_offset_tables: LineOffsetTables,
     source_len: usize,
 ) -> ChunkBuilder<'a> {
+    let est_names = if source_len > 0 {
+        (source_len >> 8).min(4096)
+    } else {
+        0
+    };
     ChunkBuilder {
         source_map: if source_len > 0 {
             Vec::with_capacity(source_len / 2)
         } else {
             Vec::new()
         },
-        quoted_names: Vec::new(),
-        names_map: FxHashMap::default(),
+        quoted_names: Vec::with_capacity(est_names),
+        names_map: FxHashMap::with_capacity_and_hasher(est_names, Default::default()),
         line_offset_tables,
         prev_original_name: &[],
         prev_state: SourceMapState::default(),
@@ -710,14 +715,11 @@ impl<'a> ChunkBuilder<'a> {
 
     fn append_mapping(&mut self, original_name: &'a [u8], mut current_state: SourceMapState) {
         if !original_name.is_empty() {
-            let name_index = if let Some(&index) = self.names_map.get(original_name) {
-                index
-            } else {
+            let name_index = *self.names_map.entry(original_name).or_insert_with(|| {
                 let index = self.quoted_names.len() as u32;
                 self.quoted_names.push(original_name);
-                self.names_map.insert(original_name, index);
                 index
-            };
+            });
             current_state.original_name = name_index as i32;
             current_state.has_original_name = true;
         }
