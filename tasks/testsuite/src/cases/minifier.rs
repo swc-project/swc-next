@@ -160,7 +160,7 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
                 || config.get("module") == Some(&Value::Bool(true)),
             unused: option("unused"),
         }),
-        mangle: false,
+        mangle: None,
     }
 }
 

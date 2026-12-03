@@ -18,7 +18,7 @@ use swc_next_ecma_semantic::{
 };
 
 use crate::{
-    CompressOptions,
+    CompressOptions, MangleOptions,
     dynamic::DynamicScopes,
     id_set::{IdMap, IdSet},
     mangle::Renames,
@@ -99,7 +99,11 @@ struct Candidates {
 }
 
 impl Candidates {
-    fn build(ast: &mut AstCtx<'_>, options: &CompressOptions, mangle: bool) -> Self {
+    fn build(
+        ast: &mut AstCtx<'_>,
+        options: &CompressOptions,
+        mangle: Option<&MangleOptions>,
+    ) -> Self {
         let mut candidates = Self::default();
         if !options.global_defs
             && !options.collapse_vars
@@ -117,7 +121,7 @@ impl Candidates {
             && !options.drop_console
             && options.pure_funcs.is_empty()
             && options.defines.is_empty()
-            && !mangle
+            && mangle.is_none()
         {
             return candidates;
         }
@@ -128,8 +132,8 @@ impl Candidates {
         let ast = unsafe { ast.ast_mut() };
         // Dynamic lookup can observe declarations absent from the static use index.
         let dynamic = DynamicScopes::build(ast, &semantic);
-        if mangle {
-            candidates.renames = Renames::build(ast, &semantic, &dynamic);
+        if let Some(mangle) = mangle {
+            candidates.renames = Renames::build(ast, &semantic, &dynamic, mangle);
         }
         if options.const_to_let {
             candidates.kept_consts = declarations::kept_consts(ast, &semantic, &dynamic);
@@ -395,7 +399,11 @@ impl Candidates {
     }
 }
 
-pub(super) fn compress(ast: &mut AstCtx<'_>, options: CompressOptions, mangle: bool) {
+pub(super) fn compress(
+    ast: &mut AstCtx<'_>,
+    options: CompressOptions,
+    mangle: Option<&MangleOptions>,
+) {
     let mut candidates = Candidates::build(ast, &options, mangle);
     // SAFETY: Compression keeps all handles within their originating AST.
     let ast = unsafe { ast.ast_mut() };

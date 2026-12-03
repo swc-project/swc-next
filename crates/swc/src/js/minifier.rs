@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Diagnostic, Severity};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
-use swc_next_ecma_minifier::{CompressOptions, DefineValue, Minifier, MinifierOptions};
+use swc_next_ecma_minifier::{
+    CompressOptions, DefineValue, MangleOptions, Minifier, MinifierOptions,
+};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
 
@@ -26,9 +28,7 @@ pub struct JsMinifierConfig {
     /// `false` disables mangling. `true` uses default options.
     ///
     /// @default true
-    pub mangle: Option<bool>,
-    // Extend the boolean shorthand when mangler options are supported.
-    // pub mangle: Option<BoolOr<JsMangleOptions>>,
+    pub mangle: Option<BoolOr<JsMangleConfig>>,
 }
 
 impl From<JsMinifierConfig> for MinifierOptions {
@@ -41,7 +41,12 @@ impl From<JsMinifierConfig> for MinifierOptions {
                 Some(BoolOr::Bool(true)) => Some(CompressOptions::default()),
                 Some(BoolOr::Options(options)) => Some(options.into()),
             },
-            mangle: options.mangle.unwrap_or(defaults.mangle),
+            mangle: match options.mangle {
+                None => defaults.mangle,
+                Some(BoolOr::Bool(false)) => None,
+                Some(BoolOr::Bool(true)) => Some(MangleOptions::default()),
+                Some(BoolOr::Options(options)) => Some(options.into()),
+            },
         }
     }
 }
@@ -168,11 +173,30 @@ impl From<JsCompressConfig> for CompressOptions {
     }
 }
 
-// pub struct JsMangleOptions {
-//     pub top_level: Option<bool>,
-//     pub keep_class_names: Option<bool>,
-//     pub keep_fn_names: Option<bool>,
-// }
+/// Mangling options.
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(default, rename_all = "camelCase", deny_unknown_fields)
+)]
+#[derive(Clone, Debug, Default)]
+pub struct JsMangleConfig {
+    /// Names that are never mangled and that mangled names never take.
+    pub reserved: Option<Vec<String>>,
+    /// Mangle top-level names too. Exported names are kept. Defaults to
+    /// false.
+    pub top_level: Option<bool>,
+}
+
+impl From<JsMangleConfig> for MangleOptions {
+    fn from(options: JsMangleConfig) -> Self {
+        let defaults = Self::default();
+        Self {
+            reserved: options.reserved.unwrap_or(defaults.reserved),
+            toplevel: options.top_level.unwrap_or(defaults.toplevel),
+        }
+    }
+}
 
 /// Minify JavaScript source without lowering TypeScript or JSX syntax.
 ///

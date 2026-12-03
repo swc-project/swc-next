@@ -27,8 +27,9 @@
 //! `var` declarations without initializers join the first `var` declaration of
 //! their function. Mangling shortens the names of local bindings, reuses names
 //! across scopes, and builds names from the characters the rest of the code
-//! uses most. Enabled semantic optimizations and mangling share one analysis
-//! and one traversal.
+//! uses most. With the mangle option `toplevel`, it also shortens the names of
+//! top-level bindings that are not exported. Enabled semantic optimizations and
+//! mangling share one analysis and one traversal.
 
 #![deny(clippy::all)]
 #![deny(unused)]
@@ -41,7 +42,7 @@ mod id_set;
 mod mangle;
 mod options;
 
-pub use options::{CompressOptions, DefineValue, MinifierOptions};
+pub use options::{CompressOptions, DefineValue, MangleOptions, MinifierOptions};
 
 /// Optimizes a JavaScript program in place.
 pub struct Minifier;
@@ -62,7 +63,7 @@ impl Minifier {
     /// reference or a `with` statement, and the unresolved names that such
     /// dynamic lookup can shadow.
     ///
-    /// With `compress: None` and `mangle: false`, the AST is left unchanged and
+    /// With `compress: None` and `mangle: None`, the AST is left unchanged and
     /// analysis is skipped.
     ///
     /// # Panics
@@ -70,10 +71,10 @@ impl Minifier {
     /// Panics if compression or mangling is enabled and the AST root is not a
     /// program.
     pub fn minify(ast: &mut AstCtx<'_>, options: MinifierOptions) {
-        if options.compress.is_none() && !options.mangle {
+        if options.compress.is_none() && options.mangle.is_none() {
             return;
         }
         let compress = options.compress.unwrap_or_else(CompressOptions::disabled);
-        compress::compress(ast, compress, options.mangle);
+        compress::compress(ast, compress, options.mangle.as_ref());
     }
 }

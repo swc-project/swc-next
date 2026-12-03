@@ -29,7 +29,8 @@ their function, and the opt-in `hoist_vars` option also replaces initialized
 ones with assignments when that is shorter. Mangling shortens the names of
 local bindings, reuses names in inner scopes that do not reference the outer
 binding, and builds names from the characters the rest of the code uses most,
-which compresses better; top-level names are kept.
+which compresses better; top-level names are kept unless the mangle option
+`toplevel` is set, and exported names are always kept.
 
 Use `Minifier::minify(&mut ast, options)` on a valid JavaScript Program AST.
 Parsing, TypeScript/JSX lowering, and printing are separate operations. Print
