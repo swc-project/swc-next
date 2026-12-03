@@ -1,3 +1,5 @@
+use std::hash::{Hash, Hasher};
+
 use memchr::memchr2;
 use rustc_hash::FxHashMap;
 use swc_next_simd::prelude::*;
@@ -479,10 +481,58 @@ fn scan_non_ascii_line(
     None
 }
 
+#[derive(Clone, Copy)]
+struct NameKey<'a>(&'a [u8]);
+
+impl Hash for NameKey<'_> {
+    #[inline]
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+
+impl PartialEq for NameKey<'_> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        let a = self.0;
+        let b = other.0;
+        let len = a.len();
+        if len != b.len() {
+            return false;
+        }
+        if a.as_ptr() == b.as_ptr() {
+            return true;
+        }
+        if len <= 16 {
+            if len >= 8 {
+                let a0 = u64::from_ne_bytes(a[..8].try_into().unwrap());
+                let b0 = u64::from_ne_bytes(b[..8].try_into().unwrap());
+                let a1 = u64::from_ne_bytes(a[len - 8..].try_into().unwrap());
+                let b1 = u64::from_ne_bytes(b[len - 8..].try_into().unwrap());
+                return a0 == b0 && a1 == b1;
+            }
+            if len >= 4 {
+                let a0 = u32::from_ne_bytes(a[..4].try_into().unwrap());
+                let b0 = u32::from_ne_bytes(b[..4].try_into().unwrap());
+                let a1 = u32::from_ne_bytes(a[len - 4..].try_into().unwrap());
+                let b1 = u32::from_ne_bytes(b[len - 4..].try_into().unwrap());
+                return a0 == b0 && a1 == b1;
+            }
+            if len >= 2 {
+                return a[0] == b[0] && a[len - 1] == b[len - 1] && (len == 2 || a[1] == b[1]);
+            }
+            return len == 0 || a[0] == b[0];
+        }
+        a == b
+    }
+}
+
+impl Eq for NameKey<'_> {}
+
 pub(crate) struct ChunkBuilder<'a> {
     source_map: Vec<u8>,
     quoted_names: Vec<&'a [u8]>,
-    names_map: FxHashMap<&'a [u8], u32>,
+    names_map: FxHashMap<NameKey<'a>, u32>,
     line_offset_tables: LineOffsetTables,
     prev_original_name: &'a [u8],
     prev_state: SourceMapState,
@@ -535,14 +585,38 @@ pub(crate) fn make_chunk_builder<'a>(
 }
 
 impl<'a> ChunkBuilder<'a> {
-    pub(crate) fn add_source_mapping(
+    #[inline]
+    pub(crate) fn add_source_mapping(&mut self, original_loc: u32, output: &[u8]) {
+        self.add_source_mapping_inner::<false>(original_loc, &[], output);
+    }
+
+    #[inline]
+    pub(crate) fn add_source_mapping_for_name(
+        &mut self,
+        original_loc: u32,
+        original_name: &'a [u8],
+        output: &[u8],
+    ) {
+        if original_name.is_empty() {
+            self.add_source_mapping_inner::<false>(original_loc, &[], output);
+        } else {
+            self.add_source_mapping_inner::<true>(original_loc, original_name, output);
+        }
+    }
+
+    fn add_source_mapping_inner<const HAS_NAME: bool>(
         &mut self,
         original_loc: u32,
         original_name: &'a [u8],
         output: &[u8],
     ) {
         if self.prev_original_loc == Some(original_loc)
-            && (self.prev_generated_len == output.len() || self.prev_original_name == original_name)
+            && (self.prev_generated_len == output.len()
+                || if HAS_NAME {
+                    NameKey(self.prev_original_name) == NameKey(original_name)
+                } else {
+                    self.prev_original_name.is_empty()
+                })
         {
             return;
         }
@@ -585,16 +659,26 @@ impl<'a> ChunkBuilder<'a> {
             self.source_map.extend_from_slice(b"AAAA");
         }
 
-        self.append_mapping(
-            original_name,
-            SourceMapState {
-                generated_line: self.prev_state.generated_line,
-                generated_column: self.generated_column,
-                original_line: original_line as i32,
-                original_column,
-                ..SourceMapState::default()
-            },
-        );
+        let mut current_state = SourceMapState {
+            generated_line: self.prev_state.generated_line,
+            generated_column: self.generated_column,
+            original_line: original_line as i32,
+            original_column,
+            ..SourceMapState::default()
+        };
+        if HAS_NAME {
+            let name_index = *self
+                .names_map
+                .entry(NameKey(original_name))
+                .or_insert_with(|| {
+                    let index = self.quoted_names.len() as u32;
+                    self.quoted_names.push(original_name);
+                    index
+                });
+            current_state.original_name = name_index as i32;
+            current_state.has_original_name = true;
+        }
+        self.append_mapping_without_remapping(current_state);
         self.line_starts_with_mapping = true;
     }
 
@@ -724,19 +808,6 @@ impl<'a> ChunkBuilder<'a> {
 
         self.generated_column = generated_column;
         self.last_generated_update = len;
-    }
-
-    fn append_mapping(&mut self, original_name: &'a [u8], mut current_state: SourceMapState) {
-        if !original_name.is_empty() {
-            let name_index = *self.names_map.entry(original_name).or_insert_with(|| {
-                let index = self.quoted_names.len() as u32;
-                self.quoted_names.push(original_name);
-                index
-            });
-            current_state.original_name = name_index as i32;
-            current_state.has_original_name = true;
-        }
-        self.append_mapping_without_remapping(current_state);
     }
 
     fn append_mapping_without_remapping(&mut self, current_state: SourceMapState) {

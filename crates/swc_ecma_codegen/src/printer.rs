@@ -405,14 +405,14 @@ impl<'a> Printer<'a> {
     fn add_source_mapping(&mut self, original_offset: u32) {
         if self.has_source_map {
             self.builder
-                .add_source_mapping(original_offset, &[], self.js.as_slice());
+                .add_source_mapping(original_offset, self.js.as_slice());
         }
     }
 
     #[inline]
     fn add_source_mapping_for_name(&mut self, original_offset: u32, original_name: &'a str) {
         if self.has_source_map {
-            self.builder.add_source_mapping(
+            self.builder.add_source_mapping_for_name(
                 original_offset,
                 original_name.as_bytes(),
                 self.js.as_slice(),
