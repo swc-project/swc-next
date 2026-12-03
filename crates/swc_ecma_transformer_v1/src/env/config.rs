@@ -249,7 +249,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::env::{Engine, EsVersion, ModuleFeatures};
+    use crate::env::{Engine, EsVersion};
 
     fn resolve(target: Target) -> EnvOptions {
         EnvConfig {
@@ -264,20 +264,12 @@ mod tests {
         Target::Engines(BTreeMap::from([(engine, version.into())]))
     }
 
-    fn modern_env_options() -> EnvOptions {
-        EnvOptions {
-            module_features: ModuleFeatures {
-                block_scoping: true,
-                arrow: true,
-            },
-            ..Default::default()
-        }
-    }
-
     #[test]
     fn selection() {
         let options = EnvConfig::default().to_env_options().unwrap();
         assert_eq!(options, EnvOptions::default());
+        assert!(options.module_features.block_scoping);
+        assert!(options.module_features.arrow);
 
         let options = resolve(Target::EsVersion(EsVersion::Es2015));
         assert!(options.es2016.exponentiation);
@@ -297,7 +289,11 @@ mod tests {
         assert!(options.es2017.async_generator_functions.is_some());
 
         let options = resolve(Target::EsVersion(EsVersion::EsNext));
-        assert_eq!(options, modern_env_options());
+        assert_eq!(options, EnvOptions::default());
+
+        let options = resolve(engine(Engine::Ie, "11"));
+        assert!(!options.module_features.block_scoping);
+        assert!(!options.module_features.arrow);
 
         let options = resolve(engine(Engine::Node, "12"));
         assert!(!options.es2019.optional_catch_binding);
@@ -337,7 +333,7 @@ mod tests {
         assert!(options.es2022.static_blocks);
 
         let options = resolve(Target::Browserslist(vec!["chrome > 9999".into()]));
-        assert_eq!(options, modern_env_options());
+        assert_eq!(options, EnvOptions::default());
 
         let options = resolve(Target::Browserslist(Vec::new()));
         assert_eq!(
