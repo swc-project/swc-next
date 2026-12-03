@@ -172,104 +172,6 @@ impl Compressor {
         }
         self.fold(ast, expr).unwrap_or(expr)
     }
-
-    /// Removes returns that end a function body. A trailing `return;` is
-    /// removed, and the statements that follow `if (a) return;` move into
-    /// `if (!a) { ... }` when they declare no block-scoped names.
-    ///
-    /// Runs before the body list is compressed. The moved statements are
-    /// compressed once, as the body of the new block.
-    pub(super) fn compress_function_tail(
-        &mut self,
-        ast: &mut Ast<'_>,
-        list: SubRange<Stmt>,
-    ) -> Option<SubRange<Stmt>> {
-        let mut statements = std::mem::take(&mut self.function_tail);
-        statements.clear();
-        self.flatten_held_blocks(ast, list, &mut statements);
-        let mut changed = false;
-        if let Some(&last) = statements.last()
-            && matches!(ast.stmt_data(last), StmtData::ReturnStatement(statement)
-                if statement.argument(ast).is_none())
-        {
-            statements.pop();
-            changed = true;
-        }
-        let mut index = statements.len();
-        while index > 0 {
-            index -= 1;
-            let Some(test) = return_guard(ast, statements[index]) else {
-                continue;
-            };
-            let tail = &statements[index + 1..];
-            if tail
-                .iter()
-                .any(|statement| super::dead_code::is_lexical(ast, *statement))
-            {
-                continue;
-            }
-            let body = if tail.is_empty() {
-                None
-            } else {
-                Some(ast.add_sub_range(tail.iter().copied()))
-            };
-            // Consecutive guards join their tests, so the tail is rebuilt
-            // once for all of them.
-            let end = statements[index].span(ast).end;
-            let mut tests = vec![test];
-            while index > 0
-                && let Some(test) = return_guard(ast, statements[index - 1])
-            {
-                tests.push(test);
-                index -= 1;
-            }
-            let span = Span::new(statements[index].span(ast).start, end);
-            let test = tests
-                .into_iter()
-                .rev()
-                .reduce(|left, right| chain(ast, span, left, right, LogicalOperator::Or))
-                .unwrap_or(test);
-            let (test, body) = match body {
-                None => (test, ast.stmt_empty_statement(span)),
-                Some(body) => {
-                    let block = ast.block_statement(span, body);
-                    self.compress_held_block(ast, block);
-                    let body = statements::unwrap_block(ast, Stmt::BlockStatement(block));
-                    (negate(ast, test, true), body)
-                }
-            };
-            let replacement = ast.stmt_if_statement(span, test, body, None);
-            let replacement = self.compress_if(ast, replacement).unwrap_or(replacement);
-            let replacement = if self.options.side_effects || self.options.negate_iife {
-                self.drop_statement_values(ast, replacement)
-                    .unwrap_or(replacement)
-            } else {
-                replacement
-            };
-            statements.truncate(index);
-            statements.push(replacement);
-            changed = true;
-        }
-        let body = changed.then(|| ast.add_sub_range(statements.iter().copied()));
-        self.function_tail = statements;
-        body
-    }
-
-    /// Appends the statements of `list` to `statements`, with the
-    /// statements of blocks that the list would merge in their place.
-    fn flatten_held_blocks(&self, ast: &Ast<'_>, list: SubRange<Stmt>, statements: &mut Vec<Stmt>) {
-        for id in list.iter() {
-            let statement = ast.get_node_in_sub_range(id);
-            match ast.stmt_data(statement) {
-                StmtData::BlockStatement(block)
-                    if self.options.blocks && !statements::declares_lexical(ast, block) =>
-                {
-                    self.flatten_held_blocks(ast, block.body(ast), statements);
-                }
-                _ => statements.push(statement),
-            }
-        }
-    }
 }
 
 /// Joins `return b;` to a preceding `if (a) return c;` as
@@ -378,16 +280,6 @@ pub(super) fn conditional_tail(ast: &mut Ast<'_>, list: SubRange<Stmt>) -> Optio
         .chain([replacement])
         .collect();
     Some(ast.add_sub_range(statements))
-}
-
-/// The test of `if (test) return;`.
-fn return_guard(ast: &Ast<'_>, statement: Stmt) -> Option<Expr> {
-    let StmtData::IfStatement(branch) = ast.stmt_data(statement) else {
-        return None;
-    };
-    let returns = matches!(ast.stmt_data(branch.consequent(ast)),
-        StmtData::ReturnStatement(statement) if statement.argument(ast).is_none());
-    (branch.alternate(ast).is_none() && returns).then(|| branch.test(ast))
 }
 
 /// Builds `left && right` for `&&` or `||`. A right operand with the same

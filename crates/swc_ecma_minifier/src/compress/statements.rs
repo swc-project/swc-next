@@ -11,7 +11,10 @@ use swc_next_ecma_ast::{
 };
 
 use super::{
-    booleans::Branches, conditionals::join_returns, dead_code::is_lexical, side_effects::iife_forms,
+    booleans::{Branches, negate},
+    conditionals::join_returns,
+    dead_code::is_lexical,
+    side_effects::iife_forms,
 };
 use crate::{CompressOptions, id_set::IdSet};
 
@@ -51,7 +54,12 @@ impl StatementList {
         pure_reads: &IdSet<NodeId>,
         list: SubRange<Stmt>,
     ) -> Option<SubRange<Stmt>> {
-        if !options.blocks && !options.sequences && !options.join_vars && !options.if_return {
+        if !options.blocks
+            && !options.sequences
+            && !options.join_vars
+            && !options.if_return
+            && !options.conditionals
+        {
             return None;
         }
         debug_assert!(self.statements.is_empty() && !self.changed);
@@ -127,6 +135,15 @@ impl StatementList {
                         .iter()
                         .map(|id| ast.get_node_in_sub_range(id)),
                 );
+            }
+            // `if (a) return; else b();` is `if (a) return; b();`.
+            StmtData::IfStatement(_)
+                if options.conditionals
+                    && let Some((first, rest)) = split_jump_else(ast, statement) =>
+            {
+                self.changed = true;
+                self.push(ast, options, branches, first);
+                self.push(ast, options, branches, rest);
             }
             _ => {
                 self.absorb_expressions(ast, options, statement);
@@ -417,6 +434,74 @@ pub(super) fn ends_in_open_if(ast: &Ast<'_>, statement: Stmt) -> bool {
         StmtData::ForInStatement(statement) => ends_in_open_if(ast, statement.body(ast)),
         StmtData::ForOfStatement(statement) => ends_in_open_if(ast, statement.body(ast)),
         StmtData::WithStatement(statement) => ends_in_open_if(ast, statement.body(ast)),
+        _ => false,
+    }
+}
+
+/// Splits `if (a) b; else c;`, where a branch always jumps, into an `if`
+/// statement without `else` and the other branch: `if (a) return; else
+/// c();` into `if (a) return;` and `c();`, and `if (a) b(); else return;`
+/// into `if (!a) return;` and `b();`.
+///
+/// A branch that declares a name stays in the `if` statement: a lexical
+/// declaration would change its scope, and a `var` declaration directly in
+/// a function body can be inlined, which only a repeated pass would do.
+pub(super) fn split_jump_else(ast: &mut Ast<'_>, statement: Stmt) -> Option<(Stmt, Stmt)> {
+    let StmtData::IfStatement(branch) = ast.stmt_data(statement) else {
+        return None;
+    };
+    let alternate = branch.alternate(ast)?;
+    let consequent = branch.consequent(ast);
+    let span = statement.span(ast);
+    let test = branch.test(ast);
+    if always_jumps(ast, consequent) && !declares(ast, alternate) {
+        return Some((
+            ast.stmt_if_statement(span, test, consequent, None),
+            alternate,
+        ));
+    }
+    if always_jumps(ast, alternate) && !declares(ast, consequent) {
+        let test = negate(ast, test, true);
+        return Some((
+            ast.stmt_if_statement(span, test, alternate, None),
+            consequent,
+        ));
+    }
+    None
+}
+
+/// Whether `statement` declares a name in the list that holds it, or would
+/// once its blocks are merged into that list.
+fn declares(ast: &Ast<'_>, statement: Stmt) -> bool {
+    match ast.stmt_data(statement) {
+        StmtData::Declaration(_) => true,
+        StmtData::BlockStatement(block) => block
+            .body(ast)
+            .iter()
+            .any(|id| declares(ast, ast.get_node_in_sub_range(id))),
+        _ => is_lexical(ast, statement),
+    }
+}
+
+/// Whether `statement` never completes normally: it ends in a `return`,
+/// `throw`, `break`, or `continue` statement on every path.
+pub(super) fn always_jumps(ast: &Ast<'_>, statement: Stmt) -> bool {
+    match ast.stmt_data(statement) {
+        StmtData::ReturnStatement(_)
+        | StmtData::ThrowStatement(_)
+        | StmtData::BreakStatement(_)
+        | StmtData::ContinueStatement(_) => true,
+        StmtData::BlockStatement(block) => block
+            .body(ast)
+            .iter()
+            .next_back()
+            .is_some_and(|id| always_jumps(ast, ast.get_node_in_sub_range(id))),
+        StmtData::IfStatement(statement) => {
+            always_jumps(ast, statement.consequent(ast))
+                && statement
+                    .alternate(ast)
+                    .is_some_and(|alternate| always_jumps(ast, alternate))
+        }
         _ => false,
     }
 }

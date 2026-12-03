@@ -51,7 +51,9 @@ pub struct CompressOptions {
     /// empty branches, and shorten conditional expressions, such as
     /// `!a ? b : c` to `a ? c : b` and `a ? b : a` to `a && b` for a local
     /// `a`. A test is negated when that prints shorter, as in
-    /// `if (!a || !b) c(); else d()` to `a && b ? d() : c()`. Enabled by
+    /// `if (!a || !b) c(); else d()` to `a && b ? d() : c()`. An `else`
+    /// after a branch that always jumps is removed, as in
+    /// `if (a) return; else b()` to `if (a) return; b()`. Enabled by
     /// default.
     pub conditionals: bool,
     /// Remove code that a constant condition never runs, such as the
@@ -66,11 +68,12 @@ pub struct CompressOptions {
     /// Shorten unshadowed global constants. Enabled by default.
     pub global_defs: bool,
     /// Shorten returns: `if (a) return b; return c` to `return a ? b : c`,
-    /// `return void 0` to `return`, remove a `return;` that ends a function,
-    /// and move the statements after `if (a) return;` at the end of a
-    /// function into `if (!a)`. At the end of a function,
-    /// `return a ? void 0 : b` becomes `if (!a) return b`. Enabled by
-    /// default.
+    /// and `return void 0` to `return`. Remove a `return;` that ends a function and a
+    /// `continue;` that ends a loop body, and move the statements after
+    /// `if (a) return;` at the end of a function into `if (!a)`, and those
+    /// after `if (a) { b(); continue; }` at the end of a loop body into its
+    /// `else` branch. At the end of a function, `return a ? void 0 : b`
+    /// becomes `if (!a) return b`. Enabled by default.
     pub if_return: bool,
     /// Join adjacent `var`, `let`, or `const` declarations of the same kind,
     /// such as `var a; var b` to `var a, b`, and move `var` declarations into

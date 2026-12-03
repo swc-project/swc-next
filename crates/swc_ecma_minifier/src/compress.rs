@@ -33,6 +33,7 @@ mod properties;
 mod reduce;
 mod side_effects;
 mod statements;
+mod tails;
 mod types;
 mod value;
 
@@ -1023,6 +1024,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         {
             return TraverseAction::ReplaceSkip(replacement);
         }
+        if self.options.if_return {
+            self.compress_loop_tail(ctx.ast, node);
+        }
         if self.options.blocks {
             self.compress_bodies(ctx.ast, node);
         }
@@ -1063,7 +1067,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
     ) -> TraverseAction<FunctionBody> {
         let ast = &mut *ctx.ast;
         if self.options.if_return
-            && let Some(body) = self.compress_function_tail(ast, node.body(ast))
+            && let Some(body) = self.compress_tail(ast, node.body(ast), tails::Jump::Return)
         {
             node.set_body(ast, body);
         }
