@@ -39,6 +39,7 @@ mod statements;
 mod tails;
 mod types;
 mod value;
+mod vars;
 
 use dead_code::{Branch, Hoisted};
 use effects::may_have_side_effects;
@@ -308,6 +309,7 @@ pub(super) fn compress(ast: &mut AstCtx<'_>, options: CompressOptions, mangle: b
         contexts: FxHashMap::default(),
         async_generators: Vec::new(),
         bindings: Vec::new(),
+        var_scopes: vec![None],
     };
     let _ = program.traverse_mut_with(&mut compressor, &mut TraverseMutCtx::new(ast, ()));
 }
@@ -354,6 +356,9 @@ struct Compressor {
     async_generators: Vec<bool>,
     /// Buffer of binding identifiers.
     bindings: Vec<BindingIdentifier>,
+    /// Each open scope of `var` declarations, or `None` where `hoist_vars`
+    /// does not apply: the program and class static blocks.
+    var_scopes: Vec<Option<vars::Scope>>,
 }
 
 /// A `"u" < typeof a` comparison of a local `var` binding.
@@ -600,7 +605,7 @@ impl Compressor {
     }
 
     fn remove_if(
-        &self,
+        &mut self,
         ast: &mut Ast<'_>,
         span: Span,
         statement: IfStatement,
@@ -618,7 +623,7 @@ impl Compressor {
     }
 
     fn remove_while(
-        &self,
+        &mut self,
         ast: &mut Ast<'_>,
         span: Span,
         statement: WhileStatement,
@@ -634,7 +639,7 @@ impl Compressor {
 
     /// Replaces a `for` loop whose test is falsy with its initializer.
     fn remove_for(
-        &self,
+        &mut self,
         ast: &mut Ast<'_>,
         span: Span,
         statement: ForStatement,
@@ -676,9 +681,11 @@ impl Compressor {
 
     /// Builds a `var` statement for `prefix` and the used names that the
     /// removed `entries` declare. Returns `Some(None)` when nothing is
-    /// declared, and `None` when the entries cannot be removed.
+    /// declared, and `None` when the entries cannot be removed. With
+    /// `hoist_vars`, the names in a function are declared in its body
+    /// instead; see `vars::declare`.
     fn hoist(
-        &self,
+        &mut self,
         ast: &mut Ast<'_>,
         span: Span,
         entries: std::ops::Range<usize>,
@@ -686,23 +693,138 @@ impl Compressor {
         mut prefix: Vec<VariableDeclarator>,
     ) -> Option<Option<Stmt>> {
         let bindings =
-            dead_code::hoisted_bindings(ast, &self.hoisted[entries], exclude, |binding| {
+            dead_code::hoisted_bindings(ast, &self.hoisted[entries.clone()], exclude, |binding| {
                 !self.candidates.unused.contains(binding.node_id())
             })?;
-        prefix.extend(dead_code::declarators(ast, &bindings));
+        if let Some(Some(scope)) = self.var_scopes.last_mut() {
+            scope.names.extend(bindings);
+            // The removed code can hold the declaration that the names join.
+            if scope.target.is_some_and(|target| {
+                self.hoisted[entries.clone()]
+                    .iter()
+                    .any(|entry| matches!(entry, Hoisted::Var(var) if *var == target))
+                    || exclude == Some(target)
+            }) {
+                scope.target = None;
+            }
+        } else {
+            prefix.extend(dead_code::declarators(ast, &bindings));
+        }
         Some((!prefix.is_empty()).then(|| dead_code::var_statement(ast, span, prefix)))
+    }
+
+    /// Moves the names of a `var` statement without initializers to the
+    /// innermost function, as its statement list would, and returns whether
+    /// the statement can be removed.
+    fn hoist_uninitialized(&mut self, ast: &Ast<'_>, statement: Stmt) -> bool {
+        let (Some(Some(scope)), StmtData::Declaration(declaration)) =
+            (self.var_scopes.last_mut(), ast.stmt_data(statement))
+        else {
+            return false;
+        };
+        let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
+            return false;
+        };
+        self.options.join_vars
+            && vars::uninitialized(ast, declaration, scope.target, &mut scope.names)
+    }
+
+    /// Records the first `var` statement or `for` initializer of the
+    /// innermost function, in source order, that the traversal keeps.
+    fn record_var_target(&mut self, ast: &Ast<'_>, node: Stmt) {
+        let Some(Some(scope)) = self.var_scopes.last() else {
+            return;
+        };
+        if scope.target.is_some() || scope.found {
+            return;
+        }
+        let Some(declaration) = vars::holder(ast, node) else {
+            return;
+        };
+        if matches!(ast.stmt_data(node), StmtData::Declaration(_))
+            && declaration
+                .declarators(ast)
+                .iter()
+                .all(|id| self.removable(ast, ast.get_node_in_sub_range(id)))
+        {
+            return;
+        }
+        if let Some(Some(scope)) = self.var_scopes.last_mut() {
+            scope.target = Some(declaration);
+            scope.found = true;
+        }
+    }
+
+    /// Replaces the `var` declaration of a `for (var a in b)` or
+    /// `for (var a of b)` head with its name, which the function body
+    /// declares, when that is shorter.
+    fn hoist_loop_head(&mut self, ast: &mut Ast<'_>, node: Stmt) {
+        let left = match ast.stmt_data(node) {
+            StmtData::ForInStatement(statement) => statement.left(ast),
+            StmtData::ForOfStatement(statement) => statement.left(ast),
+            _ => return,
+        };
+        let Some(binding) = vars::loop_head(ast, left) else {
+            return;
+        };
+        let target = ast
+            .for_statement_left_assignment_target_simple_assignment_target_identifier_reference(
+                binding.span(ast),
+                binding.name(ast),
+            );
+        match ast.stmt_data(node) {
+            StmtData::ForInStatement(statement) => statement.set_left(ast, target),
+            StmtData::ForOfStatement(statement) => statement.set_left(ast, target),
+            _ => unreachable!(),
+        }
+        if let Some(Some(scope)) = self.var_scopes.last_mut() {
+            scope.names.push(binding);
+        }
     }
 
     fn compress_list(&mut self, ast: &mut Ast<'_>, list: SubRange<Stmt>) -> Option<SubRange<Stmt>> {
         let async_generator = self.async_generator();
-        self.statement_list.compress(
+        let hoist_vars = self.set_var_target();
+        let list = self.statement_list.compress(
             ast,
             &self.options,
             &self.candidates.local_references,
             async_generator,
             list,
             false,
-        )
+            hoist_vars,
+        );
+        self.take_hoisted_names();
+        list
+    }
+
+    /// Passes the target of the innermost function's `var` names to the
+    /// statement list, and returns whether they move.
+    fn set_var_target(&mut self) -> bool {
+        match self.var_scopes.last() {
+            Some(Some(scope)) => {
+                self.statement_list.var_target = scope.target;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the innermost scope of `var` declarations is a function whose
+    /// `var` names move to its body.
+    fn hoisting_vars(&self) -> bool {
+        matches!(self.var_scopes.last(), Some(Some(_)))
+    }
+
+    /// Moves the names of `var` declarations that a statement list replaced
+    /// with assignments to the innermost function.
+    fn take_hoisted_names(&mut self) {
+        let names = &mut self.statement_list.hoisted_names;
+        if let Some(Some(scope)) = self.var_scopes.last_mut() {
+            scope.names.append(names);
+            scope.target = self.statement_list.var_target;
+        }
+        debug_assert!(names.is_empty());
     }
 
     /// Compresses the statement list of a function body, a program, or a
@@ -714,14 +836,18 @@ impl Compressor {
         list: SubRange<Stmt>,
     ) -> Option<SubRange<Stmt>> {
         let async_generator = self.async_generator();
-        self.statement_list.compress(
+        let hoist_vars = self.set_var_target();
+        let list = self.statement_list.compress(
             ast,
             &self.options,
             &self.candidates.local_references,
             async_generator,
             list,
             self.options.hoist_funs,
-        )
+            hoist_vars,
+        );
+        self.take_hoisted_names();
+        list
     }
 
     /// Whether the innermost open function is an async generator. An async
@@ -816,16 +942,21 @@ impl Compressor {
         }
     }
 
-    fn enter_function_scope(&mut self) {
+    /// Enters a function, or a class static block when `function` is false.
+    fn enter_function_scope(&mut self, function: bool) {
         if self.options.dead_code {
             self.function_starts.push(self.hoisted.len());
         }
+        let hoist_vars = self.options.join_vars || self.options.hoist_vars;
+        self.var_scopes
+            .push((function && hoist_vars).then(vars::Scope::default));
     }
 
     fn exit_function_scope(&mut self) {
         if let Some(start) = self.function_starts.pop() {
             self.hoisted.truncate(start);
         }
+        self.var_scopes.pop();
     }
 
     /// Folds a unary or binary expression whose operands are constant.
@@ -1007,6 +1138,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         if self.options.booleans || self.options.conditionals {
             self.mark_statement_contexts(ast, node);
         }
+        self.record_var_target(ast, node);
         let StmtData::Declaration(declaration) = ast.stmt_data(node) else {
             return TraverseAction::Continue;
         };
@@ -1091,6 +1223,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         if self.options.if_return {
             self.compress_loop_tail(ctx.ast, node);
         }
+        if self.options.hoist_vars && self.hoisting_vars() {
+            self.hoist_loop_head(ctx.ast, node);
+        }
         if self.options.blocks {
             self.compress_bodies(ctx.ast, node);
         }
@@ -1154,6 +1289,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         {
             node.set_body(ast, body);
         }
+        if let Some(Some(scope)) = self.var_scopes.last_mut() {
+            vars::declare(ast, node, scope);
+        }
         TraverseAction::Continue
     }
 
@@ -1202,7 +1340,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         if let Some(&kept) = self.candidates.parameters.get(&node.node_id()) {
             parameters::trim(ctx.ast, node.params(ctx.ast), kept);
         }
-        self.enter_function_scope();
+        self.enter_function_scope(true);
         self.async_generators
             .push(node.r#async(ctx.ast) && node.generator(ctx.ast));
         TraverseAction::Continue
@@ -1226,7 +1364,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         if let Some(&kept) = self.candidates.parameters.get(&node.node_id()) {
             parameters::trim(ctx.ast, node.params(ctx.ast), kept);
         }
-        self.enter_function_scope();
+        self.enter_function_scope(true);
         self.async_generators.push(false);
         TraverseAction::Continue
     }
@@ -1246,7 +1384,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         _node: StaticBlock,
         _ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<StaticBlock> {
-        self.enter_function_scope();
+        self.enter_function_scope(false);
         TraverseAction::Continue
     }
 

@@ -81,6 +81,14 @@ pub struct CompressOptions {
     /// that precede it, so they can join the statements after it. Function
     /// declarations in blocks are kept in place. Enabled by default.
     pub hoist_funs: bool,
+    /// Replace `var` declarations in a function with assignments when that
+    /// is shorter, and declare their names in the first `var` declaration
+    /// of the function, such as `var a = 1; b(); var c = 2` to
+    /// `var a = 1, c; b(), c = 2`. `for (var a in b)` becomes `for (a in b)`
+    /// the same way. Declarations in statement lists are replaced only with
+    /// `join_vars`. This usually makes gzip output larger. Disabled by
+    /// default.
+    pub hoist_vars: bool,
     /// Shorten returns: `if (a) return b; return c` to `return a ? b : c`,
     /// and `return void 0` to `return`. Remove a `return;` that ends a
     /// function and a `continue;` that ends a loop body, and move the
@@ -103,7 +111,11 @@ pub struct CompressOptions {
     pub iife_params: bool,
     /// Join adjacent `var`, `let`, or `const` declarations of the same kind,
     /// such as `var a; var b` to `var a, b`, and move `var` declarations into
-    /// the initializer of a following `for` loop. Enabled by default.
+    /// the initializer of a following `for` loop. In a function, also move
+    /// the names of `var` declarations without initializers, and of `var`
+    /// declarations in removed code, to the first `var` declaration of the
+    /// function, such as `var a = 1; b(); var c` to `var a = 1, c; b()`.
+    /// Enabled by default.
     pub join_vars: bool,
     /// Keep the unused trailing parameters of functions, which a function's
     /// `length` counts. When disabled, they are removed from every function
@@ -171,6 +183,7 @@ impl Default for CompressOptions {
             evaluate: true,
             global_defs: true,
             hoist_funs: true,
+            hoist_vars: false,
             if_return: true,
             iife_params: true,
             join_vars: true,
@@ -201,6 +214,7 @@ impl CompressOptions {
             evaluate: false,
             global_defs: false,
             hoist_funs: false,
+            hoist_vars: false,
             if_return: false,
             iife_params: false,
             join_vars: false,

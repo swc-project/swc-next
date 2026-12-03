@@ -121,6 +121,8 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
             evaluate: option("evaluate"),
             global_defs: config.get("ie8").and_then(Value::as_bool) != Some(true),
             hoist_funs: option("hoist_funs"),
+            // `defaults` does not enable this option in terser or SWC.
+            hoist_vars: config.get("hoist_vars").and_then(Value::as_bool) == Some(true),
             if_return: option("if_return"),
             // Terser removes the parameters of called function expressions
             // only through `keep_fargs`. SWC removes them with `unused` and

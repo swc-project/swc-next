@@ -1,0 +1,8 @@
+{
+  "source_type": "script",
+  "minify": {
+    "compress": {
+      "hoist_vars": true
+    }
+  }
+}

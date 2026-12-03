@@ -44,7 +44,7 @@ impl From<JsMinifierConfig> for MinifierOptions {
     }
 }
 
-/// Compression options. All default to true.
+/// Compression options. All default to true unless noted.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(
     feature = "serde",
@@ -70,12 +70,16 @@ pub struct JsCompressConfig {
     pub global_defs: Option<bool>,
     /// Move function declarations before the statements they separate.
     pub hoist_funs: Option<bool>,
+    /// Replace `var` declarations in functions with assignments when that
+    /// is shorter. Defaults to false.
+    pub hoist_vars: Option<bool>,
     /// Shorten conditional returns and remove redundant trailing returns.
     pub if_return: Option<bool>,
     /// Remove trailing parameters of immediately called function
     /// expressions that are unused or receive no argument.
     pub iife_params: Option<bool>,
-    /// Join adjacent declarations of the same kind.
+    /// Join adjacent declarations of the same kind, and move uninitialized
+    /// `var` declarations of a function to its first `var` declaration.
     pub join_vars: Option<bool>,
     /// Keep unused trailing parameters of functions that are not called
     /// immediately.
@@ -115,6 +119,7 @@ impl From<JsCompressConfig> for CompressOptions {
             evaluate: options.evaluate.unwrap_or(defaults.evaluate),
             global_defs: options.global_defs.unwrap_or(defaults.global_defs),
             hoist_funs: options.hoist_funs.unwrap_or(defaults.hoist_funs),
+            hoist_vars: options.hoist_vars.unwrap_or(defaults.hoist_vars),
             if_return: options.if_return.unwrap_or(defaults.if_return),
             iife_params: options.iife_params.unwrap_or(defaults.iife_params),
             join_vars: options.join_vars.unwrap_or(defaults.join_vars),
