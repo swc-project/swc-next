@@ -332,13 +332,18 @@ impl<'a> Printer<'a> {
         let has_source_map = options.source_map_path.is_some();
         let (line_offset_tables, source_map_hint) = if has_source_map {
             let source_bytes = ast.source().as_bytes();
-            (generate_line_offset_tables(source_bytes), source_bytes.len())
+            (
+                generate_line_offset_tables(source_bytes),
+                source_bytes.len(),
+            )
         } else {
             (LineOffsetTables::default(), 0)
         };
         let comments = ast.comments();
         let next_comment_end = if options.comments {
-            comments.first().map_or(u32::MAX, |comment| comment.span.end)
+            comments
+                .first()
+                .map_or(u32::MAX, |comment| comment.span.end)
         } else {
             u32::MAX
         };

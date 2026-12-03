@@ -291,7 +291,12 @@ pub(crate) struct LineOffsetTables {
 
 impl LineOffsetTables {
     #[inline]
-    fn find_line(&self, original_loc: i32, previous_line: usize, has_prev_state: bool) -> (usize, i32, i32) {
+    fn find_line(
+        &self,
+        original_loc: i32,
+        previous_line: usize,
+        has_prev_state: bool,
+    ) -> (usize, i32, i32) {
         let starts = self.line_starts.as_slice();
         // `starts` ends with an `i32::MAX` sentinel, so `starts[line + 1]` is always valid.
         let line = if has_prev_state
@@ -605,28 +610,27 @@ impl<'a> ChunkBuilder<'a> {
         self.prev_original_name = original_name;
 
         let original_loc_i32 = original_loc as i32;
-        let original_line = if original_loc_i32 >= self.prev_line_start
-            && original_loc_i32 < self.prev_line_end
-        {
-            self.prev_state.original_line as usize
-        } else {
-            let (line, start, end) = self.line_offset_tables.find_line(
-                original_loc_i32,
-                self.prev_state.original_line as usize,
-                self.has_prev_state,
-            );
-            self.prev_line_start = start;
-            self.prev_line_end = end;
-            self.prev_line_non_ascii_start = if self.line_offset_tables.non_ascii.is_empty() {
-                i32::MAX
+        let original_line =
+            if original_loc_i32 >= self.prev_line_start && original_loc_i32 < self.prev_line_end {
+                self.prev_state.original_line as usize
             } else {
-                self.line_offset_tables
-                    .non_ascii
-                    .get(&(line as u32))
-                    .map_or(i32::MAX, |info| info.byte_offset_to_first_non_ascii)
+                let (line, start, end) = self.line_offset_tables.find_line(
+                    original_loc_i32,
+                    self.prev_state.original_line as usize,
+                    self.has_prev_state,
+                );
+                self.prev_line_start = start;
+                self.prev_line_end = end;
+                self.prev_line_non_ascii_start = if self.line_offset_tables.non_ascii.is_empty() {
+                    i32::MAX
+                } else {
+                    self.line_offset_tables
+                        .non_ascii
+                        .get(&(line as u32))
+                        .map_or(i32::MAX, |info| info.byte_offset_to_first_non_ascii)
+                };
+                line
             };
-            line
-        };
         let mut original_column = original_loc_i32 - self.prev_line_start;
         if original_column >= self.prev_line_non_ascii_start {
             original_column = self
