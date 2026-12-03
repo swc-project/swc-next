@@ -239,10 +239,14 @@ pub(super) fn conditional_tail(ast: &mut Ast<'_>, list: SubRange<Stmt>) -> Optio
     let StmtData::ReturnStatement(statement) = ast.stmt_data(last) else {
         return None;
     };
-    let mut items = Vec::new();
-    statements::push_expressions(ast, statement.argument(ast)?, &mut items);
-    let ExprData::ConditionalExpression(conditional) =
-        ast.expr_data(skip_parentheses(ast, *items.last()?))
+    let argument = statement.argument(ast)?;
+    let value = match ast.expr_data(argument) {
+        ExprData::SequenceExpression(sequence) => {
+            ast.get_node_in_sub_range(sequence.expressions(ast).iter().next_back()?)
+        }
+        _ => argument,
+    };
+    let ExprData::ConditionalExpression(conditional) = ast.expr_data(skip_parentheses(ast, value))
     else {
         return None;
     };
@@ -259,6 +263,8 @@ pub(super) fn conditional_tail(ast: &mut Ast<'_>, list: SubRange<Stmt>) -> Optio
         _ => return None,
     };
     let span = last.span(ast);
+    let mut items = Vec::new();
+    statements::push_expressions(ast, argument, &mut items);
     *items.last_mut()? = test;
     let test = statements::sequence(ast, &items);
     let returned = ast.stmt_return_statement(span, Some(value));

@@ -251,6 +251,14 @@ impl Compressor {
         ast: &mut Ast<'_>,
         list: SubRange<Stmt>,
     ) -> Option<SubRange<Stmt>> {
+        // Most lists do not end so.
+        let last = ast.get_node_in_sub_range(list.iter().next_back()?);
+        if !matches!(
+            ast.stmt_data(last),
+            StmtData::ExpressionStatement(_) | StmtData::IfStatement(_)
+        ) {
+            return None;
+        }
         let mut statements: Vec<_> = list
             .iter()
             .map(|id| ast.get_node_in_sub_range(id))
