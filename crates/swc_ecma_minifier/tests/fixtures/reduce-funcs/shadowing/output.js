@@ -1,0 +1,1 @@
+function f(a){function g(){return a}return function(a){return g()}}function h(a){return function(){return function(){return a}()}}function j(a){function k(){return a}return function(){var a=l();return[a,k()]}}

@@ -6,11 +6,12 @@ use swc_next_ecma_ast::{
     BindingIdentifier, BindingPattern, BindingPatternData, BindingProperty, BlockStatement,
     CallExpression, CatchClause, ConditionalExpression, DeclData, Expr, ExprData, ForStatement,
     ForStatementInitData, Function, FunctionBody, FunctionType, GetSpan, IdentifierReference,
-    IfStatement, LogicalExpression, LogicalOperator, MemberExpression, NodeId, NodeKindData,
-    ObjectProperty, Program, PropertyKey, PropertyKeyData, SimpleAssignmentTargetData, Span,
-    StaticBlock, Stmt, StmtData, SubRange, SwitchCase, TaggedTemplateExpression, TraverseAction,
-    TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryExpression, UnaryOperator,
-    VariableDeclaration, VariableDeclarator, VariableKind, WhileStatement,
+    IfStatement, LogicalExpression, LogicalOperator, MemberExpression, NodeId, NodeKind,
+    NodeKindData, ObjectProperty, Program, PropertyKey, PropertyKeyData,
+    SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData, SubRange, SwitchCase,
+    TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith,
+    UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind,
+    WhileStatement,
 };
 use swc_next_ecma_semantic::{
     AnalyzeOptions, NameResolution, SymbolFlags, analyze, scope::ScopeKind,
@@ -31,6 +32,7 @@ mod conditionals;
 mod dead_code;
 mod declarations;
 mod effects;
+mod inline;
 mod loops;
 mod parameters;
 mod properties;
@@ -46,6 +48,7 @@ use booleans::{Branches, Context};
 use collapse::Collapse;
 use dead_code::{Branch, Hoisted};
 use effects::may_have_side_effects;
+use inline::MovedFunctions;
 use reduce::{Constant, Reduction};
 use statements::StatementList;
 use value::{Value, skip_parentheses};
@@ -79,6 +82,8 @@ struct Candidates {
     kept_consts: IdSet<NodeId>,
     /// The parameters that each function keeps, by function node.
     parameters: FxHashMap<NodeId, parameters::Kept>,
+    /// Single-use functions that move to their use.
+    moved: MovedFunctions,
     renames: Renames,
     collapse: Collapse,
 }
@@ -94,6 +99,7 @@ impl Candidates {
             && !options.iife_params
             && options.keep_fargs
             && !options.pristine_globals
+            && !options.reduce_funcs
             && !options.reduce_vars
             && !options.side_effects
             && !options.typeofs
@@ -241,8 +247,10 @@ impl Candidates {
             in_function: &in_function,
             globals: &candidates.globals,
             name_length: &name_length,
+            renames,
         };
-        let reduction = Reduction::build(ast, &context);
+        let mut reduction = Reduction::build(ast, &context);
+        candidates.moved = std::mem::take(&mut reduction.moved);
         candidates.removed_functions = reduction.functions;
         candidates.unused.extend(&reduction.removed);
         for &node in reduction.inlined.keys() {
@@ -253,6 +261,7 @@ impl Candidates {
         candidates.parameters = parameters::trailing_parameters(
             ast,
             reduction.iife_calls.as_deref(),
+            &candidates.moved.uses,
             &context,
             &dynamic,
             &mut candidates.inlined,
@@ -508,6 +517,7 @@ impl Compressor {
         };
         let binding = binding.node_id();
         self.candidates.constant_bindings.contains(binding)
+            || self.candidates.moved.declarators.contains(binding)
             || self.candidates.unused.contains(binding)
                 && declarator
                     .init(ast)
@@ -1258,12 +1268,18 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         };
         let declaration = match ast.decl_data(declaration) {
             DeclData::VariableDeclaration(declaration) => declaration,
+            // A moved function may have lost its name already.
             DeclData::Function(function)
-                if function.id(ast).is_some_and(|binding| {
-                    self.candidates
-                        .removed_functions
-                        .contains(binding.node_id())
-                }) =>
+                if self
+                    .candidates
+                    .moved
+                    .declarations
+                    .contains(function.node_id())
+                    || function.id(ast).is_some_and(|binding| {
+                        self.candidates
+                            .removed_functions
+                            .contains(binding.node_id())
+                    }) =>
             {
                 let span = node.span(ast);
                 return TraverseAction::ReplaceSkip(ast.stmt_empty_statement(span));
@@ -1668,6 +1684,19 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: Expr,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Expr> {
+        // The moved function is visited here, where it now is; its
+        // declaration is removed without a visit.
+        if ctx.ast.node_kind(node.node_id()) == NodeKind::IdentifierReference
+            && let Some(function) = self.candidates.moved.uses.get(&node.node_id()).copied()
+        {
+            if let ExprData::Function(function) = ctx.ast.expr_data(function)
+                && function.function_type(ctx.ast) == FunctionType::FunctionDeclaration
+            {
+                function.set_function_type(ctx.ast, FunctionType::FunctionExpression);
+                function.set_id(ctx.ast, None);
+            }
+            return TraverseAction::ReplaceContinue(function);
+        }
         if self.options.booleans || self.options.conditionals {
             self.mark_expression_contexts(ctx.ast, node);
         }
