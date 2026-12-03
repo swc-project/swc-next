@@ -1,3 +1,4 @@
+use memchr::memchr2;
 use rustc_hash::FxHashMap;
 use swc_next_simd::prelude::*;
 
@@ -329,6 +330,34 @@ impl LineOffsetTables {
 }
 
 pub(crate) fn generate_line_offset_tables(contents: &[u8]) -> LineOffsetTables {
+    if contents.is_ascii() {
+        return generate_line_offset_tables_ascii(contents);
+    }
+    generate_line_offset_tables_unicode(contents)
+}
+
+fn generate_line_offset_tables_ascii(contents: &[u8]) -> LineOffsetTables {
+    let mut line_starts = Vec::with_capacity((contents.len() >> 5).max(16));
+    let mut line_start = 0usize;
+    let mut index = 0usize;
+    while let Some(pos) = memchr2(b'\n', b'\r', &contents[index..]) {
+        let nl = index + pos;
+        line_starts.push(line_start as i32);
+        index = nl + 1;
+        if contents[nl] == b'\r' && contents.get(index) == Some(&b'\n') {
+            index += 1;
+        }
+        line_start = index;
+    }
+    line_starts.push(line_start as i32);
+    LineOffsetTables {
+        line_starts,
+        non_ascii: FxHashMap::default(),
+    }
+}
+
+#[cold]
+fn generate_line_offset_tables_unicode(contents: &[u8]) -> LineOffsetTables {
     let mut line_starts = Vec::with_capacity((contents.len() >> 5).max(16));
     let mut non_ascii = FxHashMap::default();
     let mut line_byte_offset = 0usize;
