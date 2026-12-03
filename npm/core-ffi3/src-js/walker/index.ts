@@ -13,8 +13,9 @@ export type { NodeType };
 
 const LAZY_NODE = Symbol.for("@swc-next/lazy-node");
 
-type KindChildVisitor = ((ast: LazyAst, id: number, walker: WalkerContext) => boolean) | false | null;
+type KindChildVisitor = ((ast: LazyAst, id: number, walker: WalkerContext | DirtyChildCtx, parentId?: number) => boolean) | false | null;
 type KindDispatchEntry = DispatchEntry | 0 | undefined;
+type FieldBits = Record<string, number>;
 
 interface LazyAst {
   i32: Int32Array;
@@ -25,8 +26,111 @@ interface LazyAst {
   cache: (AstNode | undefined)[];
   staticTypes: readonly (string | null)[];
   kindChildren: readonly KindChildVisitor[];
+  kindChildMask: Uint32Array;
+  kindListMask: Uint32Array;
+  kindFieldBits: readonly (FieldBits | null)[];
   hydrate(id: number, typeOverride?: string): AstNode;
   nodeType(id: number, typeOverride?: string): string;
+}
+
+class DirtyChildCtx {
+  walker: WalkerContext;
+  node: AstNode | null = null;
+  bits: FieldBits | null = null;
+  visitedMask = 0;
+
+  constructor(walker: WalkerContext) {
+    this.walker = walker;
+  }
+
+  get stopped() {
+    return this.walker.stopped;
+  }
+
+  visitNumScalar(childId: number, parentId: number, key: string, typeOverride?: string) {
+    const node = this.node!;
+    const bit = this.bits![key];
+    if (bit !== undefined) {
+      this.visitedMask |= bit;
+      if ((node._loaded & bit) === 0) {
+        return this.walker.visitNumScalar(childId, parentId, key, typeOverride);
+      }
+    }
+    const value = node[key];
+    return value != null && this.walker.visitScalar(value, node, key);
+  }
+
+  visitNumProjected(childId: number, annId: number, parentId: number, key: string) {
+    const node = this.node!;
+    const bit = this.bits![key];
+    if (bit !== undefined) {
+      this.visitedMask |= bit;
+      if ((node._loaded & bit) === 0) {
+        return this.walker.visitNumProjected(childId, annId, parentId, key);
+      }
+    }
+    const value = node[key];
+    return value != null && this.walker.visitScalar(value, node, key);
+  }
+
+  visitNumRange(start: number, end: number, parentId: number, key: string) {
+    const node = this.node!;
+    const bit = this.bits![key];
+    if (bit !== undefined) {
+      this.visitedMask |= bit;
+      if ((node._loaded & bit) === 0) {
+        return this.walker.visitNumRange(start, end, parentId, key);
+      }
+    }
+    const value = node[key];
+    return value != null && this.walker.visitList(value, node, key);
+  }
+
+  visitNumRangePair(s1: number, e1: number, s2: number, e2: number, parentId: number, key: string) {
+    const node = this.node!;
+    const bit = this.bits![key];
+    if (bit !== undefined) {
+      this.visitedMask |= bit;
+      if ((node._loaded & bit) === 0) {
+        return this.walker.visitNumRangePair(s1, e1, s2, e2, parentId, key);
+      }
+    }
+    const value = node[key];
+    return value != null && this.walker.visitList(value, node, key);
+  }
+
+  visitNumRangeWithRest(start: number, end: number, restId: number, parentId: number, key: string) {
+    const node = this.node!;
+    const bit = this.bits![key];
+    if (bit !== undefined) {
+      this.visitedMask |= bit;
+      if ((node._loaded & bit) === 0) {
+        return this.walker.visitNumRangeWithRest(start, end, restId, parentId, key);
+      }
+    }
+    const value = node[key];
+    return value != null && this.walker.visitList(value, node, key);
+  }
+
+  visitNumParamsList(
+    thisParamId: number,
+    start: number,
+    end: number,
+    restId: number,
+    parentId: number,
+    key: string,
+  ) {
+    const node = this.node!;
+    const bit = this.bits![key];
+    if (bit !== undefined) {
+      this.visitedMask |= bit;
+      if ((node._loaded & bit) === 0) {
+        return this.walker.visitNumParamsList(thisParamId, start, end, restId, parentId, key);
+      }
+    }
+    const value = node[key];
+    return value != null && this.walker.visitList(value, node, key);
+  }
 }
 
 /** Structural ESTree node. Supply a node union to WalkHooks for field-level typing. */
@@ -408,6 +512,7 @@ class WalkerContext implements WalkContext, ChildWalker {
   #bytes: Uint8Array | null = null;
   #kinds = 0;
   #switchedList: NodeList | null = null;
+  #dirtyCtx: DirtyChildCtx | null = null;
   #storage: Frame = {
     node: null,
     parent: null,
@@ -638,6 +743,46 @@ class WalkerContext implements WalkContext, ChildWalker {
     this.#ancestors[this.#depth++] = parentId;
     this.visitNum(childId, parentId, key, false, 0, typeOverride);
     this.#depth--;
+    return this.stopped;
+  }
+
+  visitNumProjected(childId: number, annId: number, parentId: number, key: string) {
+    if (annId === -1) {
+      return this.visitNumScalar(childId, parentId, key);
+    }
+    const ast = this.#ast!;
+    const childKind = this.#bytes![this.#kinds + childId];
+    const annKind = this.#bytes![this.#kinds + annId];
+    const bits = ast.dirtyBits;
+    const childDirty = bits !== null && (bits[childId >> 3] & (1 << (childId & 7))) !== 0;
+    if (
+      childDirty ||
+      this.#kindDispatch![childKind] !== 0 ||
+      this.#kindDispatch![annKind] !== 0 ||
+      this.#globalEnter !== null ||
+      this.#globalLeave !== null
+    ) {
+      const parent = ast.hydrate(parentId);
+      const child = parent[key];
+      return this.visitScalar(child, parent, key);
+    }
+    this.#ancestors[this.#depth++] = parentId;
+    const fn = this.#kindChildren![childKind];
+    if (fn !== null) {
+      if (fn === false || !fn(ast, childId, this)) {
+        const parent = ast.hydrate(parentId);
+        const child = parent[key];
+        this.#depth--;
+        return this.visitScalar(child, parent, key);
+      }
+      if (this.stopped) {
+        this.#depth--;
+        return true;
+      }
+    }
+    this.#ancestors[this.#depth++] = childId;
+    this.visitNum(annId, childId, "typeAnnotation", false, 0, undefined);
+    this.#depth -= 2;
     return this.stopped;
   }
 
@@ -900,6 +1045,7 @@ class WalkerContext implements WalkContext, ChildWalker {
     let after = 0;
     let skip = false;
     let mutated = false;
+    let replaced = false;
     if (enter !== null) {
       this.#prepare(node, null, key, null, index, 0, parentId, isList);
       this.invoke(enter, frame, "enter");
@@ -915,6 +1061,7 @@ class WalkerContext implements WalkContext, ChildWalker {
       skip = (frame.flags & SKIP) !== 0;
       if (frame.flags & REPLACED) {
         mutated = true;
+        replaced = true;
         if (node.type !== type) {
           type = node.type;
           handlers = this.#dispatch![type];
@@ -923,6 +1070,7 @@ class WalkerContext implements WalkContext, ChildWalker {
       } else if (node._dirty !== undefined && node._dirty !== 0) {
         mutated = true;
         if (node.type !== type) {
+          replaced = true;
           type = node.type;
           handlers = this.#dispatch![type];
           if (handlers === undefined) assertNode(node);
@@ -931,7 +1079,58 @@ class WalkerContext implements WalkContext, ChildWalker {
     }
     if (!skip) {
       if (mutated) {
-        if (handlers.children !== null) {
+        const fn = !replaced ? this.#kindChildren![kind] : null;
+        const fieldBits = !replaced && node._loaded !== undefined ? ast.kindFieldBits[kind] : null;
+        if (fn !== null && fn !== false && fieldBits !== null) {
+          const childMask = ast.kindChildMask[kind];
+          const listMask = ast.kindListMask[kind];
+          if ((node._dirty & childMask) === 0 && (node._loaded & listMask) === 0) {
+            if (!fn(ast, id, this)) {
+              if (handlers.children !== null) handlers.children(node, this);
+            }
+          } else {
+            const d = this.#dirtyCtx ?? (this.#dirtyCtx = new DirtyChildCtx(this));
+            const prevNode = d.node;
+            const prevBits = d.bits;
+            const prevVisited = d.visitedMask;
+            d.node = node;
+            d.bits = fieldBits;
+            d.visitedMask = 0;
+            let fellBack = false;
+            try {
+              if (!fn(ast, id, d)) {
+                fellBack = true;
+                if (handlers.children !== null) handlers.children(node, this);
+              }
+              if (!fellBack && !this.stopped) {
+                const missed = (node._dirty & childMask) & ~d.visitedMask;
+                if (missed !== 0) {
+                  for (const k in fieldBits) {
+                    const bit = fieldBits[k];
+                    if ((missed & bit) !== 0) {
+                      const val = node[k];
+                      if (val != null) {
+                        if ((listMask & bit) !== 0) {
+                          if (this.visitList(val, node, k)) break;
+                        } else {
+                          if (this.visitScalar(val, node, k)) break;
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            } finally {
+              d.node = prevNode;
+              d.bits = prevBits;
+              d.visitedMask = prevVisited;
+            }
+          }
+          if (this.stopped) {
+            this.#switchedList = list;
+            return index;
+          }
+        } else if (handlers.children !== null) {
           handlers.children(node, this);
           if (this.stopped) {
             this.#switchedList = list;

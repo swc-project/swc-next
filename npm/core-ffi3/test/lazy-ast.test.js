@@ -44,3 +44,25 @@ test("lazy AST walks numerically and encodes only dirty subtrees", () => {
   listEdited.body[0] = { type: "DebuggerStatement" };
   assert.equal(generateSync(listEdited).code, "debugger;\nconst b = 2;\n");
 });
+
+test("projected TS annotations and in-place edits avoid unnecessary hydration", () => {
+  const tsSource = "function f({ a }: { a: number }, b: string = 'x') { const c: boolean = true; try { return a; } catch (e: unknown) { return c; } }";
+  const tsProg = parseSync(tsSource, { lang: "ts", sourceType: "module" }).program;
+  const tsAst = tsProg[LAZY_NODE]._ast;
+  walk(tsProg, { DebuggerStatement() {} });
+  assert.equal(tsAst.hydratedCount, 1);
+  assert.equal(tsAst.materializedLists.length, 0);
+
+  const impProg = parseSync('import { a, b } from "./mod"; const obj = { a };', { lang: "js", sourceType: "module" }).program;
+  const impAst = impProg[LAZY_NODE]._ast;
+  walk(impProg, {
+    ImportDeclaration(node) {
+      node.source = { type: "Literal", value: "./mod.js", raw: '"./mod.js"', start: node.source.start, end: node.source.end };
+    },
+    Property(node) {
+      node.shorthand = false;
+    },
+  });
+  assert.equal(impAst.materializedLists.length, 0);
+  assert.equal(generateSync(impProg).code, 'import { a, b } from "./mod.js";\nconst obj = { a: a };\n');
+});

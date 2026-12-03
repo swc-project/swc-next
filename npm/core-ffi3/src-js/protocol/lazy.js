@@ -201,6 +201,9 @@ export class LazyAst {
     nodeType,
     kindChildren,
     staticTypes,
+    kindChildMask,
+    kindListMask,
+    kindFieldBits,
   ) {
     this.bytes = bytes;
     this.dv = dv;
@@ -224,6 +227,9 @@ export class LazyAst {
     this._nodeTypeFn = nodeType;
     this.kindChildren = kindChildren;
     this.staticTypes = staticTypes;
+    this.kindChildMask = kindChildMask;
+    this.kindListMask = kindListMask;
+    this.kindFieldBits = kindFieldBits;
 
     this.cache = new Array(nodeCount);
     this.hydratedCount = 0;

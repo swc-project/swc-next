@@ -3182,16 +3182,16 @@ function vc_BindingRestElement(a, index, ctx) {
       if (ctx.visitNumScalar(a.i32[(payload + 0) >> 2], index, "argument")) return true;
   return true;
 }
-function vc_ArrayPattern(a, index, ctx) {
+function vc_ArrayPattern(a, index, ctx, parentId = index) {
   const payload = a.payloads + index * 8;
   const extraId = a.i32[(payload + 4) >> 2];
-      if (ctx.visitNumRangeWithRest(a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2], a.i32[(payload + 0) >> 2], index, "elements")) return true;
+      if (ctx.visitNumRangeWithRest(a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2], a.i32[(payload + 0) >> 2], parentId, "elements")) return true;
   return true;
 }
-function vc_ObjectPattern(a, index, ctx) {
+function vc_ObjectPattern(a, index, ctx, parentId = index) {
   const payload = a.payloads + index * 8;
   const extraId = a.i32[(payload + 4) >> 2];
-      if (ctx.visitNumRangeWithRest(a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2], a.i32[(payload + 0) >> 2], index, "properties")) return true;
+      if (ctx.visitNumRangeWithRest(a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2], a.i32[(payload + 0) >> 2], parentId, "properties")) return true;
   return true;
 }
 function vc_BindingProperty(a, index, ctx) {
@@ -3244,8 +3244,7 @@ function vc_VariableDeclaration(a, index, ctx) {
 function vc_VariableDeclarator(a, index, ctx) {
   const payload = a.payloads + index * 8;
   const extraId = a.i32[(payload + 4) >> 2];
-      if (a.i32[(a.extra + (extraId + 0) * 4) >> 2] !== NULL) return false;
-      if (ctx.visitNumScalar(a.i32[(payload + 0) >> 2], index, "id")) return true;
+      if (ctx.visitNumProjected(a.i32[(payload + 0) >> 2], a.i32[(a.extra + (extraId + 0) * 4) >> 2], index, "id")) return true;
       { const _c = a.i32[(a.extra + (extraId + 1) * 4) >> 2]; if (_c !== NULL && ctx.visitNumScalar(_c, index, "init")) return true; }
   return true;
 }
@@ -3307,8 +3306,7 @@ function vc_TryStatement(a, index, ctx) {
 function vc_CatchClause(a, index, ctx) {
   const payload = a.payloads + index * 8;
   const extraId = a.i32[(payload + 4) >> 2];
-      if (a.i32[(a.extra + (extraId + 0) * 4) >> 2] !== NULL) return false;
-      { const _c = a.i32[(payload + 0) >> 2]; if (_c !== NULL && ctx.visitNumScalar(_c, index, "param")) return true; }
+      { const _c = a.i32[(payload + 0) >> 2]; if (_c !== NULL && ctx.visitNumProjected(_c, a.i32[(a.extra + (extraId + 0) * 4) >> 2], index, "param")) return true; }
       if (ctx.visitNumScalar(a.i32[(a.extra + (extraId + 1) * 4) >> 2], index, "body")) return true;
   return true;
 }
@@ -3432,12 +3430,24 @@ function vc_WithStatement(a, index, ctx) {
   return true;
 }
 function vc_FormalParameter(a, index, ctx) {
-  const payload = a.payloads + index * 8;
-  const extraId = a.i32[(payload + 4) >> 2];
-  if (a.i32[(a.extra + (extraId + 3) * 4) >> 2] !== NULL || a.i32[(a.extra + (extraId + 2) * 4) >> 2] !== NULL || a.i32[(a.extra + (extraId + 0) * 4) >> 2] !== a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2]) return false;
-  const _p = a.i32[(payload + 0) >> 2];
-  const _fn = KIND_CHILDREN[a.bytes[a.kinds + _p]];
-  return _fn === null ? true : _fn === false ? false : _fn(a, _p, ctx);
+const payload = a.payloads + index * 8;
+const extraId = a.i32[(payload + 4) >> 2];
+const _p = a.i32[(payload + 0) >> 2];
+const _init = a.i32[(a.extra + (extraId + 3) * 4) >> 2];
+const _ann = a.i32[(a.extra + (extraId + 2) * 4) >> 2];
+if (ctx.visitNumRange(a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2], index, "decorators")) return true;
+if (_init !== NULL) {
+if (ctx.visitNumProjected(_p, _ann, index, "left")) return true;
+if (ctx.visitNumScalar(_init, index, "right")) return true;
+return true;
+}
+const _fn = KIND_CHILDREN[a.bytes[a.kinds + _p]];
+if (_fn !== null) {
+if (_fn === false || !_fn(a, _p, ctx, index)) return false;
+if (ctx.stopped) return true;
+}
+if (_ann !== NULL && ctx.visitNumScalar(_ann, index, "typeAnnotation")) return true;
+return true;
 }
 function vc_FormalParameterRest(a, index, ctx) {
   const payload = a.payloads + index * 8;
@@ -4206,6 +4216,193 @@ const KIND_CHILDREN = [
   vc_JsxSpreadChild
 ];
 
+const KIND_CHILD_MASK = new Uint32Array([
+  48, 0, 0, 0, 0, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 24, 8, 8, 8, 48, 24, 24, 56, 32, 8, 24, 16, 24, 56, 24, 24, 120, 56, 56, 56, 24, 8, 8, 24, 8, 8, 8, 0, 0, 8, 8, 1016, 8, 56, 312, 8, 1736, 8, 8, 24, 24, 24, 0, 0, 88, 8, 8, 8, 24, 8, 1728, 8, 24, 56, 8, 56, 56, 8, 8, 24, 24, 56, 24, 8, 8, 24, 120, 8, 56, 24, 0, 1608, 56, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24, 24, 24, 120, 56, 8, 8, 8, 24, 8, 24, 8, 24, 8, 8, 8, 8, 0, 8, 8, 120, 8, 16, 8, 56, 112, 24, 8, 120, 24, 904, 56, 56, 24, 56, 120, 8, 24, 24, 24, 8, 24, 0, 8, 24, 24, 64, 24, 24, 24, 8, 24, 8, 8, 24, 8, 0, 56, 56, 8, 56, 0, 0, 0, 24, 24, 24, 8, 8, 0, 0, 8
+]);
+
+const KIND_LIST_MASK = new Uint32Array([
+  32, 0, 0, 0, 0, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 0, 0, 8, 8, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 16, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 520, 8, 8, 8, 8, 64, 8, 8, 0, 0, 0, 0, 0, 16, 8, 8, 0, 0, 0, 64, 8, 0, 32, 0, 0, 32, 0, 0, 0, 0, 40, 0, 0, 0, 0, 80, 0, 32, 0, 0, 64, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 8, 0, 24, 0, 0, 8, 0, 0, 0, 0, 0, 0, 8, 8, 0, 0, 0, 0, 16, 32, 0, 8, 0, 0, 256, 16, 16, 8, 0, 32, 8, 0, 0, 0, 8, 0, 0, 8, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 32, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+]);
+
+const KIND_FIELD_BITS = [
+  { hashbang: 16, body: 32 },
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  { quasis: 8, expressions: 16 },
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  { left: 8, right: 16 },
+  { argument: 8 },
+  { elements: 8 },
+  { properties: 8 },
+  { key: 16, value: 32 },
+  { left: 8, right: 16 },
+  { left: 8, right: 16 },
+  { test: 8, consequent: 16, alternate: 32 },
+  { argument: 32 },
+  { argument: 8 },
+  { left: 8, right: 16 },
+  { declarations: 16 },
+  { id: 8, init: 16 },
+  { test: 8, consequent: 16, alternate: 32 },
+  { discriminant: 8, cases: 16 },
+  { test: 8, consequent: 16 },
+  { init: 8, test: 16, update: 32, body: 64 },
+  { left: 8, right: 16, body: 32 },
+  { left: 8, right: 16, body: 32 },
+  { block: 8, handler: 16, finalizer: 32 },
+  { param: 8, body: 16 },
+  { label: 8 },
+  { label: 8 },
+  { label: 8, body: 16 },
+  { expression: 8 },
+  { argument: 8 },
+  { argument: 8 },
+  null,
+  null,
+  { expression: 8 },
+  { expression: 8 },
+  { decorators: 8, id: 16, superClass: 32, body: 64, typeParameters: 128, superTypeArguments: 256, implements: 512 },
+  { body: 8 },
+  { decorators: 8, key: 16, value: 32 },
+  { decorators: 8, key: 16, value: 32, typeAnnotation: 256 },
+  { body: 8 },
+  { id: 8, params: 64, body: 128, typeParameters: 512, returnType: 1024 },
+  { body: 8 },
+  { body: 8 },
+  { test: 8, body: 16 },
+  { body: 8, test: 16 },
+  { object: 8, body: 16 },
+  null,
+  null,
+  { argument: 8, decorators: 16, typeAnnotation: 64 },
+  { elements: 8 },
+  { properties: 8 },
+  { argument: 8 },
+  { key: 8, value: 16 },
+  { expression: 8 },
+  { params: 64, body: 128, typeParameters: 512, returnType: 1024 },
+  { expressions: 8 },
+  { object: 8, property: 16 },
+  { callee: 8, typeArguments: 16, arguments: 32 },
+  { expression: 8 },
+  { tag: 8, typeArguments: 16, quasi: 32 },
+  { callee: 8, typeArguments: 16, arguments: 32 },
+  { argument: 8 },
+  { argument: 8 },
+  { meta: 8, property: 16 },
+  { source: 8, options: 16 },
+  { specifiers: 8, source: 16, attributes: 32 },
+  { imported: 8, local: 16 },
+  { local: 8 },
+  { local: 8 },
+  { key: 8, value: 16 },
+  { declaration: 8, specifiers: 16, source: 32, attributes: 64 },
+  { declaration: 8 },
+  { exported: 8, source: 16, attributes: 32 },
+  { local: 8, exported: 16 },
+  null,
+  { id: 8, params: 64, typeParameters: 512, returnType: 1024 },
+  { decorators: 8, key: 16, value: 32 },
+  { typeAnnotation: 8 },
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  { typeName: 8, typeArguments: 16 },
+  { left: 8, right: 16 },
+  { exprName: 8, typeArguments: 16 },
+  { source: 8, options: 16, qualifier: 32, typeArguments: 64 },
+  { name: 8, constraint: 16, default: 32 },
+  { params: 8 },
+  { params: 8 },
+  { literal: 8 },
+  { quasis: 8, types: 16 },
+  { elementType: 8 },
+  { objectType: 8, indexType: 16 },
+  { elementTypes: 8 },
+  { label: 8, elementType: 16 },
+  { typeAnnotation: 8 },
+  { typeAnnotation: 8 },
+  { typeAnnotation: 8 },
+  { typeAnnotation: 8 },
+  null,
+  { types: 8 },
+  { types: 8 },
+  { checkType: 8, extendsType: 16, trueType: 32, falseType: 64 },
+  { typeParameter: 8 },
+  { typeAnnotation: 16 },
+  { typeAnnotation: 8 },
+  { typeParameters: 8, params: 16, returnType: 32 },
+  { typeParameters: 16, params: 32, returnType: 64 },
+  { parameterName: 8, typeAnnotation: 16 },
+  { members: 8 },
+  { key: 8, constraint: 16, nameType: 32, typeAnnotation: 64 },
+  { key: 8, typeAnnotation: 16 },
+  { key: 8, typeParameters: 128, params: 256, returnType: 512 },
+  { typeParameters: 8, params: 16, returnType: 32 },
+  { typeParameters: 8, params: 16, returnType: 32 },
+  { parameters: 8, typeAnnotation: 16 },
+  { id: 8, typeParameters: 16, typeAnnotation: 32 },
+  { id: 8, typeParameters: 16, extends: 32, body: 64 },
+  { body: 8 },
+  { expression: 8, typeArguments: 16 },
+  { expression: 8, typeArguments: 16 },
+  { id: 8, body: 16 },
+  { members: 8 },
+  { id: 8, initializer: 16 },
+  null,
+  { body: 8 },
+  { id: 8, body: 16 },
+  { decorators: 8, parameter: 16 },
+  { typeAnnotation: 64 },
+  { expression: 8, typeAnnotation: 16 },
+  { expression: 8, typeAnnotation: 16 },
+  { typeAnnotation: 8, expression: 16 },
+  { expression: 8 },
+  { expression: 8, typeArguments: 16 },
+  { expression: 8 },
+  { id: 8 },
+  { id: 8, moduleReference: 16 },
+  { expression: 8 },
+  null,
+  { openingElement: 8, children: 16, closingElement: 32 },
+  { name: 8, typeArguments: 16, attributes: 32 },
+  { name: 8 },
+  { openingFragment: 8, children: 16, closingFragment: 32 },
+  null,
+  null,
+  null,
+  { namespace: 8, name: 16 },
+  { object: 8, property: 16 },
+  { name: 8, value: 16 },
+  { argument: 8 },
+  { expression: 8 },
+  null,
+  null,
+  { expression: 8 }
+];
+
 const KIND_CTORS = [
   Node_Program,
   Node_Super,
@@ -4542,6 +4739,9 @@ export function decodeTs(buffer, source, sourceBytes) {
     nodeType,
     KIND_CHILDREN,
     STATIC_TYPES,
+    KIND_CHILD_MASK,
+    KIND_LIST_MASK,
+    KIND_FIELD_BITS,
   );
   const decodeProgram = () => lazyAst.hydrate(programIndex);
   return createDecodeResult({

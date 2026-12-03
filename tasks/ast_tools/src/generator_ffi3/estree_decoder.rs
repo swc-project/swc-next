@@ -542,6 +542,9 @@ fn decoder_source(schema: &Schema, is_ts: bool, fn_name: &str) -> String {
     let mut kind_ctor_entries = vec!["null".to_string(); structs.len()];
     let mut kind_child_fns = String::new();
     let mut kind_child_entries = vec!["null".to_string(); structs.len()];
+    let mut kind_child_masks = vec![0u32; structs.len()];
+    let mut kind_list_masks = vec![0u32; structs.len()];
+    let mut kind_field_bits = vec!["null".to_string(); structs.len()];
     let mut dynamic_type_cases = String::new();
 
     for &(kind, ast) in &structs {
@@ -780,6 +783,29 @@ fn decoder_source(schema: &Schema, is_ts: bool, fn_name: &str) -> String {
             _ => {
                 let (type_expr, start_custom, end_custom, lazy_fields) =
                     build_lazy_spec(ast, &raw_fields, is_ts);
+                let mut child_mask = 0u32;
+                let mut list_mask = 0u32;
+                let mut bit_entries = Vec::new();
+                for (idx, field) in lazy_fields.iter().enumerate() {
+                    let bit = 1u32 << (3 + idx);
+                    let is_list = field.read_expr.contains("readList")
+                        || field.read_expr.contains("readParams");
+                    let is_node = field.read_expr.contains("a.hydrate(")
+                        || field.read_expr.contains("readOptNode(");
+                    if is_list {
+                        child_mask |= bit;
+                        list_mask |= bit;
+                        bit_entries.push(format!("{}: {bit}", field.name));
+                    } else if is_node {
+                        child_mask |= bit;
+                        bit_entries.push(format!("{}: {bit}", field.name));
+                    }
+                }
+                kind_child_masks[kind] = child_mask;
+                kind_list_masks[kind] = list_mask;
+                if !bit_entries.is_empty() {
+                    kind_field_bits[kind] = format!("{{ {} }}", bit_entries.join(", "));
+                }
                 let class_var = format!("Node_{name}");
                 write_node_class(
                     &mut output,
@@ -812,6 +838,32 @@ fn decoder_source(schema: &Schema, is_ts: bool, fn_name: &str) -> String {
         kind_child_entries.join(",\n  ")
     )
     .unwrap();
+    writeln!(
+        output,
+        "const KIND_CHILD_MASK = new Uint32Array([\n  {}\n]);\n",
+        kind_child_masks
+            .iter()
+            .map(|m| m.to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+    .unwrap();
+    writeln!(
+        output,
+        "const KIND_LIST_MASK = new Uint32Array([\n  {}\n]);\n",
+        kind_list_masks
+            .iter()
+            .map(|m| m.to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+    .unwrap();
+    writeln!(
+        output,
+        "const KIND_FIELD_BITS = [\n  {}\n];\n",
+        kind_field_bits.join(",\n  ")
+    )
+    .unwrap();
 
     writeln!(
         output,
@@ -835,7 +887,7 @@ fn decoder_source(schema: &Schema, is_ts: bool, fn_name: &str) -> String {
     output.push_str(DECODE_ENTRY);
     writeln!(
         output,
-        "  const lazyAst = new LazyAst(\n    bytes, _dv, _i32,\n    nodeCount, extraCount, stringPoolLength, sourceLength,\n    programIndex, flags,\n    spans, kinds, nodeFlags, payloads, extra, strings,\n    source, sourceBytes, {},\n    hydrateNode,\n    nodeType,\n    KIND_CHILDREN,\n    STATIC_TYPES,\n  );",
+        "  const lazyAst = new LazyAst(\n    bytes, _dv, _i32,\n    nodeCount, extraCount, stringPoolLength, sourceLength,\n    programIndex, flags,\n    spans, kinds, nodeFlags, payloads, extra, strings,\n    source, sourceBytes, {},\n    hydrateNode,\n    nodeType,\n    KIND_CHILDREN,\n    STATIC_TYPES,\n    KIND_CHILD_MASK,\n    KIND_LIST_MASK,\n    KIND_FIELD_BITS,\n  );",
         if is_ts { "true" } else { "false" }
     )
     .unwrap();
@@ -1572,20 +1624,54 @@ fn write_kind_child_fn(
             } else {
                 String::new()
             };
-            let cond = if is_ts {
+            if is_ts {
                 let ann = find_raw(raw_fields, "typeAnnotation");
                 let ann_id = read_i32(&ann.location, ann.aligned_i32);
                 let decs = find_raw(raw_fields, "decorators");
                 let (ds, de) = decs.range.as_ref().unwrap();
-                format!("{init_id} !== NULL || {ann_id} !== NULL || {ds} !== {de}")
+                writeln!(
+                    output,
+                    "function vc_FormalParameter(a, index, ctx) {{\n\
+  const payload = a.payloads + index * 8;\n\
+  {ex}\n\
+  const _p = {pat_id};\n\
+  const _init = {init_id};\n\
+  const _ann = {ann_id};\n\
+  if (ctx.visitNumRange({ds}, {de}, index, \"decorators\")) return true;\n\
+  if (_init !== NULL) {{\n\
+    if (ctx.visitNumProjected(_p, _ann, index, \"left\")) return true;\n\
+    if (ctx.visitNumScalar(_init, index, \"right\")) return true;\n\
+    return true;\n\
+  }}\n\
+  const _fn = KIND_CHILDREN[a.bytes[a.kinds + _p]];\n\
+  if (_fn !== null) {{\n\
+    if (_fn === false || !_fn(a, _p, ctx, index)) return false;\n\
+    if (ctx.stopped) return true;\n\
+  }}\n\
+  if (_ann !== NULL && ctx.visitNumScalar(_ann, index, \"typeAnnotation\")) return true;\n\
+  return true;\n\
+}}"
+                )
+                .unwrap();
             } else {
-                format!("{init_id} !== NULL")
-            };
-            writeln!(
-                output,
-                "function vc_FormalParameter(a, index, ctx) {{\n  const payload = a.payloads + index * 8;\n  {ex}\n  if ({cond}) return false;\n  const _p = {pat_id};\n  const _fn = KIND_CHILDREN[a.bytes[a.kinds + _p]];\n  return _fn === null ? true : _fn === false ? false : _fn(a, _p, ctx);\n}}"
-            )
-            .unwrap();
+                writeln!(
+                    output,
+                    "function vc_FormalParameter(a, index, ctx) {{\n\
+  const payload = a.payloads + index * 8;\n\
+  {ex}\n\
+  const _p = {pat_id};\n\
+  const _init = {init_id};\n\
+  if (_init !== NULL) {{\n\
+    if (ctx.visitNumScalar(_p, index, \"left\")) return true;\n\
+    if (ctx.visitNumScalar(_init, index, \"right\")) return true;\n\
+    return true;\n\
+  }}\n\
+  const _fn = KIND_CHILDREN[a.bytes[a.kinds + _p]];\n\
+  return _fn === null ? true : _fn === false ? false : _fn(a, _p, ctx, index);\n\
+}}"
+                )
+                .unwrap();
+            }
             return "vc_FormalParameter".into();
         }
         // Wrapper nodes with projected annotations fall back to JS child traversal on that node.
@@ -1635,20 +1721,26 @@ fn write_kind_child_fn(
         }
         "VariableDeclarator" => {
             if is_ts {
+                let id_f = find_raw(raw_fields, "id");
                 let ann = find_raw(raw_fields, "typeAnnotation");
+                let id_expr = read_i32(&id_f.location, id_f.aligned_i32);
                 let ann_id = read_i32(&ann.location, ann.aligned_i32);
-                writeln!(body, "      if ({ann_id} !== NULL) return false;").unwrap();
+                writeln!(body, "      if (ctx.visitNumProjected({id_expr}, {ann_id}, index, \"id\")) return true;").unwrap();
+            } else {
+                emit_scalar(&mut body, find_raw(raw_fields, "id"), "id", false, None);
             }
-            emit_scalar(&mut body, find_raw(raw_fields, "id"), "id", false, None);
             emit_scalar(&mut body, find_raw(raw_fields, "init"), "init", true, None);
         }
         "CatchClause" => {
             if is_ts {
+                let param_f = find_raw(raw_fields, "param");
                 let ann = find_raw(raw_fields, "typeAnnotation");
+                let param_expr = read_i32(&param_f.location, param_f.aligned_i32);
                 let ann_id = read_i32(&ann.location, ann.aligned_i32);
-                writeln!(body, "      if ({ann_id} !== NULL) return false;").unwrap();
+                writeln!(body, "      {{ const _c = {param_expr}; if (_c !== NULL && ctx.visitNumProjected(_c, {ann_id}, index, \"param\")) return true; }}").unwrap();
+            } else {
+                emit_scalar(&mut body, find_raw(raw_fields, "param"), "param", true, None);
             }
-            emit_scalar(&mut body, find_raw(raw_fields, "param"), "param", true, None);
             emit_scalar(&mut body, find_raw(raw_fields, "body"), "body", false, None);
         }
         "Function" | "TsFunction" | "ArrowFunctionExpression" => {
@@ -1734,14 +1826,14 @@ fn write_kind_child_fn(
             let rest = find_raw(raw_fields, "rest");
             let (s, e) = elems.range.as_ref().unwrap();
             let rest_id = read_i32(&rest.location, rest.aligned_i32);
-            writeln!(body, "      if (ctx.visitNumRangeWithRest({s}, {e}, {rest_id}, index, \"elements\")) return true;").unwrap();
+            writeln!(body, "      if (ctx.visitNumRangeWithRest({s}, {e}, {rest_id}, parentId, \"elements\")) return true;").unwrap();
         }
         "ObjectPattern" => {
             let props = find_raw(raw_fields, "properties");
             let rest = find_raw(raw_fields, "rest");
             let (s, e) = props.range.as_ref().unwrap();
             let rest_id = read_i32(&rest.location, rest.aligned_i32);
-            writeln!(body, "      if (ctx.visitNumRangeWithRest({s}, {e}, {rest_id}, index, \"properties\")) return true;").unwrap();
+            writeln!(body, "      if (ctx.visitNumRangeWithRest({s}, {e}, {rest_id}, parentId, \"properties\")) return true;").unwrap();
         }
         "TsFunctionType"
         | "TsConstructorType"
@@ -1803,7 +1895,11 @@ fn write_kind_child_fn(
         "null".into()
     } else {
         let fn_name = format!("vc_{name}");
-        writeln!(output, "function {fn_name}(a, index, ctx) {{").unwrap();
+        if body.contains("parentId") {
+            writeln!(output, "function {fn_name}(a, index, ctx, parentId = index) {{").unwrap();
+        } else {
+            writeln!(output, "function {fn_name}(a, index, ctx) {{").unwrap();
+        }
         writeln!(output, "  const payload = a.payloads + index * 8;").unwrap();
         if body.contains("extraId") {
             writeln!(output, "  {}", extra_offset_expr(ast)).unwrap();
