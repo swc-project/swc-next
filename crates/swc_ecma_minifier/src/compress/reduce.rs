@@ -149,7 +149,7 @@ pub(super) struct Declarations {
     /// The declarator of each binding identifier and the declaration that
     /// holds it, or `None` when more than one declarator or declaration holds
     /// it.
-    declarators: FxHashMap<NodeId, Option<(VariableDeclarator, VariableDeclaration)>>,
+    declarators: FxHashMap<NodeId, Option<Declarator>>,
     /// Declarations in loop heads, which are not statements.
     loop_heads: IdSet<NodeId>,
     /// `var` declarations directly in a function body or a program, or in
@@ -190,6 +190,19 @@ pub(super) struct Declarations {
     iife_calls: Vec<NodeId>,
 }
 
+/// The declarator of a binding, with the parts that the analysis reads,
+/// read once when the arena is scanned.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Declarator {
+    pub(super) node: VariableDeclarator,
+    /// The declaration that holds the declarator.
+    pub(super) holder: VariableDeclaration,
+    pub(super) init: Option<Expr>,
+    /// The kind of the declaration.
+    pub(super) kind: VariableKind,
+    pub(super) span: Span,
+}
+
 /// Records `value` for `key`, or `None` when another value was recorded.
 fn record<K: std::hash::Hash + Eq, V: Copy + PartialEq>(
     map: &mut FxHashMap<K, Option<V>>,
@@ -212,16 +225,21 @@ impl Declarations {
             let node = NodeId::from_usize(index);
             match ast.kind_data(node) {
                 NodeKindData::VariableDeclaration(declaration) => {
+                    let kind = declaration.kind(ast);
                     for id in declaration.declarators(ast).iter() {
                         let declarator = ast.get_node_in_sub_range(id);
                         if let BindingPatternData::BindingIdentifier(binding) =
                             ast.binding_pattern_data(declarator.id(ast))
                         {
-                            record(
-                                &mut declarations.declarators,
-                                binding.node_id(),
-                                (declarator, declaration),
-                            );
+                            let span = ast.span(declarator.node_id());
+                            let declarator = Declarator {
+                                node: declarator,
+                                holder: declaration,
+                                init: declarator.init(ast),
+                                kind,
+                                span,
+                            };
+                            record(&mut declarations.declarators, binding.node_id(), declarator);
                         }
                     }
                 }
@@ -408,12 +426,9 @@ impl Declarations {
 
     /// The declarator of a binding and the declaration statement that holds
     /// it. Declarators in loop heads are excluded.
-    pub(super) fn statement(
-        &self,
-        binding: NodeId,
-    ) -> Option<(VariableDeclarator, VariableDeclaration)> {
-        let (declarator, declaration) = (*self.declarators.get(&binding)?)?;
-        (!self.loop_heads.contains(declaration.node_id())).then_some((declarator, declaration))
+    pub(super) fn statement(&self, binding: NodeId) -> Option<Declarator> {
+        let declarator = (*self.declarators.get(&binding)?)?;
+        (!self.loop_heads.contains(declarator.holder.node_id())).then_some(declarator)
     }
 }
 
@@ -691,13 +706,13 @@ impl Reduction {
             {
                 continue;
             }
-            let Some((declarator, holder)) = declarations.statement(declaration.node) else {
+            let Some(declarator) = declarations.statement(declaration.node) else {
                 continue;
             };
-            let Some(init) = declarator.init(ast) else {
+            let Some(init) = declarator.init else {
                 continue;
             };
-            let kind = match holder.kind(ast) {
+            let kind = match declarator.kind {
                 VariableKind::Var => true,
                 VariableKind::Let | VariableKind::Const => {
                     !declarations.blocks_function(ast, entry.symbol.name)
@@ -708,7 +723,7 @@ impl Reduction {
                 let reference = semantic.reference(read);
                 (reference.resolution() == NameResolution::Resolved(entry.id)
                     && reference.flags.is_read_only()
-                    && ast.span(reference.node).start >= ast.span(declarator.node_id()).end)
+                    && ast.span(reference.node).start >= declarator.span.end)
                     .then_some(reference.node)
             };
             // Constants are left to `reduce_vars`, and a local `typeof`
@@ -927,12 +942,12 @@ impl Reduction {
         if let Some(function) = declarations.functions.get(&declaration.node) {
             return Some((ast.span((*function)?.node_id()), false));
         }
-        let (declarator, _) = declarations.statement(declaration.node)?;
-        let span = ast.span(declarator.node_id());
+        let declarator = declarations.statement(declaration.node)?;
+        let span = declarator.span;
         // The traversal inspects the initializer with its replaced reads.
         let replaced =
             |node: NodeId| context.globals.contains_key(&node) || self.inlined.contains_key(&node);
-        let constant = match declarator.init(ast) {
+        let constant = match declarator.init {
             Some(init) if may_have_side_effects_with(ast, init, &replaced) => {
                 if self.constant(ast, context, init).is_none() {
                     // The initializer of a declarator in skipped code never
@@ -973,19 +988,17 @@ impl Reduction {
             let (Some(declaration), None) = (iter.next(), iter.next()) else {
                 continue;
             };
-            let Some((declarator, holder)) = declarations.statement(declaration.node) else {
+            let Some(declarator) = declarations.statement(declaration.node) else {
                 continue;
             };
-            let Some(init) = declarator.init(ast) else {
+            let Some(init) = declarator.init else {
                 continue;
             };
             // A `var` declaration can join the top level when a branch is
             // decided.
-            let (dominates, var_holder) = match holder.kind(ast) {
-                VariableKind::Var => (
-                    declarations.joinable(holder.node_id()),
-                    Some(holder.node_id()),
-                ),
+            let holder = declarator.holder.node_id();
+            let (dominates, var_holder) = match declarator.kind {
+                VariableKind::Var => (declarations.joinable(holder), Some(holder)),
                 // A `case` can jump past the declaration.
                 VariableKind::Let | VariableKind::Const => {
                     let scope = semantic.scope(declaration.scope);
@@ -1000,7 +1013,7 @@ impl Reduction {
             if dominates {
                 self.inline_candidates.push(InlineCandidate {
                     holder: var_holder,
-                    span: ast.span(declarator.node_id()),
+                    span: declarator.span,
                     symbol: entry.id,
                     binding: declaration.node,
                     scope: declaration.scope,
@@ -1570,7 +1583,7 @@ fn is_removable_kind(
         .get(&declaration.node)
         .copied()
         .flatten()
-        .is_some_and(|(_, holder)| match holder.kind(ast) {
+        .is_some_and(|declarator| match declarator.kind {
             VariableKind::Var => true,
             VariableKind::Let | VariableKind::Const => {
                 !declarations.blocks_function(ast, semantic.symbol(symbol).name)
