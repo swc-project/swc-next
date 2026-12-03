@@ -29,8 +29,10 @@
 //! Mangling shortens the names of local bindings, reuses names across scopes,
 //! and builds names from the characters the rest of the code uses most. With
 //! the mangle option `toplevel`, it also shortens the names of top-level
-//! bindings that are not exported. Enabled semantic optimizations and mangling
-//! share one analysis and one traversal.
+//! bindings that are not exported. Opt-in property mangling renames property
+//! names, keeping the names of builtins and of properties of undeclared
+//! globals. Enabled semantic optimizations and mangling share one analysis and
+//! one traversal.
 
 #![deny(clippy::all)]
 #![deny(unused)]
@@ -41,9 +43,12 @@ mod compress;
 mod dynamic;
 mod id_set;
 mod mangle;
+mod mangle_props;
 mod options;
 
-pub use options::{CompressOptions, DefineValue, MangleOptions, MinifierOptions};
+pub use options::{
+    CompressOptions, DefineValue, MangleOptions, MinifierOptions, PropertyMangleOptions,
+};
 
 /// Optimizes a JavaScript program in place.
 pub struct Minifier;
