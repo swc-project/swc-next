@@ -320,7 +320,7 @@ struct Compressor {
     statement_list: StatementList,
     /// Buffer of `drop_value`.
     effects: Cell<Vec<Expr>>,
-    /// Buffer of `compress_function_tail`.
+    /// Buffer of `compress_tail`.
     function_tail: Vec<Stmt>,
     /// How open expressions use their values; see `booleans`. An entry is
     /// added when the parent is entered and removed when the expression is
