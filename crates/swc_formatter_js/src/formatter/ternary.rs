@@ -164,22 +164,18 @@ impl TernaryBranch {
                     return print(writer);
                 }
                 writer.group(false, |writer| {
-                    let result = writer.indent(|writer| {
-                        if let Some(id) = head.filter(|_| parenthesize) {
-                            let (body, result) = writer.record_with_value(print)?;
-                            let wrapped = record(writer, |writer| {
-                                writer.dedent(|writer| {
-                                    parentheses_on_break(writer, |writer| {
-                                        writer.write_fragment(body)
-                                    })
-                                })
-                            });
-                            writer.if_break_doc(ConditionTarget::Group(id), body, wrapped);
-                            Ok(result)
-                        } else {
-                            print(writer)
-                        }
-                    })?;
+                    if let Some(id) = head.filter(|_| parenthesize) {
+                        let (body, result) = writer.record_with_value(print)?;
+                        let indented = record(writer, |writer| {
+                            writer.indent(|writer| writer.write_fragment(body))
+                        });
+                        let wrapped = record(writer, |writer| {
+                            parentheses_on_break(writer, |writer| writer.write_fragment(body))
+                        });
+                        writer.if_break_doc(ConditionTarget::Group(id), indented, wrapped);
+                        return Ok(result);
+                    }
+                    let result = writer.indent(print)?;
                     if jsx && !parenthesize {
                         writer.soft_line();
                     }
