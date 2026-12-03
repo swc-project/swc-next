@@ -51,8 +51,7 @@ pub(super) fn is_function(ast: &Ast<'_>, callee: Expr) -> bool {
 }
 
 /// Decides the parameters that each function keeps, by function node, and
-/// adds the reads of removed parameters that hold `undefined` to `inlined`
-/// and `replaced`.
+/// adds the reads of removed parameters that hold `undefined` to `inlined`.
 ///
 /// `iife_calls` lists the calls of function expressions when another scan
 /// of the arena found them. Otherwise, and for `keep_fargs`, the arena is
@@ -64,11 +63,10 @@ pub(super) fn trailing_parameters(
     iife_calls: Option<&[NodeId]>,
     moved: &FxHashMap<NodeId, Expr>,
     context: &reduce::Context<'_, '_>,
-    dynamic: &DynamicScopes,
     inlined: &mut FxHashMap<NodeId, Constant>,
-    replaced: &mut IdSet<NodeId>,
 ) -> FxHashMap<NodeId, Kept> {
     let semantic = context.semantic;
+    let dynamic = context.dynamic;
     let options = context.options;
     let mut decisions = FxHashMap::default();
     if !options.iife_params && options.keep_fargs {
@@ -148,9 +146,7 @@ pub(super) fn trailing_parameters(
     }
     for symbol in context.undefined {
         for id in semantic.uses(symbol) {
-            let node = semantic.reference(*id).node;
-            inlined.insert(node, Constant::Undefined);
-            replaced.insert(node);
+            inlined.insert(semantic.reference(*id).node, Constant::Undefined);
         }
     }
     decisions

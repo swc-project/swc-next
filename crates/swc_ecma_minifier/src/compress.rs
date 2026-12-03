@@ -333,6 +333,7 @@ impl Candidates {
             renames,
             removed_code: &removed_spans,
             dropped_calls: &candidates.dropped_calls,
+            dynamic: &dynamic,
         };
         let mut reduction = Reduction::build(ast, &context);
         candidates.moved = std::mem::take(&mut reduction.moved);
@@ -344,15 +345,7 @@ impl Candidates {
         candidates.inlined = reduction.inlined;
         candidates.constant_bindings = reduction.constant_bindings;
         candidates.branches = std::mem::take(&mut reduction.branches);
-        candidates.parameters = parameters::trailing_parameters(
-            ast,
-            reduction.iife_calls.as_deref(),
-            &candidates.moved.uses,
-            &context,
-            &dynamic,
-            &mut candidates.inlined,
-            &mut candidates.replaced,
-        );
+        candidates.parameters = std::mem::take(&mut reduction.parameters);
         candidates
             .collapse
             .set_reads(reduction.collapse_reads, reduction.collapse_pairs);

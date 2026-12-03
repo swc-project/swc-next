@@ -153,6 +153,9 @@ impl MovedFunctions {
     /// reads are found. A removed binding does not shadow, a removed or
     /// replaced read is not shadowed, and a removed function does not move. An alias
     /// moves only when the function it names moves to it.
+    ///
+    /// When moves were decided before, the new decision applies only if
+    /// every function that moved still moves. Returns whether it applies.
     pub(super) fn decide(
         &mut self,
         ast: &Ast<'_>,
@@ -160,7 +163,7 @@ impl MovedFunctions {
         removed: &dyn Fn(SymbolId) -> bool,
         replaced: &dyn Fn(ReferenceId) -> bool,
         references: &mut Vec<(u32, ReferenceId)>,
-    ) {
+    ) -> bool {
         let semantic = context.semantic;
         let candidates = without_carried_private_names(std::mem::take(&mut self.candidates));
         // A function that moves leaves its scope, so its name shadows no
@@ -209,6 +212,26 @@ impl MovedFunctions {
             }
             previous = Some(shadowed);
         };
+        // A function that is removed now does not need to move.
+        if !self.uses.is_empty() {
+            let mut uses = IdSet::default();
+            for &index in &moving {
+                uses.insert(semantic.reference(candidates[index].use_id).node);
+            }
+            for candidate in &candidates {
+                if removed(candidate.symbol) {
+                    uses.insert(semantic.reference(candidate.use_id).node);
+                }
+            }
+            if !self.uses.keys().all(|node| uses.contains(*node)) {
+                self.candidates = candidates;
+                return false;
+            }
+        }
+        self.uses.clear();
+        self.declarations = IdSet::default();
+        self.declarators = IdSet::default();
+        self.blockers = IdSet::default();
         for blocker in shadowed.into_iter().flatten() {
             for declaration in semantic.declarations(blocker) {
                 self.blockers.insert(declaration.node);
@@ -217,6 +240,8 @@ impl MovedFunctions {
         for index in moving {
             self.insert(semantic, &candidates[index]);
         }
+        self.candidates = candidates;
+        true
     }
 
     /// The candidates that move, by index, given which ones a binding

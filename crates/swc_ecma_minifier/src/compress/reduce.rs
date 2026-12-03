@@ -21,9 +21,10 @@ use swc_next_ecma_semantic::{
 use super::{
     effects::{may_have_side_effects, may_have_side_effects_with},
     inline::{LiveUses, MovedFunctions},
+    parameters,
     value::{Value, skip_parentheses},
 };
-use crate::{CompressOptions, id_set::IdSet, mangle::Renames};
+use crate::{CompressOptions, dynamic::DynamicScopes, id_set::IdSet, mangle::Renames};
 
 /// A constant that replaces the reads of an inlined binding.
 #[derive(Clone, Copy)]
@@ -49,9 +50,8 @@ impl Constant {
 
 #[derive(Default)]
 pub(super) struct Reduction {
-    /// Calls whose callee is a function expression, from the scan of the
-    /// arena, or `None` when the arena was not scanned.
-    pub(super) iife_calls: Option<Vec<NodeId>>,
+    /// The parameters that each function keeps, by function node.
+    pub(super) parameters: FxHashMap<NodeId, parameters::Kept>,
     /// Bindings whose declarations the traversal removes.
     pub(super) removed: IdSet<NodeId>,
     /// Names of the removed function declarations.
@@ -423,6 +423,8 @@ pub(super) struct Context<'s, 'a> {
     pub(super) removed_code: &'s [Span],
     /// Calls that the traversal replaces with `undefined`.
     pub(super) dropped_calls: &'s IdSet<NodeId>,
+    /// Scopes that dynamic lookup can see.
+    pub(super) dynamic: &'s DynamicScopes,
 }
 
 impl Reduction {
@@ -434,10 +436,16 @@ impl Reduction {
             && !options.collapse_vars
             && !options.reduce_funcs
         {
+            reduction.parameters = parameters::trailing_parameters(
+                ast,
+                None,
+                &FxHashMap::default(),
+                context,
+                &mut reduction.inlined,
+            );
             return reduction;
         }
         let mut declarations = Declarations::scan(ast);
-        reduction.iife_calls = Some(std::mem::take(&mut declarations.iife_calls));
         for entry in context.semantic.iter_symbols() {
             let flags = entry.symbol.flags;
             let in_block = || {
@@ -482,59 +490,26 @@ impl Reduction {
         if options.dead_code {
             reduction.pending_branches = std::mem::take(&mut declarations.branches);
         }
-        // Removing code can remove the writes that keep a binding from being
-        // inlined, and inlining can make an initializer or a test constant.
-        // Within one round, an initializer reads only bindings inlined before
-        // it.
-        let mut removed_references = usize::MAX;
-        loop {
-            // A kept branch can move `var` declarations to the top level,
-            // where they can be inlined.
-            let joined =
-                options.dead_code && reduction.decide_branches(ast, context, &mut declarations);
-            if options.unused {
-                reduction.remove_unused(ast, context, &declarations);
-            }
-            // Removed code can leave a function with one use.
-            if options.reduce_funcs {
-                reduction.update_moved(ast, context, &declarations);
-            }
-            if !options.reduce_vars || reduction.removed_count == removed_references && !joined {
-                break;
-            }
-            removed_references = reduction.removed_count;
-            if !reduction.inline(ast, context, &declarations) {
-                break;
-            }
-        }
+        reduction.reduce(ast, context, &mut declarations);
         if options.reduce_funcs {
-            let mut moved = std::mem::take(&mut reduction.moved);
-            let mut references = std::mem::take(&mut reduction.references);
-            moved.decide(
-                ast,
-                context,
-                &|symbol| {
-                    reduction.removed_symbols.contains(symbol)
-                        || reduction.inlined_symbols.contains(symbol)
-                },
-                &|id| {
-                    reduction.is_removed(id)
-                        || reduction
-                            .inlined
-                            .contains_key(&context.semantic.reference(id).node)
-                },
-                &mut references,
-            );
-            reduction.moved = moved;
-            // A function that moves to a call is called immediately.
-            if let Some(calls) = &mut reduction.iife_calls {
-                calls.extend(
-                    declarations
-                        .callee_calls
-                        .iter()
-                        .filter(|(callee, _)| reduction.moved.uses.contains_key(callee))
-                        .map(|&(_, call)| call),
-                );
+            reduction.decide_moves(ast, context);
+        }
+        // A parameter that receives no argument reads `undefined`, which can
+        // make a test constant. The moves that the parameters depend on
+        // stay, so the reductions continue from the moves decided so far.
+        loop {
+            let inlined = reduction.inlined.len();
+            reduction.parameters = reduction.trailing_parameters(ast, context, &declarations);
+            if !options.dead_code || reduction.inlined.len() == inlined {
+                break;
+            }
+            let removed = reduction.removed_count;
+            reduction.reduce(ast, context, &mut declarations);
+            if !options.reduce_funcs
+                || reduction.removed_count == removed
+                || !reduction.decide_moves(ast, context)
+            {
+                break;
             }
         }
         let semantic = context.semantic;
@@ -556,6 +531,92 @@ impl Reduction {
             reduction.collect_collapse_reads(ast, context, &declarations);
         }
         reduction
+    }
+
+    /// Removes unused declarations, decides branches and moves, and
+    /// inlines constants, until none of them finds more.
+    fn reduce(
+        &mut self,
+        ast: &mut Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &mut Declarations,
+    ) {
+        let options = context.options;
+        // Removing code can remove the writes that keep a binding from being
+        // inlined, and inlining can make an initializer or a test constant.
+        // Within one round, an initializer reads only bindings inlined before
+        // it.
+        let mut removed_references = usize::MAX;
+        loop {
+            // A kept branch can move `var` declarations to the top level,
+            // where they can be inlined.
+            let joined = options.dead_code && self.decide_branches(ast, context, declarations);
+            if options.unused {
+                self.remove_unused(ast, context, declarations);
+            }
+            // Removed code can leave a function with one use.
+            if options.reduce_funcs {
+                self.update_moved(ast, context, declarations);
+            }
+            if !options.reduce_vars || self.removed_count == removed_references && !joined {
+                break;
+            }
+            removed_references = self.removed_count;
+            if !self.inline(ast, context, declarations) {
+                break;
+            }
+        }
+    }
+
+    /// Decides which candidate functions move. A repeated decision applies
+    /// only when every function that moved still moves, because
+    /// reductions depend on those moves. Returns whether it applies.
+    fn decide_moves(&mut self, ast: &Ast<'_>, context: &Context<'_, '_>) -> bool {
+        let mut moved = std::mem::take(&mut self.moved);
+        let mut references = std::mem::take(&mut self.references);
+        let applied = moved.decide(
+            ast,
+            context,
+            &|symbol| {
+                self.removed_symbols.contains(symbol) || self.inlined_symbols.contains(symbol)
+            },
+            &|id| {
+                self.is_removed(id)
+                    || self
+                        .inlined
+                        .contains_key(&context.semantic.reference(id).node)
+            },
+            &mut references,
+        );
+        self.moved = moved;
+        self.references = references;
+        applied
+    }
+
+    /// Decides the parameters that each function keeps, and adds the reads
+    /// of removed parameters that hold `undefined` to `inlined`.
+    fn trailing_parameters(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) -> FxHashMap<NodeId, parameters::Kept> {
+        // A function that moves to a call is called immediately.
+        let mut calls = declarations.iife_calls.clone();
+        calls.extend(
+            declarations
+                .callee_calls
+                .iter()
+                .filter(|(callee, _)| self.moved.uses.contains_key(callee))
+                .map(|&(_, call)| call),
+        );
+        parameters::trailing_parameters(
+            ast,
+            Some(&calls),
+            &self.moved.uses,
+            context,
+            &mut self.inlined,
+        )
     }
 
     /// Collects the bindings that `collapse_vars` can remove: a local
