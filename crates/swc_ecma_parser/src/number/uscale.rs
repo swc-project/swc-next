@@ -13,10 +13,69 @@ pub(super) const MAX_DIGITS: usize = 19;
 /// Converts a decimal literal already validated by the lexer to its nearest binary64 value.
 #[inline(never)]
 pub(super) fn parse(bytes: &[u8]) -> f64 {
-    let mut decimal = Decimal::default();
-    let (mut rest, integer_digits) = decimal.read_digits(bytes);
-    if let Some(fraction) = rest.strip_prefix(b".") {
-        rest = decimal.read_digits(fraction).0;
+    // The decimal point and exponent can make a token long even when its significand fits.
+    let mut prefix = 0;
+    let integer_digits = read_prefix(&bytes[..bytes.len().min(MAX_DIGITS)], &mut prefix);
+    let mut rest = &bytes[integer_digits..];
+    let mut fraction_digits = 0;
+    let fraction = rest.strip_prefix(b".");
+    if let Some(fraction) = fraction {
+        let limit = fraction.len().min(MAX_DIGITS - integer_digits);
+        fraction_digits = read_prefix(&fraction[..limit], &mut prefix);
+        rest = &fraction[fraction_digits..];
+    }
+    if !matches!(rest.first(), None | Some(b'e' | b'E')) {
+        return continue_decimal(
+            bytes,
+            rest,
+            prefix,
+            integer_digits,
+            fraction_digits,
+            fraction.is_some(),
+        );
+    }
+    let power = apply_exponent(-(fraction_digits as i64), rest);
+    if prefix == 0 || power < i64::from(powers::MIN) {
+        return 0.0;
+    }
+    if power > i64::from(powers::MAX) {
+        return f64::INFINITY;
+    }
+    to_f64(prefix, power as i32)
+}
+
+#[inline(never)]
+fn continue_decimal(
+    bytes: &[u8],
+    mut rest: &[u8],
+    prefix: u64,
+    mut integer_digits: usize,
+    fraction_digits: usize,
+    in_fraction: bool,
+) -> f64 {
+    let seen = integer_digits + fraction_digits;
+    // Leading zeros counted toward the initial scan limit. Recover the number of
+    // significant digits so the remaining digits can use the full prefix.
+    let kept = if matches!(bytes.first(), Some(b'1'..=b'9')) {
+        seen
+    } else {
+        prefix.checked_ilog10().map_or(0, |n| n as usize + 1)
+    };
+    let mut decimal = Decimal {
+        prefix,
+        kept,
+        leading_zeros: seen - kept,
+        nonzero_tail: false,
+    };
+    if in_fraction {
+        rest = decimal.read_digits(rest).0;
+    } else {
+        let (suffix, digits) = decimal.read_digits(rest);
+        integer_digits += digits;
+        rest = suffix;
+        if let Some(fraction) = rest.strip_prefix(b".") {
+            rest = decimal.read_digits(fraction).0;
+        }
     }
     if decimal.prefix == 0 {
         return 0.0;
@@ -52,7 +111,6 @@ pub(super) fn parse(bytes: &[u8]) -> f64 {
     }
 }
 
-#[derive(Default)]
 struct Decimal {
     prefix: u64,
     kept: usize,
@@ -297,6 +355,9 @@ mod tests {
     fn long_decimals() {
         let leading_zeros = parse_decimal_literal(".000_000_000_000_000_000_001_230_000e21");
         assert_eq!(leading_zeros, 1.23);
+
+        let small_fraction = parse_decimal_literal("0.00000123456789012345");
+        assert_eq!(small_fraction, 1.23456789012345e-6);
 
         let fraction = format!(".{}1e1_001", "0".repeat(1000));
         assert_eq!(parse_decimal_literal(&fraction), 1.0);
