@@ -187,7 +187,7 @@ impl MovedFunctions {
         };
         let mut leaving = IdSet::default();
         let mut replaced_uses = IdSet::default();
-        let mut previous: Option<Vec<Option<SymbolId>>> = None;
+        let mut previous: Option<Vec<Option<Shadow>>> = None;
         let (shadowed, moving) = loop {
             let shadowed = shadowed(
                 ast,
@@ -232,8 +232,8 @@ impl MovedFunctions {
         self.declarations = IdSet::default();
         self.declarators = IdSet::default();
         self.blockers = IdSet::default();
-        for blocker in shadowed.into_iter().flatten() {
-            for declaration in semantic.declarations(blocker) {
+        for shadow in shadowed.into_iter().flatten() {
+            for declaration in semantic.declarations(shadow.blocker) {
                 self.blockers.insert(declaration.node);
             }
         }
@@ -252,7 +252,7 @@ impl MovedFunctions {
         semantic: &Semantic<'_>,
         removed: &dyn Fn(SymbolId) -> bool,
         candidates: &[Candidate],
-        shadowed: &[Option<SymbolId>],
+        shadowed: &[Option<Shadow>],
     ) -> Vec<usize> {
         let mut moving = Vec::new();
         let mut moved = IdSet::default();
@@ -915,8 +915,10 @@ fn scopes_left(
 /// A function that moves into another function brings its free names
 /// along, so they count as free names of the enclosing function too. Every
 /// nested candidate counts, whether it moves or not, and `moves` tells
-/// whether a candidate, by index, moves. A candidate that `previous` does
-/// not shadow stays unshadowed, because a later round only removes shadows. A use that `replaced` accepts is
+/// whether a candidate, by index, moves. A later round only removes
+/// shadows, so a candidate that `previous` does not shadow stays
+/// unshadowed, and the search for a candidate that it shadows resumes at
+/// the reference that shadowed it. A use that `replaced` accepts is
 /// replaced, so a binding cannot shadow it, and a binding that `removed`
 /// accepts shadows nothing.
 #[expect(clippy::too_many_arguments)]
@@ -928,9 +930,9 @@ fn shadowed(
     replaced: &dyn Fn(ReferenceId) -> bool,
     moves: &dyn Fn(usize) -> bool,
     candidates: &[Candidate],
-    previous: Option<&[Option<SymbolId>]>,
+    previous: Option<&[Option<Shadow>]>,
     references: &mut Vec<(u32, ReferenceId)>,
-) -> Vec<Option<SymbolId>> {
+) -> Vec<Option<Shadow>> {
     let mut shadowed = vec![None; candidates.len()];
     if candidates
         .iter()
@@ -949,9 +951,13 @@ fn shadowed(
     let mut spans = Vec::new();
     let mut names: FxHashMap<&[u8], SymbolId> = FxHashMap::default();
     for (index, candidate) in candidates.iter().enumerate() {
-        if previous.is_some_and(|previous| previous[index].is_none()) {
-            continue;
-        }
+        let resume = match previous {
+            Some(previous) => match previous[index] {
+                Some(shadow) => Some(shadow),
+                None => continue,
+            },
+            None => None,
+        };
         names.clear();
         for &scope in &candidate.between {
             for symbol in semantic.bindings(scope) {
@@ -990,34 +996,61 @@ fn shadowed(
                 }
             }
         }
-        shadowed[index] = spans.iter().find_map(|&(span, _)| {
-            let first = references.partition_point(|(start, _)| *start < span.start);
-            references[first..]
+        // Spans are visited in the same order in each round.
+        let first_span = resume.map_or(0, |shadow| shadow.span);
+        shadowed[index] =
+            spans[first_span..]
                 .iter()
-                .take_while(|(start, _)| *start < span.end)
-                .find_map(|&(_, id)| {
-                    let reference = semantic.reference(id);
-                    let name = ast.get_utf8(reference.name).as_bytes();
-                    // A moved reference is replaced, and a binding declared
-                    // in moved code moves with it. A reference in a nested
-                    // function that stays sees the bindings of that
-                    // function.
-                    let blocker = *names.get(printed(renames, reference.node, name))?;
-                    let position = ast.span(reference.node);
-                    (!replaced(id)
-                        && !reference.symbol.is_some_and(|symbol| {
-                            semantic.declarations(symbol).all(|declaration| {
-                                let declared = ast.span(declaration.node);
-                                spans.iter().any(|&(span, moving)| {
-                                    contains(span, declared) && (moving || contains(span, position))
-                                })
+                .enumerate()
+                .find_map(|(offset, &(span, _))| {
+                    let span_index = first_span + offset;
+                    let first = match resume {
+                        Some(shadow) if shadow.span == span_index => shadow.reference,
+                        _ => references.partition_point(|(start, _)| *start < span.start),
+                    };
+                    references[first..]
+                        .iter()
+                        .enumerate()
+                        .take_while(|(_, (start, _))| *start < span.end)
+                        .find_map(|(reference_offset, &(_, id))| {
+                            let reference = semantic.reference(id);
+                            let name = ast.get_utf8(reference.name).as_bytes();
+                            // A moved reference is replaced, and a binding declared
+                            // in moved code moves with it. A reference in a nested
+                            // function that stays sees the bindings of that
+                            // function.
+                            let blocker = *names.get(printed(renames, reference.node, name))?;
+                            let position = ast.span(reference.node);
+                            (!replaced(id)
+                                && !reference.symbol.is_some_and(|symbol| {
+                                    semantic.declarations(symbol).all(|declaration| {
+                                        let declared = ast.span(declaration.node);
+                                        spans.iter().any(|&(span, moving)| {
+                                            contains(span, declared)
+                                                && (moving || contains(span, position))
+                                        })
+                                    })
+                                }))
+                            .then_some(Shadow {
+                                blocker,
+                                span: span_index,
+                                reference: first + reference_offset,
                             })
-                        }))
-                    .then_some(blocker)
-                })
-        });
+                        })
+                });
     }
     shadowed
+}
+
+/// A binding that shadows a free name of a candidate, and where the search
+/// found it.
+#[derive(Clone, Copy)]
+struct Shadow {
+    blocker: SymbolId,
+    /// The index of the span that holds the reference.
+    span: usize,
+    /// The index of the reference in the sorted references.
+    reference: usize,
 }
 
 /// The name of a binding or reference node as it is printed.
