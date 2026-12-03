@@ -9,7 +9,8 @@ rewrites `if` statements and returns as shorter expressions and shortens
 comparisons and property names, such as `a["b"]` to `a.b`. It also joins
 adjacent statements: expression statements with the comma operator and
 declarations of the same kind, and it removes empty statements and unneeded
-blocks. Mangling shortens the names of local bindings; top-level names are
+blocks. Mangling shortens the names of local bindings and reuses names in
+inner scopes that do not reference the outer binding; top-level names are
 kept.
 
 Use `Minifier::minify(&mut ast, options)` on a valid JavaScript Program AST.
