@@ -155,6 +155,7 @@ impl Candidates {
             candidates.kept_consts = declarations::kept_consts(ast, &semantic, &dynamic);
         }
         let mut collapse = options.collapse_vars.then(collapse::Builder::default);
+        let mut starts = ParameterStarts::default();
         let mut local_vars = IdMap::default();
         let mut in_function = IdSet::default();
         // Used names of function and class expressions.
@@ -183,7 +184,14 @@ impl Candidates {
                 continue;
             }
             if let Some(collapse) = &mut collapse {
-                collapse.symbol(ast, &semantic, entry.id, entry.symbol.flags, declaration);
+                collapse.symbol(
+                    ast,
+                    &semantic,
+                    &mut starts,
+                    entry.id,
+                    entry.symbol.flags,
+                    declaration,
+                );
             }
             let scope = semantic.scope(declaration.scope);
             if options.unused
@@ -438,17 +446,19 @@ impl Candidates {
                         })
                 })
                 .filter_map(|entry| {
-                    let scope = semantic
-                        .declarations(entry.id)
-                        .find(|declaration| {
-                            declaration
-                                .flags
-                                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-                        })
-                        .map_or(ast.root_program().node_id(), |declaration| {
-                            semantic.scope(declaration.scope).node
-                        });
-                    Some((entry.id, initialized_from(ast, entry.symbol.flags, scope)?))
+                    let flags = entry.symbol.flags;
+                    let parameter = semantic.declarations(entry.id).find(|declaration| {
+                        declaration
+                            .flags
+                            .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+                    });
+                    let start = match parameter {
+                        Some(declaration) => {
+                            starts.get(ast, &semantic, flags, declaration.scope)?
+                        }
+                        None => initialized_from(ast, flags, ast.root_program().node_id())?,
+                    };
+                    Some((entry.id, start))
                 })
                 .collect();
             for entry in semantic.iter_references() {
@@ -639,6 +649,11 @@ fn initialized_from(ast: &Ast<'_>, flags: SymbolFlags, scope: NodeId) -> Option<
     if !flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
         return Some(0);
     }
+    parameters_end(ast, scope)
+}
+
+/// The end of the parameters of a function or of a `catch` clause.
+fn parameters_end(ast: &Ast<'_>, scope: NodeId) -> Option<u32> {
     let pattern = match ast.kind_data(scope) {
         NodeKindData::Function(function) => function.params(ast).node_id(),
         NodeKindData::ArrowFunctionExpression(arrow) => arrow.params(ast).node_id(),
@@ -646,6 +661,33 @@ fn initialized_from(ast: &Ast<'_>, flags: SymbolFlags, scope: NodeId) -> Option<
         _ => return None,
     };
     Some(ast.span(pattern).end)
+}
+
+/// `initialized_from` for the parameters of each scope. The parameters of
+/// a function share their scope, so each scope is looked up once.
+#[derive(Default)]
+struct ParameterStarts(IdMap<ScopeId, Option<u32>>);
+
+impl ParameterStarts {
+    /// `initialized_from` for a symbol whose declaration with `flags` is in
+    /// `scope`.
+    fn get(
+        &mut self,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        flags: SymbolFlags,
+        scope: ScopeId,
+    ) -> Option<u32> {
+        if !flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
+            return Some(0);
+        }
+        if let Some(&start) = self.0.get(scope) {
+            return start;
+        }
+        let start = parameters_end(ast, semantic.scope(scope).node);
+        self.0.insert(scope, start);
+        start
+    }
 }
 
 /// Whether a declared binding starts with a known primitive value.

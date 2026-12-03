@@ -41,10 +41,10 @@ use swc_next_ecma_semantic::{
 };
 
 use super::{
-    Compressor,
+    Compressor, ParameterStarts,
     booleans::{self, Context, Flags, TRUTHY, UNUSED},
     effects::may_have_side_effects,
-    initialized_from, is_global_var, is_initialized, statements,
+    is_global_var, is_initialized, statements,
     value::{Value, skip_parentheses},
 };
 use crate::{
@@ -117,6 +117,7 @@ impl Builder {
         &mut self,
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
+        starts: &mut ParameterStarts,
         symbol: SymbolId,
         flags: SymbolFlags,
         declaration: Declaration,
@@ -160,7 +161,9 @@ impl Builder {
             .flags
             .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
         {
-            initialized_from(ast, flags, scope.node).map(|start| (start, Some(declaration.scope)))
+            starts
+                .get(ast, semantic, flags, declaration.scope)
+                .map(|start| (start, Some(declaration.scope)))
         } else {
             Some((0, None))
         };
