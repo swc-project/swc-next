@@ -12,13 +12,25 @@ export interface Diagnostic extends DiagnosticLabel {
   labels: DiagnosticLabel[];
 }
 
+export interface SourceMap {
+  version: number;
+  sources: string[];
+  sourcesContent: string[];
+  names: string[];
+  mappings: string;
+}
+
 export interface JsOutput {
   code: string;
-  map?: string;
+  map?: SourceMap;
   diagnostics: Diagnostic[];
 }
 
 /** Decode a native fast-path result or a packed native/Wasm buffer.
  * Internal API/format, not covered by semver. Use a matching SWC Next binding.
  */
-export declare function decodeJsOutput(output: string | [string, string] | Uint8Array): JsOutput;
+export declare function decodeJsOutput(
+  output: string | [string, string, string[]] | Uint8Array,
+  source?: string,
+  filename?: string,
+): JsOutput;

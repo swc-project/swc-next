@@ -8,6 +8,7 @@ import type {
   GenerateOutput,
   ParserConfig,
   TransformApiOptions,
+  SourceMap,
   JsOutput,
 } from "./binding.js";
 
@@ -20,6 +21,7 @@ export type {
   GeneratorConfig,
   GenerateOutput,
   TransformApiOptions,
+  SourceMap,
   JsOutput,
 } from "./binding.js";
 

@@ -6,5 +6,5 @@ import { decodeJsOutput } from "@swc-next/protocol/output";
 export function transformSync(source, options) {
   const config = encodeTransformApiOptions(options);
   const output = __transformSync(encodeSource(source), source.length, config);
-  return decodeJsOutput(output);
+  return decodeJsOutput(output, source, options?.filename);
 }

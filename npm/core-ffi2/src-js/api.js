@@ -35,7 +35,7 @@ export function createApi(binding) {
   function transformSync(source, options) {
     const config = encodeTransformApiOptions(options);
     const output = binding.transformSync(encodeSource(source), source.length, config);
-    return decodeJsOutput(output);
+    return decodeJsOutput(output, source, options?.filename);
   }
 
   return { parseSync, parseBufferSync, generateSync, generateBuffersSync, transformSync };

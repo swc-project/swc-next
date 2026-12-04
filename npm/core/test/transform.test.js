@@ -11,7 +11,11 @@ import { transformSync as transformStandalone } from "@swc-next/transformer";
 
 function transformProtocol(source, options) {
   const config = encodeTransformApiOptions(options);
-  return decodeJsOutput(transformNative(encodeSource(source), source.length, config));
+  return decodeJsOutput(
+    transformNative(encodeSource(source), source.length, config),
+    source,
+    options?.filename,
+  );
 }
 
 test("transform transports nested configurations", () => {
@@ -144,7 +148,11 @@ test("transform transports source maps and diagnostics", () => {
   for (const transform of [transformSync, transformStandalone, transformProtocol]) {
     const output = transform(source, options);
     assert.equal(output.code, "const value = 1;\n");
-    assert.deepEqual(JSON.parse(output.map).sources, [filename]);
+    assert.equal(output.map.version, 3);
+    assert.deepEqual(output.map.sources, [filename]);
+    assert.deepEqual(output.map.sourcesContent, [source]);
+    assert.deepEqual(output.map.names, ["value"]);
+    assert.equal(typeof output.map.mappings, "string");
     assert.deepEqual(output.diagnostics, []);
 
     const invalid = transform("const = 1;");
@@ -153,7 +161,26 @@ test("transform transports source maps and diagnostics", () => {
     assert.equal(invalid.diagnostics[0].start, 6);
     assert.equal(invalid.diagnostics[0].end, 7);
     assert.equal(typeof invalid.diagnostics[0].message, "string");
+
+    const jsxSource = "const value = <a:b />;";
+    const jsxFilename = "雪🌍.jsx";
+    const withDiag = transform(jsxSource, { sourceMap: true, filename: jsxFilename });
+    assert.ok(withDiag.code.length > 0);
+    assert.equal(withDiag.map.version, 3);
+    assert.deepEqual(withDiag.map.sources, [jsxFilename]);
+    assert.deepEqual(withDiag.map.sourcesContent, [jsxSource]);
+    assert.ok(withDiag.map.names.includes("value"));
+    assert.equal(typeof withDiag.map.mappings, "string");
+    assert.ok(withDiag.map.mappings.length > 0);
+    assert.equal(withDiag.diagnostics[0].severity, "error");
   }
+
+  const packed = transformNative(
+    encodeSource("const value = <a:b />;"),
+    "const value = <a:b />;".length,
+    encodeTransformApiOptions({ sourceMap: true, filename: "雪🌍.jsx" }),
+  );
+  assert.ok(packed instanceof Uint8Array);
 });
 
 test("transform validates configuration values", () => {

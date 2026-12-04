@@ -34,8 +34,8 @@ struct Output {
     map: DecodedSourceMap,
 }
 
-fn decode_map(map: &SourceMap<'_>) -> DecodedSourceMap {
-    DecodedSourceMap::from_slice(map.to_json_string().as_bytes()).unwrap()
+fn decode_map(map: &SourceMap<&str>, source: &str) -> DecodedSourceMap {
+    DecodedSourceMap::from_slice(map.to_json_string(Some(source)).as_bytes()).unwrap()
 }
 
 #[track_caller]
@@ -50,7 +50,7 @@ fn generate_output(source: &str, lang: Lang, config: &Config) -> Output {
     let parsed = Parser::init(&allocator, &source, parse_options, NoTokenParserConfig).parse();
     assert!(parsed.diagnostics.is_empty());
     let generated = generate(&parsed.ast, config.generator.clone());
-    let map = decode_map(generated.map.as_ref().unwrap());
+    let map = decode_map(generated.map.as_ref().unwrap(), &source);
     assert_eq!(map.get_source_count(), 1);
     assert_eq!(map.get_source(0), Some(SOURCE_PATH));
     assert_eq!(map.get_source_contents(0), Some(source.as_str()));
@@ -118,10 +118,12 @@ impl Output {
     #[track_caller]
     fn expect_coverage(&self) {
         for (line, text) in self.code.lines().enumerate() {
-            if text.starts_with("#!") || text.starts_with("//") {
+            let trimmed = text.trim_start();
+            if trimmed.is_empty() || trimmed.starts_with("#!") || trimmed.starts_with("//") {
                 continue;
             }
-            for column in 0..=text.encode_utf16().count() {
+            let start_col = text[..text.len() - trimmed.len()].encode_utf16().count();
+            for column in start_col..=text.encode_utf16().count() {
                 let token = self.map.lookup_token(line as u32, column as u32).unwrap();
                 assert_eq!(token.get_dst_line(), line as u32);
                 assert!(token.has_source());

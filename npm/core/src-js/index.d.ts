@@ -29,6 +29,7 @@ export type {
   PolyfillConfig,
   PreserveModuleConfig,
   ReactRefreshConfig,
+  SourceMap,
   SystemJsModuleConfig,
   TransformApiOptions,
   TransformerConfig,

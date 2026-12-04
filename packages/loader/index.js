@@ -28,7 +28,7 @@ export function createLoader(customize) {
         return;
       }
 
-      const map = output.map !== undefined ? JSON.parse(output.map) : undefined;
+      const map = output.map;
       const result = customize?.result
         ? customize.result({ code: output.code, map, inputSourceMap }, this)
         : { code: output.code, map };

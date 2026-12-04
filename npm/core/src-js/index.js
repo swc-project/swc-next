@@ -34,5 +34,5 @@ export function generateSync(program, options) {
 export function transformSync(source, options) {
   const config = encodeTransformApiOptions(options);
   const output = __transformSync(encodeSource(source), source.length, config);
-  return decodeJsOutput(output);
+  return decodeJsOutput(output, source, options?.filename);
 }

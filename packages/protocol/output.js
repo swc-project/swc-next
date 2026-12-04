@@ -7,18 +7,28 @@ const utf8Slice = typeof Buffer !== "undefined" && typeof Buffer.prototype.utf8S
 const severities = ["error", "warning", "hint", "info"];
 
 /** Decode a native fast-path result or a packed native/Wasm buffer. */
-export function decodeJsOutput(buffer) {
+export function decodeJsOutput(buffer, source = "", filename) {
   if (typeof buffer === "string") return { code: buffer, diagnostics: [] };
-  if (Array.isArray(buffer)) return { code: buffer[0], map: buffer[1], diagnostics: [] };
+  if (Array.isArray(buffer)) {
+    return {
+      code: buffer[0],
+      map: {
+        version: 3,
+        sources: [filename ?? "input.js"],
+        sourcesContent: [source],
+        names: buffer[2],
+        mappings: buffer[1],
+      },
+      diagnostics: [],
+    };
+  }
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   const codeLength = view.getUint32(0, true);
-  const mapLength = view.getUint32(4, true);
-  const count = view.getUint32(8, true);
-  const code = utf8Slice.call(buffer, 12, 12 + codeLength);
-  let offset = 12 + codeLength;
-  const map = mapLength === 0xffffffff ? undefined : utf8Slice.call(buffer, offset, offset + mapLength);
-  if (map !== undefined) offset += mapLength;
-  const diagnostics = new Array(count);
+  const mappingsLength = view.getUint32(4, true);
+  const namesCount = view.getUint32(8, true);
+  const count = view.getUint32(12, true);
+  const code = utf8Slice.call(buffer, 16, 16 + codeLength);
+  let offset = 16 + codeLength;
   const readU32 = () => { const value = view.getUint32(offset, true); offset += 4; return value; };
   const readString = () => {
     const length = readU32();
@@ -26,6 +36,21 @@ export function decodeJsOutput(buffer) {
     offset += length;
     return value;
   };
+  let map;
+  if (mappingsLength !== 0xffffffff) {
+    const mappings = utf8Slice.call(buffer, offset, offset + mappingsLength);
+    offset += mappingsLength;
+    const names = new Array(namesCount);
+    for (let i = 0; i < namesCount; i++) names[i] = readString();
+    map = {
+      version: 3,
+      sources: [filename ?? "input.js"],
+      sourcesContent: [source],
+      names,
+      mappings,
+    };
+  }
+  const diagnostics = new Array(count);
   for (let i = 0; i < count; i++) {
     const severity = severities[buffer[offset++]];
     if (severity === undefined) throw new RangeError("Unknown diagnostic severity");

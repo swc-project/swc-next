@@ -78,6 +78,8 @@ self.onmessage = async ({ data }: MessageEvent<CompileRequest>) => {
         data.source.length,
         encodeTransformApiOptions(apiOptions),
       ),
+      data.source,
+      apiOptions.filename,
     );
     const { program } = decode(
       parseSync(

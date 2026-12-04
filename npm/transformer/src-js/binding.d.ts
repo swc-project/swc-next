@@ -107,8 +107,8 @@ export interface GeneratorConfig {
 
 export interface JsOutput {
   code: string
-  /** Source map as a JSON string. Absent when source maps are disabled. */
-  map?: string
+  /** Source map object. Absent when source maps are disabled. */
+  map?: SourceMap
   diagnostics: Array<Diagnostic>
 }
 
@@ -245,6 +245,15 @@ export interface ReactRefreshConfig {
   emitFullSignatures?: boolean
 }
 
+/** Source map v3 object. */
+export interface SourceMap {
+  version: number
+  sources: Array<string>
+  sourcesContent: Array<string>
+  names: Array<string>
+  mappings: string
+}
+
 export type SourceType =  'module'|
 'script'|
 'commonjs'|
@@ -363,4 +372,4 @@ export interface UmdModuleConfig {
  * # Safety
  * `source` must be valid UTF-8 and `source_utf16_len` must match its UTF-16 length.
  */
-export declare function transformSync(source: Uint8Array, sourceUtf16Len: number, options: Uint8Array): string | [string, string] | Uint8Array
+export declare function transformSync(source: Uint8Array, sourceUtf16Len: number, options: Uint8Array): string | [string, string, Array<string>] | Uint8Array
