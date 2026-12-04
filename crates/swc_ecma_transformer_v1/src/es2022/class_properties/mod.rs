@@ -205,6 +205,7 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
             ast: self.ast,
             ctx: self.ctx,
             private: &self.private,
+            private_as_properties: self.options.private_as_properties,
         });
         let members: Vec<_> = body
             .body(self.ast)

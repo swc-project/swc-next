@@ -1,0 +1,13 @@
+---
+source: crates/swc_ecma_transformer_v1/tests/compile.rs
+---
+var _class_private_field_init = require("@swc/helpers/_/_class_private_field_init");
+var _x = new WeakMap();
+class A {
+  static has(v) {
+    return _x.has(v);
+  }
+  constructor() {
+    _class_private_field_init._(this, _x, { writable: true, value: 1 });
+  }
+}
