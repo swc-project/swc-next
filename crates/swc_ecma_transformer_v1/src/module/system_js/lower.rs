@@ -17,7 +17,7 @@ use super::{
     pattern::replace_exported_pat,
 };
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L22>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L22>.
 pub(super) fn lower(cx: &mut ModuleCtx<'_, '_>, source: SourceModule) -> SystemModule {
     let mut module = SystemModule::new(cx.private("_export_setters"));
     let mut exports = collect_local_exports(cx.ast, source.local_export_entries);
@@ -41,7 +41,7 @@ pub(super) fn lower(cx: &mut ModuleCtx<'_, '_>, source: SourceModule) -> SystemM
     module
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L78>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L78>.
 fn collect_local_exports(ast: &Ast<'_>, local_export_entries: LocalExportEntries) -> ExportTable {
     let mut entries: Vec<_> = local_export_entries.into_values().collect();
     entries.sort_unstable_by_key(|export| ast.get_utf8(export.exported.name));
@@ -57,7 +57,7 @@ fn collect_local_exports(ast: &Ast<'_>, local_export_entries: LocalExportEntries
     exports
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L55>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L55>.
 fn collect_default_value_exports(ast: &mut Ast<'_>, body: &[SourceModuleItem]) -> Vec<ExportName> {
     let mut exports = Vec::new();
     for item in body {
@@ -84,7 +84,7 @@ fn collect_default_value_exports(ast: &mut Ast<'_>, body: &[SourceModuleItem]) -
     exports
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L92>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L92>.
 fn lower_dependencies(
     cx: &mut ModuleCtx<'_, '_>,
     module: &mut SystemModule,
@@ -148,7 +148,7 @@ fn lower_dependencies(
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L183>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L183>.
 fn lower_source_item(
     cx: &mut ModuleCtx<'_, '_>,
     module: &mut SystemModule,
@@ -171,7 +171,7 @@ fn lower_source_item(
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L202>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L202>.
 fn lower_ts_import_equals(
     cx: &mut ModuleCtx<'_, '_>,
     module: &mut SystemModule,
@@ -194,20 +194,20 @@ fn lower_ts_import_equals(
     });
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L551>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L551>.
 fn namespace_ident_for(cx: &mut ModuleCtx<'_, '_>, source: &str) -> BindingIdentifier {
     let name = util::local_name_for_src(source);
     cx.private(&format!("{name}_ns"))
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L560>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L560>.
 fn compare_module_entries(ast: &Ast<'_>, a: ModuleRecordEntry, b: ModuleRecordEntry) -> Ordering {
     module_entry_rank(a)
         .cmp(&module_entry_rank(b))
         .then_with(|| module_entry_sort_name(ast, a).cmp(module_entry_sort_name(ast, b)))
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L566>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L566>.
 fn module_entry_rank(entry: ModuleRecordEntry) -> u8 {
     match entry {
         ModuleRecordEntry::ImportDefault { .. } => 1,
@@ -220,7 +220,7 @@ fn module_entry_rank(entry: ModuleRecordEntry) -> u8 {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L579>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L579>.
 fn module_entry_sort_name<'a>(ast: &Ast<'a>, entry: ModuleRecordEntry) -> &'a str {
     match entry {
         ModuleRecordEntry::ImportDefault { local_name }
@@ -235,7 +235,7 @@ fn module_entry_sort_name<'a>(ast: &Ast<'a>, entry: ModuleRecordEntry) -> &'a st
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L225>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L225>.
 fn lower_stmt(cx: &mut ModuleCtx<'_, '_>, module: &mut SystemModule, stmt: Stmt) {
     if let Some(decl) = stmt.as_declaration(cx.ast) {
         match cx.ast.decl_data(decl) {
@@ -269,7 +269,7 @@ fn lower_stmt(cx: &mut ModuleCtx<'_, '_>, module: &mut SystemModule, stmt: Stmt)
     module.execute_stmts.push(ExecuteStmt::Source(stmt));
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L267>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L267>.
 fn lower_default_decl(
     cx: &mut ModuleCtx<'_, '_>,
     module: &mut SystemModule,
@@ -311,7 +311,7 @@ fn lower_default_decl(
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L316>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L316>.
 fn lower_var_decl(cx: &mut ModuleCtx<'_, '_>, module: &mut SystemModule, var: VariableDeclaration) {
     for slot in var.declarators(cx.ast).iter() {
         let declarator = cx.ast.get_node_in_sub_range(slot);
@@ -346,7 +346,7 @@ fn lower_var_decl(cx: &mut ModuleCtx<'_, '_>, module: &mut SystemModule, var: Va
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L364>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L364>.
 fn assign_or_export(
     cx: &mut ModuleCtx<'_, '_>,
     module: &mut SystemModule,
@@ -365,7 +365,7 @@ fn assign_or_export(
 
 // Functions are emitted in wrapper scope and need to close over vars declared
 // inside execute statements. Lexical declarations in nested blocks stay there.
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L372>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L372>.
 struct VarScopedDecls<'a, 'ast> {
     ast: &'a mut Ast<'ast>,
     resolver: &'a mut Resolver,
@@ -373,7 +373,7 @@ struct VarScopedDecls<'a, 'ast> {
 }
 
 impl VarScopedDecls<'_, '_> {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L466>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L466>.
     fn var_decl_to_assignments(&mut self, var: VariableDeclaration) -> Option<Expr> {
         let mut expressions = Vec::new();
         for slot in var.declarators(self.ast).iter() {
@@ -422,7 +422,7 @@ impl<'ast> VisitMut<'ast> for VarScopedDecls<'_, 'ast> {
         stmt.visit_mut_children_with(self)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L427>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L427>.
     fn visit_mut_for_statement(&mut self, stmt: ForStatement) -> Option<ForStatement> {
         if let Some(var) = stmt
             .init(self.ast)
@@ -437,7 +437,7 @@ impl<'ast> VisitMut<'ast> for VarScopedDecls<'_, 'ast> {
         stmt.visit_mut_children_with(self)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L438>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L438>.
     fn visit_mut_for_statement_left(&mut self, left: ForStatementLeft) -> Option<ForStatementLeft> {
         let var = left.as_variable_declaration(self.ast)?;
         if var.kind(self.ast) != VariableKind::Var {
@@ -451,7 +451,7 @@ impl<'ast> VisitMut<'ast> for VarScopedDecls<'_, 'ast> {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L504>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L504>.
 pub(super) fn export_call(
     cx: &mut ModuleCtx<'_, '_>,
     export: BindingIdentifier,
@@ -465,7 +465,7 @@ pub(super) fn export_call(
     })
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L521>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L521>.
 pub(super) fn export_names_call(
     cx: &mut ModuleCtx<'_, '_>,
     export: BindingIdentifier,

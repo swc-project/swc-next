@@ -11,7 +11,7 @@ use super::{
     pattern::replace_exported_pat,
 };
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L15>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L15>.
 pub(super) fn rewrite_special_refs(
     cx: &mut ModuleCtx<'_, '_>,
     module: &mut SystemModule,
@@ -31,7 +31,7 @@ pub(super) fn rewrite_special_refs(
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L56>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L56>.
 struct SpecialRefRewriter<'a, 'b, 'ast> {
     cx: &'a mut ModuleCtx<'b, 'ast>,
     context_ident: BindingIdentifier,
@@ -43,7 +43,7 @@ impl SpecialRefRewriter<'_, '_, '_> {
         build::member(self.cx.ast, context_ident, key)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L128>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L128>.
     fn module_name_expr(&mut self, span: Span) -> Expr {
         let test = self.context_member("meta");
         let meta = self.context_member("meta");
@@ -52,7 +52,7 @@ impl SpecialRefRewriter<'_, '_, '_> {
         self.cx.ast.expr_conditional_expression(span, test, url, id)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L124>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L124>.
     fn is_unresolved_module_name(&self, expr: Expr) -> bool {
         expr.as_identifier_reference(self.cx.ast).is_some_and(|id| {
             self.cx.ast.get_utf8(id.name(self.cx.ast)) == "__moduleName"
@@ -67,7 +67,7 @@ impl<'ast> VisitMut<'ast> for SpecialRefRewriter<'_, '_, 'ast> {
         self.cx.ast
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L67>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L67>.
     fn visit_mut_expr(&mut self, expr: Expr) -> Option<Expr> {
         let span = expr.span(self.cx.ast);
         match self.cx.ast.expr_data(expr) {
@@ -100,7 +100,7 @@ impl<'ast> VisitMut<'ast> for SpecialRefRewriter<'_, '_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L107>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L107>.
     fn visit_mut_object_property(&mut self, property: ObjectProperty) -> Option<ObjectProperty> {
         if property.shorthand(self.cx.ast)
             && self.is_unresolved_module_name(property.value(self.cx.ast))
@@ -111,7 +111,7 @@ impl<'ast> VisitMut<'ast> for SpecialRefRewriter<'_, '_, 'ast> {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L41>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L41>.
 pub(super) fn rewrite_export_bindings(
     cx: &mut ModuleCtx<'_, '_>,
     module: &mut SystemModule,
@@ -139,7 +139,7 @@ pub(super) fn rewrite_export_bindings(
     module.wrapper_vars.extend(visitor.old_temp);
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L141>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L141>.
 struct ExportBindingRewriter<'a, 'b, 'ast> {
     cx: &'a mut ModuleCtx<'b, 'ast>,
     exports: &'a LocalExports,
@@ -219,7 +219,7 @@ impl<'ast> VisitMut<'ast> for ExportBindingRewriter<'_, '_, 'ast> {
         self.cx.ast
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L182>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L182>.
     fn visit_mut_expr(&mut self, expr: Expr) -> Option<Expr> {
         match self.cx.ast.expr_data(expr) {
             ExprData::AssignmentExpression(assign) => self.assignment(expr, assign),
@@ -228,7 +228,7 @@ impl<'ast> VisitMut<'ast> for ExportBindingRewriter<'_, '_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L284>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/rewrite.rs#L284>.
     fn visit_mut_for_statement_left(&mut self, left: ForStatementLeft) -> Option<ForStatementLeft> {
         if let Some(target) = left.as_assignment_target(self.cx.ast) {
             let target = self.replace_pattern(target);

@@ -4,8 +4,8 @@ use crate::common::TraverseCtx;
 
 use super::{ImportInterop, ModuleOptions, ModuleType, module_record::SourceModule};
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/import_analysis.rs#L12>.
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/import_analysis.rs#L41>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/import_analysis.rs#L12>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/import_analysis.rs#L41>.
 pub(super) fn import_analyzer(
     ast: &mut Ast<'_>,
     ctx: &mut TraverseCtx<'_>,
@@ -51,7 +51,7 @@ pub(super) fn import_analyzer(
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/import_analysis.rs#L21>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/import_analysis.rs#L21>.
 struct ImportAnalyzer<'a, 'ast> {
     ast: &'a Ast<'ast>,
     dynamic_import_found: bool,
@@ -63,7 +63,7 @@ impl<'ast> Visit<'ast> for ImportAnalyzer<'_, 'ast> {
         self.ast
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/import_analysis.rs#L112>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/import_analysis.rs#L112>.
     fn visit_import_expression(&mut self, import: ImportExpression) {
         if import.phase(self.ast).is_none() && !import.sync(self.ast) {
             self.dynamic_import_found = true;

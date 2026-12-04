@@ -19,7 +19,7 @@ use crate::common::build::for_each_binding_ident;
 /// Resolve every value identifier in `ast` using the legacy resolver's
 /// hoist-then-resolve algorithm.
 ///
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L136>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L136>.
 fn resolver<'ast>(ast: &'ast Ast<'ast>) -> JsNameResolver {
     let unresolved_scope_id = ScopeId::from_usize(0);
     let top_level_scope_id = ScopeId::from_usize(1);
@@ -76,7 +76,7 @@ struct Binding {
 }
 
 impl<'ast> Scope<'ast> {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L193>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L193>.
     fn new(id: ScopeId, kind: ScopeKind) -> Self {
         Self {
             id,
@@ -114,7 +114,7 @@ enum ScopeOwner {
 }
 
 impl ScopeOwner {
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L427>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L427>.
     fn node_id(self) -> NodeId {
         match self {
             Self::Program(node) => node.node_id(),
@@ -137,7 +137,7 @@ impl ScopeOwner {
         }
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L427>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L427>.
     fn kind(&self) -> ScopeKind {
         match self {
             Self::Program(_)
@@ -183,7 +183,7 @@ struct Resolver<'ast> {
 
 impl<'ast> Resolver<'ast> {
     /// Next AST adapter for SWC's nested `TsNamespaceDecl` representation.
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1420>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1609>.
     fn visit_namespace_root(&mut self, name: TsQualifiedName) {
         match self.ast.ts_qualified_name_left_data(name.left(self.ast)) {
             TsQualifiedNameLeftData::BindingIdentifier(id) => self.modify(id, DeclKind::Lexical),
@@ -194,7 +194,7 @@ impl<'ast> Resolver<'ast> {
 
     /// SWC type declarations are separate from runtime declarations. Only
     /// import/export classification needs their contexts after erasure.
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L334>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L427>.
     fn declare_type(&mut self, identifier: BindingIdentifier) {
         let name = identifier.name(self.ast);
         let symbol = self.symbols.intern(self.ast, self.current(), name);
@@ -205,7 +205,7 @@ impl<'ast> Resolver<'ast> {
         self.set_symbol_once(identifier.node_id(), symbol);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L373>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L458>.
     fn resolve_export(&mut self, name: AstUtf8) -> SymbolId {
         let bytes = self.name(name);
         if let Some(symbol) = self.resolve_value(bytes) {
@@ -221,7 +221,7 @@ impl<'ast> Resolver<'ast> {
     }
 
     /// Next AST adapter for SWC's nested namespace declarations.
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1420>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1609>.
     fn declare_namespace_segments(&mut self, name: TsQualifiedName) {
         if let Some(left) = name.left(self.ast).as_ts_qualified_name(self.ast) {
             self.declare_namespace_segments(left);
@@ -231,12 +231,12 @@ impl<'ast> Resolver<'ast> {
         self.set_symbol_once(right.node_id(), symbol);
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L427>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L427>.
     fn name(&self, name: AstUtf8) -> &'ast [u8] {
         self.ast.get_utf8(name).as_bytes()
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L219>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L219>.
     fn is_declared(&self, name: &[u8]) -> Option<DeclKind> {
         self.lookup_value(name, false)
             .map(|(_, binding)| binding.kind)
@@ -250,7 +250,7 @@ impl<'ast> Resolver<'ast> {
         self.scopes[self.scope_depth].id
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L284>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L284>.
     fn with_child<F>(&mut self, owner: ScopeOwner, op: F)
     where
         F: FnOnce(&mut Self),
@@ -278,7 +278,7 @@ impl<'ast> Resolver<'ast> {
         self.strict_mode = strict_mode;
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L427>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L427>.
     fn set_symbol_once(&mut self, node: NodeId, symbol: SymbolId) {
         if matches!(self.nodes[node], NodeContext::None) {
             self.nodes[node] = NodeContext::Symbol(symbol);
@@ -292,7 +292,7 @@ impl<'ast> Resolver<'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L366>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L366>.
     fn lookup_value(&self, name: &[u8], stop_at_fn_scope: bool) -> Option<(ScopeId, Binding)> {
         // Every value map uses the same hasher, so ancestors can reuse this hash.
         let hash = FxBuildHasher.hash_one(name);
@@ -342,7 +342,7 @@ impl<'ast> Resolver<'ast> {
             .get_or_insert_with(|| self.symbols.intern(self.ast, scope, name))
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L427>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L427>.
     fn modify(&mut self, identifier: BindingIdentifier, kind: DeclKind) {
         let node_index = identifier.node_id();
         if !matches!(self.nodes[node_index], NodeContext::None) {
@@ -353,7 +353,7 @@ impl<'ast> Resolver<'ast> {
         self.nodes[node_index] = NodeContext::Symbol(symbol);
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L988>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1005>.
     fn predeclare_parameters(&mut self, parameters: FormalParameters) {
         for id in parameters.items(self.ast).iter() {
             let item = self.ast.get_node_in_sub_range(id);
@@ -377,7 +377,7 @@ impl<'ast> Resolver<'ast> {
         }
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1261>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1279>.
     fn has_use_strict(&self, directives: SubRange<Directive>) -> bool {
         directives.iter().any(|id| {
             let directive = self.ast.get_node_in_sub_range(id);
@@ -385,7 +385,7 @@ impl<'ast> Resolver<'ast> {
         })
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L988>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1005>.
     fn visit_function_contents(&mut self, function: Function) {
         let parameters = function.params(self.ast);
         self.predeclare_parameters(parameters);
@@ -404,7 +404,7 @@ impl<'ast> Resolver<'ast> {
         self.strict_mode = old_strict_mode;
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L355>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L355>.
     fn visit_stmt_within_child_scope(&mut self, statement: Stmt) {
         self.with_child(ScopeOwner::ImplicitBlockStatement(statement), |child| {
             if let StmtData::BlockStatement(block) = child.ast.stmt_data(statement) {
@@ -422,7 +422,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         self.ast
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1163>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1181>.
     fn visit_program(&mut self, program: Program) {
         self.set_owner_scope_once(ScopeOwner::Program(program), self.current());
         self.is_module = self.ast.is_module();
@@ -430,7 +430,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         program.body(self.ast).visit_with(self);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1278>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1296>.
     fn visit_stmts(&mut self, statements: SubRange<Stmt>) {
         {
             let kind = self.decl_kind;
@@ -447,7 +447,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         statements.visit_children_with(self);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1055>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1072>.
     fn visit_identifier_reference(&mut self, reference: IdentifierReference) {
         let node_index = reference.node_id();
         if !matches!(self.nodes[node_index], NodeContext::None) {
@@ -457,14 +457,14 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         self.nodes[node_index] = NodeContext::Symbol(symbol);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L684>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L684>.
     fn visit_binding_identifier(&mut self, identifier: BindingIdentifier) {
         if self.decl_kind != DeclKind::Param {
             self.modify(identifier, self.decl_kind);
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1154>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1172>.
     fn visit_label_identifier(&mut self, label: LabelIdentifier) {
         let symbol = self
             .symbols
@@ -472,7 +472,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         self.set_symbol_once(label.node_id(), symbol);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1031>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1048>.
     fn visit_jsx_element_name(&mut self, name: JsxElementName) {
         match self.ast.jsx_element_name_data(name) {
             JsxElementNameData::JsxIdentifier(identifier) => {
@@ -492,7 +492,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1031>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1048>.
     fn visit_jsx_member_expression_object(&mut self, object: JsxMemberExpressionObject) {
         match self.ast.jsx_member_expression_object_data(object) {
             JsxMemberExpressionObjectData::JsxIdentifier(identifier) => {
@@ -505,14 +505,14 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L698>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L698>.
     fn visit_block_statement(&mut self, block: BlockStatement) {
         self.with_child(ScopeOwner::BlockStatement(block), |child| {
             block.body(child.ast).visit_with(child);
         });
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L712>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L712>.
     fn visit_catch_clause(&mut self, catch: CatchClause) {
         let body = catch.body(self.ast);
         self.with_child(ScopeOwner::CatchClause(catch), |child| {
@@ -522,7 +522,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         });
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L988>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1005>.
     fn visit_function(&mut self, function: Function) {
         match function.function_type(self.ast) {
             FunctionType::FunctionDeclaration => {
@@ -550,7 +550,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L630>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L630>.
     fn visit_arrow_function_expression(&mut self, arrow: ArrowFunctionExpression) {
         self.with_child(ScopeOwner::ArrowFunctionExpression(arrow), |child| {
             let parameters = arrow.params(child.ast);
@@ -575,7 +575,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         });
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L750>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L750>.
     fn visit_class(&mut self, class: Class) {
         match class.class_type(self.ast) {
             ClassType::ClassDeclaration => {
@@ -608,7 +608,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L784>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L786>.
     fn visit_method_definition(&mut self, method: MethodDefinition) {
         method.decorators(self.ast).visit_with(self);
         method.key(self.ast).visit_with(self);
@@ -619,7 +619,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         });
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L794>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L796>.
     fn visit_property_definition(&mut self, property: PropertyDefinition) {
         property.decorators(self.ast).visit_with(self);
         if property.computed(self.ast) {
@@ -628,21 +628,21 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         property.value(self.ast).visit_with(self);
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L136>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L136>.
     fn visit_static_block(&mut self, block: StaticBlock) {
         self.with_child(ScopeOwner::StaticBlock(block), |child| {
             block.body(child.ast).visit_with(child);
         });
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1211>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1229>.
     fn visit_object_expression(&mut self, object: ObjectExpression) {
         self.with_child(ScopeOwner::ObjectExpression(object), |child| {
             object.visit_children_with(child);
         });
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1244>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1262>.
     fn visit_object_property(&mut self, property: ObjectProperty) {
         property.key(self.ast).visit_with(self);
         let value = property.value(self.ast);
@@ -686,9 +686,24 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L975>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L977>.
     fn visit_for_statement(&mut self, statement: ForStatement) {
         self.with_child(ScopeOwner::ForStatement(statement), |child| {
+            if let Some(init) = statement.init(child.ast)
+                && let ForStatementInitData::VariableDeclaration(declaration) =
+                    child.ast.for_statement_init_data(init)
+            {
+                let kind = child.decl_kind;
+                let mut hoister = Hoister {
+                    resolver: child,
+                    kind,
+                    in_block: false,
+                    in_catch_body: false,
+                    excluded_from_catch: HashSet::default(),
+                    catch_param_decls: HashSet::default(),
+                };
+                declaration.visit_with(&mut hoister);
+            }
             statement.init(child.ast).visit_with(child);
             statement.test(child.ast).visit_with(child);
             statement.update(child.ast).visit_with(child);
@@ -696,7 +711,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         });
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L957>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L959>.
     fn visit_for_in_statement(&mut self, statement: ForInStatement) {
         self.with_child(ScopeOwner::ForInStatement(statement), |child| {
             statement.left(child.ast).visit_with(child);
@@ -705,7 +720,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         });
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L966>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L968>.
     fn visit_for_of_statement(&mut self, statement: ForOfStatement) {
         self.with_child(ScopeOwner::ForOfStatement(statement), |child| {
             statement.left(child.ast).visit_with(child);
@@ -714,7 +729,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         });
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L136>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L136>.
     fn visit_do_while_statement(&mut self, statement: DoWhileStatement) {
         // Preserve the legacy AST traversal order. Scope allocation is
         // observable through the resolver's scope ids even though the body is
@@ -723,7 +738,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         statement.body(self.ast).visit_with(self);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1316>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1334>.
     fn visit_switch_statement(&mut self, statement: SwitchStatement) {
         statement.discriminant(self.ast).visit_with(self);
         self.with_child(ScopeOwner::SwitchStatement(statement), |child| {
@@ -731,13 +746,13 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         });
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1310>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1328>.
     fn visit_switch_case(&mut self, case: SwitchCase) {
         case.consequent(self.ast).visit_with(self);
         case.test(self.ast).visit_with(self);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1741>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1759>.
     fn visit_variable_declaration(&mut self, declaration: VariableDeclaration) {
         let old_kind = self.decl_kind;
         self.decl_kind = declaration.kind(self.ast).into();
@@ -745,27 +760,27 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         self.decl_kind = old_kind;
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1108>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1125>.
     fn visit_import_declaration(&mut self, declaration: ImportDeclaration) {
         declaration.specifiers(self.ast).visit_with(self);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1118>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1136>.
     fn visit_import_specifier(&mut self, specifier: ImportSpecifier) {
         self.modify(specifier.local(self.ast), DeclKind::Lexical);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2016>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2035>.
     fn visit_import_default_specifier(&mut self, specifier: ImportDefaultSpecifier) {
         self.modify(specifier.local(self.ast), DeclKind::Lexical);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2042>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2061>.
     fn visit_import_namespace_specifier(&mut self, specifier: ImportNamespaceSpecifier) {
         self.modify(specifier.local(self.ast), DeclKind::Lexical);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1199>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1217>.
     fn visit_export_named_declaration(&mut self, declaration: ExportNamedDeclaration) {
         if declaration.source(self.ast).is_some() {
             return;
@@ -774,7 +789,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         declaration.specifiers(self.ast).visit_with(self);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L862>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L864>.
     fn visit_export_default_declaration(&mut self, declaration: ExportDefaultDeclaration) {
         match self
             .ast
@@ -809,7 +824,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L893>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L895>.
     fn visit_export_specifier(&mut self, specifier: ExportSpecifier) {
         let local = specifier.local(self.ast);
         if let ModuleExportNameData::IdentifierName(identifier) =
@@ -828,23 +843,23 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L705>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L705>.
     fn visit_break_statement(&mut self, statement: BreakStatement) {
         statement.label(self.ast).visit_with(self);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L855>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L857>.
     fn visit_continue_statement(&mut self, statement: ContinueStatement) {
         statement.label(self.ast).visit_with(self);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1154>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1172>.
     fn visit_labeled_statement(&mut self, statement: LabeledStatement) {
         statement.label(self.ast).visit_with(self);
         statement.body(self.ast).visit_with(self);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1244>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1395>.
     fn visit_ts_enum_declaration(&mut self, declaration: TsEnumDeclaration) {
         self.modify(declaration.id(self.ast), DeclKind::Lexical);
         self.with_child(ScopeOwner::TsEnumDeclaration(declaration), |child| {
@@ -882,7 +897,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         });
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1399>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1586>.
     fn visit_ts_module_declaration(&mut self, declaration: TsModuleDeclaration) {
         match self.ast.ts_module_name_data(declaration.id(self.ast)) {
             TsModuleNameData::BindingIdentifier(id) => self.modify(id, DeclKind::Lexical),
@@ -897,7 +912,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         });
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1326>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1487>.
     fn visit_ts_import_equals_declaration(&mut self, declaration: TsImportEqualsDeclaration) {
         self.modify(declaration.id(self.ast), DeclKind::Lexical);
         declaration.module_reference(self.ast).visit_with(self);
@@ -905,18 +920,18 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
 
     /// Type-only declarations participate in import/export classification but
     /// their annotations do not introduce runtime references.
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1481>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1704>.
     fn visit_ts_type_alias_declaration(&mut self, declaration: TsTypeAliasDeclaration) {
         self.declare_type(declaration.id(self.ast));
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1340>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1525>.
     fn visit_ts_interface_declaration(&mut self, declaration: TsInterfaceDeclaration) {
         self.declare_type(declaration.id(self.ast));
     }
 
     /// Body-less functions do not leak their erased parameter bindings.
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L840>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L949>.
     fn visit_ts_function(&mut self, function: TsFunction) {
         if let Some(id) = function.id(self.ast) {
             self.modify(id, DeclKind::Function);
@@ -924,7 +939,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
     }
 
     // Type annotations were deliberately disabled in the legacy resolver.
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L618>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L618>.
     fn visit_ts_type(&mut self, _: TsType) {}
 }
 
@@ -938,7 +953,7 @@ struct Hoister<'resolver, 'ast> {
 }
 
 impl<'resolver, 'ast> Hoister<'resolver, 'ast> {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1787>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1805>.
     fn add_binding(&mut self, identifier: BindingIdentifier) {
         let name = self.resolver.name(identifier.name(self.resolver.ast));
         if self.in_catch_body {
@@ -961,7 +976,7 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
         self.resolver.ast
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2058>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2077>.
     fn visit_binding_pattern(&mut self, pattern: BindingPattern) {
         if let BindingPatternData::BindingIdentifier(identifier) =
             self.resolver.ast.binding_pattern_data(pattern)
@@ -972,7 +987,7 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2210>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2229>.
     fn visit_stmts(&mut self, statements: SubRange<Stmt>) {
         for id in statements.iter() {
             let statement = self.resolver.ast.get_node_in_sub_range(id);
@@ -1000,7 +1015,7 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1891>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2106>.
     fn visit_ts_module_declaration(&mut self, declaration: TsModuleDeclaration) {
         if !self.in_block {
             match self
@@ -1017,7 +1032,7 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1891>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2106>.
     fn visit_ts_enum_declaration(&mut self, declaration: TsEnumDeclaration) {
         if !self.in_block {
             self.resolver
@@ -1025,7 +1040,7 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1891>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2106>.
     fn visit_ts_import_equals_declaration(&mut self, declaration: TsImportEqualsDeclaration) {
         if !self.in_block {
             self.resolver
@@ -1033,12 +1048,12 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1713>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1936>.
     fn visit_ts_type_alias_declaration(&mut self, declaration: TsTypeAliasDeclaration) {
         self.resolver
             .declare_type(declaration.id(self.resolver.ast));
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1713>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1936>.
     fn visit_ts_interface_declaration(&mut self, declaration: TsInterfaceDeclaration) {
         if !self.in_block {
             self.resolver
@@ -1054,13 +1069,13 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
     }
     fn visit_ts_global_declaration(&mut self, _: TsGlobalDeclaration) {}
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1985>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2003>.
     fn visit_expr(&mut self, _: Expr) {}
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1814>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1832>.
     fn visit_arrow_function_expression(&mut self, _: ArrowFunctionExpression) {}
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1987>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2005>.
     fn visit_function(&mut self, function: Function) {
         if function.function_type(self.resolver.ast) != FunctionType::FunctionDeclaration {
             return;
@@ -1086,7 +1101,7 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
         self.resolver.modify(identifier, DeclKind::Function);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1897>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1915>.
     fn visit_class(&mut self, class: Class) {
         if class.class_type(self.resolver.ast) != ClassType::ClassDeclaration || self.in_block {
             return;
@@ -1096,7 +1111,7 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1960>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1978>.
     fn visit_export_default_declaration(&mut self, declaration: ExportDefaultDeclaration) {
         match self
             .resolver
@@ -1119,7 +1134,7 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1822>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1840>.
     fn visit_block_statement(&mut self, block: BlockStatement) {
         let old_in_block = self.in_block;
         self.in_block = true;
@@ -1127,7 +1142,7 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
         self.in_block = old_in_block;
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1863>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1881>.
     fn visit_catch_clause(&mut self, catch: CatchClause) {
         let old_excluded = self.excluded_from_catch.clone();
         self.excluded_from_catch.clear();
@@ -1153,7 +1168,7 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
         self.excluded_from_catch = old_excluded;
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2101>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2120>.
     fn visit_variable_declaration(&mut self, declaration: VariableDeclaration) {
         if self.in_block && declaration.kind(self.resolver.ast) != VariableKind::Var {
             return;
@@ -1167,25 +1182,25 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
         self.kind = old_kind;
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2029>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2048>.
     fn visit_import_specifier(&mut self, specifier: ImportSpecifier) {
         self.resolver
             .modify(specifier.local(self.resolver.ast), DeclKind::Lexical);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2016>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2035>.
     fn visit_import_default_specifier(&mut self, specifier: ImportDefaultSpecifier) {
         self.resolver
             .modify(specifier.local(self.resolver.ast), DeclKind::Lexical);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2042>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2061>.
     fn visit_import_namespace_specifier(&mut self, specifier: ImportNamespaceSpecifier) {
         self.resolver
             .modify(specifier.local(self.resolver.ast), DeclKind::Lexical);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2071>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2090>.
     fn visit_switch_statement(&mut self, statement: SwitchStatement) {
         let old_in_block = self.in_block;
         self.in_block = true;
@@ -1193,7 +1208,7 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
         self.in_block = old_in_block;
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2121>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2140>.
     fn visit_for_statement_init(&mut self, init: ForStatementInit) {
         if let ForStatementInitData::VariableDeclaration(declaration) =
             self.resolver.ast.for_statement_init_data(init)
@@ -1203,7 +1218,7 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2137>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2156>.
     fn visit_for_statement_left(&mut self, left: ForStatementLeft) {
         if let ForStatementLeftData::VariableDeclaration(declaration) =
             self.resolver.ast.for_statement_left_data(left)
@@ -1213,10 +1228,10 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
         }
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L136>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L136>.
     fn visit_static_block(&mut self, _: StaticBlock) {}
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2069>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2088>.
     fn visit_assignment_target(&mut self, _: AssignmentTarget) {}
 }
 
@@ -1236,7 +1251,7 @@ enum DeclKind {
 }
 
 impl From<VariableKind> for DeclKind {
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1741>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1759>.
     fn from(kind: VariableKind) -> Self {
         match kind {
             VariableKind::Var => Self::Var,

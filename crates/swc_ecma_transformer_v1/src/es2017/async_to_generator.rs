@@ -69,7 +69,7 @@ impl AsyncToGeneratorPass<'_, '_, '_, '_> {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/lib.rs#L175>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/lib.rs#L176>.
 impl<'ast> VisitMut<'ast> for AsyncToGeneratorPass<'_, '_, 'ast, '_> {
     const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
@@ -93,7 +93,7 @@ impl<'ast> VisitMut<'ast> for AsyncToGeneratorPass<'_, '_, 'ast, '_> {
         }
         node.visit_mut_children_with(self)
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L157>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L158>.
     fn visit_mut_function(&mut self, node: Function) -> Option<Function> {
         let ctx = &mut *self.context;
         if let Some(derived) = self.constructors.get(&node.node_id()) {
@@ -199,7 +199,7 @@ impl<'ast> VisitMut<'ast> for AsyncToGeneratorPass<'_, '_, 'ast, '_> {
         node.set_body(ctx.ast, body);
         replacement
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L198>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L199>.
     fn visit_mut_arrow_function_expression(
         &mut self,
         node: ArrowFunctionExpression,
@@ -287,7 +287,7 @@ impl<'ast> VisitMut<'ast> for AsyncToGeneratorPass<'_, '_, 'ast, '_> {
         None
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L347>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L351>.
     fn visit_mut_expr(&mut self, node: Expr) -> Option<Expr> {
         let replacement = node.visit_mut_children_with(self);
         let node = replacement.unwrap_or(node);
@@ -362,7 +362,7 @@ impl<'ast> VisitMut<'ast> for AsyncToGeneratorPass<'_, '_, 'ast, '_> {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L451>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L456>.
 fn make_fn_ref(
     ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
     state: &FnState,
@@ -407,7 +407,7 @@ fn make_fn_ref(
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L497>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L502>.
 fn could_potentially_throw(ast: &Ast<'_>, resolver: &Resolver, params: FormalParameters) -> bool {
     for slot in params.items(ast).iter() {
         let item = ast.get_node_in_sub_range(slot);
@@ -435,7 +435,7 @@ fn could_potentially_throw(ast: &Ast<'_>, resolver: &Resolver, params: FormalPar
         .is_some_and(|rest| !rest.argument(ast).is_binding_identifier(ast))
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L530>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L535>.
 fn handle_await_for(
     ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
     mut statement: Stmt,
@@ -753,7 +753,7 @@ fn check_iterator_object(
     ctx.ast.stmt_if_statement(DUMMY_SP, invalid, throw, None)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L1143>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L1150>.
 fn await_iteration(
     ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
     mut expression: Expr,
@@ -793,7 +793,7 @@ impl<'ast> VisitMut<'ast> for ReplaceThis<'_, 'ast> {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L1181>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L1188>.
 fn replace_this_in_arrow_function_body(
     ast: &mut Ast<'_>,
     resolver: &mut Resolver,

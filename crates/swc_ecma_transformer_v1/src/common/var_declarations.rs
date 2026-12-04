@@ -21,7 +21,7 @@ impl VarDeclarationsStore {
         (!variables.is_empty()).then(|| build::declaration(ast, VariableKind::Var, variables))
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/common/var_declarations.rs#L268>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/common/var_declarations.rs#L268>.
     fn insert_into_stmts(&mut self, ast: &mut Ast<'_>, body: SubRange<Stmt>) -> SubRange<Stmt> {
         let Some(declaration) = self.get_var_statement(ast) else {
             return body;
@@ -44,7 +44,7 @@ impl VarDeclarationsStore {
 }
 
 /// SWC composes the lowering hook with VarDeclarations in a single traversal.
-/// <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/lib.rs#L90>.
+/// <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/lib.rs#L91>.
 pub(crate) fn hook_pass_with_var_declarations<'ast, 'r>(
     hook: impl TraverseMut<'ast, TraverseCtx<'r>>,
     ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'r>>,
@@ -60,7 +60,7 @@ pub(crate) fn hook_pass_with_var_declarations<'ast, 'r>(
 }
 
 /// Inserts queued declarations while the selected transform visits the same AST.
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/common/var_declarations.rs#L49>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/common/var_declarations.rs#L49>.
 pub(crate) struct VarDeclarations<H> {
     pub(crate) hook: H,
     // SWC's private-property-in-object pass manages statement lists only.

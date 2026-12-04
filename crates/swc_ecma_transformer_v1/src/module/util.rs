@@ -37,10 +37,18 @@ impl ModuleCtx<'_, '_> {
         self.helpers.helper_expr(self.ast, self.resolver, name)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/path.rs#L49>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/path.rs#L49>.
     pub fn make_require_call(&mut self, source: StringLiteral) -> Expr {
+        let src_span = source.span(self.ast);
         let require = self.global("require");
-        build::call(self.ast, require, [Expr::StringLiteral(source)], false)
+        if let Some(ident) = require.as_identifier_reference(self.ast) {
+            ident.set_span(self.ast, src_span);
+        }
+        let arguments = self
+            .ast
+            .add_sub_range([Argument::Expr(Expr::StringLiteral(source))]);
+        self.ast
+            .expr_call_expression(src_span, require, None, arguments, false, false)
     }
 
     pub fn const_var_kind(&self) -> VariableKind {
@@ -52,7 +60,7 @@ impl ModuleCtx<'_, '_> {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/factory.rs#L108>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/factory.rs#L108>.
 pub(super) fn into_lazy_auto(
     cx: &mut ModuleCtx<'_, '_>,
     params: impl IntoIterator<Item = BindingIdentifier>,
@@ -113,7 +121,7 @@ pub(super) fn string(ast: &mut Ast<'_>, span: Span, value: &str) -> Expr {
     Expr::StringLiteral(ast.string_literal(span, value, AstUtf8::EMPTY))
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/wtf8.rs#L19>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/wtf8.rs#L19>.
 pub(super) fn source_literal(ast: &mut Ast<'_>, source: StringLiteral) -> StringLiteral {
     let value = ast.get_wtf8(source.value(ast)).to_string_lossy();
     let value = ast.add_utf8(&value).into();
@@ -133,7 +141,7 @@ pub(super) fn object(
     ast.expr_object_expression(DUMMY_SP, properties)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/util.rs#L361>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/util.rs#L361>.
 pub(super) fn prop_name(ast: &mut Ast<'_>, name: &str, span: Span) -> PropertyKey {
     if is_identifier(name.as_bytes()) {
         let name = ast.add_utf8(name);
@@ -159,7 +167,7 @@ pub(super) fn named_member(ast: &mut Ast<'_>, object: Expr, name: AstUtf8, span:
     ast.expr_member_expression(span, object, key, key.is_expr(ast), false)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/util.rs#L217>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/util.rs#L217>.
 pub(super) fn use_strict(
     ast: &mut Ast<'_>,
     directives: SubRange<Directive>,
@@ -223,7 +231,7 @@ pub(super) fn function(
     )
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/util.rs#L157>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/util.rs#L157>.
 pub(super) fn local_name_for_src(src: &str) -> String {
     let src = src.rsplit('/').next().unwrap();
     let src = src
@@ -273,7 +281,7 @@ pub(super) fn member_name<'a>(ast: &Ast<'a>, member: MemberExpression) -> Option
     Some(ast.get_wtf8(string.value(ast)).to_string_lossy())
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/util.rs#L201>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/util.rs#L201>.
 pub(super) fn define_es_module(cx: &mut ModuleCtx<'_, '_>, exports: BindingIdentifier) -> Stmt {
     let target = cx.reference(exports);
     let key = string(cx.ast, DUMMY_SP, "__esModule");
@@ -282,7 +290,7 @@ pub(super) fn define_es_module(cx: &mut ModuleCtx<'_, '_>, exports: BindingIdent
     object_define_property(cx, target, key, [value])
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/util.rs#L184>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/util.rs#L184>.
 fn object_define_property(
     cx: &mut ModuleCtx<'_, '_>,
     target: Expr,
@@ -296,7 +304,7 @@ fn object_define_property(
     cx.ast.stmt_expression_statement(DUMMY_SP, expression)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/util.rs#L221>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/util.rs#L221>.
 fn object_define_enumerable(
     cx: &mut ModuleCtx<'_, '_>,
     target: Expr,
@@ -308,12 +316,12 @@ fn object_define_enumerable(
     object_define_property(cx, target, key, [enumerable, prop])
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/util.rs#L314>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/util.rs#L314>.
 pub(super) fn sort_export_bindings(ast: &Ast<'_>, bindings: &mut [LocalExportEntry]) {
     bindings.sort_unstable_by_key(|binding| ast.get_utf8(binding.exported.name));
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/util.rs#L318>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/util.rs#L318>.
 pub(super) fn emit_export_stmts(
     cx: &mut ModuleCtx<'_, '_>,
     exports: BindingIdentifier,
@@ -344,13 +352,13 @@ pub(super) fn emit_export_stmts(
     body.push(cx.ast.stmt_expression_statement(DUMMY_SP, export));
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/util.rs#L402>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/util.rs#L402>.
 fn prop_function(cx: &mut ModuleCtx<'_, '_>, binding: LocalExportEntry) -> ObjectPropertyKind {
     let value = export_getter(cx, binding);
     property(cx.ast, "get", value, PropertyKind::Init)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/util.rs#L426>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/util.rs#L426>.
 fn getter_function(cx: &mut ModuleCtx<'_, '_>, binding: LocalExportEntry) -> ObjectPropertyKind {
     let value = export_getter(cx, binding);
     let name = cx.ast.get_utf8(binding.exported.name);
@@ -384,7 +392,7 @@ fn export_getter(cx: &mut ModuleCtx<'_, '_>, binding: LocalExportEntry) -> Expr 
 //         enumerable: true, get: Object.getOwnPropertyDescriptor(all, name).get
 //     });
 // }
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/util.rs#L258>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/util.rs#L258>.
 fn esm_export(cx: &mut ModuleCtx<'_, '_>, export: BindingIdentifier) -> Stmt {
     let target = cx.private("target");
     let all = cx.private("all");

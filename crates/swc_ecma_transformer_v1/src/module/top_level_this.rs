@@ -5,7 +5,7 @@ use crate::common::build;
 /// SWC's top_level_this skips ordinary functions and visits only computed
 /// method/field names. Arrow functions inherit their surrounding this.
 ///
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/top_level_this.rs#L9>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/top_level_this.rs#L9>.
 pub(super) fn top_level_this(ast: &mut Ast<'_>) {
     ast.root_program().visit_mut_with(&mut TopLevelThis { ast });
 }
@@ -24,7 +24,7 @@ impl<'ast> VisitMut<'ast> for TopLevelThis<'_, 'ast> {
         None
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/top_level_this.rs#L26>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/top_level_this.rs#L26>.
     fn visit_mut_class_element(&mut self, element: ClassElement) -> Option<ClassElement> {
         match self.ast.class_element_data(element) {
             ClassElementData::MethodDefinition(method) if method.computed(self.ast) => {
@@ -44,7 +44,7 @@ impl<'ast> VisitMut<'ast> for TopLevelThis<'_, 'ast> {
         None
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/top_level_this.rs#L42>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/top_level_this.rs#L42>.
     fn visit_mut_object_property(&mut self, property: ObjectProperty) -> Option<ObjectProperty> {
         if property.method(self.ast) || property.kind(self.ast) != PropertyKind::Init {
             if property.computed(self.ast) {
@@ -58,7 +58,7 @@ impl<'ast> VisitMut<'ast> for TopLevelThis<'_, 'ast> {
         property.visit_mut_children_with(self)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/top_level_this.rs#L63>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/top_level_this.rs#L63>.
     fn visit_mut_expr(&mut self, expr: Expr) -> Option<Expr> {
         if expr.is_this_expression(self.ast) {
             let replacement = build::undefined(self.ast);

@@ -18,7 +18,7 @@ impl<'ast> VisitMut<'ast> for ClassStaticBlock<'_, 'ast> {
         self.ast
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2022/class_static_block.rs#L175>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2022/class_static_block.rs#L176>.
     fn visit_mut_class(&mut self, class: Class) -> Option<Class> {
         class.visit_mut_children_with(self);
         let body = class.body(self.ast);

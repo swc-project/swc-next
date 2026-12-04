@@ -39,7 +39,7 @@ pub(super) struct MemberInitRecord {
 }
 
 impl MemberInitRecord {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/member_init.rs#L61>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/member_init.rs#L61>.
     pub(super) fn push(&mut self, ast: &Ast<'_>, init: MemberInit) -> bool {
         if let MemberInit::PrivAccessor(accessor) = &init
             && let Some(previous) = self.record.iter_mut().find_map(|item| match item {
@@ -63,7 +63,7 @@ impl MemberInitRecord {
     pub(super) fn is_empty(&self) -> bool {
         self.record.is_empty()
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/member_init.rs#L79>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/member_init.rs#L79>.
     pub(super) fn into_init(
         self,
         ast: &mut Ast<'_>,
@@ -142,7 +142,7 @@ impl MemberInitRecord {
         normal_init.extend(value_init);
         normal_init
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/member_init.rs#L197>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/member_init.rs#L197>.
     pub(super) fn into_init_static(
         self,
         ast: &mut Ast<'_>,

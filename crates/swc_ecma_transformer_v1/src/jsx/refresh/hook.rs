@@ -17,7 +17,7 @@ struct HookSig {
 }
 
 impl HookSig {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L23>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L23>.
     fn new(ast: &mut Ast<'_>, resolver: &mut Resolver, hooks: Vec<Hook>) -> Self {
         Self {
             handle: resolver.private_binding(ast, "_s"),
@@ -65,7 +65,7 @@ impl<'a, 'ast> HookRegister<'a, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L52>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L52>.
     pub fn gen_hook_handle(&mut self) -> Stmt {
         let decls = mem::take(&mut self.ident)
             .into_iter()
@@ -87,7 +87,7 @@ impl<'a, 'ast> HookRegister<'a, 'ast> {
     }
 
     // Attach a signature to the function, including nested functions.
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L78>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L78>.
     fn wrap_with_register(
         &mut self,
         handle: BindingIdentifier,
@@ -201,7 +201,7 @@ impl<'a, 'ast> HookRegister<'a, 'ast> {
         build::call(ast, callee, args, false)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L196>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L197>.
     fn gen_hook_register_stmt(&mut self, ident: BindingIdentifier, sig: HookSig) {
         self.ident.push(sig.handle);
         let expr = self.resolver.reference(self.ast, ident);
@@ -210,7 +210,7 @@ impl<'a, 'ast> HookRegister<'a, 'ast> {
             .push(self.ast.stmt_expression_statement(DUMMY_SP, expr));
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L207>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L208>.
     fn visit_mut_stmt_list_with_scope(
         &mut self,
         scope: Option<ScopeId>,
@@ -240,7 +240,7 @@ impl<'a, 'ast> HookRegister<'a, 'ast> {
         self.ast.add_sub_range(items)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L232>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L233>.
     fn visit_mut_arrow_body_with_scope(&mut self, arrow: ArrowFunctionExpression) {
         match self.ast.arrow_function_body_data(arrow.body(self.ast)) {
             ArrowFunctionBodyData::FunctionBody(body) => self.visit_mut_function_stmts(body),
@@ -258,7 +258,7 @@ impl<'a, 'ast> HookRegister<'a, 'ast> {
         body.set_body(self.ast, stmts);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L387>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L388>.
     fn collect_hooks(&mut self, body: FunctionBody, self_ids: &[SymbolId]) -> Option<HookSig> {
         let mut hook = HookCollector::new(self.ast, self.resolver, self_ids);
         body.body(self.ast).visit_with(&mut hook);
@@ -274,7 +274,7 @@ impl<'a, 'ast> HookRegister<'a, 'ast> {
         Some(sig)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L406>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L407>.
     fn collect_hooks_arrow(
         &mut self,
         arrow: ArrowFunctionExpression,
@@ -309,7 +309,7 @@ impl<'ast> VisitMut<'ast> for HookRegister<'_, 'ast> {
         self.ast
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L251>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L252>.
     fn visit_mut_block_statement(&mut self, block: BlockStatement) -> Option<BlockStatement> {
         let scope = self.resolver.scope_of(block.node_id());
         let stmts = self.visit_mut_stmt_list_with_scope(scope, block.body(self.ast));
@@ -336,8 +336,8 @@ impl<'ast> VisitMut<'ast> for HookRegister<'_, 'ast> {
         None
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L257>.
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L375>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L258>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L376>.
     fn visit_mut_function(&mut self, function: Function) -> Option<Function> {
         function.visit_mut_children_with(self);
         let body = function.body(self.ast);
@@ -370,7 +370,7 @@ impl<'ast> VisitMut<'ast> for HookRegister<'_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L273>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L274>.
     fn visit_mut_arrow_function_expression(
         &mut self,
         arrow: ArrowFunctionExpression,
@@ -382,7 +382,7 @@ impl<'ast> VisitMut<'ast> for HookRegister<'_, 'ast> {
         None
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L281>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L282>.
     fn visit_mut_expr(&mut self, expr: Expr) -> Option<Expr> {
         let replacement = expr.visit_mut_children_with(self);
         let expr = replacement.unwrap_or(expr);
@@ -404,7 +404,7 @@ impl<'ast> VisitMut<'ast> for HookRegister<'_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L309>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L310>.
     fn visit_mut_variable_declaration(
         &mut self,
         node: VariableDeclaration,
@@ -447,7 +447,7 @@ impl<'ast> VisitMut<'ast> for HookRegister<'_, 'ast> {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L444>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L445>.
 struct HookCollector<'a, 'ast> {
     ast: &'a Ast<'ast>,
     resolver: &'a Resolver,
@@ -455,7 +455,7 @@ struct HookCollector<'a, 'ast> {
     self_ids: &'a [SymbolId],
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L454>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L455>.
 fn is_hook_like(name: &str) -> bool {
     name.strip_prefix("use")
         .and_then(|name| name.chars().next())
@@ -472,7 +472,7 @@ impl<'a, 'ast> HookCollector<'a, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L463>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L464>.
     fn get_hook_from_call_expr(
         &self,
         expr: CallExpression,
@@ -517,7 +517,7 @@ impl<'a, 'ast> HookCollector<'a, 'ast> {
         Some(Hook { callee, key })
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L532>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L533>.
     fn get_hook_from_expr(&self, expr: Expr, lhs: Option<BindingPattern>) -> Option<Hook> {
         self.get_hook_from_call_expr(expr.as_call_expression(self.ast)?, lhs)
     }
@@ -538,7 +538,7 @@ impl<'ast> Visit<'ast> for HookCollector<'_, 'ast> {
 
     fn visit_ts_type_element(&mut self, _: TsTypeElement) {}
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L550>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L551>.
     fn visit_expr(&mut self, expr: Expr) {
         expr.visit_children_with(self);
         if let Some(hook) = self.get_hook_from_expr(expr, None) {
@@ -546,7 +546,7 @@ impl<'ast> Visit<'ast> for HookCollector<'_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L560>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/hook.rs#L561>.
     fn visit_stmt(&mut self, stmt: Stmt) {
         let ast = self.ast;
         let expr = match ast.stmt_data(stmt) {

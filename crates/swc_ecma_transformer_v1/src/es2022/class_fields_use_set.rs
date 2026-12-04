@@ -14,7 +14,7 @@ struct ClassFieldsUseSet<'a, 'ast> {
     resolver: &'a mut Resolver,
     options: ClassFieldsUseSetOptions,
 }
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_compat/src/class_fields_use_set.rs#L87>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_compat/src/class_fields_use_set.rs#L87>.
 pub(crate) fn class_fields_use_set(
     ast: &mut Ast<'_>,
     resolver: &mut Resolver,
@@ -27,7 +27,7 @@ pub(crate) fn class_fields_use_set(
     });
 }
 impl ClassFieldsUseSet<'_, '_> {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_compat/src/class_fields_use_set.rs#L125>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_compat/src/class_fields_use_set.rs#L125>.
     fn visit_mut_stmts_like(&mut self, body: SubRange<Stmt>) -> SubRange<Stmt> {
         let mut statements = Vec::new();
         let mut computed = ComputedFieldsHandler {
@@ -89,7 +89,7 @@ impl<'ast> VisitMut<'ast> for FieldsHandler<'_, 'ast> {
         .visit_mut_stmts(body)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_compat/src/class_fields_use_set.rs#L177>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_compat/src/class_fields_use_set.rs#L177>.
     fn visit_mut_class(&mut self, class: Class) -> Option<Class> {
         class.visit_mut_children_with(self);
         let body = class.body(self.ast);
@@ -174,7 +174,7 @@ impl<'ast> VisitMut<'ast> for ComputedFieldsHandler<'_, 'ast> {
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_compat/src/class_fields_use_set.rs#L271>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_compat/src/class_fields_use_set.rs#L271>.
     fn visit_mut_property_definition(
         &mut self,
         prop: PropertyDefinition,
@@ -224,7 +224,7 @@ impl<'ast> VisitMut<'ast> for ComputedFieldsHandler<'_, 'ast> {
         None
     }
 }
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/lib.rs#L1346>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L1347>.
 fn is_simple_pure_expr(ast: &Ast<'_>, expression: Expr, pure_getters: bool) -> bool {
     match ast.expr_data(expression) {
         ExprData::IdentifierReference(_)

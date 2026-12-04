@@ -124,7 +124,7 @@ impl PrivateAccessVisitor<'_, '_, '_> {
         let reference = self.ctx.resolver.reference(self.ast, binding);
         Some(b::computed(self.ast, object, reference))
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L585>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L585>.
     fn convert_private_member(
         &mut self,
         member: MemberExpression,
@@ -200,7 +200,7 @@ impl PrivateAccessVisitor<'_, '_, '_> {
         };
         (self.helper(helper, args), Some(receiver))
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L282>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L282>.
     fn assignment(&mut self, assign: AssignmentExpression, member: MemberExpression) -> Expr {
         member.visit_mut_children_with(self);
         let right = assign.right(self.ast);
@@ -296,7 +296,7 @@ impl PrivateAccessVisitor<'_, '_, '_> {
         Expr::ChainExpression(chain)
     }
 }
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L195>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L195>.
 impl<'ast> VisitMut<'ast> for PrivateAccessVisitor<'_, 'ast, '_> {
     const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
@@ -425,7 +425,7 @@ impl<'ast> VisitMut<'ast> for PrivateAccessVisitor<'_, 'ast, '_> {
         Some(node)
     }
 }
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L104>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L104>.
 pub(super) struct BrandCheckHandler<'a, 'ast, 'r> {
     pub(super) ast: &'a mut Ast<'ast>,
     pub(super) ctx: &'a mut TraverseCtx<'r>,
@@ -488,7 +488,7 @@ impl<'ast> VisitMut<'ast> for BrandCheckHandler<'_, 'ast, '_> {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L566>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L566>.
 pub(super) fn visit_private_in_expr(
     expr: Expr,
     mut visitor: PrivateAccessVisitor<'_, '_, '_>,

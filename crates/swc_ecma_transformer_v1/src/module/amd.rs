@@ -11,8 +11,8 @@ use super::{
 
 mod emit;
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/amd.rs#L58>.
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/amd.rs#L126>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/amd.rs#L58>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/amd.rs#L126>.
 pub(super) fn amd(cx: &mut ModuleCtx<'_, '_>) {
     let module_id = get_amd_module_id_from_comments(cx.ast);
     // Source references to the ambient require use the AMD loader parameter.
@@ -24,7 +24,7 @@ pub(super) fn amd(cx: &mut ModuleCtx<'_, '_>) {
     emit::emit(cx, module, module_id, require, module_param);
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/amd.rs#L587>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/amd.rs#L587>.
 fn get_amd_module_id_from_comments<'a>(ast: &Ast<'a>) -> Option<&'a str> {
     let start = util::source_start(ast);
     ast.comments()
@@ -71,7 +71,7 @@ fn parse_amd_module_id(text: &str) -> Option<&str> {
     None
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/amd.rs#L613>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/amd.rs#L613>.
 pub(super) fn amd_dynamic_import(
     cx: &mut ModuleCtx<'_, '_>,
     span: Span,
@@ -108,7 +108,7 @@ pub(super) fn amd_dynamic_import(
     cx.ast.expr_new_expression(span, promise, None, args)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/amd.rs#L261>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/amd.rs#L261>.
 pub(super) fn import_meta(
     cx: &mut ModuleCtx<'_, '_>,
     span: Span,
@@ -131,7 +131,7 @@ pub(super) fn import_meta(
     result
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/amd.rs#L666>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/amd.rs#L666>.
 fn amd_import_meta_url(cx: &mut ModuleCtx<'_, '_>, module: Expr) -> Expr {
     let uri = build::member(cx.ast, module, "uri");
     let document = cx.global("document");
@@ -144,7 +144,7 @@ fn amd_import_meta_url(cx: &mut ModuleCtx<'_, '_>, module: Expr) -> Expr {
     build::member(cx.ast, url, "href")
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/amd.rs#L684>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/amd.rs#L684>.
 fn amd_import_meta_filename(cx: &mut ModuleCtx<'_, '_>, module: Expr) -> Expr {
     let uri = build::member(cx.ast, module, "uri");
     let split = build::member(cx.ast, uri, "split");

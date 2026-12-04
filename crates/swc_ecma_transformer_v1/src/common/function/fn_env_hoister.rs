@@ -28,7 +28,7 @@ pub(crate) struct FnEnvHoister<'a, 'ast> {
     in_pattern: bool,
 }
 impl FnEnvHoister<'_, '_> {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/function/fn_env_hoister.rs#L202>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/function/fn_env_hoister.rs#L202>.
     fn field(&mut self, name: Option<String>, kind: AccessKind) -> BindingIdentifier {
         if kind == AccessKind::Update {
             self.field(name.clone(), AccessKind::Get);
@@ -86,7 +86,7 @@ impl FnEnvHoister<'_, '_> {
         let variables = b::declaration(self.ast, VariableKind::Var, mem::take(&mut self.extra));
         b::prepend_stmts(self.ast, [variables], body)
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/function/fn_env_hoister.rs#L635>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/function/fn_env_hoister.rs#L635>.
     fn emit_declarations(&mut self) -> Vec<Stmt> {
         let mut variables = Vec::new();
         if let Some(binding) = self.this {
@@ -202,7 +202,7 @@ impl FnEnvHoister<'_, '_> {
         }
     }
 }
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/function/fn_env_hoister.rs#L364>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/function/fn_env_hoister.rs#L364>.
 impl<'ast> VisitMut<'ast> for FnEnvHoister<'_, 'ast> {
     const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
@@ -438,7 +438,7 @@ impl<'ast> VisitMut<'ast> for InitThis<'_, 'ast> {
         Some(self.ast.expr_parenthesized_expression(DUMMY_SP, result))
     }
 }
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/function/fn_env_hoister.rs#L589>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/function/fn_env_hoister.rs#L589>.
 pub(crate) fn init_this(
     ast: &mut Ast<'_>,
     resolver: &mut Resolver,

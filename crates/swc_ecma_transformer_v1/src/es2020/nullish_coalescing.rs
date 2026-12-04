@@ -13,7 +13,7 @@ pub(crate) struct NullishCoalescingPass(pub(crate) Config);
 
 impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for NullishCoalescingPass {
     const VISIT_TS_TYPES: bool = false;
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2020/nullish_coalescing.rs#L60>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2020/nullish_coalescing.rs#L60>.
     fn enter_expr(
         &mut self,
         expression: Expr,
@@ -63,7 +63,7 @@ impl NullishCoalescingPass {
             .expr_conditional_expression(DUMMY_SP, test, consequent, logical.right(ctx.ast))
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2020/nullish_coalescing.rs#L139>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2020/nullish_coalescing.rs#L140>.
     fn transform_nullish_coalescing_assign(
         &mut self,
         ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
@@ -102,7 +102,7 @@ impl NullishCoalescingPass {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2020/nullish_coalescing.rs#L223>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2020/nullish_coalescing.rs#L226>.
 fn create_nullish_test(ast: &mut Ast<'_>, first: Expr, rest: Expr, no_document_all: bool) -> Expr {
     let null = ast.expr_null_literal(DUMMY_SP);
     let check = ast.expr_binary_expression(

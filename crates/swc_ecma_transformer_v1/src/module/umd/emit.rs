@@ -10,7 +10,7 @@ use super::super::{
     util::{self, ModuleCtx},
 };
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/umd/emit.rs#L17>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/umd/emit.rs#L17>.
 pub(super) fn emit(cx: &mut ModuleCtx<'_, '_>, module: SyntaxStrippedModule, filename: &str) {
     let (adapter, params) = emit_adapter(cx, &module, filename);
     let factory = util::function(cx.ast, None, params, module.directives, module.body, false);
@@ -19,7 +19,7 @@ pub(super) fn emit(cx: &mut ModuleCtx<'_, '_>, module: SyntaxStrippedModule, fil
     util::emit_wrapper(cx.ast, expression);
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/umd/emit.rs#L83>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/umd/emit.rs#L83>.
 fn emit_adapter(
     cx: &mut ModuleCtx<'_, '_>,
     module: &SyntaxStrippedModule,
@@ -125,20 +125,20 @@ fn emit_adapter(
     (Expr::Function(adapter), params)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/umd/emit.rs#L239>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/umd/emit.rs#L239>.
 fn if_stmt(ast: &mut Ast<'_>, test: Expr, body: Expr, alt: Option<Stmt>) -> Stmt {
     let body = ast.stmt_expression_statement(DUMMY_SP, body);
     ast.stmt_if_statement(DUMMY_SP, test, body, alt)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/umd/emit.rs#L90>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/umd/emit.rs#L90>.
 fn typeof_is(ast: &mut Ast<'_>, value: Expr, type_name: &str, operator: BinaryOperator) -> Expr {
     let value = ast.expr_unary_expression(DUMMY_SP, value, UnaryOperator::Typeof);
     let type_name = util::string(ast, DUMMY_SP, type_name);
     ast.expr_binary_expression(DUMMY_SP, value, type_name, operator)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/umd/emit.rs#L250>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/umd/emit.rs#L250>.
 fn module_global_export_member(
     cx: &mut ModuleCtx<'_, '_>,
     global: BindingIdentifier,
@@ -148,7 +148,7 @@ fn module_global_export_member(
     util::named_member(cx.ast, global, global_export_name, DUMMY_SP)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/umd/config.rs#L73>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/umd/config.rs#L73>.
 fn determine_export_name(filename: &str) -> String {
     let stem = Path::new(filename)
         .file_stem()
@@ -157,7 +157,7 @@ fn determine_export_name(filename: &str) -> String {
     global_name(stem)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/umd/config.rs#L65>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/umd/config.rs#L65>.
 fn global_name(source: &str) -> String {
     // Module names can contain separators such as dots that convert_case keeps.
     source

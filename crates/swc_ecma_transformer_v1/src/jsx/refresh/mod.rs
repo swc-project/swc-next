@@ -35,7 +35,7 @@ enum Persist {
     None,
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L36>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L36>.
 fn get_persistent_id(ast: &Ast<'_>, ident: BindingIdentifier) -> Persist {
     if is_component_name(ast.get_utf8(ident.name(ast))) {
         Persist::Component(ident)
@@ -48,7 +48,7 @@ fn is_component_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_uppercase())
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L49>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L49>.
 pub(super) fn hook<'a, 'ast>(
     ast: &'a mut Ast<'ast>,
     resolver: &'a mut Resolver,
@@ -68,13 +68,13 @@ pub(super) struct Refresh<'a, 'ast> {
 }
 
 impl Refresh<'_, '_> {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L234>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L234>.
     pub(super) fn enter_module_items(&mut self, program: Program) {
         let should_reset = self.visit_module(program);
         self.handle_module_items(program, should_reset);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L251>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L251>.
     fn visit_module(&self, program: Program) -> bool {
         struct SpanVisitor<'a, 'ast> {
             ast: &'a Ast<'ast>,
@@ -122,7 +122,7 @@ impl Refresh<'_, '_> {
         visitor.should_reset
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L295>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L295>.
     fn handle_module_items(&mut self, program: Program, should_reset: bool) {
         let module_items = program.body(self.ast);
         let used_in_jsx = collect_ident_in_jsx(self.ast, self.resolver, module_items);
@@ -277,7 +277,7 @@ fn get_persistent_id_from_decl(
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L76>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L76>.
 fn get_persistent_id_from_var_decl(
     var_decl: VariableDeclaration,
     used_in_jsx: &FxHashSet<SymbolId>,
@@ -346,7 +346,7 @@ fn get_persistent_id_from_var_decl(
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L141>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L141>.
 fn get_persistent_id_from_possible_hoc(
     call_expr: CallExpression,
     mut reg: Vec<(BindingIdentifier, Id)>,
@@ -458,7 +458,7 @@ fn set_first_arg(
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L497>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L498>.
 fn make_hook_reg(ast: &mut Ast<'_>, expr: Expr, hook: HocHook) -> Expr {
     let span = expr.span(ast);
     let args = ast.add_sub_range([expr].into_iter().chain(hook.rest_arg).map(Argument::Expr));

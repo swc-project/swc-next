@@ -91,8 +91,8 @@ pub(crate) fn transform(
     jsx(ast, options, filename, header_end, resolver)
 }
 
-/// SWC JSX hook construction: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L212>.
-/// SWC React hook composition: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/lib.rs#L79>.
+/// SWC JSX hook construction: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L212>.
+/// SWC React hook composition: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/lib.rs#L79>.
 fn jsx(
     ast: &mut Ast<'_>,
     options: &JsxOptions,
@@ -194,14 +194,14 @@ struct Jsx<'r, 'ast> {
 }
 
 impl Jsx<'_, '_> {
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_common/src/comments.rs#L502>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_common/src/comments.rs#L502>.
     fn add_pure_comment(&mut self, span: Span) {
         if self.pure {
             self.pure_positions.insert(span.start);
         }
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx_self.rs#L176>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx_self.rs#L176>.
     fn add_attribute(&mut self, ast: &mut Ast<'_>, name: &str, value: Expr) -> JsxAttributeItem {
         let name = ast.add_utf8(name);
         let name = JsxAttributeName::JsxIdentifier(ast.jsx_identifier(DUMMY_SP, name));
@@ -216,7 +216,7 @@ impl Jsx<'_, '_> {
 
 impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
     const VISIT_TS_TYPES: bool = false;
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1330>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1331>.
     fn enter_program(
         &mut self,
         program: Program,
@@ -236,7 +236,7 @@ impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
         TraverseAction::Continue
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1341>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1342>.
     fn exit_program(
         &mut self,
         program: Program,
@@ -246,7 +246,7 @@ impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
         TraverseAction::Continue
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1211>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1212>.
     fn enter_class(
         &mut self,
         node: Class,
@@ -257,7 +257,7 @@ impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
         TraverseAction::Continue
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1215>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1216>.
     fn exit_class(
         &mut self,
         _node: Class,
@@ -267,7 +267,7 @@ impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
         TraverseAction::Continue
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1259>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1260>.
     fn enter_method_definition(
         &mut self,
         node: MethodDefinition,
@@ -282,7 +282,7 @@ impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
         TraverseAction::Continue
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1263>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1264>.
     fn exit_method_definition(
         &mut self,
         _node: MethodDefinition,
@@ -292,7 +292,7 @@ impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
         TraverseAction::Continue
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1251>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1252>.
     fn enter_object_property(
         &mut self,
         node: ObjectProperty,
@@ -305,7 +305,7 @@ impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
         TraverseAction::Continue
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1255>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1256>.
     fn exit_object_property(
         &mut self,
         node: ObjectProperty,
@@ -320,7 +320,7 @@ impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
         TraverseAction::Continue
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1227>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1228>.
     fn enter_function(
         &mut self,
         node: Function,
@@ -333,7 +333,7 @@ impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
         TraverseAction::Continue
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1231>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1232>.
     fn exit_function(
         &mut self,
         node: Function,
@@ -345,7 +345,7 @@ impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
         TraverseAction::Continue
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1283>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1284>.
     fn enter_static_block(
         &mut self,
         _node: StaticBlock,
@@ -355,7 +355,7 @@ impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
         TraverseAction::Continue
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1287>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1288>.
     fn exit_static_block(
         &mut self,
         _node: StaticBlock,
@@ -410,8 +410,8 @@ impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
         TraverseAction::Continue
     }
 
-    /// SWC source hook: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx_src.rs#L18>.
-    /// SWC self hook: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx_self.rs#L176>.
+    /// SWC source hook: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx_src.rs#L18>.
+    /// SWC self hook: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx_self.rs#L176>.
     fn enter_jsx_opening_element(
         &mut self,
         node: JsxOpeningElement,
@@ -443,7 +443,7 @@ impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
         TraverseAction::Continue
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1297>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1298>.
     fn exit_expr(
         &mut self,
         expression: Expr,
@@ -469,7 +469,7 @@ impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
     }
 }
 
-/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1472>.
+/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1473>.
 pub(crate) fn string(ast: &mut Ast<'_>, span: Span, value: &str) -> Expr {
     let value = ast.add_utf8(value);
     ast.expr_string_literal(span, value.into(), AstUtf8::EMPTY)
@@ -481,7 +481,7 @@ fn namespaced_name(ast: &Ast<'_>, name: JsxNamespacedName) -> String {
     format!("{namespace}:{local}")
 }
 
-/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1506>.
+/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1507>.
 pub(super) fn member(ast: &mut Ast<'_>, object: Expr, property: &str, span: Span) -> Expr {
     let name = ast.add_utf8(property);
     let property = ast.identifier_name(span, name);
@@ -494,14 +494,14 @@ pub(super) fn member(ast: &mut Ast<'_>, object: Expr, property: &str, span: Span
     )
 }
 
-/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L499>.
+/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L499>.
 pub(crate) fn property(ast: &mut Ast<'_>, name: &str, value: Expr) -> ObjectPropertyKind {
     let name = ast.add_utf8(name);
     let key = PropertyKey::IdentifierName(ast.identifier_name(DUMMY_SP, name));
     key_value(ast, key, value)
 }
 
-/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L840>.
+/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L841>.
 pub(super) fn key_value(ast: &mut Ast<'_>, key: PropertyKey, value: Expr) -> ObjectPropertyKind {
     ObjectPropertyKind::ObjectProperty(ast.object_property(
         DUMMY_SP,
@@ -514,20 +514,20 @@ pub(super) fn key_value(ast: &mut Ast<'_>, key: PropertyKey, value: Expr) -> Obj
     ))
 }
 
-/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L628>.
+/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L628>.
 pub(crate) fn object(ast: &mut Ast<'_>, properties: Vec<ObjectPropertyKind>) -> Expr {
     let properties = ast.add_sub_range(properties);
     ast.expr_object_expression(DUMMY_SP, properties)
 }
 
-/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L657>.
+/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L657>.
 pub(super) fn array(ast: &mut Ast<'_>, arguments: Vec<Argument>) -> Expr {
     let elements = arguments.into_iter().map(Some);
     let elements = ast.add_sub_range(elements);
     ast.expr_array_expression(DUMMY_SP, elements)
 }
 
-/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L692>.
+/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L692>.
 pub(super) fn call(
     ast: &mut Ast<'_>,
     span: Span,
@@ -539,14 +539,14 @@ pub(super) fn call(
     ast.expr_call_expression(span, callee, None, arguments, false, pure)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_ast/src/expr.rs#L179>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_ast/src/expr.rs#L179>.
 pub(crate) fn undefined(ast: &mut Ast<'_>) -> Expr {
     let zero = ast.expr_numeric_literal(DUMMY_SP, 0.0, None);
     ast.expr_unary_expression(DUMMY_SP, zero, UnaryOperator::Void)
 }
 
 impl Jsx<'_, '_> {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L610>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L610>.
     pub(super) fn jsx_frag_to_expr(&mut self, fragment: JsxFragment, ast: &mut Ast<'_>) -> Expr {
         let span = fragment.span(ast);
         self.add_pure_comment(span);
@@ -608,7 +608,7 @@ impl Jsx<'_, '_> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L734>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L734>.
     pub(super) fn jsx_elem_to_expr(&mut self, element: JsxElement, ast: &mut Ast<'_>) -> Expr {
         let top_level_node = self.top_level_node;
         let span = element.span(ast);
@@ -727,7 +727,7 @@ impl Jsx<'_, '_> {
         }
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1026>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1027>.
     fn children(&mut self, children: SubRange<JsxChild>, ast: &mut Ast<'_>) -> Vec<Argument> {
         children
             .iter()
@@ -738,7 +738,7 @@ impl Jsx<'_, '_> {
             .collect()
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1026>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1027>.
     fn jsx_elem_child_to_expr(&mut self, child: JsxChild, ast: &mut Ast<'_>) -> Option<Argument> {
         self.top_level_node = false;
         Some(match ast.jsx_child_data(child) {
@@ -770,7 +770,7 @@ impl Jsx<'_, '_> {
         })
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1064>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1065>.
     fn fold_attrs_for_classic(
         &mut self,
         attributes: SubRange<JsxAttributeItem>,
@@ -798,7 +798,7 @@ impl Jsx<'_, '_> {
         object(ast, properties)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1099>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1100>.
     fn attr_to_prop(&mut self, attribute: JsxAttribute, ast: &mut Ast<'_>) -> ObjectPropertyKind {
         let key = Self::attribute_key(attribute.name(ast), ast);
         let value = if let Some(value) = attribute.value(ast) {
@@ -809,7 +809,7 @@ impl Jsx<'_, '_> {
         key_value(ast, key, value)
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L881>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L882>.
     fn spread_properties(
         &mut self,
         spread: JsxSpreadAttribute,
@@ -831,7 +831,7 @@ impl Jsx<'_, '_> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L539>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L539>.
     fn process_attr_value(&mut self, value: Option<JsxAttributeValue>, ast: &mut Ast<'_>) -> Expr {
         let Some(value) = value else {
             return ast.expr_boolean_literal(DUMMY_SP, true);
@@ -845,7 +845,7 @@ impl Jsx<'_, '_> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1967>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1970>.
     fn jsx_attr_value_to_expr(value: Option<JsxAttributeValue>, ast: &mut Ast<'_>) -> Option<Expr> {
         match ast.jsx_attribute_value_data(value?) {
             JsxAttributeValueData::StringLiteral(literal) => {
@@ -868,7 +868,7 @@ impl Jsx<'_, '_> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1541>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1542>.
     fn attribute_key(name: JsxAttributeName, ast: &mut Ast<'_>) -> PropertyKey {
         match ast.jsx_attribute_name_data(name) {
             JsxAttributeNameData::JsxIdentifier(identifier) => {
@@ -890,7 +890,7 @@ impl Jsx<'_, '_> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1459>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1460>.
     fn jsx_name(&mut self, name: JsxElementName, ast: &mut Ast<'_>) -> Expr {
         match ast.jsx_element_name_data(name) {
             JsxElementNameData::JsxIdentifier(identifier) => {
@@ -914,7 +914,7 @@ impl Jsx<'_, '_> {
         }
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1506>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1507>.
     fn convert_obj(&mut self, object: JsxMemberExpressionObject, ast: &mut Ast<'_>) -> Expr {
         match ast.jsx_member_expression_object_data(object) {
             JsxMemberExpressionObjectData::JsxIdentifier(identifier) => {
@@ -939,14 +939,14 @@ impl Jsx<'_, '_> {
         }
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1483>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1484>.
     fn namespace_diagnostic(&mut self, span: Span) {
         if self.throw_if_namespace {
             self.diagnostics.push(Diagnostic::error("JSX Namespace is disabled by default because react does not support it yet. You can specify jsc.transform.react.throwIfNamespace to false to override default behavior", span));
         }
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L936>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L937>.
     fn jsx_binding(
         &mut self,
         use_jsxs: bool,
@@ -967,12 +967,12 @@ impl Jsx<'_, '_> {
     }
 }
 
-/// SWC comment validation; dotted paths are the agreed option restriction: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L475>.
+/// SWC comment validation; dotted paths are the agreed option restriction: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L475>.
 pub(super) fn is_valid_for_pragma(value: &str) -> bool {
     value.split('.').all(|part| is_identifier(part.as_bytes()))
 }
 
-/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L143>.
+/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L143>.
 pub(super) fn parse_expr_for_jsx(ast: &mut Ast<'_>, resolver: &mut Resolver, value: &str) -> Expr {
     let mut parts = value.split('.');
     let root = parts.next().unwrap();
@@ -996,7 +996,7 @@ pub(crate) struct JsxDirectives {
 }
 
 impl JsxDirectives {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L320>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L320>.
     pub(crate) fn from_header_comments(
         ast: &Ast<'_>,
         header_end: u32,
@@ -1052,7 +1052,7 @@ impl JsxDirectives {
 }
 
 impl Jsx<'_, '_> {
-    /// SWC directive application: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1143>.
+    /// SWC directive application: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1144>.
     pub(super) fn parse_directives(&mut self, ast: &Ast<'_>) {
         let JsxDirectives {
             runtime,
@@ -1088,7 +1088,7 @@ impl Jsx<'_, '_> {
 }
 
 impl Jsx<'_, '_> {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L554>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L554>.
     pub(super) fn inject_runtime(&mut self, program: Program, ast: &mut Ast<'_>) {
         if self.runtime != JsxRuntime::Automatic {
             return;
@@ -1121,9 +1121,9 @@ impl Jsx<'_, '_> {
         }
     }
 
-    /// SWC module injection: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1341>.
-    /// SWC script injection: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1400>.
-    /// SWC directive placement: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/lib.rs#L346>.
+    /// SWC module injection: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1342>.
+    /// SWC script injection: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1401>.
+    /// SWC directive placement: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L346>.
     fn inject(
         &mut self,
         program: Program,
@@ -1201,7 +1201,7 @@ impl Jsx<'_, '_> {
 
 // JSX whitespace handling ported from SWC's React transform.
 
-/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_parser/src/lexer/state.rs#L607>.
+/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_parser/src/lexer/state.rs#L628>.
 pub(super) fn decode_entities(raw: &str) -> Cow<'_, Wtf8> {
     let Some(first_entity) = raw.find('&') else {
         return Cow::Borrowed(Wtf8::from_str(raw));
@@ -1225,7 +1225,7 @@ pub(super) fn decode_entities(raw: &str) -> Cow<'_, Wtf8> {
 /// In particular, preserve its CRLF chunk-start behavior instead of applying
 /// JSX child whitespace normalization to attribute strings.
 ///
-/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_parser/src/lexer/mod.rs#L1427>.
+/// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_parser/src/lexer/mod.rs#L1428>.
 pub(super) fn read_jsx_str(raw: &str) -> Cow<'_, Wtf8> {
     let mut value = Wtf8Buf::new();
     let mut chunk_start = 0;
@@ -1268,12 +1268,12 @@ pub(super) fn read_jsx_str(raw: &str) -> Cow<'_, Wtf8> {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/str.rs#L101>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/str.rs#L101>.
 fn is_line_terminator(character: char) -> bool {
     matches!(character, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1590>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1591>.
 pub(super) fn jsx_text_to_str_with_raw<'a>(value: &'a Wtf8, raw: &str) -> Cow<'a, Wtf8> {
     // Fast path: if no HTML entities (raw == value), use the simple algorithm
     if let Some(value) = value.as_str()
@@ -1297,7 +1297,7 @@ pub(super) fn jsx_text_to_str_with_raw<'a>(value: &'a Wtf8, raw: &str) -> Cow<'a
 /// Returns a Vec<bool> where true means the character at that index was from an
 /// entity.
 ///
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1609>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1610>.
 fn build_entity_mask(value: &Wtf8, mut raw: &str) -> Vec<bool> {
     let mut mask = Vec::with_capacity(value.code_points().count());
     let mut previous_is_lead_surrogate = false;
@@ -1331,7 +1331,7 @@ fn build_entity_mask(value: &Wtf8, mut raw: &str) -> Vec<bool> {
 /// JSX text processing with entity mask - preserves whitespace from HTML
 /// entities.
 ///
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1641>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1642>.
 fn jsx_text_to_str_with_entity_mask<'a>(t: &'a Wtf8, entity_mask: &[bool]) -> Cow<'a, Wtf8> {
     // Fast path: if no line terminators and no trimmable whitespace
     // (whitespace that's not from entities at the leading edge)
@@ -1402,7 +1402,7 @@ fn jsx_text_to_str_with_entity_mask<'a>(t: &'a Wtf8, entity_mask: &[bool]) -> Co
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1711>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1712>.
 fn wtf8_chars(t: &Wtf8) -> impl Iterator<Item = (usize, usize, char)> + '_ {
     let mut byte_pos = 0;
 
@@ -1429,7 +1429,7 @@ fn wtf8_chars(t: &Wtf8) -> impl Iterator<Item = (usize, usize, char)> + '_ {
 /// - `trim_leading`: if true, trim leading non-entity whitespace
 /// - `trim_trailing`: if true, trim trailing non-entity whitespace
 ///
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1736>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1737>.
 fn extract_line_content(
     chars: &[(usize, usize, char)],
     start: usize,
@@ -1473,7 +1473,7 @@ fn extract_line_content(
 
 /// Helper for adding lines of JSX text when handling Wtf8 with surrogates
 ///
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1847>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1849>.
 fn add_line_of_jsx_text_wtf8(
     line_start: usize,
     line_end: usize,
@@ -1500,7 +1500,7 @@ fn add_line_of_jsx_text_wtf8(
 
 /// Internal implementation that works with &str
 #[inline]
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1873>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1875>.
 fn jsx_text_to_str_impl(t: &str) -> Cow<'_, str> {
     // Fast path: if no line terminators and no leading/trailing whitespace
     if !t.is_empty()
@@ -1554,14 +1554,14 @@ fn jsx_text_to_str_impl(t: &str) -> Cow<'_, str> {
 /// simplified implementation already in use.
 /// https://github.com/babel/babel/blob/e5c8dc7330cb2f66c37637677609df90b31ff0de/packages/babel-types/src/utils/react/cleanJSXElementLiteralChild.ts#L28-L39
 ///
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1927>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1929>.
 fn is_white_space_single_line(c: char) -> bool {
     matches!(c, ' ' | '\t')
 }
 
 // less allocations trick from OXC
 // https://github.com/oxc-project/oxc/blob/4c35f4abb6874bd741b84b34df7889637425e9ea/crates/oxc_transformer/src/jsx/jsx_impl.rs#L1061-L1091
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1933>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L1935>.
 fn add_line_of_jsx_text<'a>(
     trimmed_line: &'a str,
     acc: &mut Option<String>,

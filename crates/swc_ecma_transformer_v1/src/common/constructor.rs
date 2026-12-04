@@ -2,7 +2,7 @@ use std::mem;
 
 use super::{build as utils, resolver::context::Resolver};
 use swc_next_ecma_ast::*;
-/// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_utils/src/constructor.rs#L9>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/constructor.rs#L9>.
 pub(crate) fn inject_after_super(
     ast: &mut Ast<'_>,
     resolver: &mut Resolver,
@@ -87,7 +87,7 @@ impl<'ast> VisitMut<'ast> for Injector<'_, 'ast> {
         }
         None
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_utils/src/constructor.rs#L72>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/constructor.rs#L72>.
     fn visit_mut_expr(&mut self, expression: Expr) -> Option<Expr> {
         let ignore = self.ignore_return_value;
         if !expression.is_parenthesized_expression(self.ast)
@@ -122,7 +122,7 @@ impl<'ast> VisitMut<'ast> for Injector<'_, 'ast> {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/lib.rs#L1577>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L1578>.
 pub(crate) fn default_constructor(
     ast: &mut Ast<'_>,
     resolver: &mut Resolver,

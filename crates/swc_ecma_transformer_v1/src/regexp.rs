@@ -50,7 +50,7 @@ struct RegexpPass<'a, 'ast> {
 }
 
 impl RegexpPass<'_, '_> {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/regexp.rs#L188>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/regexp.rs#L403>.
     fn needs_regexp_constructor(&self, flags: &str) -> bool {
         (self.options.dot_all_regex && flags.contains('s'))
             || (self.options.sticky_regex && flags.contains('y'))
@@ -59,7 +59,7 @@ impl RegexpPass<'_, '_> {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/regexp.rs#L227>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/regexp.rs#L488>.
 impl<'ast> VisitMut<'ast> for RegexpPass<'_, 'ast> {
     const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {

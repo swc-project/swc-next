@@ -27,7 +27,7 @@ pub struct DecoratorOptions {
     pub metadata: bool,
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc/src/config/mod.rs#L913>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc/src/config/mod.rs#L916>.
 pub(crate) fn transform(ast: &mut Ast<'_>, ctx: &mut TraverseCtx<'_>, options: DecoratorOptions) {
     match options.version {
         DecoratorVersion::Legacy => legacy::transform(ast, ctx, options.metadata),

@@ -1,6 +1,6 @@
 //! `core-js@3` polyfill injection pass ported from `swc_ecma_preset_env`.
 //!
-//! SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/lib.rs#L413>.
+//! SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/lib.rs#L417>.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,7 +17,7 @@ mod corejs3;
 
 /// Polyfill injection mode.
 ///
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/lib.rs#L626>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/lib.rs#L630>.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolyfillMode {
     Entry,
@@ -103,7 +103,7 @@ impl PolyfillConfig {
 
 /// Concrete execution options for the `core-js@3` polyfill pass.
 ///
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/lib.rs#L413>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/lib.rs#L417>.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PolyfillOptions {
     pub mode: PolyfillMode,
@@ -127,7 +127,7 @@ impl Default for PolyfillOptions {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/lib.rs#L428>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/lib.rs#L432>.
 pub(crate) fn transform(ast: &mut Ast<'_>, resolver: &mut Resolver, options: &PolyfillOptions) {
     if options.targets == PolyfillTargets::EmptyQuery {
         return;

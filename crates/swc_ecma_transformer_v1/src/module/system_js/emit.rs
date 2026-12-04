@@ -14,7 +14,7 @@ use super::{
     lower::{export_call, export_names_call},
 };
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L30>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L30>.
 pub(super) fn emit(
     cx: &mut ModuleCtx<'_, '_>,
     mut module: SystemModule,
@@ -66,7 +66,7 @@ pub(super) fn emit(
     args
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L112>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L112>.
 fn emit_execute_stmt(
     cx: &mut ModuleCtx<'_, '_>,
     module: &SystemModule,
@@ -99,12 +99,12 @@ fn emit_execute_stmt(
     cx.ast.stmt_expression_statement(DUMMY_SP, expression)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L149>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L149>.
 fn emit_dependency_array(ast: &mut Ast<'_>, deps: &[DependencySlot]) -> Expr {
     util::array(ast, deps.iter().map(|dep| Expr::StringLiteral(dep.request)))
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L221>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L221>.
 fn emit_setters(
     cx: &mut ModuleCtx<'_, '_>,
     module: &SystemModule,
@@ -118,7 +118,7 @@ fn emit_setters(
     util::array(cx.ast, setters)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L170>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L170>.
 fn emit_metadata_array(cx: &mut ModuleCtx<'_, '_>, deps: &[DependencySlot]) -> Option<Expr> {
     if !deps.iter().any(|dep| !dep.attributes.is_empty()) {
         return None;
@@ -150,7 +150,7 @@ fn emit_metadata_array(cx: &mut ModuleCtx<'_, '_>, deps: &[DependencySlot]) -> O
     Some(util::array(cx.ast, elements))
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L232>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L232>.
 fn emit_setter(
     cx: &mut ModuleCtx<'_, '_>,
     module: &SystemModule,
@@ -223,7 +223,7 @@ fn emit_setter(
     ))
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/util.rs#L37>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/util.rs#L37>.
 fn dependency_value(
     cx: &mut ModuleCtx<'_, '_>,
     namespace: BindingIdentifier,
@@ -237,7 +237,7 @@ fn dependency_value(
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L315>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L315>.
 fn emit_star_loop(
     cx: &mut ModuleCtx<'_, '_>,
     export_obj: BindingIdentifier,
@@ -277,7 +277,7 @@ fn emit_star_loop(
     cx.ast.stmt_for_in_statement(DUMMY_SP, left, right, body)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L354>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L354>.
 fn emit_var_decl(
     cx: &mut ModuleCtx<'_, '_>,
     stmts: &mut Vec<Stmt>,
@@ -303,7 +303,7 @@ fn emit_var_decl(
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L380>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L380>.
 fn emit_export_setters(
     cx: &mut ModuleCtx<'_, '_>,
     body: &mut Vec<Stmt>,
@@ -347,7 +347,7 @@ fn emit_export_setters(
     ));
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L431>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L431>.
 fn emit_export_inits(
     cx: &mut ModuleCtx<'_, '_>,
     module: &SystemModule,
@@ -392,7 +392,7 @@ fn emit_export_inits(
     vec![cx.ast.stmt_expression_statement(DUMMY_SP, expression)]
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L481>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/emit.rs#L481>.
 pub(super) fn export_values_call(
     cx: &mut ModuleCtx<'_, '_>,
     export: BindingIdentifier,
@@ -416,7 +416,7 @@ pub(super) fn export_values_call(
     build::call(cx.ast, callback, [object], false)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/util.rs#L49>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/util.rs#L49>.
 fn object_lit_prop_name(
     ast: &mut Ast<'_>,
     name: &str,

@@ -8,7 +8,7 @@ use crate::common::{
     super_field::rewrite_super_in_moved_static_member,
 };
 
-/// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L20>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L20>.
 pub(crate) fn transform(ast: &mut Ast<'_>, ctx: &mut TraverseCtx<'_>) {
     let program = ast.root_program();
     let mut pass = DecoratorPass {
@@ -57,7 +57,7 @@ struct ClassState {
     super_class: Option<BindingIdentifier>,
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L28>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L28>.
 struct DecoratorPass<'a, 'ast, 'r> {
     ast: &'a mut Ast<'ast>,
     ctx: &'a mut TraverseCtx<'r>,
@@ -1123,7 +1123,7 @@ impl DecoratorPass<'_, '_, '_> {
         build::call(self.ast, arrow, [], false)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L1227>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L1227>.
     fn consume_inits(&mut self) {
         if self.state.init_proto_args.is_empty()
             && self.state.init_static_args.is_empty()
@@ -1246,7 +1246,7 @@ impl DecoratorPass<'_, '_, '_> {
     }
 
     /// Returns `(key_expr, initializer_binding, optional_replacement_key)`.
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L1432>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L1432>.
     fn initializer_name(
         &mut self,
         key: PropertyKey,
@@ -1380,7 +1380,7 @@ impl DecoratorPass<'_, '_, '_> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L1606>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L1608>.
     fn handle_class_expr(&mut self, cls: Class) -> BindingIdentifier {
         let init_class = self.ctx.resolver.private_binding(self.ast, "_initClass");
         self.extra_vars
@@ -1443,7 +1443,7 @@ impl DecoratorPass<'_, '_, '_> {
         new_class_name
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L1671>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L1673>.
     fn handle_class_decl(&mut self, cls: Class) -> Stmt {
         let old_state = mem::take(&mut self.state);
         let orig_ident = cls.id(self.ast).expect("class declaration has id");
@@ -1994,7 +1994,7 @@ impl DecoratorPass<'_, '_, '_> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L2310>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L2312>.
     fn visit_class_body_and_finalize(&mut self, cls: Class) {
         let old_stmts = mem::take(&mut self.state.extra_stmts);
         let old_pending_instance = mem::take(&mut self.state.pending_instance_field_extra_inits);
@@ -2093,7 +2093,7 @@ impl DecoratorPass<'_, '_, '_> {
         self.state.computed_key_inits = old_computed_key_inits;
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L2614>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L2616>.
     fn visit_class_members(&mut self, body: ClassBody) {
         let members: Vec<_> = body
             .body(self.ast)
@@ -2149,7 +2149,7 @@ impl DecoratorPass<'_, '_, '_> {
         body.set_body(self.ast, range);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L2621>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L2623>.
     fn lower_auto_accessor(&mut self, accessor: PropertyDefinition, out: &mut Vec<ClassElement>) {
         if let Some(value) = accessor.value(self.ast)
             && let Some(replacement) = value.visit_mut_with(self)
@@ -2433,7 +2433,7 @@ impl DecoratorPass<'_, '_, '_> {
         out.push(ClassElement::MethodDefinition(setter));
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L2479>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L2481>.
     fn visit_method_definition(&mut self, method: MethodDefinition) {
         method.visit_mut_children_with(self);
 
@@ -2588,7 +2588,7 @@ impl DecoratorPass<'_, '_, '_> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L3200>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L3202>.
     fn visit_property_definition(&mut self, prop: PropertyDefinition) {
         if prop.declare(self.ast) {
             return;
@@ -2979,7 +2979,7 @@ impl<'ast> VisitMut<'ast> for DecoratorPass<'_, 'ast, '_> {
         None
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L3298>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorator_impl.rs#L3300>.
     fn visit_mut_expr(&mut self, expr: Expr) -> Option<Expr> {
         if let Some(assign) = expr.as_assignment_expression(self.ast) {
             assign.visit_mut_children_with(self);

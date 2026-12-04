@@ -12,7 +12,7 @@ use super::{
 /// SWC's source module record separates dependency requests from executable items.
 /// Requests are ordered by first appearance and keyed by specifier and attributes.
 ///
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L121>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L121>.
 #[derive(Default)]
 pub(super) struct SourceModule {
     pub requested_modules: RequestedModules,
@@ -22,33 +22,33 @@ pub(super) struct SourceModule {
     pub has_module_syntax: bool,
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L22>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L22>.
 pub(super) type RequestedModules = IndexMap<ModuleRequestRecord, RequestedModule, FxBuildHasher>;
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L26>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L26>.
 pub(super) type LocalExportEntries = FxHashMap<AstUtf8, LocalExportEntry>;
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L29>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L29>.
 #[derive(PartialEq, Eq, Hash)]
 pub(super) struct ModuleRequestRecord {
     pub specifier: AstUtf8,
     pub attributes: Vec<ImportAttributeRecord>,
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L47>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L47>.
 #[derive(PartialEq, Eq, Hash)]
 pub(super) struct ImportAttributeRecord {
     pub key: AstUtf8,
     pub value: AstWtf8,
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L679>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L679>.
 pub(super) struct RequestedModule {
     pub source: StringLiteral,
     pub entries: Vec<ModuleRecordEntry>,
     pub usage: ModuleRequestUsage,
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L697>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L697>.
 #[derive(Clone, Copy, Default)]
 pub(super) struct ModuleRequestUsage {
     named: bool,
@@ -57,22 +57,22 @@ pub(super) struct ModuleRequestUsage {
 }
 
 impl ModuleRequestUsage {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L718>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L718>.
     pub fn has_star_export(self) -> bool {
         self.star_export
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L710>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L710>.
     pub fn has_named(self) -> bool {
         self.named
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L706>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L706>.
     pub fn needs_interop(self) -> bool {
         self.default
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L714>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L714>.
     pub fn needs_namespace_object(self) -> bool {
         self.named && self.default
     }
@@ -83,7 +83,7 @@ impl ModuleRequestUsage {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L464>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L464>.
 #[derive(Clone, Copy)]
 pub(super) enum ModuleRecordEntry {
     ImportNamed {
@@ -115,14 +115,14 @@ pub(super) struct ExportName {
     pub span: Span,
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L958>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L958>.
 #[derive(Clone, Copy)]
 pub(super) struct LocalExportEntry {
     pub exported: ExportName,
     pub local: SymbolId,
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L146>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L146>.
 pub(super) enum SourceModuleItem {
     Stmt(Stmt),
     ExportDecl(Decl),
@@ -138,7 +138,7 @@ pub(super) enum SourceModuleItem {
 }
 
 impl SourceModule {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L138>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L138>.
     pub fn collect(ast: &mut Ast<'_>, resolver: &Resolver) -> Self {
         let mut module = Self::default();
         for slot in ast.root_program().body(ast).iter() {
@@ -182,7 +182,7 @@ impl SourceModule {
         module
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L282>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L282>.
     fn collect_import_decl(&mut self, ast: &mut Ast<'_>, import: ImportDeclaration) {
         if import.import_kind(ast) == ImportOrExportKind::Type {
             return;
@@ -224,7 +224,7 @@ impl SourceModule {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L420>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L420>.
     fn collect_export_all(&mut self, ast: &mut Ast<'_>, export: ExportAllDeclaration) {
         let exported = export.exported(ast).map(|name| export_name(ast, name));
         let source = export.source(ast);
@@ -238,7 +238,7 @@ impl SourceModule {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L439>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L439>.
     fn collect_ts_import_equals(
         &mut self,
         ast: &mut Ast<'_>,
@@ -257,7 +257,7 @@ impl SourceModule {
             .push(SourceModuleItem::TsImportEquals { import, exported });
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L396>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L396>.
     fn collect_export_default_decl(
         &mut self,
         ast: &mut Ast<'_>,
@@ -284,7 +284,7 @@ impl SourceModule {
         self.body.push(SourceModuleItem::ExportDefaultDecl(export));
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L328>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L328>.
     fn collect_named_export(
         &mut self,
         ast: &mut Ast<'_>,
@@ -337,7 +337,7 @@ impl SourceModule {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L305>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L305>.
     fn collect_export_decl(&mut self, ast: &mut Ast<'_>, resolver: &Resolver, decl: Decl) {
         for binding in declaration_bindings(ast, decl) {
             self.local_export_entry(
@@ -347,13 +347,13 @@ impl SourceModule {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L356>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L356>.
     fn local_export_entry(&mut self, exported: ExportName, local: SymbolId) {
         self.local_export_entries
             .insert(exported.name, LocalExportEntry { exported, local });
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L272>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L272>.
     fn module_request(
         &mut self,
         ast: &mut Ast<'_>,
@@ -383,7 +383,7 @@ impl SourceModule {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L64>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L64>.
 fn import_attributes(
     ast: &mut Ast<'_>,
     attributes: SubRange<ImportAttribute>,
@@ -421,7 +421,7 @@ fn import_attributes(
 }
 
 impl RequestedModule {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L816>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L816>.
     fn insert(&mut self, entry: ModuleRecordEntry) {
         match entry {
             ModuleRecordEntry::ImportDefault { .. }
@@ -460,7 +460,7 @@ pub(super) fn binding_name(ast: &mut Ast<'_>, id: BindingIdentifier) -> ExportNa
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L198>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L198>.
 pub(super) fn default_export_name(ast: &mut Ast<'_>, span: Span) -> ExportName {
     ExportName {
         name: ast.add_utf8("default"),
@@ -468,13 +468,13 @@ pub(super) fn default_export_name(ast: &mut Ast<'_>, span: Span) -> ExportName {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/wtf8.rs#L10>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/wtf8.rs#L10>.
 fn lossy_string(ast: &mut Ast<'_>, string: StringLiteral) -> AstUtf8 {
     let value = ast.get_wtf8(string.value(ast)).to_string_lossy();
     ast.add_utf8(&value)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L305>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L305>.
 pub(super) fn declaration_bindings(ast: &Ast<'_>, decl: Decl) -> Vec<BindingIdentifier> {
     match ast.decl_data(decl) {
         DeclData::Class(class) => class.id(ast).into_iter().collect(),
@@ -488,7 +488,7 @@ pub(super) fn declaration_bindings(ast: &Ast<'_>, decl: Decl) -> Vec<BindingIden
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L154>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L154>.
 pub(super) fn external_ts_import_equals_source(
     ast: &Ast<'_>,
     import: TsImportEqualsDeclaration,
@@ -502,7 +502,7 @@ pub(super) fn external_ts_import_equals_source(
         .map(|source| source.expression(ast))
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_record.rs#L845>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_record.rs#L845>.
 pub(super) fn reduce(
     cx: &mut ModuleCtx<'_, '_>,
     module_entries: Vec<ModuleRecordEntry>,

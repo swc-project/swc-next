@@ -3,7 +3,7 @@ use swc_next_ecma_ast::*;
 use crate::common::{build as b, resolver::context::Resolver};
 
 /// SWC's displayName hooks for legacy React class factories.
-/// <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/display_name.rs>.
+/// <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/display_name.rs>.
 pub(super) fn enter_assignment(
     ast: &mut Ast<'_>,
     resolver: &mut Resolver,

@@ -5,7 +5,7 @@ use crate::common::{TraverseCtx, build};
 
 use super::EnumKind;
 
-/// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L17>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L17>.
 pub(super) struct ParamMetadata<'a, 'ast, 'r> {
     pub(super) ast: &'a mut Ast<'ast>,
     pub(super) ctx: &'a mut TraverseCtx<'r>,
@@ -89,7 +89,7 @@ impl<'ast> VisitMut<'ast> for ParamMetadata<'_, 'ast, '_> {
         self.ast
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L20>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L20>.
     fn visit_mut_class(&mut self, cls: Class) -> Option<Class> {
         cls.visit_mut_children_with(self);
 
@@ -139,7 +139,7 @@ impl<'ast> VisitMut<'ast> for ParamMetadata<'_, 'ast, '_> {
         None
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L54>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L54>.
     fn visit_mut_method_definition(
         &mut self,
         method: MethodDefinition,
@@ -184,7 +184,7 @@ impl<'ast> VisitMut<'ast> for ParamMetadata<'_, 'ast, '_> {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L85>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L85>.
 pub(super) fn remove_span(ast: &mut Ast<'_>, expr: Expr) {
     match ast.expr_data(expr) {
         ExprData::MemberExpression(member) => {
@@ -231,7 +231,7 @@ fn get_enum_kind_as_str(
     })
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L133>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L133>.
 pub(super) struct Metadata<'a, 'ast, 'r> {
     ast: &'a mut Ast<'ast>,
     ctx: &'a mut TraverseCtx<'r>,
@@ -448,7 +448,7 @@ impl<'a, 'ast, 'r> Metadata<'a, 'ast, 'r> {
         unified.unwrap_or_else(|| self.unresolved("Object"))
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L478>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L478>.
     fn serialize_type_node(&mut self, ty: TsType) -> Expr {
         if is_str(self.ast, ty) {
             return self.unresolved("String");
@@ -569,7 +569,7 @@ impl<'ast> VisitMut<'ast> for Metadata<'_, 'ast, '_> {
         self.ast
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L140>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L140>.
     fn visit_mut_class(&mut self, cls: Class) -> Option<Class> {
         cls.visit_mut_children_with(self);
 
@@ -604,7 +604,7 @@ impl<'ast> VisitMut<'ast> for Metadata<'_, 'ast, '_> {
         None
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L203>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L203>.
     fn visit_mut_method_definition(
         &mut self,
         method: MethodDefinition,
@@ -674,7 +674,7 @@ impl<'ast> VisitMut<'ast> for Metadata<'_, 'ast, '_> {
         None
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L278>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/metadata.rs#L278>.
     fn visit_mut_property_definition(
         &mut self,
         prop: PropertyDefinition,

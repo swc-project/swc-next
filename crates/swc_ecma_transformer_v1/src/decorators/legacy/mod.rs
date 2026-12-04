@@ -17,7 +17,7 @@ pub(super) enum EnumKind {
     Num,
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L24>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L24>.
 pub(crate) fn transform(ast: &mut Ast<'_>, ctx: &mut TraverseCtx<'_>, metadata: bool) {
     let mut enums = FxHashMap::default();
     let program = ast.root_program();
@@ -54,7 +54,7 @@ impl<'ast> Visit<'ast> for EnumCollector<'_, 'ast> {
         self.ast
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L220>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L220>.
     fn visit_ts_enum_declaration(&mut self, decl: TsEnumDeclaration) {
         let enum_kind = decl
             .body(self.ast)
@@ -98,7 +98,7 @@ impl<'ast> Visit<'ast> for EnumCollector<'_, 'ast> {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L38>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L38>.
 struct TscDecorator<'a, 'ast, 'r> {
     ast: &'a mut Ast<'ast>,
     ctx: &'a mut TraverseCtx<'r>,
@@ -116,7 +116,7 @@ struct TscDecorator<'a, 'ast, 'r> {
 }
 
 impl TscDecorator<'_, '_, '_> {
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L55>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L55>.
     fn visit_mut_stmt_list(&mut self, stmts: SubRange<Stmt>) -> SubRange<Stmt> {
         let old_vars = mem::take(&mut self.vars);
         let old_appended = mem::take(&mut self.appended_exprs);
@@ -156,7 +156,7 @@ impl TscDecorator<'_, '_, '_> {
         self.ast.add_sub_range(new_stmts)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L119>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L119>.
     fn key(&mut self, key: PropertyKey, computed: bool) -> (Expr, Option<PropertyKey>) {
         if computed
             && let Some(expr) = key.as_expr(self.ast)
@@ -196,7 +196,7 @@ impl TscDecorator<'_, '_, '_> {
         false
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L173>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L173>.
     fn add_decorate_call(
         &mut self,
         decorators: impl IntoIterator<Item = Expr>,
@@ -231,7 +231,7 @@ impl TscDecorator<'_, '_, '_> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L265>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L265>.
     fn visit_class_inner(&mut self, cls: Class) {
         let appended_private = mem::take(&mut self.appended_private_access_exprs);
 
@@ -359,7 +359,7 @@ impl<'ast> VisitMut<'ast> for TscDecorator<'_, 'ast, '_> {
         None
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L348>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L348>.
     fn visit_mut_decl(&mut self, decl: Decl) -> Option<Decl> {
         if let Some(cls) = decl.as_class(self.ast) {
             let old = self.class_name;
@@ -371,7 +371,7 @@ impl<'ast> VisitMut<'ast> for TscDecorator<'_, 'ast, '_> {
         decl.visit_mut_children_with(self)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L405>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L405>.
     fn visit_mut_export_default_declaration(
         &mut self,
         export: ExportDefaultDeclaration,
@@ -396,7 +396,7 @@ impl<'ast> VisitMut<'ast> for TscDecorator<'_, 'ast, '_> {
         export.visit_mut_children_with(self)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L356>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L356>.
     fn visit_mut_expr(&mut self, expr: Expr) -> Option<Expr> {
         let appended_exprs = mem::take(&mut self.appended_exprs);
 
@@ -435,7 +435,7 @@ impl<'ast> VisitMut<'ast> for TscDecorator<'_, 'ast, '_> {
         None
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L411>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L411>.
     fn visit_mut_method_definition(
         &mut self,
         method: MethodDefinition,
@@ -473,7 +473,7 @@ impl<'ast> VisitMut<'ast> for TscDecorator<'_, 'ast, '_> {
         None
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L434>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_proposal/src/decorators/legacy/mod.rs#L434>.
     fn visit_mut_property_definition(
         &mut self,
         prop: PropertyDefinition,

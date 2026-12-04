@@ -14,7 +14,7 @@ use std::mem;
 use crate::common::{build, resolver::context::Resolver};
 use swc_next_ecma_ast::*;
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L9>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L9>.
 pub(crate) fn optional_chaining_impl(ast: &mut Ast<'_>, resolver: &mut Resolver, options: Config) {
     let mut pass = OptionalChaining {
         ast,
@@ -53,7 +53,7 @@ enum Gathering {
 }
 
 impl OptionalChaining<'_, '_> {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L359>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L362>.
     fn memoize(&mut self, expression: Expr, call: bool) -> Memo {
         fn is_simple_member(ast: &Ast<'_>, expression: Expr) -> bool {
             match ast.expr_data(expression) {
@@ -89,7 +89,7 @@ impl OptionalChaining<'_, '_> {
     /// Next puts an optional chain around the full member/call spine; SWC puts
     /// `OptChainExpr` around each participating link. Plain accesses before the
     /// first optional operation are the base, rather than chain links.
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L175>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L175>.
     fn gather(&mut self, mut current: Expr) -> (Expr, Vec<Gathering>) {
         let mut chain = Vec::new();
         loop {
@@ -126,7 +126,7 @@ impl OptionalChaining<'_, '_> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L235>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L235>.
     fn construct(&mut self, base: Expr, chain: Vec<Gathering>, delete: bool) -> Expr {
         let mut current = base;
         let mut conditionals = Vec::new();
@@ -233,7 +233,7 @@ impl OptionalChaining<'_, '_> {
         current
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L425>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L428>.
     fn init_and_eq_null_or_undefined(&mut self, memo: Memo, init: Expr) -> Expr {
         let left = match memo {
             Memo::Cache(binding) => {
@@ -275,7 +275,7 @@ impl OptionalChaining<'_, '_> {
         )))
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L101>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L101>.
     fn initializer(&mut self, expression: Expr) -> Expr {
         let outer = mem::take(&mut self.vars);
         let expression = expression.visit_mut_with(self).unwrap_or(expression);
@@ -313,7 +313,7 @@ impl<'ast> VisitMut<'ast> for OptionalChaining<'_, 'ast> {
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L74>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L74>.
     fn visit_mut_expr(&mut self, expression: Expr) -> Option<Expr> {
         if let Some(chain) = expression.as_chain_expression(self.ast) {
             let (base, parts) = self.gather(chain.expression(self.ast));
@@ -419,7 +419,7 @@ impl<'ast> VisitMut<'ast> for OptionalChaining<'_, 'ast> {
 
 /// SWC's class-properties visitor uses the same optional-chain pass locally,
 /// then takes its temporaries into the private-access visitor's variable list.
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L216>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L216>.
 pub(crate) fn expression(
     ast: &mut Ast<'_>,
     resolver: &mut Resolver,
