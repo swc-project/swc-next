@@ -24,7 +24,7 @@ import { ConformanceTable } from "../../theme/Conformance";
 
 ### Formatting
 
-- **Passed** means the output matches the pinned Prettier snapshot, the source and AST entry points agree, and formatting is idempotent.
+- **Passed** means the output matches the pinned Prettier snapshot and the source and AST entry points agree. Whole-file cases must also produce the same output on a second formatting pass.
 - JavaScript/JSX and TypeScript/TSX counts cover physical fixtures. Markdown counts also include inline examples. Each report lists the cases its formatter supports.
 
 <ConformanceTable kind="formatter" />
