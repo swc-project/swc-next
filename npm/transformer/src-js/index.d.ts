@@ -17,6 +17,7 @@ export type {
   JsxConfig,
   Lang,
   ParserConfig,
+  PolyfillConfig,
   PreserveModuleConfig,
   ReactRefreshConfig,
   SourceType,
