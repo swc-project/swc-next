@@ -1,8 +1,8 @@
 # Legacy SWC transform inventory
 
 Source: local `swc` checkout at
-[`c682b13a8ea7372203970d315df38b529ce5b7f0`](https://github.com/swc-project/swc/tree/c682b13a8ea7372203970d315df38b529ce5b7f0),
-inspected on 2026-11-21. Source links in the [symbol tables](visitor-pass-table.md)
+[`21ef54a5bf2b4d616df0c61ce134c9d3e81b9432`](https://github.com/swc-project/swc/tree/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432),
+inspected on 2026-12-04. Source links in the [symbol tables](visitor-pass-table.md)
 are pinned to this revision. This is a source inventory, not a claim of tested
 behavioral parity.
 
@@ -203,9 +203,9 @@ module backends, not a separate transform crate.
 
 These are observations of the pinned compiler source, not a proposed new API.
 The source of truth for assembly is
-[`swc/src/config/mod.rs`](https://github.com/swc-project/swc/blob/c682b13a8ea7372203970d315df38b529ce5b7f0/crates/swc/src/config/mod.rs)
+[`swc/src/config/mod.rs`](https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc/src/config/mod.rs)
 and
-[`swc_ecma_preset_env/src/lib.rs`](https://github.com/swc-project/swc/blob/c682b13a8ea7372203970d315df38b529ce5b7f0/crates/swc_ecma_preset_env/src/lib.rs).
+[`swc_ecma_preset_env/src/lib.rs`](https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/lib.rs).
 
 | Relationship | Reason / observation |
 | --- | --- |

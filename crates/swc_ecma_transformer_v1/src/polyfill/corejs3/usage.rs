@@ -1,6 +1,6 @@
 //! `core-js@3` usage-mode polyfill collector.
 //!
-//! SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L16>.
+//! SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L16>.
 
 use indexmap::IndexSet;
 use rustc_hash::FxBuildHasher;
@@ -9,7 +9,7 @@ use swc_next_ecma_ast::*;
 use super::data;
 use crate::{env::Version, polyfill::PolyfillTargets};
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L16>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L16>.
 pub(crate) struct UsageVisitor<'a, 'ast> {
     ast: &'a Ast<'ast>,
     shipped_proposals: bool,
@@ -19,7 +19,7 @@ pub(crate) struct UsageVisitor<'a, 'ast> {
 }
 
 impl<'a, 'ast> UsageVisitor<'a, 'ast> {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L25>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L25>.
     pub(crate) fn new(
         ast: &'a Ast<'ast>,
         targets: &'a PolyfillTargets,
@@ -35,7 +35,7 @@ impl<'a, 'ast> UsageVisitor<'a, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L62>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L62>.
     fn may_inject_global(&mut self, features: impl Iterator<Item = u16>) {
         for id in features {
             if let Some(module) = data::resolve_module(
@@ -49,14 +49,14 @@ impl<'a, 'ast> UsageVisitor<'a, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L106>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L106>.
     fn add_builtin(&mut self, built_in: &str) {
         if let Some(features) = data::builtin_types_get(built_in) {
             self.may_inject_global(features.iter().copied());
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L112>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L112>.
     fn add_property_deps(&mut self, obj: Expr, prop: &str) {
         let obj_name = match self.ast.expr_data(obj) {
             ExprData::IdentifierReference(ident) => Some(self.ast.get_utf8(ident.name(self.ast))),
@@ -65,7 +65,7 @@ impl<'a, 'ast> UsageVisitor<'a, 'ast> {
         self.add_property_deps_inner(obj_name, prop);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L124>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L124>.
     fn add_property_deps_inner(&mut self, obj: Option<&str>, prop: &str) {
         if let Some(obj) = obj {
             if data::POSSIBLE_GLOBAL_OBJECTS.contains(&obj) {
@@ -83,7 +83,7 @@ impl<'a, 'ast> UsageVisitor<'a, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L142>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L142>.
     fn visit_object_pattern_props(&mut self, obj: Option<Expr>, pattern: ObjectPattern) {
         let obj_name = obj.and_then(|expr| match self.ast.expr_data(expr) {
             ExprData::IdentifierReference(ident) => Some(self.ast.get_utf8(ident.name(self.ast))),
@@ -113,13 +113,13 @@ impl<'ast> Visit<'ast> for UsageVisitor<'_, 'ast> {
     }
 
     /// `[a, b] = c`
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L166>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L166>.
     fn visit_array_pattern(&mut self, node: ArrayPattern) {
         node.visit_children_with(self);
         self.may_inject_global(data::common_iterators());
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L172>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L172>.
     fn visit_assignment_expression(&mut self, node: AssignmentExpression) {
         node.visit_children_with(self);
         if let AssignmentTargetData::ObjectAssignmentTarget(target) =
@@ -129,7 +129,7 @@ impl<'ast> Visit<'ast> for UsageVisitor<'_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L180>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L180>.
     fn visit_binary_expression(&mut self, node: BinaryExpression) {
         node.visit_children_with(self);
         if node.operator(self.ast) == BinaryOperator::In
@@ -141,20 +141,20 @@ impl<'ast> Visit<'ast> for UsageVisitor<'_, 'ast> {
     }
 
     /// `import('something').then(...)`
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L198>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L198>.
     fn visit_import_expression(&mut self, node: ImportExpression) {
         node.visit_children_with(self);
         self.may_inject_global(data::promise_dependencies());
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L206>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L206>.
     fn visit_identifier_reference(&mut self, node: IdentifierReference) {
         let name = self.ast.get_utf8(node.name(self.ast));
         self.add_builtin(name);
     }
 
     /// `[...spread]`
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L215>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L215>.
     fn visit_array_expression(&mut self, node: ArrayExpression) {
         node.visit_children_with(self);
         for slot in node.elements(self.ast).iter() {
@@ -168,7 +168,7 @@ impl<'ast> Visit<'ast> for UsageVisitor<'_, 'ast> {
     }
 
     /// `fn(...spread)`
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L215>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L215>.
     fn visit_call_expression(&mut self, node: CallExpression) {
         node.visit_children_with(self);
         for slot in node.arguments(self.ast).iter() {
@@ -181,7 +181,7 @@ impl<'ast> Visit<'ast> for UsageVisitor<'_, 'ast> {
     }
 
     /// `new Foo(...spread)`
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L215>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L215>.
     fn visit_new_expression(&mut self, node: NewExpression) {
         node.visit_children_with(self);
         for slot in node.arguments(self.ast).iter() {
@@ -194,13 +194,13 @@ impl<'ast> Visit<'ast> for UsageVisitor<'_, 'ast> {
     }
 
     /// `for-of`
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L223>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L223>.
     fn visit_for_of_statement(&mut self, node: ForOfStatement) {
         node.visit_children_with(self);
         self.may_inject_global(data::common_iterators());
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L229>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L229>.
     fn visit_function(&mut self, node: Function) {
         node.visit_children_with(self);
         if node.r#async(self.ast) {
@@ -208,7 +208,7 @@ impl<'ast> Visit<'ast> for UsageVisitor<'_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L237>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L237>.
     fn visit_member_expression(&mut self, node: MemberExpression) {
         let object = node.object(self.ast);
         let is_super = matches!(self.ast.expr_data(object), ExprData::Super(_));
@@ -232,7 +232,7 @@ impl<'ast> Visit<'ast> for UsageVisitor<'_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L260>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L260>.
     fn visit_variable_declarator(&mut self, node: VariableDeclarator) {
         node.visit_children_with(self);
         if let BindingPatternData::ObjectPattern(pattern) =
@@ -243,7 +243,7 @@ impl<'ast> Visit<'ast> for UsageVisitor<'_, 'ast> {
     }
 
     /// `yield*`
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L273>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L273>.
     fn visit_yield_expression(&mut self, node: YieldExpression) {
         node.visit_children_with(self);
         if node.delegate(self.ast) {

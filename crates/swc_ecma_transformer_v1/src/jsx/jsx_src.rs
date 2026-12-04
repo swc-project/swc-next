@@ -8,7 +8,7 @@ pub(crate) struct JsxSrc {
 }
 
 impl JsxSrc {
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_common/src/syntax_pos/analyze_source_file.rs#L19>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_common/src/syntax_pos/analyze_source_file.rs#L19>.
     pub(crate) fn new(source: &str) -> Self {
         let mut lines = vec![0];
         let bytes = source.as_bytes();
@@ -22,10 +22,10 @@ impl JsxSrc {
         Self { lines }
     }
 
-    /// SWC source object: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx_src.rs#L18>.
-    /// SWC fragment source argument: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L499>.
-    /// SWC line lookup: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_common/src/source_map.rs#L318>.
-    /// SWC UTF-16 columns: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_common/src/source_map.rs#L1018>.
+    /// SWC source object: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx_src.rs#L18>.
+    /// SWC fragment source argument: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L499>.
+    /// SWC line lookup: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_common/src/source_map.rs#L319>.
+    /// SWC UTF-16 columns: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_common/src/source_map.rs#L1019>.
     pub(crate) fn jsx_dev_source_arg(&self, ast: &mut Ast<'_>, span: Span, filename: &str) -> Expr {
         if span == DUMMY_SP {
             return undefined(ast);

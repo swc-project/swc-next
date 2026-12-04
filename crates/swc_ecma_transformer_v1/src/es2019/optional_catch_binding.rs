@@ -2,7 +2,7 @@ use crate::common::resolver::context::Resolver;
 use swc_next_ecma_ast::*;
 
 /// SWC's standalone pass uses an ordinary visitor.
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2019/optional_catch_binding.rs#L33>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2019/optional_catch_binding.rs#L33>.
 pub(crate) fn pass(ast: &mut Ast<'_>, resolver: &mut Resolver) {
     ast.root_program()
         .visit_mut_with(&mut OptionalCatchBindingPass { ast, resolver });

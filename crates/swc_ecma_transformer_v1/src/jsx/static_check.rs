@@ -1,6 +1,6 @@
 use swc_next_ecma_ast::*;
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx/static_check.rs#L8>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/static_check.rs#L8>.
 pub(super) fn should_use_create_element(
     attributes: SubRange<JsxAttributeItem>,
     ast: &Ast<'_>,

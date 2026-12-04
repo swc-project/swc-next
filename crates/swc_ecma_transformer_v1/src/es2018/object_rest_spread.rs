@@ -25,7 +25,7 @@ impl ObjectRestSpreadPass {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L42>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L42>.
     fn collect_exports(
         &mut self,
         program: Program,
@@ -59,7 +59,7 @@ impl ObjectRestSpreadPass {
             self.export_idents.insert(variable.node_id(), ids);
         }
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L427>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L428>.
     fn rewrite_exports(
         &mut self,
         program: Program,
@@ -139,7 +139,7 @@ impl ObjectRestSpreadPass {
         arrow.set_body(ctx.ast, ArrowFunctionBody::FunctionBody(body));
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L487>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L488>.
     fn transform_for_loop(
         &self,
         left: ForStatementLeft,
@@ -244,7 +244,7 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for ObjectRestSpreadPass {
         self.arrow_parameters(node, ctx);
         TraverseAction::Continue
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L64>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L64>.
     fn exit_expr(
         &mut self,
         expression: Expr,
@@ -331,7 +331,7 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for ObjectRestSpreadPass {
         TraverseAction::Continue
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L186>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L187>.
     fn exit_variable_declaration(
         &mut self,
         variable: VariableDeclaration,
@@ -459,7 +459,7 @@ struct RestLowerer<'a, 'state, 'ast> {
 }
 
 impl RestLowerer<'_, '_, '_> {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L917>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L918>.
     fn declare_temp(&mut self, name: &str) -> BindingIdentifier {
         if matches!(self.out, RestOutput::Expressions(_)) {
             self.context.insert_var(self.ast, name)
@@ -503,7 +503,7 @@ impl RestLowerer<'_, '_, '_> {
         (self.reference(binding), self.reference(binding))
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L674>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L675>.
     fn visit(&mut self, pattern: BindingPattern, init: Expr) {
         match self.ast.binding_pattern_data(pattern) {
             BindingPatternData::ObjectPattern(object) => {
@@ -514,7 +514,7 @@ impl RestLowerer<'_, '_, '_> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L678>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L679>.
     fn visit_object(
         &mut self,
         object: ObjectPattern,
@@ -589,7 +589,7 @@ impl RestLowerer<'_, '_, '_> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L818>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L819>.
     fn split_array_pattern(&mut self, array: ArrayPattern, init: Expr) {
         let mut elements: Vec<_> = array
             .elements(self.ast)
@@ -647,7 +647,7 @@ impl RestLowerer<'_, '_, '_> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L1016>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L1017>.
     fn make_rest_call(&mut self, source: Expr, excluded: Vec<(PropertyKey, bool)>) -> Expr {
         if excluded.is_empty() {
             let helper = self.context.helper(self.ast, "extends");
@@ -812,7 +812,7 @@ struct ParamCollector {
 }
 
 impl ParamCollector {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L1121>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L1122>.
     fn collect(
         &self,
         parameters: FormalParameters,

@@ -47,7 +47,7 @@ impl<'a, 'ast, 'r> SuperFieldAccessFolder<'a, 'ast, 'r> {
             b::call(self.ast, helper, [class], false)
         }
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_classes/src/super_field.rs#L436>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_classes/src/super_field.rs#L437>.
     fn super_to_get_call(&mut self, member: MemberExpression) -> Expr {
         if self.constant {
             let base = if let Some(id) = self.superclass {
@@ -112,7 +112,7 @@ impl<'a, 'ast, 'r> SuperFieldAccessFolder<'a, 'ast, 'r> {
         member.object(self.ast).is_super(self.ast)
     }
 }
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_classes/src/super_field.rs#L78>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_classes/src/super_field.rs#L78>.
 impl<'ast> VisitMut<'ast> for SuperFieldAccessFolder<'_, 'ast, '_> {
     const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
@@ -250,7 +250,7 @@ pub(crate) fn prop_arg(ast: &mut Ast<'_>, key: PropertyKey) -> Expr {
 
 /// Rewrites `super` for moved static decorator members without crossing into
 /// nested home-object scopes.
-/// SWC: <https://github.com/swc-project/swc/blob/be15e4b756b61c64c00f6bb4d03d71aae1cd2d2f/crates/swc_ecma_transforms_classes/src/super_field.rs#L167>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_classes/src/super_field.rs#L167>.
 pub(crate) fn rewrite_super_in_moved_static_member(
     ast: &mut Ast<'_>,
     ctx: &mut TraverseCtx<'_>,

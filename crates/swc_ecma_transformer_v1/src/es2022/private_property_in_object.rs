@@ -31,7 +31,7 @@ impl PrivatePropertyInObjectPass {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L163>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L163>.
     fn var_name_for_brand_check(
         &self,
         ast: &mut Ast<'_>,
@@ -83,7 +83,7 @@ impl PrivatePropertyInObjectPass {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L261>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L261>.
 impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for PrivatePropertyInObjectPass {
     const VISIT_TS_TYPES: bool = false;
     fn enter_class(
@@ -127,7 +127,7 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for PrivatePropertyInObjectPass {
         self.cls_stack.push(class);
         TraverseAction::Continue
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L215>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L215>.
     fn exit_class(
         &mut self,
         node: Class,
@@ -211,7 +211,7 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for PrivatePropertyInObjectPass {
         self.prepend_exprs_stack.push(Vec::new());
         TraverseAction::Continue
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L350>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L350>.
     fn exit_expr(
         &mut self,
         node: Expr,
@@ -285,7 +285,7 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for PrivatePropertyInObjectPass {
         let callee = b::member(ctx.ast, object, "has");
         TraverseAction::ReplaceSkip(b::call(ctx.ast, callee, [binary.right(ctx.ast)], false))
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L474>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L474>.
     fn exit_property_definition(
         &mut self,
         node: PropertyDefinition,
@@ -325,7 +325,7 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for PrivatePropertyInObjectPass {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L622>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L622>.
 struct ClassAnalyzer<'a, 'ast> {
     ast: &'a Ast<'ast>,
     brand_check_names: HashSet<String>,

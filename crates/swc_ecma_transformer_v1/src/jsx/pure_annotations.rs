@@ -5,7 +5,7 @@ use swc_next_ecma_ast::*;
 use crate::common::resolver::context::Resolver;
 
 /// SWC's annotations for calls to known pure React and React DOM APIs.
-/// <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/pure_annotations.rs>.
+/// <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/pure_annotations.rs>.
 #[derive(Default)]
 pub(super) struct PureAnnotations<'ast> {
     imports: FxHashMap<SymbolId, (bool, &'ast str)>,

@@ -13,8 +13,8 @@ mod lower;
 mod pattern;
 mod rewrite;
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js.rs#L19>.
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js.rs#L36>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js.rs#L19>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js.rs#L36>.
 pub(super) fn system_js(cx: &mut ModuleCtx<'_, '_>) {
     let source = SourceModule::collect(cx.ast, cx.resolver);
     let program = cx.ast.root_program();
@@ -33,7 +33,7 @@ pub(super) fn system_js(cx: &mut ModuleCtx<'_, '_>) {
     util::emit_wrapper(cx.ast, call);
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/lib.rs#L2437>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L2444>.
 fn contains_top_level_await(ast: &Ast<'_>, execute_stmts: &[ir::ExecuteStmt]) -> bool {
     let mut finder = TopLevelAwait { ast, found: false };
     execute_stmts.iter().any(|stmt| {

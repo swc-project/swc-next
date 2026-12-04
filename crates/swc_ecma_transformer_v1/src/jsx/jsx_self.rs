@@ -9,7 +9,7 @@ pub(crate) struct JsxSelfCtx {
 }
 
 impl Default for JsxSelfCtx {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx_self.rs#L33>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx_self.rs#L33>.
     fn default() -> Self {
         Self {
             ctx_stack: vec![Context::default()],
@@ -18,7 +18,7 @@ impl Default for JsxSelfCtx {
 }
 
 impl JsxSelfCtx {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx_self.rs#L39>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx_self.rs#L39>.
     fn current(&self) -> Context {
         *self
             .ctx_stack
@@ -26,40 +26,40 @@ impl JsxSelfCtx {
             .expect("context stack should never be empty")
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx_self.rs#L46>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx_self.rs#L46>.
     fn push(&mut self, ctx: Context) {
         self.ctx_stack.push(ctx);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx_self.rs#L50>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx_self.rs#L50>.
     pub(crate) fn pop(&mut self) {
         if self.ctx_stack.len() > 1 {
             self.ctx_stack.pop();
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx_self.rs#L56>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx_self.rs#L56>.
     pub(crate) fn enter_class(&mut self, derived: bool) {
         let mut ctx = self.current();
         ctx.in_derived_class = derived;
         self.push(ctx);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx_self.rs#L62>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx_self.rs#L62>.
     pub(crate) fn enter_constructor(&mut self) {
         let mut ctx = self.current();
         ctx.in_constructor = true;
         self.push(ctx);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx_self.rs#L70>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx_self.rs#L70>.
     pub(crate) fn enter_non_constructor_scope(&mut self) {
         let mut ctx = self.current();
         ctx.in_constructor = false;
         self.push(ctx);
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/jsx_self.rs#L78>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx_self.rs#L78>.
     pub(crate) fn can_add_self(&self) -> bool {
         let ctx = self.current();
         !(ctx.in_constructor && ctx.in_derived_class)

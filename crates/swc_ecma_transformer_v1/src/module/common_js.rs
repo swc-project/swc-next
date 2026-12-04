@@ -11,8 +11,8 @@ use super::{
     util::{self, ModuleCtx},
 };
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/common_js.rs#L39>.
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/common_js.rs#L69>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/common_js.rs#L39>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/common_js.rs#L69>.
 pub(super) fn common_js(cx: &mut ModuleCtx<'_, '_>) {
     let mut module = syntax_strip::lower(cx);
     rewrite_special_refs(cx, &mut module.body, None);
@@ -24,8 +24,8 @@ pub(super) fn common_js(cx: &mut ModuleCtx<'_, '_>) {
     program.set_directives(cx.ast, module.directives);
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/common_js.rs#L159>.
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/amd.rs#L261>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/common_js.rs#L159>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/amd.rs#L261>.
 pub(super) fn rewrite_special_refs(
     cx: &mut ModuleCtx<'_, '_>,
     body: &mut [Stmt],
@@ -56,8 +56,8 @@ impl<'ast> VisitMut<'ast> for SpecialRefRewriter<'_, '_, 'ast> {
         self.cx.ast
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/common_js.rs#L159>.
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/amd.rs#L261>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/common_js.rs#L159>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/amd.rs#L261>.
     fn visit_mut_expr(&mut self, expr: Expr) -> Option<Expr> {
         match self.cx.ast.expr_data(expr) {
             ExprData::ImportExpression(import)
@@ -164,7 +164,7 @@ impl SpecialRefRewriter<'_, '_, '_> {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/common_js.rs#L590>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/common_js.rs#L590>.
 fn cjs_dynamic_import(
     cx: &mut ModuleCtx<'_, '_>,
     span: Span,
@@ -203,7 +203,7 @@ fn cjs_dynamic_import(
     result
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/common_js.rs#L633>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/common_js.rs#L633>.
 fn cjs_import_meta_url(cx: &mut ModuleCtx<'_, '_>) -> Expr {
     let url = util::string(cx.ast, DUMMY_SP, "url");
     let require = cx.global("require");

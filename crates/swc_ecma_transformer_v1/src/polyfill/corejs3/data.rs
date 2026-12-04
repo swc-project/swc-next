@@ -3,9 +3,9 @@
 //! Data is extracted from `core-js-compat` and `swc_ecma_preset_env` at commit
 //! `3ad7952d41f6ee568ce1e7084a44e2b6aafa3752` (MIT-licensed `core-js` data).
 //!
-//! SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/data.rs#L1>.
-//! SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/builtin.rs#L1>.
-//! SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/compat.rs#L1>.
+//! SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/data.rs#L1>.
+//! SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/builtin.rs#L1>.
+//! SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/compat.rs#L1>.
 
 use std::{cmp::Ordering, collections::BTreeMap};
 
@@ -16,17 +16,17 @@ use crate::{
 
 include!(concat!(env!("OUT_DIR"), "/corejs3_data.rs"));
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/data.rs#L5>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/data.rs#L5>.
 pub(super) const POSSIBLE_GLOBAL_OBJECTS: &[&str] = &["global", "globalThis", "self", "window"];
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/build.rs#L459>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/build.rs#L459>.
 const COMMON_ITERATORS: &[&str] = &[
     "es.array.iterator",
     "web.dom-collections.iterator",
     "es.string.iterator",
 ];
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/build.rs#L464>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/build.rs#L464>.
 const PROMISE_DEPENDENCIES: &[&str] = &["es.promise", "es.object.to-string"];
 
 #[inline]
@@ -60,7 +60,7 @@ pub(crate) fn is_known_module(module: &str) -> bool {
     module_id_by_name(module).is_some()
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/entry.rs#L21>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/entry.rs#L21>.
 pub(super) fn entries_get(name: &str) -> Option<&'static [u16]> {
     let mut ns = 0usize;
     let mut suffix = name;
@@ -84,7 +84,7 @@ pub(super) fn entries_get(name: &str) -> Option<&'static [u16]> {
     Some(&ENTRY_MODULES[m_start..m_end])
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/data.rs#L9>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/data.rs#L9>.
 #[inline]
 pub(super) fn module_version(id: u16) -> Option<Version> {
     let (minor, patch) = MODULE_VERSIONS[id as usize];
@@ -95,7 +95,7 @@ pub(super) fn module_version(id: u16) -> Option<Version> {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/data.rs#L14>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/data.rs#L14>.
 pub(super) fn esnext_fallback(id: u16) -> Option<u16> {
     let base_name = module_name(id).strip_prefix("es.")?;
     let esnext_name = format!("esnext.{base_name}");
@@ -116,7 +116,7 @@ fn decode_compat_version(ver_idx: u8) -> Version {
     Version(u32::from(maj), u32::from(min), u32::from(pat))
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/preset_env_base/src/version.rs#L168>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/preset_env_base/src/version.rs#L168>.
 pub(super) fn should_enable(
     target: &BTreeMap<Engine, Version>,
     feature: &[(Engine, u8)],
@@ -151,7 +151,7 @@ pub(super) fn should_enable(
 /// Filter a candidate `core-js@3` module against target engines, `core-js` version,
 /// and proposal settings, returning the module ID to inject (or `esnext.*` fallback).
 ///
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L62>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L62>.
 pub(super) fn resolve_module(
     id: u16,
     targets: &PolyfillTargets,
@@ -189,7 +189,7 @@ pub(super) fn resolve_module(
     Some(id)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/builtin.rs#L16>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/builtin.rs#L16>.
 pub(super) fn builtin_types_get(query: &str) -> Option<&'static [u16]> {
     let idx = binary_search_str(BUILTIN_TYPE_OFFS, BUILTIN_TYPE_LENS, query)?;
     let start = BUILTIN_TYPE_GSTARTS[idx] as usize;
@@ -197,7 +197,7 @@ pub(super) fn builtin_types_get(query: &str) -> Option<&'static [u16]> {
     Some(&BUILTIN_GLOBALS[start..start + len])
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/builtin.rs#L27>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/builtin.rs#L27>.
 pub(super) fn instance_properties_get(query: &str) -> Option<&'static [u16]> {
     let idx = binary_search_str(INSTANCE_PROP_OFFS, INSTANCE_PROP_LENS, query)?;
     let start = INSTANCE_PROP_GSTARTS[idx] as usize;
@@ -205,7 +205,7 @@ pub(super) fn instance_properties_get(query: &str) -> Option<&'static [u16]> {
     Some(&BUILTIN_GLOBALS[start..start + len])
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/builtin.rs#L38>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/corejs3/builtin.rs#L38>.
 pub(super) fn static_property_get(obj: &str, prop: &str) -> Option<&'static [u16]> {
     let outer_idx = binary_search_str(STATIC_OUTER_OFFS, STATIC_OUTER_LENS, obj)?;
     let o_start = STATIC_OUTER_STARTS[outer_idx] as usize;

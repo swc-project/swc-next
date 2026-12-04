@@ -4,7 +4,7 @@ use swc_next_ecma_ast::*;
 pub(crate) struct ExponentiationOperatorPass;
 
 impl ExponentiationOperatorPass {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2016/exponentiation_operator.rs#L91>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2016/exponentiation_operator.rs#L91>.
     fn transform_exp_assign(
         &mut self,
         assignment: AssignmentExpression,
@@ -63,7 +63,7 @@ impl ExponentiationOperatorPass {
 
 impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for ExponentiationOperatorPass {
     const VISIT_TS_TYPES: bool = false;
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2016/exponentiation_operator.rs#L48>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2016/exponentiation_operator.rs#L48>.
     fn enter_expr(
         &mut self,
         expression: Expr,
@@ -93,7 +93,7 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for ExponentiationOperatorPass {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2016/exponentiation_operator.rs#L42>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2016/exponentiation_operator.rs#L42>.
 fn temp_name(ast: &Ast<'_>, expression: Expr) -> String {
     if let Some(member) = expression.as_member_expression(ast) {
         let object = member
@@ -128,7 +128,7 @@ fn is_literal_expr(ast: &Ast<'_>, expression: Expr) -> bool {
     )
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transformer/src/es2016/exponentiation_operator.rs#L276>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2016/exponentiation_operator.rs#L277>.
 fn create_math_pow(
     ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
     left: Expr,

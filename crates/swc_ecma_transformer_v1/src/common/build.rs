@@ -2,7 +2,7 @@
 use crate::common::resolver::context::Resolver;
 use swc_next_ecma_ast::*;
 
-/// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_typescript/src/utils.rs#L37>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_typescript/src/utils.rs#L37>.
 pub(crate) fn function(
     ast: &mut Ast<'_>,
     parameter: BindingIdentifier,
@@ -105,7 +105,7 @@ pub(crate) fn export(ast: &mut Ast<'_>, declaration: Decl) -> Stmt {
 
 /// SWC clones preserve syntax contexts. `CloneIn` copies the Next AST tree;
 /// replaying the same ordinary visitor copies its side-table contexts as well.
-/// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_utils/src/constructor.rs#L92>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/constructor.rs#L92>.
 pub(crate) fn clone_expr(ast: &mut Ast<'_>, resolver: &mut Resolver, expression: Expr) -> Expr {
     struct Nodes<'a, 'ast> {
         ast: &'a Ast<'ast>,
@@ -157,7 +157,7 @@ pub(crate) fn chain_part(ast: &Ast<'_>, expression: Expr) -> bool {
 }
 
 /// Next AST adapter for SWC's `RefRewriter::exit_object_pat_prop`.
-/// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_utils/src/lib.rs#L2648>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L2697>.
 pub(crate) fn binding_shorthand(ast: &mut Ast<'_>, property: BindingProperty) {
     let value = property.value(ast);
     let value = value
@@ -174,7 +174,7 @@ pub(crate) fn binding_shorthand(ast: &mut Ast<'_>, property: BindingProperty) {
 }
 
 /// SWC `sym_for_expr`/`alias_ident_for` on computed property expressions.
-/// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_utils/src/lib.rs#L1446>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L1449>.
 pub(crate) fn alias_ident_for(ast: &Ast<'_>, expression: Expr, default: &str) -> String {
     fn symbol(ast: &Ast<'_>, expression: Expr) -> Option<String> {
         match ast.expr_data(expression) {
@@ -251,7 +251,7 @@ pub(crate) fn target_expr(ast: &Ast<'_>, target: SimpleAssignmentTarget) -> Expr
 }
 
 /// SWC `find_pat_ids`: only declaration bindings, excluding initializer reads.
-/// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_utils/src/lib.rs#L1724>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L1727>.
 pub(crate) fn find_pat_ids(ast: &Ast<'_>, pattern: BindingPattern) -> Vec<BindingIdentifier> {
     let mut bindings = Vec::new();
     for_each_binding_ident(ast, pattern, |binding| bindings.push(binding));
@@ -259,7 +259,7 @@ pub(crate) fn find_pat_ids(ast: &Ast<'_>, pattern: BindingPattern) -> Vec<Bindin
 }
 
 /// Next AST adapter for SWC's ECMAScript number-to-string conversion.
-/// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_utils/src/number.rs#L1>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/number.rs#L1>.
 pub(crate) fn number_string(value: f64) -> String {
     if value.is_nan() {
         return "NaN".into();
@@ -519,7 +519,7 @@ pub(crate) fn property(ast: &mut Ast<'_>, name: &str, value: Expr) -> ObjectProp
 }
 
 /// SWC LiteralVisitor with allow_non_json_value=true; cost is unused here.
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/lib.rs#L1174>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L1175>.
 pub(crate) fn is_literal(ast: &Ast<'_>, expression: Expr) -> bool {
     match ast.expr_data(expression) {
         ExprData::NullLiteral(_)
@@ -564,7 +564,7 @@ struct BindingIdentifierVisitor<'op, 'ast, F> {
     op: &'op mut F,
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/lib.rs#L1724>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L1725>.
 pub(crate) fn for_each_binding_ident<'ast>(
     ast: &'ast Ast<'ast>,
     pattern: BindingPattern,
@@ -579,18 +579,18 @@ impl<'ast, F: FnMut(BindingIdentifier)> Visit<'ast> for BindingIdentifierVisitor
         self.ast
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/lib.rs#L1724>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L1725>.
     fn visit_binding_identifier(&mut self, identifier: BindingIdentifier) {
         (self.op)(identifier);
     }
 
     /// Initializers and computed expressions do not introduce bindings.
     ///
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/lib.rs#L1724>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L1725>.
     fn visit_expr(&mut self, _: Expr) {}
 
     /// A non-computed property name does not introduce a binding either.
     ///
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/lib.rs#L1724>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L1725>.
     fn visit_property_key(&mut self, _: PropertyKey) {}
 }

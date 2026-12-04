@@ -5,7 +5,7 @@ use crate::common::{build, resolver::context::Resolver};
 
 use super::util::{self, ModuleCtx};
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_ref_rewriter.rs#L11>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_ref_rewriter.rs#L11>.
 pub(super) type ImportMap = FxHashMap<SymbolId, ImportBinding>;
 
 #[derive(Clone, Copy)]
@@ -14,7 +14,7 @@ pub(super) struct ImportBinding {
     pub mod_prop: Option<AstUtf8>,
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_ref_rewriter.rs#L88>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_ref_rewriter.rs#L89>.
 pub(super) fn rewrite_import_bindings(
     stmts: &mut [Stmt],
     cx: &mut ModuleCtx<'_, '_>,
@@ -33,7 +33,7 @@ pub(super) fn rewrite_import_bindings(
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_ref_rewriter.rs#L13>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_ref_rewriter.rs#L13>.
 struct ImportQuery<'a, 'ast> {
     ast: &'a mut Ast<'ast>,
     resolver: &'a mut Resolver,
@@ -42,7 +42,7 @@ struct ImportQuery<'a, 'ast> {
 }
 
 impl ImportQuery<'_, '_> {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/lib.rs#L2783>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L2790>.
     fn rewrite_callee(&mut self, callee: Expr) -> Option<Expr> {
         let bare = build::unwrap(self.ast, callee);
         let binding = self.lookup(bare)?;
@@ -54,7 +54,7 @@ impl ImportQuery<'_, '_> {
         Some(replacement)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_ref_rewriter.rs#L77>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_ref_rewriter.rs#L78>.
     fn should_fix_this(&self, expr: Expr, binding: ImportBinding) -> bool {
         binding.mod_prop.is_some() && self.resolver.scope_of(expr.node_id()) != self.helper_scope
     }
@@ -66,7 +66,7 @@ impl ImportQuery<'_, '_> {
             .copied()
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/module_ref_rewriter.rs#L38>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/module_ref_rewriter.rs#L38>.
     fn query_ref(&mut self, expr: Expr, binding: ImportBinding) -> Expr {
         let span = expr.span(self.ast);
         let mod_ident = self.resolver.symbol_reference(self.ast, binding.mod_ident);
@@ -78,7 +78,7 @@ impl ImportQuery<'_, '_> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/lib.rs#L2608>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L2615>.
     fn visit_reference(&mut self, expr: Expr) {
         let expr = build::unwrap(self.ast, expr);
         if !expr.is_identifier_reference(self.ast) {
@@ -93,7 +93,7 @@ impl<'ast> VisitMut<'ast> for ImportQuery<'_, 'ast> {
         self.ast
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/lib.rs#L2650>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L2657>.
     fn visit_mut_expr(&mut self, expr: Expr) -> Option<Expr> {
         if let Some(binding) = self.lookup(expr) {
             return Some(self.query_ref(expr, binding));
@@ -101,7 +101,7 @@ impl<'ast> VisitMut<'ast> for ImportQuery<'_, 'ast> {
         expr.visit_mut_children_with(self)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/lib.rs#L2630>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L2637>.
     fn visit_mut_object_property(&mut self, property: ObjectProperty) -> Option<ObjectProperty> {
         if property.shorthand(self.ast) && self.lookup(property.value(self.ast)).is_some() {
             property.set_shorthand(self.ast, false);
@@ -117,7 +117,7 @@ impl<'ast> VisitMut<'ast> for ImportQuery<'_, 'ast> {
         call.visit_mut_children_with(self)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/lib.rs#L2801>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L2808>.
     fn visit_mut_tagged_template_expression(
         &mut self,
         tag: TaggedTemplateExpression,
@@ -128,7 +128,7 @@ impl<'ast> VisitMut<'ast> for ImportQuery<'_, 'ast> {
         tag.visit_mut_children_with(self)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_utils/src/lib.rs#L2758>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L2765>.
     fn visit_mut_unary_expression(&mut self, unary: UnaryExpression) -> Option<UnaryExpression> {
         if unary.operator(self.ast) == UnaryOperator::Delete {
             self.visit_reference(unary.argument(self.ast));

@@ -24,7 +24,7 @@ impl Helpers {
         self.scope
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/helpers/mod.rs#L15>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/helpers/mod.rs#L15>.
     pub(crate) fn helper_expr(
         &mut self,
         ast: &mut Ast<'_>,
@@ -36,7 +36,7 @@ impl Helpers {
         resolver.symbol_reference(ast, symbol)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/helpers/mod.rs#L219>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/helpers/mod.rs#L219>.
     pub(crate) fn inject_helpers(&self, ast: &mut Ast<'_>, resolver: &mut Resolver) {
         let Some(scope) = self.scope else { return };
         let program = ast.root_program();

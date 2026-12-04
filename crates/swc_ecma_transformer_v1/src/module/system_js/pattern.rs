@@ -4,7 +4,7 @@ use crate::common::{build, resolver::context::Resolver};
 
 use super::ir::LocalExports;
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/pattern.rs#L10>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/pattern.rs#L10>.
 pub(super) fn replace_exported_pat(
     ast: &mut Ast<'_>,
     resolver: &mut Resolver,
@@ -47,7 +47,7 @@ impl<'ast> VisitMut<'ast> for ExportedPattern<'_, 'ast> {
         None
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/util.rs#L28>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/util.rs#L28>.
     fn visit_mut_simple_assignment_target(
         &mut self,
         target: SimpleAssignmentTarget,

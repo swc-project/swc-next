@@ -80,7 +80,7 @@ pub(crate) struct Resolver {
 }
 
 impl Resolver {
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L136>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L136>.
     pub(crate) fn new(ast: &Ast<'_>) -> Self {
         let resolved = resolver(ast);
         Self {
@@ -229,7 +229,7 @@ impl Resolver {
         self.symbol_reference(ast, symbol)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/hygiene/mod.rs#L68>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/hygiene/mod.rs#L68>.
     pub(crate) fn hygiene(&mut self, ast: &mut Ast<'_>) {
         hygiene::hygiene(ast, self);
     }

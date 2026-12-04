@@ -4,7 +4,7 @@ use swc_next_ecma_ast::*;
 use crate::common::{build::for_each_binding_ident, resolver::context::Resolver};
 
 /// SWC's explicit rename pass.
-/// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_base/src/rename/mod.rs#L1>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/mod.rs#L1>.
 pub(crate) fn rename(
     ast: &mut Ast<'_>,
     resolver: &mut Resolver,
@@ -28,7 +28,7 @@ struct Operator<'visit, 'ast> {
 }
 
 impl Operator<'_, '_> {
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/ops.rs#L649>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/ops.rs#L644>.
     fn rename_ident(&self, node: NodeId) -> Option<AstUtf8> {
         self.renames.get(&self.resolver.symbol(node)?).copied()
     }
@@ -39,7 +39,7 @@ impl<'a> VisitMut<'a> for Operator<'_, 'a> {
         self.ast
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/ops.rs#L240>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/ops.rs#L240>.
     fn visit_mut_export_named_declaration(
         &mut self,
         node: ExportNamedDeclaration,
@@ -72,7 +72,7 @@ impl<'a> VisitMut<'a> for Operator<'_, 'a> {
         node.visit_mut_children_with(self)
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/ops.rs#L396>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/ops.rs#L396>.
     fn visit_mut_program(&mut self, program: Program) -> Option<Program> {
         let _ = program.visit_mut_children_with(self);
         if self.exports.is_empty() {
@@ -123,7 +123,7 @@ impl<'a> VisitMut<'a> for Operator<'_, 'a> {
         None
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/ops.rs#L154>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/ops.rs#L154>.
     fn visit_mut_export_specifier(&mut self, node: ExportSpecifier) -> Option<ExportSpecifier> {
         if let Some(local) = node.local(self.ast).as_identifier_name(self.ast)
             && let Some(name) = self.rename_ident(local.node_id())
@@ -136,7 +136,7 @@ impl<'a> VisitMut<'a> for Operator<'_, 'a> {
         None
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/ops.rs#L196>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/ops.rs#L196>.
     fn visit_mut_binding_identifier(
         &mut self,
         node: BindingIdentifier,
@@ -147,7 +147,7 @@ impl<'a> VisitMut<'a> for Operator<'_, 'a> {
         None
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/ops.rs#L196>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/ops.rs#L196>.
     fn visit_mut_identifier_reference(
         &mut self,
         node: IdentifierReference,
@@ -158,7 +158,7 @@ impl<'a> VisitMut<'a> for Operator<'_, 'a> {
         None
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/ops.rs#L498>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/ops.rs#L496>.
     fn visit_mut_object_property(&mut self, node: ObjectProperty) -> Option<ObjectProperty> {
         let _ = node.visit_mut_children_with(self);
         if node.shorthand(self.ast) {
@@ -175,7 +175,7 @@ impl<'a> VisitMut<'a> for Operator<'_, 'a> {
         None
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/ops.rs#L465>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/ops.rs#L465>.
     fn visit_mut_binding_property(&mut self, node: BindingProperty) -> Option<BindingProperty> {
         let _ = node.visit_mut_children_with(self);
         if node.shorthand(self.ast) {
@@ -200,7 +200,7 @@ impl<'a> VisitMut<'a> for Operator<'_, 'a> {
         None
     }
 
-    /// JSX identifiers are renamed by SWC's identifier visitor: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/ops.rs#L196>.
+    /// JSX identifiers are renamed by SWC's identifier visitor: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/ops.rs#L196>.
     fn visit_mut_jsx_element_name(&mut self, node: JsxElementName) -> Option<JsxElementName> {
         match self.ast.jsx_element_name_data(node) {
             JsxElementNameData::JsxIdentifier(identifier) => {
@@ -216,7 +216,7 @@ impl<'a> VisitMut<'a> for Operator<'_, 'a> {
         None
     }
 
-    /// JSX object roots use SWC's identifier visitor: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/ops.rs#L196>.
+    /// JSX object roots use SWC's identifier visitor: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/ops.rs#L196>.
     fn visit_mut_jsx_member_expression_object(
         &mut self,
         node: JsxMemberExpressionObject,
@@ -234,7 +234,7 @@ impl<'a> VisitMut<'a> for Operator<'_, 'a> {
         None
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/ops.rs#L101>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/ops.rs#L101>.
     fn visit_mut_ts_type(&mut self, _: TsType) -> Option<TsType> {
         None
     }

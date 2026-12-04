@@ -4,7 +4,7 @@ use swc_next_ecma_ast::*;
 
 use super::super::module_record::{ExportName, ImportAttributeRecord};
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/ir.rs#L16>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/ir.rs#L16>.
 #[derive(Default)]
 pub(super) struct ExportTable {
     pub announced: Vec<ExportName>,
@@ -13,13 +13,13 @@ pub(super) struct ExportTable {
 
 pub(super) type LocalExports = IndexMap<SymbolId, Vec<ExportName>, FxBuildHasher>;
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/ir.rs#L38>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/ir.rs#L38>.
 pub(super) struct ExportInit {
     pub export: ExportName,
     pub value: Expr,
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/ir.rs#L66>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/ir.rs#L66>.
 pub(super) struct DependencySlot {
     pub request: StringLiteral,
     pub attributes: Vec<ImportAttributeRecord>,
@@ -27,7 +27,7 @@ pub(super) struct DependencySlot {
     pub setter_ops: Vec<SetterOp>,
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/ir.rs#L50>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/ir.rs#L50>.
 pub(super) enum SetterOp {
     Import {
         local: BindingIdentifier,
@@ -46,7 +46,7 @@ pub(super) enum SetterOp {
 /// Carries synthetic assignments separately so visitors only rewrite writes
 /// from the source program. The final export calls are emitted afterward.
 ///
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/ir.rs#L75>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/ir.rs#L75>.
 pub(super) enum ExecuteStmt {
     Source(Stmt),
     Assign {
@@ -67,7 +67,7 @@ pub(super) enum ExecuteStmt {
 }
 
 impl ExecuteStmt {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/ir.rs#L137>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/ir.rs#L137>.
     pub fn visit_mut_with<'ast>(&mut self, visitor: &mut impl VisitMut<'ast>) {
         match self {
             Self::Source(stmt) => {
@@ -93,7 +93,7 @@ impl ExecuteStmt {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/ir.rs#L171>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/ir.rs#L171>.
     pub fn visit_with<'ast>(&self, visitor: &mut impl Visit<'ast>) {
         match *self {
             Self::Source(stmt) => stmt.visit_with(visitor),
@@ -110,7 +110,7 @@ impl ExecuteStmt {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/system_js/ir.rs#L199>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/ir.rs#L199>.
 pub(super) struct SystemModule {
     pub dependencies: Vec<DependencySlot>,
     pub exports: ExportTable,

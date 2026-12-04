@@ -194,7 +194,7 @@ impl Transformer {
     ///
     /// Panics if the AST root is not a program.
     ///
-    /// SWC pipeline ordering: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc/src/config/mod.rs#L805>.
+    /// SWC pipeline ordering: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc/src/config/mod.rs#L806>.
     pub fn transform(ast: &mut AstCtx<'_>, options: TransformerOptions) -> TransformerReturn {
         // SAFETY: The program and all handles used by these passes belong to
         // this context. Passes only construct well-typed nodes in the same AST.

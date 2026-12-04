@@ -3,7 +3,7 @@ use swc_next_ecma_ast::*;
 
 use crate::common::{build, resolver::context::Resolver};
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/util.rs#L7>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/util.rs#L7>.
 pub(super) fn is_builtin_hook(name: &str) -> bool {
     matches!(
         name,
@@ -20,13 +20,13 @@ pub(super) fn is_builtin_hook(name: &str) -> bool {
     )
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/util.rs#L23>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/util.rs#L23>.
 pub(super) fn is_body_arrow_fn(ast: &Ast<'_>, body: ArrowFunctionBody) -> bool {
     body.as_expr(ast)
         .is_some_and(|body| body.is_arrow_function_expression(ast))
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/util.rs#L43>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/util.rs#L43>.
 pub(super) fn make_assign_stmt(
     ast: &mut Ast<'_>,
     resolver: &mut Resolver,
@@ -39,18 +39,18 @@ pub(super) fn make_assign_stmt(
     ast.expr_assignment_expression(span, left, expr, AssignmentOperator::Assign)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/util.rs#L55>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/util.rs#L55>.
 pub(super) fn make_call_stmt(ast: &mut Ast<'_>, handle: Expr) -> Stmt {
     let expr = make_call_expr(ast, handle);
     ast.stmt_expression_statement(DUMMY_SP, expr)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/util.rs#L63>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/util.rs#L63>.
 pub(super) fn make_call_expr(ast: &mut Ast<'_>, handle: Expr) -> Expr {
     build::call(ast, handle, [], false)
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/util.rs#L73>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/util.rs#L73>.
 pub(super) fn is_import_or_require(ast: &Ast<'_>, expr: Expr) -> bool {
     match ast.expr_data(expr) {
         ExprData::CallExpression(call) => call
@@ -68,7 +68,7 @@ pub(super) fn span_to_snippet<'ast>(ast: &Ast<'ast>, span: Span) -> &'ast str {
         .unwrap_or_default()
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/util.rs#L93>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/util.rs#L93>.
 struct UsedInJsx<'a, 'ast> {
     ast: &'a Ast<'ast>,
     resolver: &'a Resolver,
@@ -80,7 +80,7 @@ impl<'ast> Visit<'ast> for UsedInJsx<'_, 'ast> {
         self.ast
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/util.rs#L98>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/util.rs#L98>.
     fn visit_call_expression(&mut self, node: CallExpression) {
         node.visit_children_with(self);
 
@@ -109,7 +109,7 @@ impl<'ast> Visit<'ast> for UsedInJsx<'_, 'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/util.rs#L123>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/util.rs#L123>.
     fn visit_jsx_opening_element(&mut self, node: JsxOpeningElement) {
         if let Some(ident) = node.name(self.ast).as_jsx_identifier(self.ast)
             && let Some(symbol) = self.resolver.symbol(ident.node_id())
@@ -123,7 +123,7 @@ impl<'ast> Visit<'ast> for UsedInJsx<'_, 'ast> {
     fn visit_ts_type_element(&mut self, _: TsTypeElement) {}
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_react/src/refresh/util.rs#L130>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/util.rs#L130>.
 pub(super) fn collect_ident_in_jsx(
     ast: &Ast<'_>,
     resolver: &Resolver,

@@ -1,6 +1,6 @@
 //! SWC module format lowering on the Next AST.
 //!
-//! See [SWC's module passes](https://github.com/swc-project/swc/tree/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src).
+//! See [SWC's module passes](https://github.com/swc-project/swc/tree/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src).
 
 mod amd;
 mod common_js;
@@ -50,7 +50,7 @@ pub enum ModuleType {
 
 /// Interoperability mode for lowered default and namespace imports.
 ///
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_module/src/util.rs#L85>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/util.rs#L85>.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum ImportInterop {
     #[default]
@@ -59,7 +59,7 @@ pub enum ImportInterop {
     None,
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc/src/config/mod.rs#L764>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc/src/config/mod.rs#L764>.
 pub(crate) fn transform(
     ast: &mut Ast<'_>,
     ctx: &mut TraverseCtx<'_>,

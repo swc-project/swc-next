@@ -41,7 +41,7 @@ struct ClassExtra {
     stmts: Vec<Stmt>,
 }
 impl ClassExtra {
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L109>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L109>.
     fn merge_with(self, ast: &mut Ast<'_>, output: &mut Vec<Stmt>, class: Stmt) {
         if !self.vars.is_empty() {
             output.push(b::declaration(ast, VariableKind::Var, self.vars));
@@ -61,7 +61,7 @@ struct ClassProperties<'a, 'ast, 'r> {
     extra: ClassExtra,
     diagnostics: Vec<Diagnostic>,
 }
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L45>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L45>.
 pub(crate) fn class_properties(
     ast: &mut Ast<'_>,
     ctx: &mut TraverseCtx<'_>,
@@ -148,7 +148,7 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
         };
         b::declarator(self.ast, binding, Some(init))
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L418>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L418>.
     fn visit_mut_class_as_decl(&mut self, class: Class, class_id: BindingIdentifier) -> ClassExtra {
         let mut names: HashMap<String, PrivateKind> = HashMap::new();
         for slot in class.body(self.ast).body(self.ast).iter() {
@@ -491,7 +491,7 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
         Some(assignment)
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L338>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L338>.
     fn visit_mut_stmt_like(&mut self, body: SubRange<Stmt>) -> SubRange<Stmt> {
         let old = mem::take(&mut self.extra);
         let mut output = Vec::new();
@@ -567,7 +567,7 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
         self.ast.add_sub_range(prefix)
     }
 }
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L140>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L140>.
 impl<'ast> VisitMut<'ast> for ClassProperties<'_, 'ast, '_> {
     const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
@@ -635,7 +635,7 @@ impl<'ast> VisitMut<'ast> for ClassProperties<'_, 'ast, '_> {
         node.visit_mut_children_with(self);
         None
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L194>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L194>.
     fn visit_mut_expr(&mut self, node: Expr) -> Option<Expr> {
         let Some(class) = node.as_class(self.ast) else {
             node.visit_mut_children_with(self);
@@ -710,7 +710,7 @@ fn contains_super<'a, 'ast>(ast: &'a Ast<'ast>, key: PropertyKey) -> bool {
     key.visit_with(&mut finder);
     finder.found
 }
-/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L267>.
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L267>.
 fn replace_class(
     ast: &mut Ast<'_>,
     resolver: &mut Resolver,
