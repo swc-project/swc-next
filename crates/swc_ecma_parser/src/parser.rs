@@ -5140,26 +5140,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             );
             self.advance()?;
         }
-        if self.lang.is_typescript() {
-            match self.current_token.tag() {
-                TokenTag::Assign => return self.parse_ts_export_assignment(start),
-                TokenTag::As => return self.parse_ts_namespace_export_declaration(start),
-                TokenTag::Type => {
-                    let next = self.peek_ahead()?;
-                    if next.tag() == TokenTag::LeftBrace {
-                        self.advance()?;
-                        return self
-                            .parse_export_named_from_clause(start, ImportOrExportKind::Type);
-                    }
-                    if next.tag() == TokenTag::Star {
-                        self.advance()?;
-                        return self.parse_export_all_declaration(start, ImportOrExportKind::Type);
-                    }
-                }
-                _ => {}
-            }
-        }
+        let is_ts = self.lang.is_typescript();
         let statement = match self.current_token.tag() {
+            TokenTag::Assign if is_ts => return self.parse_ts_export_assignment(start),
+            TokenTag::As if is_ts => return self.parse_ts_namespace_export_declaration(start),
+            TokenTag::Type if is_ts => self.parse_export_type(start),
             TokenTag::Default => self.parse_export_default_declaration(start),
             TokenTag::Star => self.parse_export_all_declaration(start, ImportOrExportKind::Value),
             TokenTag::LeftBrace => {
@@ -5186,6 +5171,27 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             }
         }
         Some(statement)
+    }
+
+    fn parse_export_type(&mut self, export_start: u32) -> Option<Stmt> {
+        let type_start = self.current_token.start();
+        if !self.advance_if_next(|next| {
+            matches!(next.tag(), TokenTag::Star | TokenTag::LeftBrace) || is_declaration_name(next)
+        })? {
+            return self.report_missing_export_declaration();
+        }
+        match self.current_token.tag() {
+            TokenTag::Star => {
+                self.parse_export_all_declaration(export_start, ImportOrExportKind::Type)
+            }
+            TokenTag::LeftBrace => {
+                self.parse_export_named_from_clause(export_start, ImportOrExportKind::Type)
+            }
+            _ => {
+                let alias = self.parse_type_alias_declaration(type_start, false)?;
+                self.finish_export_ts_declaration(export_start, alias)
+            }
+        }
     }
 
     fn parse_ts_export_assignment(&mut self, start: u32) -> Option<Stmt> {
@@ -5940,7 +5946,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.ts_context
             .set(TsContext::AMBIENT, ambient || modifiers.declare);
         let result = (|| match self.current_token.tag() {
-            TokenTag::Type => self.parse_type_alias_declaration(start, modifiers.declare),
+            TokenTag::Type => {
+                self.advance()?;
+                self.parse_type_alias_declaration(start, modifiers.declare)
+            }
             TokenTag::Interface => self.parse_interface_declaration(start, modifiers.declare),
             TokenTag::Enum => {
                 self.parse_enum_declaration(start, modifiers.is_const, modifiers.declare)
@@ -6008,8 +6017,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn parse_type_alias_declaration(&mut self, start: u32, declare: bool) -> Option<Stmt> {
-        debug_assert_eq!(self.current_token.tag(), TokenTag::Type);
-        self.advance()?;
         let id = self.parse_binding_identifier()?;
         let type_parameters = if is_angle_open(self.current_token.tag()) {
             Some(self.parse_type_parameters(TypeParameterContext::Declaration, AngleClose::Peel)?)
