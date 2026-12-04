@@ -29,6 +29,10 @@ Use `markdown::format_with_dispatcher` or `markdown::format_ast_with_dispatcher`
 to supply a host for code fences. `BuiltinFormatters` accepts syntax options
 for each built-in language. A custom `EmbeddedDispatcher` can supply others.
 
+`markdown::format_range` and `markdown::format_ast_range` return one optional
+text edit in UTF-8 byte offsets. Selections expand to complete top-level blocks
+and only selected fences or front matter are dispatched.
+
 ```rust
 let output = swc_next_formatter::markdown::format(
     "```ts\nconst n:number=1\n```\n",

@@ -55,11 +55,15 @@ const text = await prettier.format("# Hello\n\nSome Markdown.", {
 
 Markdown uses the available Prettier plugins for fenced code blocks and YAML or TOML front matter. It preserves source when embedding is disabled, the language is unknown, or the guest formatter fails. Ignore directives preserve the affected Markdown.
 
+On a Prettier host with `printer.getRangeNodes`, use `rangeStart` and `rangeEnd` to format the top-level blocks intersecting a selection. Tables, lists, quotes, front matter and fenced code blocks are selected as units. Adjacent lists of the same kind share a range so their markers keep the lists separate.
+
+For native or Wasm formatting, import `formatRange` from `@swc-next/formatter-prettier-plugin/markdown/native` and pass its result to `printRange` from `@swc-next/formatter`. Both use UTF-16 offsets. Selected code fences use the native embedded formatters by default. Pass `{ includeEmbeds: false }` to preserve their contents.
+
 ## Limitations
 
 Formatting runs in Node.js through native or WebAssembly bindings. Browser standalone is not packaged.
 
-Markdown supports whole-file formatting. Both Prettier entries reject pragma options.
+Both Prettier entries reject pragma options.
 
 ## Testing
 
