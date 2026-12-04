@@ -8081,27 +8081,22 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_type_member(&mut self, context: TypeParameterContext) -> Option<TsTypeElement> {
         let tag = self.current_token.tag();
+        let start = self.current_token.start();
         if matches!(tag, TokenTag::LeftParen | TokenTag::LessThan) {
-            return self.parse_call_or_construct_signature(context, false);
+            return self.parse_call_or_construct_signature(context, start, false);
         }
         if tag == TokenTag::New
-            && matches!(
-                self.peek_ahead()?.tag(),
-                TokenTag::LeftParen | TokenTag::LessThan
-            )
+            && self.advance_if_next(|next| {
+                matches!(next.tag(), TokenTag::LeftParen | TokenTag::LessThan)
+            })?
         {
-            return self.parse_call_or_construct_signature(context, true);
+            return self.parse_call_or_construct_signature(context, start, true);
         }
 
-        let mut readonly = false;
-        let start = self.current_token.start();
-        if tag == TokenTag::Readonly {
-            let next = self.peek_ahead()?;
-            if !next.has_line_terminator_before() && can_follow_readonly_modifier(next.tag()) {
-                readonly = true;
-                self.advance()?;
-            }
-        }
+        let readonly = tag == TokenTag::Readonly
+            && self.advance_if_next(|next| {
+                !next.has_line_terminator_before() && can_follow_readonly_modifier(next.tag())
+            })?;
         if self.current_token.tag() == TokenTag::LeftBracket && self.is_index_signature_start()? {
             return self.parse_index_signature(start, readonly, false);
         }
@@ -8111,12 +8106,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_call_or_construct_signature(
         &mut self,
         context: TypeParameterContext,
+        start: u32,
         is_construct: bool,
     ) -> Option<TsTypeElement> {
-        let start = self.current_token.start();
-        if is_construct {
-            self.advance()?;
-        }
         let type_parameters = if is_angle_open(self.current_token.tag()) {
             Some(self.parse_type_parameters(context, AngleClose::Peel)?)
         } else {
@@ -8283,14 +8275,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let mut kind = TsMethodSignatureKind::Method;
         let head_tag = self.current_token.tag();
         if matches!(head_tag, TokenTag::Get | TokenTag::Set)
-            && can_follow_accessor_keyword(self.peek_ahead()?.tag())
+            && self.advance_if_next(|next| can_follow_accessor_keyword(next.tag()))?
         {
             kind = if head_tag == TokenTag::Get {
                 TsMethodSignatureKind::Get
             } else {
                 TsMethodSignatureKind::Set
             };
-            self.advance()?;
         }
         let computed = self.current_token.tag() == TokenTag::LeftBracket;
         let key = self.parse_property_key(false)?;
