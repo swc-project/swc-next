@@ -1,0 +1,9 @@
+{
+  "filename": "input.js",
+  "transformer": {
+    "target": "es2019",
+    "assumptions": {
+      "privateFieldsAsProperties": true
+    }
+  }
+}

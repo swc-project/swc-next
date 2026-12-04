@@ -430,6 +430,9 @@ pub(super) struct BrandCheckHandler<'a, 'ast, 'r> {
     pub(super) ast: &'a mut Ast<'ast>,
     pub(super) ctx: &'a mut TraverseCtx<'r>,
     pub(super) private: &'a PrivateRecord,
+    /// Private members are own properties keyed by `_x`, so the brand check is
+    /// an own-property check rather than a `WeakMap` / `WeakSet` lookup.
+    pub(super) private_as_properties: bool,
 }
 impl<'ast> VisitMut<'ast> for BrandCheckHandler<'_, 'ast, '_> {
     const VISIT_TS_TYPES: bool = false;
@@ -471,6 +474,15 @@ impl<'ast> VisitMut<'ast> for BrandCheckHandler<'_, 'ast, '_> {
         }
         let binding = private.binding(self.ast, self.ctx, &format!("_{name}"));
         let reference = self.ctx.resolver.reference(self.ast, binding);
+        if self.private_as_properties {
+            // SWC: https://github.com/swc-project/swc/pull/12867.
+            // The unresolved `Object` cannot be captured by a local binding.
+            let object = self.ctx.resolver.marked_reference(self.ast, "Object", true);
+            let callee = b::member(self.ast, object, "prototype");
+            let callee = b::member(self.ast, callee, "hasOwnProperty");
+            let callee = b::member(self.ast, callee, "call");
+            return Some(b::call(self.ast, callee, [right, reference], false));
+        }
         let callee = b::member(self.ast, reference, "has");
         Some(b::call(self.ast, callee, [right], false))
     }

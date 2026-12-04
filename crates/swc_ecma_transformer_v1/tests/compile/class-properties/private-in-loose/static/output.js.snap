@@ -1,0 +1,11 @@
+---
+source: crates/swc_ecma_transformer_v1/tests/compile.rs
+---
+var _class_private_field_loose_key = require("@swc/helpers/_/_class_private_field_loose_key");
+var _s = /* #__PURE__ */ _class_private_field_loose_key._("_s");
+class A {
+  static has(v) {
+    return v === A;
+  }
+}
+Object.defineProperty(A, _s, { writable: true, value: 1 });
