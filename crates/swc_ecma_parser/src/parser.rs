@@ -1314,6 +1314,11 @@ impl<'peek, 'a, C: ParserConfig> Peek<'peek, 'a, C> {
         }
     }
 
+    /// Inspects one more token without consuming it in this lookahead.
+    fn peek_next(&mut self) -> Option<Token> {
+        Peek::new(self.lexer, self.token).next()
+    }
+
     /// Keeps the scanned tokens and their lexer side effects.
     fn commit(mut self) -> Token {
         self.active = false;
@@ -2622,23 +2627,44 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.parse_expression_statement()
     }
 
-    fn is_await_using_declaration_ahead(&mut self) -> Option<bool> {
+    fn eat_for_using(&mut self) -> Option<bool> {
+        let using = self.current_token;
+        let mut peek = self.begin_peek();
+        let binding = peek.next()?;
+        if !is_using_binding(binding)
+            || binding.is_keyword(TokenTag::Of)
+                && !matches!(
+                    peek.peek_next()?.tag(),
+                    TokenTag::Assign | TokenTag::Semicolon | TokenTag::Colon
+                )
+        {
+            return Some(false);
+        }
+        self.current_token = peek.commit();
+        self.report_if_escaped_keyword(using);
+        Some(true)
+    }
+
+    fn eat_for_await_using(&mut self) -> Option<bool> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Await);
         if !self.context.contains(Context::AWAIT) {
             return Some(false);
         }
 
+        let await_token = self.current_token;
         let mut peek = self.begin_peek();
-        let result = (|| {
-            let using = peek.next()?;
-            if using.tag() != TokenTag::Using || using.has_line_terminator_before() {
-                return Some(false);
-            }
-            let binding = peek.next()?;
-            Some(!binding.has_line_terminator_before() && can_start_using_binding(binding.tag()))
-        })();
-        peek.end();
-        result
+        let using = peek.next()?;
+        if using.tag() != TokenTag::Using
+            || using.has_line_terminator_before()
+            || !is_using_binding(peek.next()?)
+        {
+            return Some(false);
+        }
+        self.current_token = peek.commit();
+        self.report_await_using_if_disallowed(await_token.span());
+        self.report_if_escaped_keyword(await_token);
+        self.report_if_escaped_keyword(using);
+        Some(true)
     }
 
     fn parse_block_statement(&mut self) -> Option<BlockStatement> {
@@ -8942,11 +8968,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 self.parse_for_with_declaration(start, is_for_await, kind, declaration_start)
             }
             TokenTag::Let if !self.current_token.is_escaped() => {
-                let next = self.peek_ahead()?;
-                if !can_start_binding_pattern(next.tag()) {
+                if !self.advance_if_next(|next| can_start_binding_pattern(next.tag()))? {
                     return self.parse_for_with_expression(start, is_for_await);
                 }
-                self.advance()?;
                 self.parse_for_with_declaration(
                     start,
                     is_for_await,
@@ -8955,27 +8979,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 )
             }
             TokenTag::Using => {
-                let next = self.peek_ahead()?;
-                if next.has_line_terminator_before() || !can_start_using_binding(next.tag()) {
+                if !self.eat_for_using()? {
                     return self.parse_for_with_expression(start, is_for_await);
                 }
-
-                if next.is_keyword(TokenTag::Of) {
-                    let mut peek = self.begin_peek();
-                    let after_of = (|| {
-                        peek.next()?;
-                        peek.next()
-                    })();
-                    peek.end();
-                    if !matches!(
-                        after_of?.tag(),
-                        TokenTag::Assign | TokenTag::Semicolon | TokenTag::Colon
-                    ) {
-                        return self.parse_for_with_expression(start, is_for_await);
-                    }
-                }
-
-                self.advance()?;
                 self.parse_for_with_declaration(
                     start,
                     is_for_await,
@@ -8984,13 +8990,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 )
             }
             TokenTag::Await => {
-                let await_span = self.current_token.span();
-                if !self.is_await_using_declaration_ahead()? {
+                if !self.eat_for_await_using()? {
                     return self.parse_for_with_expression(start, is_for_await);
                 }
-                self.report_await_using_if_disallowed(await_span);
-                self.advance()?;
-                self.advance()?;
                 self.parse_for_with_declaration(
                     start,
                     is_for_await,
@@ -14898,15 +14900,11 @@ fn can_start_binding_pattern(tag: TokenTag) -> bool {
 }
 
 #[inline]
-fn can_start_using_binding(tag: TokenTag) -> bool {
+fn is_using_binding(next: Token) -> bool {
     // Object patterns can be recovered as declarations. '[' must still allow
     // a member expression with the identifier 'using' as its object.
-    tag == TokenTag::LeftBrace || can_start_binding_identifier(tag)
-}
-
-#[inline]
-fn is_using_binding(next: Token) -> bool {
-    !next.has_line_terminator_before() && can_start_using_binding(next.tag())
+    !next.has_line_terminator_before()
+        && (next.tag() == TokenTag::LeftBrace || can_start_binding_identifier(next.tag()))
 }
 
 #[inline]
