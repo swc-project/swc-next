@@ -4600,10 +4600,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_parameter_property_modifiers(&mut self) -> Option<ParameterPropertyModifiers> {
         let mut modifiers = ParameterPropertyModifiers::default();
-        while self.is_parameter_property_modifier_start()? {
+        while is_parameter_property_modifier_tag(self.current_token.tag()) {
             let token = self.current_token;
-            self.advance_without_escape_check()?;
-            self.report_if_escaped_keyword(token);
+            if !self.advance_if_next(|next| {
+                !next.has_line_terminator_before()
+                    && can_follow_parameter_property_modifier(next.tag())
+            })? {
+                break;
+            }
             match token.tag() {
                 TokenTag::Public => modifiers.accessibility = Accessibility::Public,
                 TokenTag::Private => modifiers.accessibility = Accessibility::Private,
@@ -4615,17 +4619,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             modifiers.present = true;
         }
         Some(modifiers)
-    }
-
-    fn is_parameter_property_modifier_start(&mut self) -> Option<bool> {
-        if !is_parameter_property_modifier_tag(self.current_token.tag()) {
-            return Some(false);
-        }
-        let next = self.peek_ahead()?;
-        if next.has_line_terminator_before() {
-            return Some(false);
-        }
-        Some(can_follow_parameter_property_modifier(next.tag()))
     }
 
     // FunctionBody[Yield, Await] :
@@ -8782,10 +8775,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 TokenTag::Out => &mut is_out,
                 _ => break,
             };
-            let Some(next) = self.peek_ahead() else {
-                break;
-            };
-            if !next.tag().is_identifier_like() || next.has_line_terminator_before() {
+            if !self
+                .advance_if_next_without_escape_check(|next| {
+                    next.tag().is_identifier_like() && !next.has_line_terminator_before()
+                })
+                .unwrap_or(false)
+            {
                 break;
             }
             if *flag {
@@ -8807,7 +8802,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 start = token.start();
                 start_set = true;
             }
-            self.advance()?;
+            self.report_if_escaped_keyword(token);
         }
 
         let name = match context {
