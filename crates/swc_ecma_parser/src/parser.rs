@@ -870,13 +870,6 @@ struct ParseClassOpts {
     is_abstract: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-struct TsDeclarationModifiers {
-    declare: bool,
-    r#abstract: bool,
-    is_const: bool,
-}
-
 bitflags! {
     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
     struct ClassModifierFlags: u16 {
@@ -5817,18 +5810,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     #[inline(always)]
     fn parse_const_enum_or_advance(&mut self, start: u32) -> Option<Option<Stmt>> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Const);
-        if self.try_advance_fast() {
-            if self.current_token.tag() != TokenTag::Enum {
-                return Some(None);
-            }
-            // Same as `parse_ts_declaration` without modifiers other than `const`.
+        if !self.try_advance_fast() && !self.try_advance() {
+            return None;
+        }
+        if self.current_token.tag() == TokenTag::Enum {
             return self.parse_enum_declaration(start, true, false).map(Some);
         }
-        // Keep the lookahead on the slow path so lexical errors behave as before.
-        if is_const_enum_head(self.peek_ahead()?) {
-            return self.parse_ts_declaration().map(Some);
-        }
-        self.advance()?;
         Some(None)
     }
 
@@ -5927,43 +5914,37 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_ts_declaration(&mut self) -> Option<Stmt> {
         let start = self.current_token.start();
-        let mut modifiers = TsDeclarationModifiers::default();
-        if self.eat(TokenTag::Declare)? {
-            modifiers.declare = true;
-        }
-        if self.eat(TokenTag::Abstract)? {
-            modifiers.r#abstract = true;
-        }
-        if self.current_token.tag() == TokenTag::Const {
-            let next = self.peek_ahead()?;
-            if is_const_enum_head(next) {
-                modifiers.is_const = true;
-                self.advance()?;
-            }
-        }
-
+        let declare = self.eat(TokenTag::Declare)?;
+        let is_abstract = self.eat(TokenTag::Abstract)?;
         let ambient = self.ts_context.ambient();
-        self.ts_context
-            .set(TsContext::AMBIENT, ambient || modifiers.declare);
+        self.ts_context.set(TsContext::AMBIENT, ambient || declare);
         let result = (|| match self.current_token.tag() {
             TokenTag::Type => {
                 self.advance()?;
-                self.parse_type_alias_declaration(start, modifiers.declare)
+                self.parse_type_alias_declaration(start, declare)
             }
-            TokenTag::Interface => self.parse_interface_declaration(start, modifiers.declare),
-            TokenTag::Enum => {
-                self.parse_enum_declaration(start, modifiers.is_const, modifiers.declare)
-            }
+            TokenTag::Interface => self.parse_interface_declaration(start, declare),
+            TokenTag::Enum => self.parse_enum_declaration(start, false, declare),
             TokenTag::Var | TokenTag::Let | TokenTag::Const => {
-                let kind = self.parse_variable_kind()?;
-                let declaration =
-                    self.parse_variable_declaration(kind, modifiers.declare, start)?;
+                let kind = if self.current_token.tag() == TokenTag::Const {
+                    // Leave a lexical error after `const` to statement recovery.
+                    if !self.try_advance() {
+                        return None;
+                    }
+                    if self.current_token.tag() == TokenTag::Enum {
+                        return self.parse_enum_declaration(start, true, declare);
+                    }
+                    VariableKind::Const
+                } else {
+                    self.parse_variable_kind()?
+                };
+                let declaration = self.parse_variable_declaration(kind, declare, start)?;
                 Some(Stmt::Declaration(Decl::VariableDeclaration(declaration)))
             }
             TokenTag::Function => Some(Stmt::Declaration(
                 self.parse_function(
                     ParseFunctionOpts {
-                        is_declare: modifiers.declare,
+                        is_declare: declare,
                         ..ParseFunctionOpts::default()
                     },
                     Some(start),
@@ -5976,7 +5957,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     self.parse_function(
                         ParseFunctionOpts {
                             is_async: true,
-                            is_declare: modifiers.declare,
+                            is_declare: declare,
                             ..ParseFunctionOpts::default()
                         },
                         Some(start),
@@ -5986,24 +5967,20 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             }
             TokenTag::Class => Some(Stmt::Declaration(Decl::Class(self.parse_class(
                 ParseClassOpts {
-                    is_declare: modifiers.declare,
-                    is_abstract: modifiers.r#abstract,
+                    is_declare: declare,
+                    is_abstract,
                     ..ParseClassOpts::default()
                 },
                 Some(start),
             )?))),
             TokenTag::Import => self.parse_declare_import_equals(start),
-            TokenTag::Namespace => self.parse_module_declaration(
-                start,
-                TsModuleDeclarationKind::Namespace,
-                modifiers.declare,
-            ),
-            TokenTag::Module => self.parse_module_declaration(
-                start,
-                TsModuleDeclarationKind::Module,
-                modifiers.declare,
-            ),
-            TokenTag::Global => self.parse_global_declaration(start, modifiers.declare),
+            TokenTag::Namespace => {
+                self.parse_module_declaration(start, TsModuleDeclarationKind::Namespace, declare)
+            }
+            TokenTag::Module => {
+                self.parse_module_declaration(start, TsModuleDeclarationKind::Module, declare)
+            }
+            TokenTag::Global => self.parse_global_declaration(start, declare),
             _ => None,
         })();
         self.ts_context.set(TsContext::AMBIENT, ambient);
@@ -14921,11 +14898,6 @@ fn can_start_element_key(tag: TokenTag) -> bool {
 }
 
 #[inline]
-fn is_const_enum_head(after_const: Token) -> bool {
-    after_const.tag() == TokenTag::Enum
-}
-
-#[inline]
 fn can_follow_parameter_property_modifier(tag: TokenTag) -> bool {
     tag.is_identifier_like()
         || matches!(
@@ -16992,6 +16964,11 @@ mod tests {
             let (ast, declaration) = parse_typescript_declaration(&allocator, source);
             let variable = declaration.as_variable_declaration(&ast).unwrap();
             assert!(variable.declare(&ast));
+            let span = variable.span(&ast);
+            assert_eq!(
+                &source[span.start as usize..span.end as usize],
+                source.strip_prefix("export ").unwrap_or(source)
+            );
             assert_eq!(variable.declarators(&ast).len(), 1);
             let declarator = variable.declarators(&ast).get_node(&ast, 0).unwrap();
             assert!(declarator.type_annotation(&ast).is_some());
@@ -17017,6 +16994,9 @@ mod tests {
         let variable = parse_variable("declare const\nfoo: string;");
         assert_eq!(variable, (VariableKind::Const, "foo".into()));
 
+        let variable = parse_variable("declare const await: number;");
+        assert_eq!(variable, (VariableKind::Const, "await".into()));
+
         let variable = parse_variable("export declare const\nfoo: string;");
         assert_eq!(variable, (VariableKind::Const, "foo".into()));
 
@@ -17034,6 +17014,31 @@ mod tests {
 
         let variable = parse_variable("declare let // marker\n{ foo }: { foo: string };");
         assert_eq!(variable, (VariableKind::Let, "object".into()));
+
+        let allocator = Allocator::new();
+        let source = "export declare const // note\nx: number;";
+        let parsed = parse_tokens(&allocator, source);
+        assert!(parsed.diagnostics.is_empty());
+        assert_eq!(
+            token_texts(source, &parsed.tokens),
+            ["export", "declare", "const", "x", ":", "number", ";"]
+        );
+        assert_eq!(
+            parsed.ast.comments(),
+            [Comment {
+                span: Span::new(21, 28),
+                attached_to: 20,
+                kind: CommentKind::Line,
+                position: CommentPosition::Trailing,
+            }]
+        );
+
+        let source = "declare const /*";
+        let parsed = parse_tokens(&allocator, source);
+        assert_eq!(parsed.diagnostics.len(), 1);
+        assert_eq!(parsed.diagnostics[0].span, Span::new(8, 13));
+        assert_eq!(token_texts(source, &parsed.tokens), ["declare", "const"]);
+        assert!(parsed.ast.comments().is_empty());
     }
 
     #[test]
@@ -17058,6 +17063,9 @@ mod tests {
         assert!(!ambient);
 
         let ambient = is_ambient("declare const // marker\nenum E { A = 1 }");
+        assert!(ambient);
+
+        let ambient = is_ambient("export declare const /* marker\n continued */ enum E { A = 1 }");
         assert!(ambient);
 
         let ambient = is_ambient("export const /* marker\n continued */ enum E { A = 1 }");
