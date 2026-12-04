@@ -6453,10 +6453,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_type_alias_body(&mut self) -> Option<TsType> {
         let token = self.current_token;
-        if !token.is_keyword(TokenTag::Intrinsic) || self.peek_ahead()?.tag() == TokenTag::Dot {
+        if !token.is_keyword(TokenTag::Intrinsic)
+            || !self.advance_if_next(|next| next.tag() != TokenTag::Dot)?
+        {
             return self.parse_type();
         }
-        self.advance()?;
         let intrinsic = self.ast.ts_type_ts_intrinsic_keyword(token.span());
         if self.current_token.tag() == TokenTag::Semicolon
             || self.can_insert_implicit_semicolon(self.current_token)
@@ -6964,25 +6965,38 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let token = self.current_token;
         match token.tag() {
             TokenTag::True | TokenTag::False => return self.parse_literal_type().map(from_type),
-            tag @ (TokenTag::Any
+            TokenTag::NullLiteral | TokenTag::Void if !token.is_escaped() => {
+                return self.parse_type_keyword().map(from_type);
+            }
+            TokenTag::Any
             | TokenTag::Bigint
             | TokenTag::Boolean
             | TokenTag::Never
-            | TokenTag::NullLiteral
             | TokenTag::Number
             | TokenTag::Object
             | TokenTag::String
             | TokenTag::Symbol
             | TokenTag::Undefined
             | TokenTag::Unknown
-            | TokenTag::Void)
                 if !token.is_escaped() =>
             {
-                if matches!(tag, TokenTag::NullLiteral | TokenTag::Void)
-                    || !self.is_qualified_type_continuation()?
-                {
-                    return self.parse_type_keyword().map(from_type);
+                // Attach trailing comments to the keyword. On failure, start
+                // recovery with the original previous token end.
+                let previous_end = mem::replace(&mut self.lexer.state.prev_token_end, token.end());
+                if !self.lexer.try_next_token(&mut self.current_token) {
+                    self.lexer.state.prev_token_end = previous_end;
+                    if !self.next_token_may_start_with(|byte| byte == b'.') {
+                        return self.parse_type_keyword().map(from_type);
+                    }
+                    if !self.try_advance() {
+                        return None;
+                    }
                 }
+                if self.current_token.tag() == TokenTag::Dot {
+                    let name = self.parse_entity_name_from_token(token)?;
+                    return from_reference(self, token.start(), name);
+                }
+                return Some(from_type(self.type_keyword_from_token(token)));
             }
             TokenTag::This if !token.is_escaped() => {
                 return self.parse_this_type_or_predicate().map(from_type);
@@ -7049,8 +7063,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn parse_type_keyword(&mut self) -> Option<TsType> {
-        let token = self.current_token;
-        let keyword = match token.tag() {
+        let keyword = self.type_keyword_from_token(self.current_token);
+        self.advance()?;
+        Some(keyword)
+    }
+
+    fn type_keyword_from_token(&mut self, token: Token) -> TsType {
+        match token.tag() {
             TokenTag::Any => self.ast.ts_type_ts_any_keyword(token.span()),
             TokenTag::Unknown => self.ast.ts_type_ts_unknown_keyword(token.span()),
             TokenTag::Never => self.ast.ts_type_ts_never_keyword(token.span()),
@@ -7064,9 +7083,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             TokenTag::Symbol => self.ast.ts_type_ts_symbol_keyword(token.span()),
             TokenTag::Object => self.ast.ts_type_ts_object_keyword(token.span()),
             _ => unreachable!(),
-        };
-        self.advance()?;
-        Some(keyword)
+        }
     }
 
     fn is_postfix_nullable(&mut self) -> Option<bool> {
@@ -7759,14 +7776,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
-    fn is_qualified_type_continuation(&mut self) -> Option<bool> {
-        if !self.next_token_may_start_with(|byte| byte == b'.') {
-            return Some(false);
-        }
-        let next = self.peek_ahead()?;
-        Some(next.tag() == TokenTag::Dot)
-    }
-
     fn parse_literal_type(&mut self) -> Option<TsType> {
         let start = self.current_token.start();
         let literal = match self.current_token.tag() {
@@ -7801,11 +7810,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_signed_numeric_literal_type(&mut self) -> Option<TsLiteral> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Minus);
         let sign_token = self.current_token;
-        let next = self.peek_ahead()?;
-        if !next.tag().is_numeric_literal() {
+        if !self.advance_if_next(|next| next.tag().is_numeric_literal())? {
             return None;
         }
-        self.advance()?;
         let expression = self.parse_numeric_literal()?;
         Some(TsLiteral::UnaryExpression(self.ast.unary_expression(
             Span::new(sign_token.start(), expression.span(&self.ast).end),
@@ -15354,6 +15361,29 @@ mod tests {
 
         let errors = error_spans("await using /*", options);
         assert_eq!(errors, ["using"]);
+
+        let source = "type T = string // note\n | number;";
+        let parsed = parse_tokens(&allocator, source);
+        assert!(parsed.diagnostics.is_empty());
+        assert_eq!(
+            token_texts(source, &parsed.tokens),
+            ["type", "T", "=", "string", "|", "number", ";"]
+        );
+        assert_eq!(
+            parsed.ast.comments(),
+            [Comment {
+                span: Span::new(16, 23),
+                attached_to: 15,
+                kind: CommentKind::Line,
+                position: CommentPosition::Trailing,
+            }]
+        );
+
+        let errors = error_spans("type T = string /*", options);
+        assert_eq!(errors, ["string"]);
+
+        let errors = error_spans("type T = null /*", options);
+        assert_eq!(errors, ["null", ""]);
     }
 
     #[test]
