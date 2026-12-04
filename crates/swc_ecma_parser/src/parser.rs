@@ -2564,10 +2564,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_async_function_or_expression(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Async);
-        let next = self.peek_ahead()?;
-        if next.tag() == TokenTag::Function && !next.has_line_terminator_before() {
-            let start = self.current_token.start();
-            self.advance()?;
+        let start = self.current_token.start();
+        if self.advance_if_next_on_same_line(TokenTag::Function)? {
             return self
                 .parse_function(
                     ParseFunctionOpts {
@@ -5275,40 +5273,24 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     //   `export` `default` [lookahead ∉ { `function`, `async` [no LineTerminator here] `function`, `class` }] AssignmentExpression[+In, ~Yield, +Await] `;`
     fn parse_export_default_part(&mut self) -> Option<DefaultExportPart> {
         let is_ts = self.lang.is_typescript();
-        let tag = self.current_token.tag();
+        let token = self.current_token;
+        let tag = token.tag();
 
-        if tag == TokenTag::Function {
+        if tag == TokenTag::Function
+            || tag == TokenTag::Async && self.advance_if_next_on_same_line(TokenTag::Function)?
+        {
             let function = self.parse_function(
                 ParseFunctionOpts {
+                    is_async: tag == TokenTag::Async,
                     is_default_export: true,
                     ..ParseFunctionOpts::default()
                 },
-                None,
+                Some(token.start()),
             )?;
             return Some(DefaultExportPart {
                 declaration: function.into_default_export_declaration(),
                 needs_semi: false,
             });
-        }
-
-        if tag == TokenTag::Async {
-            let next = self.peek_ahead()?;
-            if next.tag() == TokenTag::Function && !next.has_line_terminator_before() {
-                let async_start = self.current_token.start();
-                self.advance()?;
-                let function = self.parse_function(
-                    ParseFunctionOpts {
-                        is_async: true,
-                        is_default_export: true,
-                        ..ParseFunctionOpts::default()
-                    },
-                    Some(async_start),
-                )?;
-                return Some(DefaultExportPart {
-                    declaration: function.into_default_export_declaration(),
-                    needs_semi: false,
-                });
-            }
         }
 
         if tag == TokenTag::Class {
@@ -10633,21 +10615,31 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 Some(async_identifier)
             }
             tag if tag.is_identifier_like() && minimum <= Precedence::Assignment => {
-                let after_identifier = self.peek_ahead()?;
-                if after_identifier.tag() == TokenTag::Arrow {
-                    if token.is_escaped() {
-                        self.report_escaped_keyword(token.span());
-                    }
-                    let context = enter_grammar_context![&mut self.context, ?Yield, +Await];
-                    let parameter = self.parse_identifier();
-                    self.context = context;
-                    let parameter = parameter?;
-                    return self.identifier_to_arrow_function(parameter, true, token.start());
+                let parameter = self.current_token;
+                if self
+                    .advance_if_next_without_escape_check(|next| next.tag() == TokenTag::Arrow)?
+                {
+                    return self.parse_async_arrow_from_parameter(token, parameter);
                 }
                 Some(async_identifier)
             }
             _ => Some(async_identifier),
         }
+    }
+
+    #[inline(never)]
+    fn parse_async_arrow_from_parameter(
+        &mut self,
+        async_token: Token,
+        parameter: Token,
+    ) -> Option<Expr> {
+        self.report_if_escaped_keyword(async_token);
+        let context = enter_grammar_context![&mut self.context, ?Yield, +Await];
+        self.validate_identifier(parameter, IdentifierRole::Reference);
+        self.context = context;
+        let name = self.identifier_name(parameter);
+        let parameter = self.ast.expr_identifier_reference(parameter.span(), name);
+        self.identifier_to_arrow_function(parameter, true, async_token.start())
     }
 
     fn parse_parenthesized_head(
