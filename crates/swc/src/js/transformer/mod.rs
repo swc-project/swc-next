@@ -136,7 +136,8 @@ pub struct JsPolyfillConfig {
     )]
     #[cfg_attr(feature = "serde", serde(default))]
     pub target: Option<JsTarget>,
-    /// Enable shipped ES proposals (`esnext.*`) and `es.*` -> `esnext.*` version fallback.
+    /// Enable shipped ES proposals (`esnext.*`) and `es.*` -> `esnext.*` version fallback
+    /// in `"usage-global"` mode.
     ///
     /// @default false
     #[cfg_attr(feature = "serde", serde(default))]

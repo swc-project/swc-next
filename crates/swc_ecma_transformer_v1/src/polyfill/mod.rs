@@ -152,8 +152,7 @@ pub(crate) fn transform(ast: &mut Ast<'_>, resolver: &mut Resolver, options: &Po
                 }
             }
             PolyfillMode::Entry => {
-                let mut entry =
-                    corejs3::entry::Entry::new(&options.targets, options.corejs, options.proposals);
+                let mut entry = corejs3::entry::Entry::new(&options.targets, options.corejs);
                 entry.collect(ast);
                 (entry.imports, entry.removed_imports)
             }

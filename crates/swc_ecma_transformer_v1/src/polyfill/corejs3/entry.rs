@@ -13,23 +13,17 @@ use crate::{env::Version, polyfill::PolyfillTargets};
 pub(crate) struct Entry<'a> {
     targets: &'a PolyfillTargets,
     corejs_version: Version,
-    proposals: bool,
     pub(crate) imports: IndexSet<&'static str, FxBuildHasher>,
     pub(crate) removed_imports: Vec<usize>,
 }
 
 impl<'a> Entry<'a> {
     /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/entry.rs#L49>.
-    pub(crate) fn new(
-        targets: &'a PolyfillTargets,
-        corejs_version: Version,
-        proposals: bool,
-    ) -> Self {
+    pub(crate) fn new(targets: &'a PolyfillTargets, corejs_version: Version) -> Self {
         debug_assert_eq!(corejs_version.0, 3);
         Self {
             targets,
             corejs_version,
-            proposals,
             imports: Default::default(),
             removed_imports: Vec::new(),
         }
@@ -41,8 +35,24 @@ impl<'a> Entry<'a> {
             return false;
         };
 
-        self.imports.extend(features.filter_map(|f| {
-            data::resolve_module(f, self.targets, self.corejs_version, self.proposals)
+        self.imports.extend(features.filter(|f| {
+            match self.targets {
+                PolyfillTargets::EsNext | PolyfillTargets::EmptyQuery => return false,
+                PolyfillTargets::Engines(engines) if !engines.is_empty() => {
+                    if let Some(feature) = data::compat_get(f)
+                        && !data::should_enable(engines, feature, true)
+                    {
+                        return false;
+                    }
+                }
+                PolyfillTargets::Any | PolyfillTargets::Engines(_) => {}
+            }
+
+            if let Some(version) = data::modules_by_version(f) {
+                return version <= self.corejs_version;
+            }
+
+            true
         }));
 
         true
