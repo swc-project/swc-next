@@ -53,6 +53,11 @@ impl<'a> RangeDocument<'a> {
 
     /// Print the replacement using the Rust host.
     pub fn print(self, options: PrintOptions) -> String {
+        // A block at column zero already is the complete replacement. Its
+        // embedded documents can carry their own cursor markers.
+        if self.line_prefix.is_empty() && self.indent.is_empty() {
+            return self.document.print(options);
+        }
         self.document
             .print_with_line_prefix(self.line_prefix, self.indent, options)
             .expect("language range documents contain no cursor markers")

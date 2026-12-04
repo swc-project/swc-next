@@ -89,3 +89,6 @@ export declare function formatJsRangeDocBufferSync(source: string, parser: numbe
 
 /** Produces a SWCD document with optional records for deferred Markdown blocks. */
 export declare function formatMarkdownDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean): Uint8Array
+
+/** Produces a selected Markdown Doc with any deferred block records followed by its actual UTF-16 bounds. */
+export declare function formatMarkdownRangeDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean, start: number, end: number, deferEmbeds: boolean): Uint8Array

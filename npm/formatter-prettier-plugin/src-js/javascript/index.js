@@ -1,37 +1,15 @@
 import { codeFrameColumns } from "@babel/code-frame";
-import {
-  decodeRangeRecord,
-  rangeLineContext,
-} from "@swc-next/protocol/formatter";
-import { builders, utils } from "prettier/doc";
+import { decodeRangeRecord } from "@swc-next/protocol/formatter";
+import { getRangeNodes, printRange, requestedRange } from "../range.js";
 import { decodeDoc } from "../decode.js";
 import { formatJsDoc } from "./format.js";
 import { toFormatterConfig } from "./options.js";
 export { options } from "./options.js";
 
-const requestedRange = Symbol("SWCFMT requested range");
-
 function sourceTypeForPath(path) {
   if (/\.(?:mjs|mts)$/iu.test(path)) return "module";
   if (/\.(?:cjs|cts)$/iu.test(path)) return "commonjs";
   return "unambiguous";
-}
-
-function printRange(source, printableEnd, doc, records) {
-  const range = decodeRangeRecord(records, source.length);
-  if (!range) return utils.replaceEndOfLine(source.slice(0, printableEnd));
-  const { start, end } = range;
-  const { indent } = rangeLineContext(source, start);
-  return [
-    utils.replaceEndOfLine(source.slice(0, start)),
-    builders.align(indent, doc),
-    // Flush any line comment in the selection before the untouched suffix.
-    // The suffix itself does not participate in the selection's width decisions.
-    builders.lineSuffix(
-      utils.replaceEndOfLine(source.slice(end, printableEnd)),
-    ),
-    builders.hardline,
-  ];
 }
 
 function print({ node }, options) {
@@ -44,9 +22,7 @@ function print({ node }, options) {
   }
   const { source: printableSource, lang, binding } = node;
   const range = options[requestedRange];
-  const source = range
-    ? printableSource + range.trailingWhitespace
-    : printableSource;
+  const source = range?.root.source ?? printableSource;
   const path = options.filepath ?? "";
   const declaration = lang === "ts" && /\.d\.(?:ts|mts|cts)$/iu.test(path);
   const parserOptions = {
@@ -72,7 +48,12 @@ function print({ node }, options) {
         );
     const { doc, labelData } = decodeDoc(buffer, options);
     return range
-      ? printRange(source, printableSource.length, doc, labelData)
+      ? printRange(
+          source,
+          printableSource.length,
+          doc,
+          decodeRangeRecord(labelData, source.length),
+        )
       : doc;
   } catch (error) {
     if (
@@ -120,19 +101,7 @@ export const printers = {
     getVisitorKeys: () => [],
     // TODO: Return a normalized ESTree program for Prettier's --debug-check.
     massageAstNode: () => true,
-    getRangeNodes(startNodeAndAncestors, _endNodes, options) {
-      const root = startNodeAndAncestors.at(-1);
-      // Prettier trims its printed replacement and splices the original tail back.
-      const source = root.source.trimEnd();
-      const rangeRoot = { ...root, source };
-      // The inner format spreads these options and resets its own range to [0, Infinity).
-      options[requestedRange] = {
-        start: options.rangeStart,
-        end: Math.min(options.rangeEnd, root.source.length),
-        trailingWhitespace: root.source.slice(source.length),
-      };
-      return { startNode: rangeRoot, endNode: rangeRoot };
-    },
+    getRangeNodes,
   },
 };
 

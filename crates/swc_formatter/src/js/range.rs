@@ -2,19 +2,14 @@ use std::ops::Range;
 
 use swc_next_ecma_ast::AstCtx;
 use swc_next_ecma_parser::Options as ParserOptions;
-use swc_next_formatter_core::PrintOptions;
-use swc_next_formatter_host::{FormatSession, RangeDocument};
+use swc_next_formatter_host::FormatSession;
 pub use swc_next_formatter_js::FormatRangeError;
 use swc_next_formatter_js::{EcmaDocumentProducer, ast_range_to_doc};
 
 use super::FormatOptions;
 
-/// One replacement in the original source. Offsets are half-open UTF-8 byte offsets.
-#[derive(Debug, PartialEq, Eq)]
-pub struct FormatEdit {
-    pub source_range: Range<usize>,
-    pub replacement: String,
-}
+pub use crate::FormatEdit;
+use crate::printed_edit;
 
 /// Format the statements selected by a half-open UTF-8 byte range in `source`.
 ///
@@ -60,13 +55,4 @@ pub fn format_ast_range(
     let session = FormatSession::new(options.into());
     let doc = ast_range_to_doc(ast, requested, session.context(), options.into())?;
     Ok(doc.and_then(|doc| printed_edit(ast.source(), doc, session.print_options())))
-}
-
-fn printed_edit(source: &str, doc: RangeDocument<'_>, options: PrintOptions) -> Option<FormatEdit> {
-    let source_range = doc.source_range();
-    let replacement = doc.print(options);
-    (source[source_range.clone()] != replacement).then_some(FormatEdit {
-        source_range,
-        replacement,
-    })
 }

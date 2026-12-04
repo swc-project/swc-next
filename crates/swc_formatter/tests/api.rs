@@ -1559,6 +1559,176 @@ fn markdown_source_and_ast() {
     assert_eq!(format(&output, options).unwrap(), output);
 }
 
+fn markdown_edit(
+    source: &str,
+    selected: &str,
+    options: swc_next_formatter::markdown::FormatOptions,
+) -> Option<FormatEdit> {
+    use swc_next_formatter::markdown::{format_ast_range, format_range};
+    let start = source.find(selected).unwrap();
+    let requested = start..start + selected.len();
+    let edit = format_range(source, requested.clone(), options).unwrap();
+    let ast = swc_next_markdown_parser::parse(source);
+    assert_eq!(format_ast_range(&ast, requested, options).unwrap(), edit);
+    edit
+}
+
+#[test]
+fn markdown_range_blocks() {
+    let options = swc_next_formatter::markdown::FormatOptions::default();
+    let source = "#   first\n#   second\n#   third\n";
+    let edit = markdown_edit(source, "eco", options).unwrap();
+    assert_eq!(&source[edit.source_range.clone()], "#   second");
+    assert_eq!(apply_edit(source, edit), "#   first\n# second\n#   third\n");
+
+    let edit = markdown_edit(source, "first\n#   sec", options).unwrap();
+    assert_eq!(apply_edit(source, edit), "# first\n\n# second\n#   third\n");
+
+    let source = "> +   one\n> +   two\n\n#   after\n";
+    let edit = markdown_edit(source, "two", options).unwrap();
+    assert_eq!(apply_edit(source, edit), "> - one\n> - two\n\n#   after\n");
+
+    let source = "|a|\n|-|\n|body|\n\n#   after";
+    let edit = markdown_edit(source, "body", options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "| a    |\n| ---- |\n| body |\n\n#   after"
+    );
+
+    let source = "intro\n\n+  one\n\n-  two\n\n#   after";
+    let edit = markdown_edit(source, "one", options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "intro\n\n- one\n\n* two\n\n#   after"
+    );
+
+    let source = "[ref]: /target\n\nRead   [ref] now.\n\n#   after";
+    let edit = markdown_edit(source, "ref] now", options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "[ref]: /target\n\nRead [ref] now.\n\n#   after"
+    );
+
+    let source = "paragraph\n_ _ _\n\n# after";
+    let edit = markdown_edit(source, "_ _ _", options).unwrap();
+    assert_eq!(apply_edit(source, edit), "paragraph\n***\n\n# after");
+
+    let source = "---\n\n# title\n\n***\n\nend";
+    assert_eq!(markdown_edit(source, "***", options), None);
+}
+
+#[test]
+fn markdown_range_boundaries() {
+    use swc_next_formatter::markdown::{self, FormatRangeError};
+    let mut options = markdown::FormatOptions::default();
+    options.layout.line_ending = LineEnding::CrLf;
+    let source = "\u{feff}#   café\r\n\r\n#   next  \t\r\n\r\n";
+    let edit = markdown_edit(source, "é", options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "\u{feff}# café\r\n\r\n#   next  \t\r\n\r\n"
+    );
+
+    let edit = markdown_edit(source, "next", options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "\u{feff}#   café\r\n\r\n# next  \t\r\n\r\n"
+    );
+
+    let edit = markdown_edit(source, source, options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        markdown::format(source, options).unwrap()
+    );
+
+    assert_eq!(markdown_edit(source, "", options), None);
+    assert_eq!(markdown_edit(source, "\r\n\r\n", options), None);
+    let split = source.find('é').unwrap() + 1;
+    assert!(matches!(
+        markdown::format_range(source, split..split, options),
+        Err(FormatRangeError::InvalidRange { .. })
+    ));
+    assert!(markdown::format_range(source, 0..source.len() + 1, options).is_err());
+
+    let source = "#   selected\n\n<!-- prettier-ignore -->\n#   keep\n";
+    assert_eq!(markdown_edit(source, "keep", options), None);
+
+    let source =
+        "<!-- prettier-ignore-start -->\n#   keep\n<!-- prettier-ignore-end -->\n\n#   after";
+    assert_eq!(markdown_edit(source, "keep", options), None);
+    let edit = markdown_edit(
+        source,
+        "keep\n<!-- prettier-ignore-end -->\n\n#   after",
+        options,
+    )
+    .unwrap();
+    assert_eq!(&source[edit.source_range], "#   after");
+
+    let source = "> <!-- prettier-ignore -->\n> #   keep\n>\n> #   other";
+    assert_eq!(markdown_edit(source, "keep", options), None);
+}
+
+#[test]
+fn markdown_range_embeds() {
+    use swc_next_formatter::markdown;
+    let options = markdown::FormatOptions::default();
+    let source = "#   title\n\n```ts\nconst value:number=1\n```\n\n```js\nconst last=2\n```";
+    let edit = markdown_edit(source, "number", options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "#   title\n\n```ts\nconst value: number = 1;\n```\n\n```js\nconst last=2\n```"
+    );
+
+    let mut disabled = options;
+    disabled.embedded.enabled = false;
+    assert_eq!(markdown_edit(source, "number", disabled), None);
+
+    let mut limited = options;
+    limited.embedded.max_depth = 0;
+    let edit = markdown_edit(source, "title", limited).unwrap();
+    assert_eq!(edit.replacement, "# title");
+    let start = source.find("number").unwrap();
+    assert!(markdown::format_range(source, start..start + 1, limited).is_err());
+
+    let mut ast = swc_next_markdown_parser::parse(source);
+    let swc_next_markdown_parser::BlockKind::Heading(heading) = &mut ast.blocks[0].kind else {
+        unreachable!()
+    };
+    heading.level = 2;
+    let edit = markdown::format_ast_range(&ast, 0..1, options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "## title");
+}
+
+#[test]
+fn markdown_range_dispatcher() {
+    use swc_next_formatter::markdown;
+
+    struct Guest;
+    impl EmbeddedDispatcher for Guest {
+        fn dispatch<'a>(
+            &self,
+            context: FormatContext<'a, '_>,
+            request: EmbeddedRequest<'a, '_>,
+        ) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
+            assert_eq!(request.source, "selected");
+            let mut writer = Writer::new(context.allocator());
+            writer.cursor();
+            writer.text("formatted");
+            Ok(EmbeddedOutcome::Formatted(writer.finish()))
+        }
+    }
+
+    let source = "```guest\nother\n```\n\n```guest\nselected\n```";
+    let start = source.find("selected").unwrap();
+    let options = markdown::FormatOptions::default();
+    let edit = markdown::format_range_with_dispatcher(source, start..start + 1, options, &Guest)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "```guest\nformatted\n```");
+}
+
 #[test]
 fn markdown_fence_dispatch() {
     use swc_next_formatter::markdown::{FormatOptions, format};

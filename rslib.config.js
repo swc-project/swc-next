@@ -13,6 +13,7 @@ const components = {
     "javascript/index",
     "javascript/native",
     "markdown/index",
+    "markdown/native",
   ],
 };
 

@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { printDocBufferSync } from "@swc-next/formatter";
+import { printDocBufferSync, printRange } from "@swc-next/formatter";
+import * as javascript from "@swc-next/formatter-prettier-plugin/javascript";
+import * as markdown from "@swc-next/formatter-prettier-plugin/markdown";
+import { formatRange } from "@swc-next/formatter-prettier-plugin/markdown/native";
 import { readDocument } from "@swc-next/protocol/document";
-import { formatMarkdownDocBufferSync } from "../dist/binding.js";
+import {
+  formatMarkdownDocBufferSync,
+  formatMarkdownRangeDocBufferSync,
+} from "../dist/binding.js";
 import {
   decodeEmbeddedBlocks,
   formatMarkdownDocBuffer,
@@ -102,6 +108,17 @@ test("indexes front matter and fences in the same document", () => {
   });
   assert.equal(embeds[1].start, source.indexOf("```js"));
 
+  const selected = formatMarkdownDocBuffer(
+    formatMarkdownRangeDocBufferSync,
+    source,
+    {},
+    2,
+    source.indexOf("42") + 1,
+    true,
+  );
+  const labels = readDocument(selected).labelData.slice(0, -1);
+  assert.deepEqual(decodeEmbeddedBlocks(labels, source), embeds);
+
   const fallback = formatDocSync(source, { includeEmbeds: false });
   assert.deepEqual(fallback.embeds, []);
   assert.deepEqual(readDocument(fallback.doc).labelData, []);
@@ -118,4 +135,74 @@ test("omits the label table for plain Markdown", () => {
     doc.byteOffset + doc.byteLength,
   );
   assert.equal(printDocBufferSync(doc), "# title\n");
+});
+
+test("the native Markdown entry exchanges UTF-16 bounds and selected Docs with the host", () => {
+  const source = "\uFEFF#   before\r\n\r\n#   😀  \t\r\n\r\n";
+  const half = source.indexOf("😀") + 1;
+  const options = { lineEnding: "crlf" };
+  const selected = formatRange(source, { start: half, end: half + 1 }, options);
+  assert.ok(selected.docBuffer instanceof Uint8Array);
+  const start = source.indexOf("#   😀");
+  assert.deepEqual(printRange(source, selected, options), {
+    start,
+    end: half + 1,
+    replacement: "# 😀",
+  });
+  assert.equal(formatRange(source, { start: half, end: half }), null);
+  assert.throws(
+    () => formatRange(source, { start: 0, end: source.length + 1 }),
+    RangeError,
+  );
+});
+
+test("native Markdown ranges forward embedded formatting options", () => {
+  const source = "#   before\n\n```js\nconst answer=1\n```\n";
+  const start = source.indexOf("answer");
+  const range = { start, end: start + 1 };
+  const edit = printRange(source, formatRange(source, range));
+  assert.equal(edit.replacement, "```js\nconst answer = 1;\n```");
+  assert.equal(
+    printRange(source, formatRange(source, range, { includeEmbeds: false })),
+    null,
+  );
+});
+
+test("both Markdown parses wrap the source and the root embeds only selected blocks", async () => {
+  const source =
+    "---\nname: 文😀\n---\n\n```js\nselected\n```\n\n```js\noutside\n```\n";
+  const parser = markdown.parsers["swc-markdown"];
+  const printer = markdown.printers[parser.astFormat];
+  const options = {
+    rangeStart: 2,
+    rangeEnd: source.indexOf("selected") + 1,
+    tabWidth: 2,
+    plugins: [javascript],
+  };
+  const root = parser.parse(source, options);
+  assert.deepEqual(root, { type: parser.astFormat, source });
+  assert.deepEqual(printer.getVisitorKeys(root), []);
+  const { startNode, endNode } = printer.getRangeNodes([root], [root], options);
+  const printable = source.slice(
+    parser.locStart(startNode),
+    parser.locEnd(endNode),
+  );
+  const innerOptions = {
+    ...options,
+    rangeStart: 0,
+    rangeEnd: Infinity,
+  };
+  const inner = parser.parse(printable, innerOptions);
+  assert.deepEqual(inner, { type: parser.astFormat, source: printable });
+  const node = await printer.preprocess(inner, innerOptions);
+  const embed = printer.embed({ node }, innerOptions);
+  const guests = [];
+  await embed((body, { parser }) => {
+    guests.push([parser, body]);
+    return body;
+  });
+  assert.deepEqual(guests, [
+    ["yaml", "name: 文😀\n"],
+    ["swc", "selected"],
+  ]);
 });

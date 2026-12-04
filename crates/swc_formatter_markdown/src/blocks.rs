@@ -1,8 +1,10 @@
+use std::ops::Range;
+
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
 use swc_next_markdown_parser::{
     Block, BlockExtension, BlockKind, Dialect, Heading, Ignore, InlineKind, SourceLine, Span,
-    alert_label,
+    alert_label, front_matter_opener,
 };
 
 use self::list::{ItemLayout, ListLayout};
@@ -53,9 +55,37 @@ impl<'a> Formatter<'a, '_, '_> {
         container: Container,
         writer: &mut Writer<'a>,
     ) -> Result<bool, EmbeddedError> {
-        let mut index = 0;
-        let mut previous: Option<&Block> = None;
-        let mut alternate_list = false;
+        self.block_window(blocks, 0..blocks.len(), container, writer)
+    }
+
+    pub(super) fn block_window(
+        &mut self,
+        blocks: &[Block],
+        window: Range<usize>,
+        container: Container,
+        writer: &mut Writer<'a>,
+    ) -> Result<bool, EmbeddedError> {
+        let mut index = window.start;
+        // An untouched opening line can acquire a front-matter closer when a later rule is normalized to "---".
+        let open_front_matter = index != 0
+            && !matches!(blocks[0].kind, BlockKind::FrontMatter(_))
+            && self.document.lines.first().is_some_and(|line| {
+                matches!(
+                    front_matter_opener(self.text(line.content), self.document.dialect()),
+                    Some(("---", _))
+                )
+            });
+        let mut previous = blocks[..index]
+            .iter()
+            .rfind(|b| !matches!(b.kind, BlockKind::Blank));
+        let mut alternate_list = previous.is_some_and(|block| match &block.kind {
+            BlockKind::List(list) => list
+                .items
+                .first()
+                .is_some_and(|item| self.text(item.marker).ends_with(['*', ')'])),
+            _ => false,
+        });
+        let mut printed = false;
         let mut quote_prefix = "";
         let mut ignore_next = false;
         // Range directives apply to document siblings. Single-block directives
@@ -68,7 +98,8 @@ impl<'a> Formatter<'a, '_, '_> {
             None
         };
 
-        while let Some(block) = blocks.get(index) {
+        while index < window.end {
+            let block = &blocks[index];
             if matches!(block.kind, BlockKind::Blank) {
                 index += 1;
                 continue;
@@ -94,7 +125,10 @@ impl<'a> Formatter<'a, '_, '_> {
                     quote_prefix = self.quote_prefix(block, list.minimum_indent);
                 }
             }
-            if !ignore_next
+            let separate = printed;
+            printed = true;
+            if separate
+                && !ignore_next
                 && matches!(block.kind, BlockKind::Html)
                 && let Some(before) = previous
                 && let Some(opening) = lazy_html_opening(before, block)
@@ -105,7 +139,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 index += 1;
                 continue;
             }
-            if let Some(before) = previous {
+            if let Some(before) = previous.filter(|_| separate) {
                 writer.literal_line_with_indent();
                 if !ignore_next && self.needs_blank_line(&blocks[..index], before, block, container)
                 {
@@ -144,6 +178,20 @@ impl<'a> Formatter<'a, '_, '_> {
                         writer.trim();
                     }
                     Ok(())
+                } else if matches!(block.kind, BlockKind::ThematicBreak)
+                    && (open_front_matter
+                        || !separate
+                            && previous.is_some_and(|before| {
+                                matches!(before.kind, BlockKind::Paragraph(_))
+                                    && !has_blank_line(
+                                        &formatter.document.source
+                                            [before.span.end..block.span.start],
+                                    )
+                            }))
+                {
+                    // The unedited paragraph would absorb a line of dashes as a Setext underline.
+                    writer.text("***");
+                    Ok(())
                 } else {
                     formatter.present_block(block, container, previous, list, writer)
                 }
@@ -158,7 +206,7 @@ impl<'a> Formatter<'a, '_, '_> {
             previous = Some(block);
             index += 1;
         }
-        Ok(previous.is_some())
+        Ok(printed)
     }
 
     fn present_block(

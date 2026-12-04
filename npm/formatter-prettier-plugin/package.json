@@ -14,6 +14,10 @@
     "./markdown": {
       "types": "./dist/markdown/index.d.ts",
       "import": "./dist/markdown/index.js"
+    },
+    "./markdown/native": {
+      "types": "./dist/markdown/native.d.ts",
+      "import": "./dist/markdown/native.js"
     }
   },
   "files": [
@@ -23,6 +27,7 @@
     "dist/javascript/index.js",
     "dist/javascript/native.d.ts",
     "dist/markdown/index.d.ts",
+    "dist/markdown/native.d.ts",
     "dist/markdown/index.js"
   ],
   "license": "Apache-2.0",

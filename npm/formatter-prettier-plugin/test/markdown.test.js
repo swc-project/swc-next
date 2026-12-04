@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { describe } from "node:test";
 import * as prettier from "prettier";
+import { printers as builtinPrinters } from "prettier/plugins/estree";
 import { builders } from "prettier/doc";
 import * as javascript from "@swc-next/formatter-prettier-plugin/javascript";
 import * as markdown from "@swc-next/formatter-prettier-plugin/markdown";
@@ -154,6 +155,17 @@ test("Markdown routing is opt-in and composes TypeScript in a quote and list", a
   assert.equal(await formatWithPrettierGuests(result, options), result);
 });
 
+test("Prettier's debug check accepts Markdown spacing changes", async () => {
+  const source = "#   title\n";
+  const options = { parser: "swc-markdown", plugins: [markdown] };
+  const formatted = await prettier.format(source, options);
+  assert.equal(formatted, "# title\n");
+  const debug = { massage: true };
+  const before = await prettier.__debug.parse(source, options, debug);
+  const after = await prettier.__debug.parse(formatted, options, debug);
+  assert.deepEqual(before.ast, after.ast);
+});
+
 test("prints the deferred assignment comment once in a JavaScript fence", async () => {
   const source = "```js\nfor (var x = // note\n(a in b) in xs) f(x);\n```\n";
   const result = await formatWithPlugin(source, {
@@ -245,8 +257,6 @@ test("preserves fallback fences when the guest is ignored, disabled, unknown, or
   const options = { plugins: [markdown, child] };
   const source = "```example\nold  body\n```\n";
   const disabled = { ...options, embeddedLanguageFormatting: "off" };
-  const root = await markdown.parsers["swc-markdown"].parse(source, disabled);
-  assert.deepEqual(root.embeds, []);
   assert.equal(await formatWithPlugin(source, disabled), source);
   assert.equal(
     await formatWithPlugin("<!-- prettier-ignore -->\n\n" + source, options),
@@ -254,6 +264,14 @@ test("preserves fallback fences when the guest is ignored, disabled, unknown, or
   );
   const unknown = "```unregistered-guest\nold  body\n```\n";
   assert.equal(await formatWithPlugin(unknown, options), unknown);
+  const cursor = unknown.indexOf("body");
+  const { formatted, cursorOffset } = await prettier.formatWithCursor(unknown, {
+    ...options,
+    parser: "swc-markdown",
+    cursorOffset: cursor,
+  });
+  assert.equal(formatted, unknown);
+  assert.equal(cursorOffset, cursor);
   assert.equal(calls, 0);
   assert.equal(await formatWithPlugin(source, options), source);
   assert.equal(calls, 1);
@@ -336,3 +354,121 @@ test("bounds nested Markdown reentry through another plugin", async () => {
   assert.equal(calls, 8);
   assert(result.includes("\nnested\n"));
 });
+
+const rangeHost = process.env.SWC_PRETTIER_RANGE_HOST;
+const rangePrettier = rangeHost ? await import(rangeHost) : prettier;
+
+describe(
+  "Markdown range formatting",
+  {
+    skip:
+      !rangeHost &&
+      !builtinPrinters.estree.getRangeNodes &&
+      "requires Prettier's getRangeNodes hook",
+  },
+  () => {
+    const options = {
+      parser: "swc-markdown",
+      plugins: [markdown],
+      endOfLine: "auto",
+    };
+
+    test("concurrent selections preserve the surrounding text, EOF whitespace and cursor", async () => {
+      const source = "\uFEFF#   first\r\n\r\n#   😀  \t\r\n\r\n";
+      const half = source.indexOf("😀") + 1;
+      const [heading, emoji, empty] = await Promise.all([
+        rangePrettier.format(source, { ...options, rangeEnd: 4 }),
+        rangePrettier.formatWithCursor(source, {
+          ...options,
+          rangeStart: half,
+          rangeEnd: half + 1,
+          cursorOffset: source.length - 2,
+        }),
+        rangePrettier.format(source, {
+          ...options,
+          rangeStart: half,
+          rangeEnd: half,
+        }),
+      ]);
+      assert.equal(heading, source.replace("#   first", "# first"));
+      assert.equal(emoji.formatted, source.replace("#   😀", "# 😀"));
+      assert.equal(emoji.cursorOffset, emoji.formatted.length - 2);
+      assert.equal(empty, source);
+    });
+
+    test("selects complete containers and dispatches only their embedded guests", async () => {
+      const source =
+        "```example\nfirst\n```\n\n> +   ```example\n>     second\n>     ```\n\n#   after";
+      const seen = [];
+      const guest = probe(
+        (text) => seen.push(text),
+        () => "formatted",
+      );
+      const start = source.indexOf("second");
+      const output = await rangePrettier.format(source, {
+        ...options,
+        plugins: [markdown, guest],
+        rangeStart: start,
+        rangeEnd: start + 1,
+      });
+      assert.deepEqual(seen, ["second"]);
+      assert.equal(
+        output,
+        "```example\nfirst\n```\n\n> - ```example\n>   formatted\n>   ```\n\n#   after",
+      );
+    });
+
+    test("tracks the cursor in the selected one of two identical JS fences", async () => {
+      const fence = "```js\nconst  value=1\n```\n";
+      const source = fence + "\n" + fence;
+      const start = source.lastIndexOf("value");
+      const { formatted, cursorOffset } = await rangePrettier.formatWithCursor(
+        source,
+        {
+          ...options,
+          plugins: [markdown, javascript],
+          rangeStart: start,
+          rangeEnd: start + 1,
+          cursorOffset: start + 2,
+        },
+      );
+      assert.equal(
+        formatted,
+        fence + "\n" + fence.replace("const  value=1", "const value = 1;"),
+      );
+      assert.equal(cursorOffset, formatted.lastIndexOf("value") + 2);
+    });
+
+    test("splices Unicode spaces at EOF according to the selected Markdown block", async () => {
+      const formatLast = (source) =>
+        rangePrettier.format(source, {
+          ...options,
+          rangeStart: source.indexOf("LAST"),
+          rangeEnd: source.indexOf("LAST") + 1,
+        });
+      for (const space of ["\u00a0", "\u3000"]) {
+        const paragraph = `hello  LAST${space} \t\r\n`;
+        assert.equal(
+          await formatLast(paragraph),
+          paragraph.replace("  LAST", " LAST"),
+        );
+        const spaced = `hello  LAST${space}  ${space}`;
+        assert.equal(
+          await formatLast(spaced),
+          spaced.replace("  LAST", " LAST"),
+        );
+
+        const fence = `\`\`\`text\r\nLAST${space}\r\n`;
+        assert.equal(await formatLast(fence), `${fence}\`\`\`\r\n`);
+
+        const table = `A | B\n--- | ---\none | LAST${space}`;
+        const formatted = await formatLast(table);
+        assert.equal(
+          formatted,
+          (await rangePrettier.format(table, options)).trimEnd(),
+        );
+        assert.equal(formatted.split(space).length, 2);
+      }
+    });
+  },
+);

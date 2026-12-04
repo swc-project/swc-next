@@ -3,7 +3,12 @@ const proseWrapModes = ["preserve", "always", "never"];
 const lineEndings = ["lf", "crlf", "cr"];
 const invalidBlock = () => new Error("Invalid Markdown embedded block");
 
-export function formatMarkdownDocBuffer(formatBuffer, source, options = {}) {
+export function formatMarkdownDocBuffer(
+  formatBuffer,
+  source,
+  options = {},
+  ...rangeArgs
+) {
   if (typeof source !== "string")
     throw new TypeError("source must be a string");
   const {
@@ -43,6 +48,7 @@ export function formatMarkdownDocBuffer(formatBuffer, source, options = {}) {
     indentStyle === "tab",
     ending,
     includeEmbeds,
+    ...rangeArgs,
   );
 }
 

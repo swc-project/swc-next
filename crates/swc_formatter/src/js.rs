@@ -345,7 +345,7 @@ pub mod bridge {
         JsArrowParentheses, JsFormatterConfig, JsObjectWrap, JsOperatorPosition, JsQuoteProperties,
         JsQuoteStyle, JsSemicolons, JsTrailingCommas,
     };
-    use crate::bridge::{decode_layout, field};
+    use crate::bridge::{decode_layout, field, utf8_range, utf16_range_record};
 
     /// Internal document result. Syntax failures are transported separately from documents.
     pub enum FormatDocOutput {
@@ -425,40 +425,12 @@ pub mod bridge {
             Err(FormatRangeError::Format(error)) => return FormatDocOutput::from_error(error),
             Err(error) => return Err(error.to_string()),
         };
-        let range = selected.source_range();
-        let start = source[..range.start].encode_utf16().count() as u32;
-        let end = start + source[range].encode_utf16().count() as u32;
-        let mut record = [0; 8];
-        record[..4].copy_from_slice(&start.to_le_bytes());
-        record[4..].copy_from_slice(&end.to_le_bytes());
+        let record = utf16_range_record(&source, selected.source_range());
         let buffer = selected
             .into_document()
             .encode_with_label_data(&[record])
             .map_err(|error| error.to_string())?;
         Ok(FormatDocOutput::Document(buffer))
-    }
-
-    fn utf8_range(source: &str, range: Range<u32>) -> Result<Range<usize>, String> {
-        if range.start > range.end {
-            return Err("range start exceeds range end".into());
-        }
-        let mut units = 0;
-        let mut start = 0;
-        // A nonempty UTF-16 selection touching either surrogate selects the scalar.
-        for (byte, width) in source
-            .char_indices()
-            .map(|(byte, ch)| (byte, ch.len_utf16()))
-            .chain(std::iter::once((source.len(), 0)))
-        {
-            if units <= range.start as usize {
-                start = byte;
-            }
-            if units >= range.end as usize {
-                return Ok(start..if range.is_empty() { start } else { byte });
-            }
-            units += width;
-        }
-        Err("range end exceeds UTF-16 source length".into())
     }
 
     impl FormatDocOutput {

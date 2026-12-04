@@ -84,7 +84,7 @@ export function validateSourceRange(source, range) {
   return { start, end };
 }
 
-/** Read the JS producer's single range record without decoding Doc instructions. */
+/** Read the actual UTF-16 replacement bounds without decoding Doc instructions. */
 export function decodeRangeRecord(records, sourceLength) {
   if (records.length === 0) return null;
   const [record] = records;

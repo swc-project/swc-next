@@ -36,6 +36,8 @@ const edit = printRange(source, document, layout);
 
 `printRange` returns `null` for an empty, ignored, or unchanged selection. Apply a returned edit to the original source using its `start` and `end`. The host accepts the same document shape from other language plugins.
 
+For Markdown, import `formatRange` from `@swc-next/formatter-prettier-plugin/markdown/native` and pass the resulting block range to the same `printRange` function.
+
 ## Testing
 
 API tests cover document encoding, layout options, string handling, errors, and cursor positions.
