@@ -7173,13 +7173,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_tuple_element_body(&mut self, rest: bool) -> Option<TsTupleElement> {
         // Consume the common head before choosing a label or a type reference.
-        if self.current_token.tag() == TokenTag::Identifier
-            && let Some((token, named)) = self.try_consume_tuple_identifier()
+        let token = self.current_token;
+        if token.tag() == TokenTag::Identifier
+            && let Some(optional) = self.try_consume_tuple_identifier()
         {
-            if named {
+            if self.current_token.tag() == TokenTag::Colon {
                 let name = self.identifier_name(token);
                 let label = self.ast.identifier_name(token.span(), name);
-                return self.parse_named_tuple_member_with_label(label);
+                return self.parse_named_tuple_member_with_label(label, optional);
             }
             let type_annotation = self.parse_type_with(|p| {
                 let result = p
@@ -7199,35 +7200,34 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 self.tuple_element_type(type_annotation),
             ));
         }
-        if self.is_named_tuple_element()? {
-            // Rest labels are IdentifierNames; non-rest labels must start a type.
-            return if rest {
-                self.parse_named_tuple_member()
-            } else {
-                self.with_type_start_check(Self::parse_named_tuple_member)
-            };
+        if token.tag().is_identifier_like()
+            && self.next_token_may_start_with(|byte| matches!(byte, b':' | b'?'))
+        {
+            return self.parse_tuple_label_or_type(rest);
         }
         self.parse_tuple_element_type().map(TsTupleElement::TsType)
     }
 
-    fn try_consume_tuple_identifier(&mut self) -> Option<(Token, bool)> {
-        let token = self.current_token;
+    /// Consumes the identifier and, for an optional label, the `?` before its colon.
+    /// A lexical error leaves the whole prefix to the ordinary tuple parser.
+    fn try_consume_tuple_identifier(&mut self) -> Option<bool> {
+        let mut next = self.current_token;
         let peek = self.begin_peek();
-        peek.lexer.state.prev_token_end = token.end();
-        let mut next = token;
+        peek.lexer.state.prev_token_end = next.end();
         if !peek.lexer.try_next_token(&mut next) {
-            // Let the ordinary tuple parser retain lexical-failure recovery.
             peek.lexer.next_token(&mut next).ok()?;
         }
-        let named = if next.tag() == TokenTag::Question {
-            let mut after_question = Peek::new(peek.lexer, next);
-            after_question.next()?.tag() == TokenTag::Colon
-        } else {
-            next.tag() == TokenTag::Colon
-        };
+        let mut optional = false;
+        if next.tag() == TokenTag::Question {
+            let mut suffix = Peek::new(peek.lexer, next);
+            if suffix.next()?.tag() == TokenTag::Colon {
+                next = suffix.commit();
+                optional = true;
+            }
+        }
         peek.commit();
         self.current_token = next;
-        Some((token, named))
+        Some(optional)
     }
 
     fn parse_tuple_element_type(&mut self) -> Option<TsType> {
@@ -7247,40 +7247,39 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         type_annotation
     }
 
-    fn is_named_tuple_element(&mut self) -> Option<bool> {
-        if !self.current_token.tag().is_identifier_like() {
-            return Some(false);
-        }
-        if !self.next_token_may_start_with(|byte| matches!(byte, b':' | b'?')) {
-            return Some(false);
-        }
-        let first = self.peek_ahead()?;
-        if first.tag() == TokenTag::Colon {
-            return Some(true);
-        }
-        if first.tag() != TokenTag::Question {
-            return Some(false);
-        }
+    fn parse_tuple_label_or_type(&mut self, rest: bool) -> Option<TsTupleElement> {
+        let token = self.current_token;
         let mut peek = self.begin_peek();
-        let second = (|| {
-            peek.next()?;
-            peek.next()
-        })();
-        peek.end();
-        Some(second?.tag() == TokenTag::Colon)
-    }
-
-    fn parse_named_tuple_member(&mut self) -> Option<TsTupleElement> {
-        let label = self.parse_identifier_name()?;
-        self.parse_named_tuple_member_with_label(label)
+        let optional = match peek.next()?.tag() {
+            TokenTag::Colon => false,
+            TokenTag::Question if peek.next()?.tag() == TokenTag::Colon => true,
+            _ => {
+                peek.end();
+                return self.parse_tuple_element_type().map(TsTupleElement::TsType);
+            }
+        };
+        if !rest && token.tag().is_unconditionally_reserved() {
+            // Type-start recovery can reject a reserved label before consuming it.
+            peek.end();
+            self.check_type_start()?;
+            self.advance_without_escape_check()?;
+            if optional {
+                self.advance()?;
+            }
+        } else {
+            self.current_token = peek.commit();
+        }
+        let name = self.identifier_name(token);
+        let label = self.ast.identifier_name(token.span(), name);
+        self.parse_named_tuple_member_with_label(label, optional)
     }
 
     fn parse_named_tuple_member_with_label(
         &mut self,
         label: IdentifierName,
+        optional: bool,
     ) -> Option<TsTupleElement> {
         let start = label.span(&self.ast).start;
-        let optional = self.eat(TokenTag::Question)?;
         if !self.expect(
             TokenTag::Colon,
             "Expected ':' after named tuple element label",
@@ -15537,6 +15536,14 @@ mod tests {
         let conditional = alias(&ast).as_ts_conditional_type(&ast).unwrap();
         assert_eq!(reference_name(&ast, conditional.true_type(&ast)), "C");
         assert_eq!(reference_name(&ast, conditional.false_type(&ast)), "D");
+
+        let (ast, errors) = parse("type T = [type? /* note */ : string];");
+        assert!(!errors);
+        let named = member(&ast);
+        assert_eq!(ast.get_utf8(named.label(&ast).name(&ast)), "type");
+        assert!(named.optional(&ast));
+        assert!(named.element_type(&ast).is_ts_string_keyword(&ast));
+        assert_eq!(ast.comments()[0].attached_to, 27);
 
         let (ast, errors) = parse("type T = [br\\u0065ak?: number];");
         assert!(errors);
