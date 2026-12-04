@@ -248,14 +248,7 @@ impl Transformer {
             ));
         }
 
-        diagnostics.extend(es2022::transform(&mut context, options.env.es2022));
-        es2021::transform(&mut context, options.env.es2021);
-        es2020::transform(&mut context, options.env.es2020);
-        es2019::transform(context.ast, context.state.resolver, options.env.es2019);
-        es2018::transform(&mut context, options.env.es2018);
-        es2017::transform(&mut context, options.env.es2017);
-        es2016::transform(&mut context, options.env.es2016);
-        regexp::transform(context.ast, context.state.resolver, options.env.regexp);
+        diagnostics.extend(env::transform(&mut context, options.env));
         if let Some(polyfill) = &options.polyfill {
             polyfill::transform(context.ast, context.state.resolver, polyfill);
         }

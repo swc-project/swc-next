@@ -11,15 +11,15 @@ use swc_next_ecma_ast::*;
 
 pub(crate) struct NullishCoalescingPass(pub(crate) Config);
 
-impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for NullishCoalescingPass {
-    const VISIT_TS_TYPES: bool = false;
+impl NullishCoalescingPass {
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2020/nullish_coalescing.rs#L60>.
-    fn enter_expr(
+    #[inline]
+    pub(crate) fn enter_expr(
         &mut self,
         expression: Expr,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<Expr> {
-        let replacement = match ctx.ast.expr_data(expression) {
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) -> Option<Expr> {
+        match ctx.ast.expr_data(expression) {
             ExprData::LogicalExpression(logical)
                 if logical.operator(ctx.ast) == LogicalOperator::NullishCoalescing =>
             {
@@ -31,12 +31,9 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for NullishCoalescingPass {
                 self.transform_nullish_coalescing_assign(ctx, assignment)
             }
             _ => None,
-        };
-        replacement.map_or(TraverseAction::Continue, TraverseAction::ReplaceContinue)
+        }
     }
-}
 
-impl NullishCoalescingPass {
     fn transform_nullish_coalescing(
         &self,
         ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,

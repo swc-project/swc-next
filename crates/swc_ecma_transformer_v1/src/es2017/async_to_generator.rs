@@ -35,25 +35,7 @@ struct FnState {
     use_super: bool,
     in_constructor: bool,
 }
-pub(crate) fn pass(
-    context: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
-    transform_async_to_generator: bool,
-    options: AsyncToGeneratorOptions,
-) {
-    let program = context.ast.root_program();
-    program.visit_mut_with(&mut AsyncToGeneratorPass {
-        context,
-        transform_async_to_generator,
-        options,
-        fn_state: None,
-        fn_state_stack: Vec::new(),
-        constructors: HashMap::new(),
-        this_var: None,
-    });
-}
-
-struct AsyncToGeneratorPass<'a, 'ctx, 'ast, 'r> {
-    context: &'a mut TraverseMutCtx<'ctx, 'ast, TraverseCtx<'r>>,
+pub(crate) struct AsyncToGeneratorPass {
     transform_async_to_generator: bool,
     options: AsyncToGeneratorOptions,
     fn_state: Option<FnState>,
@@ -62,22 +44,32 @@ struct AsyncToGeneratorPass<'a, 'ctx, 'ast, 'r> {
     this_var: Option<BindingIdentifier>,
 }
 
-impl AsyncToGeneratorPass<'_, '_, '_, '_> {
+impl AsyncToGeneratorPass {
+    pub(crate) fn new(
+        transform_async_to_generator: bool,
+        options: AsyncToGeneratorOptions,
+    ) -> Self {
+        Self {
+            transform_async_to_generator,
+            options,
+            fn_state: None,
+            fn_state_stack: Vec::new(),
+            constructors: HashMap::new(),
+            this_var: None,
+        }
+    }
+
     fn push(&mut self, state: FnState) {
         self.fn_state_stack.push(self.fn_state.take());
         self.fn_state = Some(state);
     }
-}
 
-/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/lib.rs#L176>.
-impl<'ast> VisitMut<'ast> for AsyncToGeneratorPass<'_, '_, 'ast, '_> {
-    const VISIT_TS_TYPES: bool = false;
-    fn ast(&mut self) -> &mut Ast<'ast> {
-        self.context.ast
-    }
-
-    fn visit_mut_class(&mut self, node: Class) -> Option<Class> {
-        let ctx = &mut *self.context;
+    #[inline]
+    pub(crate) fn enter_class(
+        &mut self,
+        node: Class,
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         for slot in node.body(ctx.ast).body(ctx.ast).iter() {
             if let Some(method) = ctx
                 .ast
@@ -91,11 +83,15 @@ impl<'ast> VisitMut<'ast> for AsyncToGeneratorPass<'_, '_, 'ast, '_> {
                 );
             }
         }
-        node.visit_mut_children_with(self)
     }
+
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L158>.
-    fn visit_mut_function(&mut self, node: Function) -> Option<Function> {
-        let ctx = &mut *self.context;
+    #[inline]
+    pub(crate) fn enter_function(
+        &mut self,
+        node: Function,
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         if let Some(derived) = self.constructors.get(&node.node_id()) {
             if *derived {
                 self.push(FnState {
@@ -119,10 +115,15 @@ impl<'ast> VisitMut<'ast> for AsyncToGeneratorPass<'_, '_, 'ast, '_> {
                 ..Default::default()
             });
         }
+    }
 
-        let replacement = node.visit_mut_children_with(self);
-        let node = replacement.unwrap_or(node);
-        let ctx = &mut *self.context;
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L77>.
+    #[inline]
+    pub(crate) fn exit_function(
+        &mut self,
+        node: Function,
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         if let Some(derived) = self.constructors.get(&node.node_id()) {
             if *derived {
                 let state = self.fn_state.take().unwrap();
@@ -142,12 +143,12 @@ impl<'ast> VisitMut<'ast> for AsyncToGeneratorPass<'_, '_, 'ast, '_> {
                 }
                 self.fn_state = self.fn_state_stack.pop().unwrap();
             }
-            return replacement;
+            return;
         }
         let mut state = self.fn_state.take().unwrap();
         self.fn_state = self.fn_state_stack.pop().unwrap();
         if !state.should_transform {
-            return replacement;
+            return;
         }
         let body = node.body(ctx.ast);
         let (body, mut statements) = if state.use_super {
@@ -197,14 +198,15 @@ impl<'ast> VisitMut<'ast> for AsyncToGeneratorPass<'_, '_, 'ast, '_> {
             .ast
             .function_body(DUMMY_SP, SubRange::empty(), statements);
         node.set_body(ctx.ast, body);
-        replacement
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L199>.
-    fn visit_mut_arrow_function_expression(
+
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L279>.
+    #[inline]
+    pub(crate) fn enter_arrow_function_expression(
         &mut self,
         node: ArrowFunctionExpression,
-    ) -> Option<ArrowFunctionExpression> {
-        let ctx = &mut *self.context;
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         if node.r#async(ctx.ast) {
             let in_constructor = self
                 .fn_state
@@ -222,12 +224,17 @@ impl<'ast> VisitMut<'ast> for AsyncToGeneratorPass<'_, '_, 'ast, '_> {
                 ..Default::default()
             });
         }
+    }
 
-        let replacement = node.visit_mut_children_with(self);
-        let node = replacement.unwrap_or(node);
-        let ctx = &mut *self.context;
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L194>.
+    #[inline]
+    pub(crate) fn exit_arrow_function_expression(
+        &mut self,
+        node: ArrowFunctionExpression,
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         if !node.r#async(ctx.ast) {
-            return replacement;
+            return;
         }
         let state = self.fn_state.take().unwrap();
         self.fn_state = self.fn_state_stack.pop().unwrap();
@@ -239,7 +246,7 @@ impl<'ast> VisitMut<'ast> for AsyncToGeneratorPass<'_, '_, 'ast, '_> {
             parent.use_super |= state.use_super;
         }
         if !state.should_transform {
-            return replacement;
+            return;
         }
         let body = node.body(ctx.ast);
         let (mut body, mut statements) = if state.use_super {
@@ -278,23 +285,23 @@ impl<'ast> VisitMut<'ast> for AsyncToGeneratorPass<'_, '_, 'ast, '_> {
         node.set_body(ctx.ast, body);
         node.set_expression(ctx.ast, body.is_expr(ctx.ast));
         node.set_async(ctx.ast, false);
-        replacement
     }
-    fn visit_mut_super(&mut self, _: Super) -> Option<Super> {
+
+    #[inline]
+    pub(crate) fn enter_super(&mut self) {
         if let Some(state) = &mut self.fn_state {
             state.use_super = true;
         }
-        None
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L351>.
-    fn visit_mut_expr(&mut self, node: Expr) -> Option<Expr> {
-        let replacement = node.visit_mut_children_with(self);
-        let node = replacement.unwrap_or(node);
-        let ctx = &mut *self.context;
-        let Some(state) = &mut self.fn_state else {
-            return replacement;
-        };
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L373>.
+    #[inline]
+    pub(crate) fn exit_expr(
+        &mut self,
+        node: Expr,
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) -> Option<Expr> {
+        let state = self.fn_state.as_mut()?;
         if state.should_transform || state.is_arrow {
             if node.is_this_expression(ctx.ast) {
                 state.use_this = true;
@@ -307,7 +314,7 @@ impl<'ast> VisitMut<'ast> for AsyncToGeneratorPass<'_, '_, 'ast, '_> {
             }
         }
         if !state.should_transform {
-            return replacement;
+            return None;
         }
         if let Some(await_) = node.as_await_expression(ctx.ast) {
             let mut argument = await_.argument(ctx.ast);
@@ -335,30 +342,49 @@ impl<'ast> VisitMut<'ast> for AsyncToGeneratorPass<'_, '_, 'ast, '_> {
                 true,
             )));
         }
-        replacement
+        None
     }
-    fn visit_mut_stmt(&mut self, node: Stmt) -> Option<Stmt> {
+
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L435>.
+    #[inline]
+    pub(crate) fn enter_stmt(
+        &mut self,
+        node: Stmt,
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) -> Option<Stmt> {
         let Some(FnState {
             await_for_mode: Some(mode),
             ..
         }) = self.fn_state
         else {
-            return node.visit_mut_children_with(self);
+            return None;
         };
-        let labeled = if node.is_labeled_statement(self.context.ast) {
-            handle_await_for(self.context, node, mode)
+        if node.is_labeled_statement(ctx.ast) {
+            handle_await_for(ctx, node, mode)
         } else {
             None
-        };
-        let node = labeled.unwrap_or(node);
-        let replacement = node.visit_mut_children_with(self).or(labeled);
-        let node = replacement.unwrap_or(node);
-        if node.is_for_of_statement(self.context.ast)
-            && let Some(loop_stmt) = handle_await_for(self.context, node, mode)
-        {
-            return Some(loop_stmt);
         }
-        replacement
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2017/async_to_generator.rs#L445>.
+    #[inline]
+    pub(crate) fn exit_stmt(
+        &mut self,
+        node: Stmt,
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) -> Option<Stmt> {
+        let Some(FnState {
+            await_for_mode: Some(mode),
+            ..
+        }) = self.fn_state
+        else {
+            return None;
+        };
+        if node.is_for_of_statement(ctx.ast) {
+            handle_await_for(ctx, node, mode)
+        } else {
+            None
+        }
     }
 }
 

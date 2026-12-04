@@ -1,19 +1,20 @@
 //! ES2022 transform options. RegExp features are configured separately.
 
-use swc_next_ecma_ast::{Diagnostic, TraverseMutCtx, TraverseMutWith};
+use swc_next_ecma_ast::{Ast, Diagnostic};
 
-use crate::common::{TraverseCtx, var_declarations::VarDeclarations};
+use crate::common::TraverseCtx;
 
-use self::{
-    class_fields_use_set::class_fields_use_set, class_properties::class_properties,
-    private_property_in_object::PrivatePropertyInObjectPass,
+pub(crate) use self::private_property_in_object::PrivatePropertyInObjectPass;
+pub use self::{
+    class_fields_use_set::ClassFieldsUseSetOptions,
+    class_properties::Config as ClassPropertiesOptions,
 };
 
 mod class_fields_use_set;
 mod class_properties;
-pub use class_fields_use_set::ClassFieldsUseSetOptions;
-
-pub use class_properties::Config as ClassPropertiesOptions;
+mod class_static_block;
+pub(crate) mod optional_chaining_impl;
+mod private_property_in_object;
 
 /// Selects ES2022 transforms. All transforms are disabled by default.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -29,35 +30,19 @@ pub struct ES2022Options {
     pub private_in_object: bool,
 }
 
-mod class_static_block;
-
-mod private_property_in_object;
-
-pub(crate) mod optional_chaining_impl;
-
-pub(crate) fn transform(
-    ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+pub(crate) fn transform_classes(
+    ast: &mut Ast<'_>,
+    ctx: &mut TraverseCtx<'_>,
     options: ES2022Options,
 ) -> Vec<Diagnostic> {
     if let Some(config) = options.class_fields_use_set {
-        class_fields_use_set(ctx.ast, ctx.state.resolver, config);
+        class_fields_use_set::class_fields_use_set(ast, ctx.resolver, config);
     }
     if options.static_blocks {
-        class_static_block::pass(ctx.ast, &mut ctx.state.static_blocks);
+        class_static_block::pass(ast, &mut ctx.static_blocks);
     }
-    let diagnostics = options
+    options
         .class_properties
-        .map(|config| class_properties(ctx.ast, &mut ctx.state, config))
-        .unwrap_or_default();
-    if options.private_in_object {
-        let program = ctx.ast.root_program();
-        let _ = program.traverse_mut_with(
-            &mut VarDeclarations {
-                hook: PrivatePropertyInObjectPass::new(),
-                scope_arrow_exprs: false,
-            },
-            ctx,
-        );
-    }
-    diagnostics
+        .map(|config| class_properties::class_properties(ast, ctx, config))
+        .unwrap_or_default()
 }
