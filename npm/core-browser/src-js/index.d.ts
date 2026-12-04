@@ -24,6 +24,7 @@ export type {
   JsOutput,
   JsxConfig,
   ParserConfig,
+  PolyfillConfig,
   PreserveModuleConfig,
   ReactRefreshConfig,
   SystemJsModuleConfig,

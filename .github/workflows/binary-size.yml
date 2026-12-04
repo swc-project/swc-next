@@ -78,7 +78,7 @@ jobs:
         env:
           COMPARE_SHA: ${{ github.sha }}
         run: |
-          git checkout --detach "$COMPARE_SHA"
+          git checkout --force --detach "$COMPARE_SHA"
           pnpm install --frozen-lockfile
           pnpm build --release --target x86_64-unknown-linux-gnu -- --locked
           for component in $COMPONENTS; do

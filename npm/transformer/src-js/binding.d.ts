@@ -208,6 +208,28 @@ export interface ParserConfig {
   semanticErrors?: boolean
 }
 
+/** `core-js@3` polyfill injection options. */
+export interface PolyfillConfig {
+  /** Polyfill injection strategy (Babel 8 naming). */
+  mode: "entry-global" | "usage-global"
+  /** Installed `core-js` 3.x version (e.g. `"3.38"` or `"3.38.1"`). */
+  coreJs: string
+  /**
+   * Optional target override (browserslist query/list or engine map).
+   * Inherits the top-level `target` when omitted. ES edition targets are rejected.
+   */
+  target?: string | Array<string> | Partial<Record<"chrome" | "edge" | "firefox" | "safari" | "ios" | "opera" | "samsung" | "node" | "deno" | "electron" | "ie" | "android" | "opera_mobile" | "op_mini" | "bb" | "baidu" | "kaios" | "and_qq" | "and_uc", string>>
+  /**
+   * Enable shipped ES proposals (`esnext.*`) and `es.*` -> `esnext.*` version fallback
+   * in `"usage-global"` mode.
+   *
+   * @default false
+   */
+  proposals?: boolean
+  /** Per-module overrides: `true` force-includes a `core-js` module, `false` excludes it. */
+  modules?: Record<string, boolean>
+}
+
 /** Preserve ECMAScript module syntax. */
 export interface PreserveModuleConfig {
 
@@ -293,6 +315,12 @@ export interface TransformerConfig {
   features?: Partial<Record<"exponentiation-operator" | "async-to-generator" | "async-generator-functions" | "object-rest-spread" | "optional-catch-binding" | "export-namespace-from" | "nullish-coalescing-operator" | "optional-chaining" | "logical-assignment-operators" | "class-static-block" | "class-properties" | "private-property-in-object" | "dotall-regex" | "sticky-regex" | "unicode-regex" | "unicode-sets-regex", boolean>>
   /** Babel-compatible assumptions. */
   assumptions?: Assumptions
+  /**
+   * `core-js@3` polyfill injection. `false` disables polyfill injection.
+   *
+   * @default false
+   */
+  polyfill?: false | PolyfillConfig
 }
 
 /** TypeScript transform options. */
@@ -335,4 +363,4 @@ export interface UmdModuleConfig {
  * # Safety
  * `source` must be valid UTF-8 and `source_utf16_len` must match its UTF-16 length.
  */
-export declare function transformSync(source: Uint8Array, sourceUtf16Len: number, options: Uint8Array): string | Uint8Array
+export declare function transformSync(source: Uint8Array, sourceUtf16Len: number, options: Uint8Array): string | [string, string] | Uint8Array
