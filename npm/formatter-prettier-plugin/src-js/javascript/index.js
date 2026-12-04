@@ -1,4 +1,3 @@
-import { codeFrameColumns } from "@babel/code-frame";
 import { decodeRangeRecord } from "@swc-next/protocol/formatter";
 import { getRangeNodes, printRange, requestedRange } from "../range.js";
 import { decodeDoc } from "../decode.js";
@@ -66,10 +65,8 @@ function print({ node }, options) {
         return { line: lines.length, column: lines.at(-1).length + 1 };
       };
       error.loc = { start: location(error.start), end: location(error.end) };
-      error.codeFrame = codeFrameColumns(source, error.loc, {
-        highlightCode: true,
-      });
-      error.message += "\n" + error.codeFrame;
+      const { line, column } = error.loc.start;
+      error.message += ` (${line}:${column})`;
     }
     throw error;
   }

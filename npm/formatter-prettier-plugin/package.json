@@ -58,7 +58,6 @@
     "prepack": "pnpm build:js"
   },
   "devDependencies": {
-    "@babel/code-frame": "catalog:",
     "@napi-rs/cli": "catalog:",
     "@swc-next/formatter": "workspace:*",
     "@swc-next/protocol": "workspace:*",
