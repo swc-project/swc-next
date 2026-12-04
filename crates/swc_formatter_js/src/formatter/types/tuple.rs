@@ -11,7 +11,7 @@ use super::{
     TypeLayout, TypeOutput,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
-use crate::formatter::lists::{DelimitedSequence, TrailingCommaPolicy};
+use crate::formatter::lists::{DelimitedSequence, SequenceHead, TrailingCommaPolicy};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
     FormatError, TrailingCommas,
@@ -75,12 +75,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let group = writer.begin_group(GroupRequest::Auto, None);
         writer.text("[");
         let elements_result = writer.indent(|writer| {
-            let mut first_member = None;
-            let mut checks = Vec::new();
-            if empty_dangling.is_some() {
-                self.opening_line_constraint(content)
-                    .write_breakable(writer, FlatSeparator::Empty);
-            }
             let mut sequence = DelimitedSequence::new(self, content, || {
                 let mut elements = elements.iter().rev();
                 let last = ast.get_node_in_sub_range(elements.next()?).span(ast);
@@ -93,104 +87,91 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .iter()
                 .map(|id| ast.get_node_in_sub_range(id))
                 .peekable();
-            while let Some(element) = elements.next() {
-                let element_span = element.span(ast);
-                let leading = sequence.verbatim_head(self, element_span.start);
-                let mut element_content = self.prepare_tuple_element(element);
-                if let Some(head) = &leading
-                    && let PreparedTupleElement::Type(node) = &mut element_content
-                {
-                    self.select_delimited_type_head(node, head);
-                }
-                let selected_child = match &element_content {
-                    PreparedTupleElement::Type(node) => {
-                        node.source_owner.filter(|&owner| owner != node.node)
+            let Some(first) = elements.next() else {
+                self.opening_line_constraint(content)
+                    .write_breakable(writer, FlatSeparator::Empty);
+                return sequence.finish(self, empty_dangling, writer);
+            };
+            let first_span = first.span(ast);
+            let mut first_content = self.prepare_tuple_element(first);
+            let (first_mode, first_line) = sequence
+                .verbatim_head(self, first_span.start)
+                .as_ref()
+                .map_or((ContentMode::Formatted, None), |head| {
+                    self.tuple_member_leading(first_span, head, &mut first_content)
+                });
+            first_line
+                .unwrap_or_else(|| self.opening_line_constraint(content))
+                .write_breakable(writer, FlatSeparator::Empty);
+            writer.write_with_optional_prefix(
+                |writer| {
+                    let next = elements.peek().map(|element| element.span(ast));
+                    let mut item =
+                        sequence.prepare_item(self, first_span, next, trailing_comma, writer)?;
+                    item.set_leading_mode(first_mode);
+                    let first =
+                        self.format_tuple_element_body(first_content, item.mode, layout, writer)?;
+                    sequence.finish_item(self, item, first.pending, writer)?;
+                    let mut checks = Vec::new();
+                    while let Some(element) = elements.next() {
+                        let element_span = element.span(ast);
+                        let mut element_content = self.prepare_tuple_element(element);
+                        let (leading_mode, source_line) = sequence
+                            .verbatim_head(self, element_span.start)
+                            .as_ref()
+                            .map_or((ContentMode::Formatted, None), |head| {
+                                self.tuple_member_leading(element_span, head, &mut element_content)
+                            });
+                        let (gap, constraint) = sequence
+                            .separator()
+                            .expect("a member precedes this separator")
+                            .write(self, element_span.start, source_line, writer)?;
+                        let next = elements.peek().map(|element| element.span(ast));
+                        let mut item = sequence.prepare_item(
+                            self,
+                            element_span,
+                            next,
+                            trailing_comma,
+                            writer,
+                        )?;
+                        item.set_leading_mode(leading_mode);
+                        let output = if let PreparedTupleElement::Type(node) = &element_content
+                            && matches!(
+                                node.data,
+                                TsTypeData::TsConditionalType(_)
+                                    | TsTypeData::TsParenthesizedType(_)
+                            )
+                            && item.mode == ContentMode::Formatted
+                            && source_line.is_none()
+                            && let Some(head) = self.tuple_union_check_head(*node)
+                            && let Some(opening) = self.tuple_check_opening(constraint, gap, || {
+                                writer.name_open_group(&group)
+                            }) {
+                            self.format_tuple_element_with_check_opening(
+                                head,
+                                opening,
+                                &mut checks,
+                                writer,
+                            )?
+                        } else {
+                            self.format_tuple_element_body(
+                                element_content,
+                                item.mode,
+                                layout,
+                                writer,
+                            )?
+                        };
+                        sequence.finish_item(self, item, output.pending, writer)?;
                     }
-                    PreparedTupleElement::Named(_) => None,
-                };
-                let ignored_union = selected_child
-                    .filter(|&owner| matches!(ast.ts_type_data(owner), TsTypeData::TsUnionType(_)));
-                let leading_mode = if leading.is_some() && selected_child.is_none() {
-                    ContentMode::Verbatim
-                } else {
-                    ContentMode::Formatted
-                };
-                let source_line = if let Some(head) = &leading
-                    && (leading_mode == ContentMode::Verbatim || ignored_union.is_some())
-                {
-                    let (head_start, head) = head.after_separator();
-                    if let Some(owner) = ignored_union
-                        && matches!(
-                            self.suppression_position(head, element_span.start),
-                            Some(SuppressionPosition::Inline)
-                        )
-                        && let PreparedTupleElement::Type(node) = &mut element_content
-                        && matches!(node.data, TsTypeData::TsParenthesizedType(_))
-                        && self
-                            .source_comments_in_range(Span::new(
-                                element_span.start + 1,
-                                owner.span(ast).start,
-                            ))
-                            .iter()
-                            .any(|comment| comment.kind == CommentKind::Line)
-                    {
-                        // Exposing the interior line comment can turn the
-                        // inline ignore into a trailing marker of the previous item.
-                        node.source_head = Some(node.node);
-                    }
-                    let head_position = head
-                        .first()
-                        .map_or(element_span.start, |comment| comment.span.start);
-                    Some(self.source_line_constraint(head_start, head_position))
-                } else {
-                    None
-                };
-                let preceding = if let Some(separator) = sequence.separator() {
-                    Some(separator.write(self, element_span.start, source_line, writer)?)
-                } else {
-                    source_line
-                        .unwrap_or_else(|| self.opening_line_constraint(content))
-                        .write_breakable(writer, FlatSeparator::Empty);
-                    first_member = Some(writer.mark_content_start());
-                    None
-                };
-                let next = elements.peek().map(|element| element.span(ast));
-                let mut item =
-                    sequence.prepare_item(self, element_span, next, trailing_comma, writer)?;
-                item.set_leading_mode(leading_mode);
-                let output = if let PreparedTupleElement::Type(node) = &element_content
-                    && matches!(
-                        node.data,
-                        TsTypeData::TsConditionalType(_) | TsTypeData::TsParenthesizedType(_)
-                    )
-                    && item.mode == ContentMode::Formatted
-                    && source_line.is_none()
-                    && let Some((gap, constraint)) = preceding
-                    && let Some(head) = self.tuple_union_check_head(*node)
-                    && let Some(opening) =
-                        self.tuple_check_opening(constraint, gap, || writer.name_open_group(&group))
-                {
-                    self.format_tuple_element_with_check_opening(
-                        head,
-                        opening,
-                        &mut checks,
-                        writer,
-                    )?
-                } else {
-                    self.format_tuple_element_body(element_content, item.mode, layout, writer)?
-                };
-                sequence.finish_item(self, item, output.pending, writer)?;
-            }
-            let closing = sequence.finish(self, empty_dangling, writer)?;
-            if !checks.is_empty() {
-                let start = first_member.expect("a tuple check follows the first member");
-                writer.prepend_to_content(start, |writer| {
+                    let closing = sequence.finish(self, empty_dangling, writer)?;
+                    Ok((closing, (!checks.is_empty()).then_some(checks)))
+                },
+                |writer, checks| {
                     for (id, head) in checks {
                         write_tuple_check_group(writer, id, head);
                     }
-                });
-            }
-            Ok::<_, FormatError>(closing)
+                },
+            )
         });
         let output = elements_result.map(|closing| {
             closing.write_breakable(writer, FlatSeparator::Empty);
@@ -199,6 +180,57 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         });
         writer.end_group(group);
         output
+    }
+
+    #[cold]
+    fn tuple_member_leading(
+        &self,
+        element_span: Span,
+        leading: &SequenceHead<'ast>,
+        element: &mut PreparedTupleElement,
+    ) -> (ContentMode, Option<LineConstraint>) {
+        let ast = self.ast;
+        let selected_child = match element {
+            PreparedTupleElement::Type(node) => {
+                self.select_delimited_type_head(node, leading);
+                node.source_owner.filter(|&owner| owner != node.node)
+            }
+            PreparedTupleElement::Named(_) => None,
+        };
+        let mode = if selected_child.is_none() {
+            ContentMode::Verbatim
+        } else {
+            ContentMode::Formatted
+        };
+        let ignored_union = selected_child
+            .filter(|&owner| matches!(ast.ts_type_data(owner), TsTypeData::TsUnionType(_)));
+        if mode == ContentMode::Formatted && ignored_union.is_none() {
+            return (mode, None);
+        }
+        let (head_start, head) = leading.after_separator();
+        if let Some(owner) = ignored_union
+            && matches!(
+                self.suppression_position(head, element_span.start),
+                Some(SuppressionPosition::Inline)
+            )
+            && let PreparedTupleElement::Type(node) = element
+            && matches!(node.data, TsTypeData::TsParenthesizedType(_))
+            && self
+                .source_comments_in_range(Span::new(element_span.start + 1, owner.span(ast).start))
+                .iter()
+                .any(|comment| comment.kind == CommentKind::Line)
+        {
+            // Exposing the interior line comment can turn the inline ignore
+            // into a trailing marker of the previous item.
+            node.source_head = Some(node.node);
+        }
+        let head_position = head
+            .first()
+            .map_or(element_span.start, |comment| comment.span.start);
+        (
+            mode,
+            Some(self.source_line_constraint(head_start, head_position)),
+        )
     }
 
     pub(super) fn format_optional_type_body(

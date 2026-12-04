@@ -16,10 +16,9 @@ mod options;
 use swc_next_simd::{cmp::SimdPartialOrd, u8x16};
 
 pub use document::{
-    ConditionTarget, ContentStart, CursorError, Doc, DocumentBufferError, FillEntry,
-    FillSeparatorPolicy, FlatFragment, Fragment, GroupId, GroupRequest, GroupScope,
-    IndentIfBreakOptions, IndentScope, LabelId, LineMode, LineOptions, NeutralFragment,
-    PrintResult, RecordedGroup, Writer,
+    ConditionTarget, CursorError, Doc, DocumentBufferError, FillEntry, FillSeparatorPolicy,
+    FlatFragment, Fragment, GroupId, GroupRequest, GroupScope, IndentIfBreakOptions, IndentScope,
+    LabelId, LineMode, LineOptions, NeutralFragment, PrintResult, RecordedGroup, Writer,
 };
 pub use options::{IndentStyle, IndentWidth, InvalidIndentWidth, LineEnding, PrintOptions};
 

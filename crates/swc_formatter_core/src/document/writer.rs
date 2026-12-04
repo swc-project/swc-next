@@ -38,10 +38,6 @@ pub struct GroupScope {
 #[must_use]
 pub struct IndentScope(());
 
-/// Start of a sequence of complete Docs in an open writer scope.
-#[must_use]
-pub struct ContentStart(usize);
-
 /// A completed entry can retain a suffix while it is still the final scope.
 pub struct FillEntry {
     start: usize,
@@ -719,24 +715,25 @@ impl<'a> Writer<'a> {
         })
     }
 
-    /// Marks where a prefix discovered while writing the contents belongs.
-    pub fn mark_content_start(&self) -> ContentStart {
-        ContentStart(self.elements.len())
-    }
-
-    /// Writes a prefix before the completed contents since `start`. The mark
-    /// must belong to this writer and the same open scope.
-    pub fn prepend_to_content(
+    /// Writes the contents in place. If their result includes a prefix value,
+    /// calls `write_prefix` to insert its output before the completed contents.
+    /// An error from `write_contents` leaves any partial output in place.
+    pub fn write_with_optional_prefix<T, P, E>(
         &mut self,
-        ContentStart(start): ContentStart,
-        write: impl FnOnce(&mut Self),
-    ) {
-        // Sealing the body keeps an enclosing prefix from moving its instructions again.
-        let mut body = self.elements.split_off(start);
-        let summary = transform::summarize_elements(&mut body);
-        self.last_unmeasured_group_end = self.last_unmeasured_group_end.min(start);
-        write(self);
-        self.write_fragment(Fragment::new(body.into_bump_slice(), summary));
+        write_contents: impl FnOnce(&mut Self) -> Result<(T, Option<P>), E>,
+        write_prefix: impl FnOnce(&mut Self, P),
+    ) -> Result<T, E> {
+        let start = self.elements.len();
+        let (value, prefix) = write_contents(self)?;
+        if let Some(prefix) = prefix {
+            // A nested body stays in its fragment when an outer scope also requests a prefix.
+            let mut body = self.elements.split_off(start);
+            let summary = transform::summarize_elements(&mut body);
+            self.last_unmeasured_group_end = self.last_unmeasured_group_end.min(start);
+            write_prefix(self, prefix);
+            self.write_fragment(Fragment::new(body.into_bump_slice(), summary));
+        }
+        Ok(value)
     }
 
     fn finish_fragment(self) -> Fragment<'a> {
