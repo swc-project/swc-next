@@ -35,7 +35,7 @@ use super::expressions::{
 };
 use super::line_layout::{FlatSeparator, LineConstraint};
 use super::literals::StringContext;
-use super::range::StatementRange;
+use super::range::{RangeFormatting, StatementRange};
 use super::source::is_source_whitespace;
 use super::suppression::ContentMode;
 use crate::{FormatError, Semicolons, document::Writer};
@@ -242,6 +242,38 @@ enum BodySource<'ast> {
         span: Span,
         incoming: Option<IncomingStatement>,
     },
+}
+
+impl BodySource<'_> {
+    /// Function and ordinary statement bodies both represent a JS BlockStatement.
+    fn select_block(&mut self, ast: &Ast<'_>, range: &mut RangeFormatting<'_>) -> Option<Span> {
+        let (span, mut items, leading) = match self {
+            Self::Block { node, leading, .. } => (
+                node.span(ast),
+                StatementItems::new(None, node.body(ast)),
+                leading,
+            ),
+            Self::Function(node, _, leading, _) => (
+                node.span(ast),
+                StatementItems::new(Some(node.directives(ast)), node.body(ast)),
+                leading,
+            ),
+            Self::Module(_) | Self::Static { .. } => return None,
+        };
+        let children = std::iter::from_fn(|| items.next(ast).map(|item| item.span(ast)));
+        if !range.enter_block(span, children) {
+            return None;
+        }
+        // A header or switch case may transfer comments to the first body item.
+        // Those outside the edit are already present in the original source.
+        if !leading.comments.is_empty() {
+            leading.comments = super::comments::comments_in_range(leading.comments, span);
+            if let Self::Function(_, _, _, layout) = self {
+                layout.braces = None;
+            }
+        }
+        Some(span)
+    }
 }
 
 pub(super) struct FunctionBodyLayout {
@@ -1130,7 +1162,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )?;
             if range_end {
                 punctuation =
-                    punctuation.before_unformatted(self, statement_span, pending.as_ref(), kind)?;
+                    punctuation.before_unformatted(self, statement, pending.as_ref(), kind)?;
             }
             if mode == ContentMode::Verbatim
                 && statement.empty(ast).is_some()
@@ -1141,6 +1173,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 next.printing = StatementPrinting::Suppressed;
             }
             let leading = self.comments.claim_between(leading_gap)?;
+            let leading = if range_start {
+                self.range_leading_comments(leading, span)
+            } else {
+                leading
+            };
             let next_start = leading
                 .first()
                 .map_or(statement_span.start, |comment| comment.span.start);
@@ -1212,6 +1249,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let transferred = match statement {
                 StatementItem::Statement(node) => body_leading.take_for(node),
                 StatementItem::Directive(_) => &[],
+            };
+            let transferred = if range_start {
+                self.range_leading_comments(transferred, span)
+            } else {
+                transferred
             };
             if range_start {
                 let start = transferred
@@ -2586,6 +2628,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn format_braced_body(
+        &mut self,
+        mut source: BodySource<'ast>,
+        mode: ContentMode,
+        inherited_lines: Option<&[Span]>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        if let Some(range) = self.range.as_deref_mut()
+            && let Some(span) = source.select_block(self.ast, range)
+        {
+            let mut block = Writer::new(self.allocator);
+            self.write_braced_body(source, mode, inherited_lines, &mut block)?;
+            self.range
+                .as_mut()
+                .unwrap()
+                .finish_block(span, block, writer);
+            return Ok(());
+        }
+        self.write_braced_body(source, mode, inherited_lines, writer)
+    }
+
+    fn write_braced_body(
         &mut self,
         source: BodySource<'ast>,
         mode: ContentMode,

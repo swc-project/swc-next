@@ -24,7 +24,7 @@ Use `swc` for JavaScript and JSX, `swc-ts` for TypeScript, and `swc-tsx` for TSX
 
 Range formatting requires a Prettier host with the proposed `printer.getRangeNodes` hook. Prettier 3.10.1 supports whole-file formatting with this plugin. [Prettier proposal](https://github.com/prettier/prettier/pull/20264)
 
-On a host with the hook, pass `rangeStart` and `rangeEnd` as UTF-16 offsets in the original string, with an exclusive end. SWC expands the selection to complete statements and uses the surrounding program to place semicolons. Partial range edits preserve trailing whitespace at the end of the file. Prettier handles cursor relocation, the BOM, and the configured line endings.
+On a host with the hook, pass `rangeStart` and `rangeEnd` as UTF-16 offsets in the original string, with an exclusive end. SWC expands the selection to complete statements and uses the surrounding program to place semicolons. Selecting a block delimiter or only whitespace between statements in a block selects the whole block. Partial range edits preserve trailing whitespace at the end of the file. Prettier handles cursor relocation, the BOM, and the configured line endings.
 
 ```js
 const code = await prettier.format("const first=1;\nconst second=2;", {

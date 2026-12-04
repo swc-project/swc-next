@@ -10,6 +10,7 @@ use std::{
     env,
     fmt::Write,
     fs,
+    ops::Range,
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::{
@@ -21,11 +22,15 @@ use std::{
 mod divergences;
 mod markdown;
 mod options;
+mod range;
 
 pub use markdown::run_markdown_conformance;
 
 use divergences::KNOWN_DIVERGENCES;
 use options::{format_options, unsupported_option_names};
+use range::{
+    FixtureRange, bound_literal, extract_markers, format_selection, strip_snapshot_gutter,
+};
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use serde_json::Value;
 use swc_next_allocator::Allocator;
@@ -34,7 +39,9 @@ use swc_next_ecma_ast::{
     PropertyKey, Severity, SourceType, StringLiteral, VariableDeclarator, Visit, VisitWith,
 };
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOptions, Parser};
-use swc_next_formatter::js::{format, format_ast};
+use swc_next_formatter::js::{
+    FormatRangeError, format, format_ast, format_ast_range, format_range,
+};
 use swc_next_formatter_js::{FormatError, PRETTIER_COMPATIBILITY_VERSION};
 
 use crate::util::crate_root;
@@ -46,6 +53,7 @@ const SNAPSHOT_DIR_NAME: &str = "__snapshots__";
 const SNAPSHOT_FILE_NAME: &str = "format.test.js.snap";
 
 type OptionSet = BTreeMap<String, Value>;
+type SnapshotOptions = BTreeMap<String, String>;
 
 enum IgnorePattern {
     Contains(&'static str),
@@ -61,7 +69,7 @@ impl IgnorePattern {
     }
 }
 
-/// Fixture paths excluded from whole-file JS/TS conformance.
+/// Fixture paths excluded from JS/TS conformance.
 ///
 /// Keep scope exclusions categorical and snapshot exceptions narrowly qualified.
 /// Small mixed suites may retain supported controls to keep exclusions compact.
@@ -107,10 +115,7 @@ const IGNORE: &[IgnorePattern] = &[
     IgnorePattern::Contains("jsx/template/styled-components.js"),
     IgnorePattern::Contains("typescript/as/as-const-embedded.ts"),
     IgnorePattern::Contains("typescript/decorators-ts/angular.ts"),
-    // Range and cursor fixtures use selection markers and position-mapping APIs.
-    IgnorePattern::Contains("/range/"),
-    IgnorePattern::Contains("js/eol/range-"),
-    IgnorePattern::Exact("js/new-target/range.js"),
+    // Cursor fixtures also require the output cursor position.
     IgnorePattern::Contains("cursor"),
     // Parser-mode differences that do not exercise formatter layout.
     IgnorePattern::Exact("js/top-level-await/test.js"),
@@ -182,11 +187,22 @@ pub struct ConformanceOutput {
     pub structural_errors: Vec<String>,
 }
 
-#[derive(Clone)]
 struct SpecCall {
     parsers: Vec<String>,
     options: OptionSet,
-    snapshot_options: Vec<(String, String)>,
+    snapshot_options: SnapshotOptions,
+}
+
+impl SpecCall {
+    fn request_options(&self) -> Result<(OptionSet, FixtureRange), String> {
+        let mut layout = self.options.clone();
+        let range = FixtureRange::take(&mut layout)?;
+        let unsupported = unsupported_option_names(&layout);
+        if !unsupported.is_empty() {
+            return Err(unsupported.join(", "));
+        }
+        Ok((layout, range))
+    }
 }
 
 #[derive(Clone)]
@@ -196,7 +212,9 @@ struct FormatCase {
     source: Arc<str>,
     expected: Option<String>,
     expected_parser_error: bool,
-    spec: SpecCall,
+    options: OptionSet,
+    options_label: String,
+    range: Option<Range<usize>>,
 }
 
 struct Discovery {
@@ -209,6 +227,7 @@ struct Discovery {
 struct CaseResult {
     path: String,
     options: String,
+    is_range: bool,
     status: CaseStatus,
     debug_diff: Option<(String, String)>,
     ast_debug_diff: Option<(String, String)>,
@@ -223,7 +242,7 @@ impl CaseResult {
         matches!(self.status, CaseStatus::Matched | CaseStatus::Mismatched)
             && self.ast_parity == Some(true)
             && self.ast_error.is_none()
-            && self.idempotent == Some(true)
+            && self.idempotent.unwrap_or(self.is_range)
     }
 }
 
@@ -246,6 +265,7 @@ struct FileFailures {
     ast_mismatched: usize,
     ast_errors: usize,
     not_idempotent: usize,
+    idempotence_checks: usize,
     total: usize,
 }
 
@@ -262,7 +282,7 @@ enum OutputInvariantError {
 
 enum FormatSourceError {
     Options(String),
-    Formatter(FormatError),
+    Formatter(FormatRangeError),
 }
 
 impl std::fmt::Display for FormatSourceError {
@@ -509,15 +529,13 @@ fn discover_directory(
 
     let mut supported_specs = Vec::new();
     for spec in spec_calls {
-        let unsupported = unsupported_option_names(&spec.options);
-        if unsupported.is_empty() {
-            supported_specs.push(spec);
-        } else {
-            discovery.unsupported_specs.push(format!(
+        match spec.request_options() {
+            Ok((layout, range)) => supported_specs.push((spec, layout, range)),
+            Err(reason) => discovery.unsupported_specs.push(format!(
                 "{} - {}",
                 report_path(&spec_path, format_root),
-                unsupported.join(", ")
-            ));
+                reason
+            )),
         }
     }
     if supported_specs.is_empty() {
@@ -551,8 +569,8 @@ fn discover_directory(
             continue;
         }
 
-        let source: Arc<str> = match fs::read_to_string(&path) {
-            Ok(source) => source.into(),
+        let mut source = match fs::read_to_string(&path) {
+            Ok(source) => source,
             Err(error) => {
                 discovery
                     .structural_errors
@@ -560,12 +578,12 @@ fn discover_directory(
                 continue;
             }
         };
+        let markers = extract_markers(&mut source);
+        let source: Arc<str> = source.into();
         let file_name = input.file_name().to_string_lossy().into_owned();
 
-        for spec in &supported_specs {
+        for (spec, layout, requested) in &supported_specs {
             let parser_options = parser_options(config, &path, &spec.parsers);
-            let expected =
-                find_output_from_snapshots(&snapshots, &file_name, &spec.snapshot_options);
             // The parser-qualified snapshots record rejections for their exact options,
             // including specs that compute their `errors` metadata in JavaScript.
             let expected_parser_error = has_parser_error_snapshot(
@@ -574,11 +592,22 @@ fn discover_directory(
                 fixture_parser_key(parser_options.lang),
                 &spec.options,
             );
+            let mut header = spec.snapshot_options.clone();
+            let requested = requested.with_markers(markers, &mut header);
+            let range = match requested.byte_range(&source) {
+                Ok(range) => range,
+                Err(error) => {
+                    discovery
+                        .structural_errors
+                        .push(format!("{relative_path}: {error}"));
+                    continue;
+                }
+            };
+            let expected = find_output_from_snapshots(&snapshots, &file_name, &header);
+            let options_label = display_options(&header);
             if expected.is_none() && !expected_parser_error {
                 discovery.structural_errors.push(format!(
-                    "snapshot section missing for {} with {}",
-                    relative_path,
-                    display_options(&spec.snapshot_options)
+                    "snapshot section missing for {relative_path} with {options_label}"
                 ));
                 continue;
             }
@@ -588,15 +617,23 @@ fn discover_directory(
                 source: source.clone(),
                 expected,
                 expected_parser_error,
-                spec: spec.clone(),
+                options: layout.clone(),
+                options_label,
+                range,
             });
         }
     }
 }
 
 fn run_case(case: &FormatCase, debug: bool) -> CaseResult {
-    let options = display_options(&case.spec.snapshot_options);
-    let formatted = match format_source(case.parser_options, &case.source, &case.spec.options) {
+    let options = case.options_label.clone();
+    let is_range = case.range.is_some();
+    let formatted = match format_source(
+        case.parser_options,
+        &case.source,
+        &case.options,
+        case.range.clone(),
+    ) {
         Ok(formatted) => formatted,
         Err(FormatSourceError::Options(error)) => {
             // Discovery rejects unsupported option sets before creating cases. Reaching this
@@ -604,6 +641,7 @@ fn run_case(case: &FormatCase, debug: bool) -> CaseResult {
             return CaseResult {
                 path: case.relative_path.clone(),
                 options,
+                is_range,
                 status: CaseStatus::StructuralError(format!(
                     "format options were not rejected during discovery: {error}"
                 )),
@@ -620,6 +658,7 @@ fn run_case(case: &FormatCase, debug: bool) -> CaseResult {
             return CaseResult {
                 path: case.relative_path.clone(),
                 options,
+                is_range,
                 status,
                 debug_diff: None,
                 ast_debug_diff: None,
@@ -644,9 +683,12 @@ fn run_case(case: &FormatCase, debug: bool) -> CaseResult {
         }
         Err(error) => (None, Some(error), None),
     };
-    let second = format_text(case.parser_options, &actual, &case.spec.options);
-    let idempotent = second.as_deref() == Ok(actual.as_str());
-    let second_pass_error = second.is_err();
+    // Like the upstream suite, only replay whole-file requests. A range is relative to the input.
+    let second = (!is_range).then(|| format_text(case.parser_options, &actual, &case.options));
+    let idempotent = second
+        .as_ref()
+        .map(|text| text.as_deref() == Ok(actual.as_str()));
+    let second_pass_error = second.is_some_and(|result| result.is_err());
     let expected = case.expected.as_deref();
     let visualize_eol = expected.is_some_and(|text| text.contains("LF>") || text.contains("<CR"));
     let actual = replace_escape_and_eol(&actual, visualize_eol);
@@ -668,22 +710,26 @@ fn run_case(case: &FormatCase, debug: bool) -> CaseResult {
     CaseResult {
         path: case.relative_path.clone(),
         options,
+        is_range,
         status,
         debug_diff,
         ast_debug_diff,
         ast_parity,
         ast_error,
-        idempotent: Some(idempotent),
+        idempotent,
         second_pass_error,
     }
 }
 
-fn classify_format_error(error: FormatError, expected_parser_error: bool) -> CaseStatus {
+fn classify_format_error(error: FormatRangeError, expected_parser_error: bool) -> CaseStatus {
     let message = error.to_string();
     match error {
-        FormatError::Parse(_) if expected_parser_error => CaseStatus::ExpectedParserError(message),
-        FormatError::Parse(_) => CaseStatus::ParseError(message),
-        FormatError::Unsupported { .. } => CaseStatus::FormatError(message),
+        FormatRangeError::Format(FormatError::Parse(_)) if expected_parser_error => {
+            CaseStatus::ExpectedParserError(message)
+        }
+        FormatRangeError::Format(FormatError::Parse(_)) => CaseStatus::ParseError(message),
+        FormatRangeError::Format(FormatError::Unsupported { .. })
+        | FormatRangeError::InvalidRange { .. } => CaseStatus::FormatError(message),
     }
 }
 
@@ -692,7 +738,8 @@ fn run_case_catching_panic(case: &FormatCase, debug: bool) -> CaseResult {
         Ok(result) => result,
         Err(payload) => CaseResult {
             path: case.relative_path.clone(),
-            options: display_options(&case.spec.snapshot_options),
+            options: case.options_label.clone(),
+            is_range: case.range.is_some(),
             status: CaseStatus::Panic(panic_message(payload.as_ref())),
             debug_diff: None,
             ast_debug_diff: None,
@@ -718,9 +765,16 @@ fn format_source(
     parser_options: ParserOptions,
     source: &str,
     spec: &OptionSet,
+    range: Option<Range<usize>>,
 ) -> Result<FormattedSource, FormatSourceError> {
     let options = format_options(spec, source).map_err(FormatSourceError::Options)?;
-    let text = format(source, parser_options, options).map_err(FormatSourceError::Formatter)?;
+    let text = format_selection(
+        source,
+        range.clone(),
+        || format(source, parser_options, options),
+        |range| format_range(source, range, parser_options, options),
+    )
+    .map_err(FormatSourceError::Formatter)?;
 
     let allocator = Allocator::new();
     let mut ast_parser_options = parser_options;
@@ -736,7 +790,13 @@ fn format_source(
             parsed.diagnostics.len()
         ))
     } else {
-        format_ast(&parsed.ast, options).map_err(|error| error.to_string())
+        format_selection(
+            source,
+            range,
+            || format_ast(&parsed.ast, options),
+            |range| format_ast_range(&parsed.ast, range, options),
+        )
+        .map_err(|error| error.to_string())
     };
 
     // Entry-point parity compares two printers of the same input AST. Independently
@@ -895,6 +955,10 @@ fn build_report(
         .iter()
         .filter(|result| is_comparison_result(result) && result.idempotent == Some(false))
         .count();
+    let idempotence_checks = results
+        .iter()
+        .filter(|result| result.idempotent.is_some())
+        .count();
     let ast_compared = results
         .iter()
         .filter(|result| is_comparison_result(result) && result.ast_parity.is_some())
@@ -930,6 +994,19 @@ fn build_report(
     .unwrap();
     writeln!(report, "Passed: {passed}/{total} ({rate:.2}%)").unwrap();
     writeln!(report, "Snapshot matched: {matched}/{total}").unwrap();
+    let ranges = results
+        .iter()
+        .filter(|result| result.is_range && is_comparison_result(result));
+    let range_matched = ranges
+        .clone()
+        .filter(|result| matches!(result.status, CaseStatus::Matched))
+        .count();
+    writeln!(
+        report,
+        "Range snapshots matched: {range_matched}/{}",
+        ranges.count()
+    )
+    .unwrap();
     writeln!(report, "AST parity: {ast_matched}/{ast_compared}").unwrap();
     writeln!(report, "AST mismatched: {ast_mismatched}/{ast_compared}").unwrap();
     writeln!(report, "AST format errors: {ast_errors}/{total}").unwrap();
@@ -938,7 +1015,11 @@ fn build_report(
     writeln!(report, "Unclassified mismatches: {unclassified}/{total}").unwrap();
     writeln!(report, "Format errors: {format_errors}/{total}").unwrap();
     writeln!(report, "Panicked: {panics}/{total}").unwrap();
-    writeln!(report, "Not idempotent: {not_idempotent}/{total}").unwrap();
+    writeln!(
+        report,
+        "Not idempotent: {not_idempotent}/{idempotence_checks}"
+    )
+    .unwrap();
     writeln!(report, "Ignored files: {}", discovery.ignored_files).unwrap();
     writeln!(report, "Parse errors: {parse_errors}/{total}").unwrap();
     writeln!(report, "Expected parser errors: {expected_parser_errors}").unwrap();
@@ -1021,24 +1102,32 @@ fn build_report(
         if result.idempotent == Some(false) {
             failure.not_idempotent += 1;
         }
+        failure.idempotence_checks += usize::from(result.idempotent.is_some());
     }
 
     if !failures.is_empty() {
         report.push_str("\n# Failed\n\n");
         for (path, failure) in &failures {
-            writeln!(
+            write!(
                 report,
-                "- {path}: {}/{} mismatched, {}/{} format errors, {}/{} panicked, {}/{} not idempotent",
+                "- {path}: {}/{} mismatched, {}/{} format errors, {}/{} panicked",
                 failure.mismatched,
                 failure.total,
                 failure.format_errors,
                 failure.total,
                 failure.panics,
-                failure.total,
-                failure.not_idempotent,
                 failure.total
             )
             .unwrap();
+            if failure.idempotence_checks != 0 {
+                write!(
+                    report,
+                    ", {}/{} not idempotent",
+                    failure.not_idempotent, failure.idempotence_checks
+                )
+                .unwrap();
+            }
+            report.push('\n');
         }
     }
 
@@ -1151,10 +1240,10 @@ fn report_path(path: &Path, format_root: &Path) -> String {
         .replace('\\', "/")
 }
 
-fn display_options(options: &[(String, String)]) -> String {
+fn display_options(options: &SnapshotOptions) -> String {
     options
         .iter()
-        .filter(|(key, _)| key != "parsers")
+        .filter(|(key, _)| key.as_str() != "parsers")
         .map(|(key, value)| format!("{key}: {value}"))
         .collect::<Vec<_>>()
         .join(", ")
@@ -1163,7 +1252,7 @@ fn display_options(options: &[(String, String)]) -> String {
 fn find_output_from_snapshots(
     snapshot: &str,
     file_name: &str,
-    snapshot_options: &[(String, String)],
+    snapshot_options: &SnapshotOptions,
 ) -> Option<String> {
     let export_prefix = format!("exports[`{file_name} ");
     let mut search_from = 0;
@@ -1205,8 +1294,9 @@ fn has_parser_error_snapshot(
 
 fn find_output_in_snapshot_block(
     snapshot_block: &str,
-    snapshot_options: &[(String, String)],
+    snapshot_options: &SnapshotOptions,
 ) -> Option<String> {
+    let snapshot_block = strip_snapshot_gutter(snapshot_block);
     let options_pattern = format!(
         "====================================options=====================================\n{}\n",
         snapshot_options
@@ -1234,7 +1324,7 @@ fn find_output_in_snapshot_block(
     let output_started = expected.find(output_marker)? + output_marker.len();
     let output_end_marker =
         "\n================================================================================";
-    let output_ended = expected[output_started..].find(output_end_marker)? + output_started;
+    let output_ended = expected[output_started..].rfind(output_end_marker)? + output_started;
     Some(expected[output_started..output_ended].to_string())
 }
 
@@ -1358,7 +1448,7 @@ impl<'source> Visit<'source> for SpecParser<'_, 'source> {
         }
 
         let mut options = OptionSet::new();
-        let mut snapshot_options = Vec::new();
+        let mut snapshot_options = SnapshotOptions::new();
         if let Some(object) = arguments
             .get_node(self.ast, 2)
             .and_then(|argument| argument.as_expr(self.ast))
@@ -1369,7 +1459,7 @@ impl<'source> Visit<'source> for SpecParser<'_, 'source> {
             self.errors.push(error);
             return;
         }
-        snapshot_options.push((
+        snapshot_options.insert(
             "parsers".to_string(),
             format!(
                 "[{}]",
@@ -1379,8 +1469,7 @@ impl<'source> Visit<'source> for SpecParser<'_, 'source> {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-        ));
-        snapshot_options.sort_by(|left, right| left.0.cmp(&right.0));
+        );
         self.calls.push(SpecCall {
             parsers,
             options,
@@ -1404,7 +1493,7 @@ fn collect_options(
     ast: &Ast<'_>,
     object: ObjectExpression,
     options: &mut OptionSet,
-    snapshot_options: &mut Vec<(String, String)>,
+    snapshot_options: &mut SnapshotOptions,
 ) -> Result<(), String> {
     for property in object.properties(ast).iter() {
         let property = ast.get_node_in_sub_range(property);
@@ -1418,14 +1507,13 @@ fn collect_options(
             continue;
         }
         let value = property.value(ast);
+        let span = value.span(ast);
+        let raw = &ast.source()[span.start as usize..span.end as usize];
         let literal = literal_json(ast, value)
+            .or_else(|| bound_literal(&name, raw))
             .ok_or_else(|| format!("non-literal option {name} is not supported"))?;
         options.insert(name.clone(), literal);
-        let span = value.span(ast);
-        snapshot_options.push((
-            name,
-            ast.source()[span.start as usize..span.end as usize].to_string(),
-        ));
+        snapshot_options.insert(name, raw.to_string());
     }
     Ok(())
 }
@@ -1471,8 +1559,44 @@ fn string_literal(ast: &Ast<'_>, literal: StringLiteral) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{JAVASCRIPT, TYPESCRIPT, prettier_language};
+    use super::{
+        FixtureRange, JAVASCRIPT, TYPESCRIPT, extract_markers, format_source, parse_spec,
+        prettier_language, unsupported_option_names,
+    };
     use swc_next_ecma_ast::Lang;
+    use swc_next_ecma_parser::Options as ParserOptions;
+
+    #[test]
+    fn fixture_ranges() {
+        let mut specs = parse_spec(
+            r#"runFormatTest(import.meta, ["babel"], {tabWidth: 4, rangeStart: 1, rangeEnd: Infinity});"#,
+        )
+        .unwrap();
+        let spec = specs.pop().unwrap();
+        let (layout, requested) = spec.request_options().unwrap();
+        assert_eq!(layout, [("tabWidth".into(), 4.into())].into());
+
+        let mut source = "const a='😀';<<<PRETTIER_RANGE_START>>>b(  );".to_owned();
+        let mut header = spec.snapshot_options;
+        let requested = requested.with_markers(extract_markers(&mut source), &mut header);
+        assert_eq!(header["rangeStart"], "13");
+        let range = requested.byte_range(&source).unwrap();
+        let result = format_source(ParserOptions::default(), &source, &layout, range)
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(result.text, "const a='😀';b();");
+        assert_eq!(result.ast.unwrap(), result.text);
+
+        let mut end_only = [("rangeEnd".into(), 1.into())].into();
+        let requested = FixtureRange::take(&mut end_only).unwrap();
+        assert_eq!(requested.byte_range("😀x").unwrap(), Some(0..4));
+
+        let mut invalid = [("rangeStart".into(), "1".into())].into();
+        assert!(FixtureRange::take(&mut invalid).is_err());
+
+        let mut typo = [("rangeStrat".into(), 1.into())].into();
+        FixtureRange::take(&mut typo).unwrap();
+        assert!(!unsupported_option_names(&typo).is_empty());
+    }
 
     #[test]
     fn parser_partition_selection() {

@@ -1,5 +1,5 @@
 use swc_next_allocator::Allocator;
-use swc_next_ecma_ast::Span;
+use swc_next_ecma_ast::{Comment, Span};
 use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::RangeDocument;
 
@@ -11,6 +11,7 @@ use crate::FormatError;
 
 pub(super) struct RangeFormatting<'a> {
     requested: Span,
+    whitespace_only: bool,
     innermost_list: Option<Span>,
     selected: Option<(Span, Doc<'a>)>,
     preserved: bool,
@@ -33,28 +34,64 @@ impl<'ast> RangeFormatting<'ast> {
         Some(StatementRange {
             sequence,
             requested: self.requested,
+            select_statements: !self.whitespace_only,
             capture: None,
         })
+    }
+
+    pub(super) fn enter_block(
+        &mut self,
+        block: Span,
+        mut statements: impl Iterator<Item = Span>,
+    ) -> bool {
+        if !contains(block, self.requested) {
+            return false;
+        }
+        let touches_brace = self.requested.start == block.start || self.requested.end == block.end;
+        if !touches_brace
+            && (!self.whitespace_only || statements.any(|span| intersects(span, self.requested)))
+        {
+            return false;
+        }
+        // The whole block now owns both braces and its statement gaps. Its children
+        // print normally and an enclosing statement cannot replace this selection.
+        self.requested = block;
+        self.innermost_list = None;
+        true
+    }
+
+    pub(super) fn finish_block(
+        &mut self,
+        span: Span,
+        block: Writer<'ast>,
+        outer: &mut Writer<'ast>,
+    ) {
+        let doc = block.finish();
+        outer.write_doc(&doc);
+        self.selected = Some((span, doc));
     }
 }
 
 pub(super) struct StatementRange<'a> {
     sequence: Span,
     requested: Span,
+    select_statements: bool,
     capture: Option<Box<(u32, Writer<'a>)>>,
 }
 
 impl<'ast> StatementRange<'ast> {
     pub(super) fn intersects(&self, statement: Span) -> bool {
-        statement.start < self.requested.end && self.requested.start < statement.end
+        intersects(statement, self.requested)
     }
 
     pub(super) fn starts(&self, statement: Span) -> bool {
-        self.capture.is_none() && self.intersects(statement)
+        self.select_statements && self.capture.is_none() && self.intersects(statement)
     }
 
     pub(super) fn ends(&self, statement: Span, next: Option<u32>) -> bool {
-        self.intersects(statement) && next.is_none_or(|start| self.requested.end <= start)
+        self.select_statements
+            && self.intersects(statement)
+            && next.is_none_or(|start| self.requested.end <= start)
     }
 
     /// A window can cross several iterations of the statement list. Its writer
@@ -91,7 +128,25 @@ fn contains(outer: Span, inner: Span) -> bool {
     outer.start <= inner.start && inner.end <= outer.end
 }
 
+fn intersects(left: Span, right: Span) -> bool {
+    left.start < right.end && right.start < left.end
+}
+
 impl<'ast> Formatter<'ast, '_> {
+    /// A statement edit can include its own leading lines. Comments transferred
+    /// across a brace or sharing a preceding token's line stay in the source.
+    pub(super) fn range_leading_comments(
+        &self,
+        comments: &'ast [Comment],
+        sequence: Span,
+    ) -> &'ast [Comment] {
+        let start = comments.iter().position(|comment| {
+            comment.span.start >= sequence.start
+                && self.source_position_starts_line(comment.span.start)
+        });
+        start.map_or(&[], |start| &comments[start..])
+    }
+
     pub(crate) fn format_program_range(
         mut self,
         requested: Span,
@@ -99,13 +154,21 @@ impl<'ast> Formatter<'ast, '_> {
         let source = self.ast.source();
         let selection = self.source(requested);
         let content = selection.trim_matches(is_source_whitespace);
-        if content.is_empty() {
-            return Ok(None);
-        }
-        let start = requested.start
-            + (selection.len() - selection.trim_start_matches(is_source_whitespace).len()) as u32;
+        let whitespace_only = content.is_empty();
+        let requested = if whitespace_only {
+            if !self.source_comments_overlapping(requested).is_empty() {
+                return Ok(None);
+            }
+            requested
+        } else {
+            let start = requested.start
+                + (selection.len() - selection.trim_start_matches(is_source_whitespace).len())
+                    as u32;
+            Span::new(start, start + content.len() as u32)
+        };
         self.range = Some(Box::new(RangeFormatting {
-            requested: Span::new(start, start + content.len() as u32),
+            requested,
+            whitespace_only,
             innermost_list: None,
             selected: None,
             preserved: false,

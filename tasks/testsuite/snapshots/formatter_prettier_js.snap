@@ -1,21 +1,22 @@
 formatter * prettier 3.10.1 * js
 ========================================
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
-Fixture files: 859
+Fixture files: 905
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 1097/1157 (94.81%)
-Snapshot matched: 1097/1157
-AST parity: 1157/1157
-AST mismatched: 0/1157
-AST format errors: 0/1157
-Mismatched: 60/1157
-Known mismatches: 32/1157
-Unclassified mismatches: 28/1157
-Format errors: 0/1157
-Panicked: 0/1157
+Passed: 1142/1206 (94.69%)
+Snapshot matched: 1142/1206
+Range snapshots matched: 45/49
+AST parity: 1206/1206
+AST mismatched: 0/1206
+AST format errors: 0/1206
+Mismatched: 64/1206
+Known mismatches: 35/1206
+Unclassified mismatches: 29/1206
+Format errors: 0/1206
+Panicked: 0/1206
 Not idempotent: 0/1157
-Ignored files: 244
-Parse errors: 0/1157
+Ignored files: 198
+Parse errors: 0/1206
 Expected parser errors: 135
 Unsupported option sets: 3
 
@@ -154,6 +155,11 @@ Unsupported option sets: 3
 
 # Known divergences
 
+## Convert line endings only within the formatted range
+
+- js/eol/range-1.js (endOfLine: "cr", rangeEnd: 26, rangeStart: 10)
+- js/eol/range-1.js (endOfLine: "crlf", rangeEnd: 26, rangeStart: 10)
+
 ## Keep JSDoc casts bound to their original receiver
 
 - js/comments-closure-typecast/comment-in-the-middle.js (default options)
@@ -190,6 +196,10 @@ Unsupported option sets: 3
 
 - js/arrow-function/currying-4.js (arrowParens: "always")
 - js/arrow-function/currying-4.js (arrowParens: "avoid")
+
+## Preserve class members when only their leading whitespace is selected
+
+- js/range/issue-3789-2.js (rangeEnd: 18, rangeStart: 17)
 
 ## Preserve comments on their original side of operator and terminator tokens
 
@@ -241,6 +251,7 @@ Unsupported option sets: 3
 - js/import-sync/long-module-name.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/import-sync/trailing-comma.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/nullish-coalescing/array-chain.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/range/issue-7082.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked
 - js/top-level-await/test.cjs: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/try-statement/try.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - jsx/comments/in-opening-tag-name.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent

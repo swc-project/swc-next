@@ -1,21 +1,22 @@
 formatter * prettier 3.10.1 * typescript
 ========================================
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
-Fixture files: 683
+Fixture files: 690
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 766/788 (97.21%)
-Snapshot matched: 766/788
-AST parity: 788/788
-AST mismatched: 0/788
-AST format errors: 0/788
-Mismatched: 22/788
-Known mismatches: 13/788
-Unclassified mismatches: 9/788
-Format errors: 0/788
-Panicked: 0/788
+Passed: 773/795 (97.23%)
+Snapshot matched: 773/795
+Range snapshots matched: 7/7
+AST parity: 795/795
+AST mismatched: 0/795
+AST format errors: 0/795
+Mismatched: 22/795
+Known mismatches: 13/795
+Unclassified mismatches: 9/795
+Format errors: 0/795
+Panicked: 0/795
 Not idempotent: 0/788
-Ignored files: 79
-Parse errors: 0/788
+Ignored files: 72
+Parse errors: 0/795
 Expected parser errors: 8
 Unsupported option sets: 0
 
