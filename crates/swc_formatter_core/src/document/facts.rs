@@ -158,7 +158,6 @@ impl Facts {
             I::StartLineSuffix { .. } => self.line_suffix(),
             I::Text { source, width }
             | I::TextIfBreak { source, width }
-            | I::TabIfBreak { source, width }
             | I::TextIfFlat { source, width } => {
                 self.text(Text::from_parts(source, width));
             }

@@ -47,18 +47,6 @@
         "swcFormatter": "call(\n\t`a\tb`,\n\tfoo,\n\tbar,\n);\n",
         "prettierFormatter": "call(`a\tb`, foo, bar);\n"
       }
-    ],
-    "ts/type-tuple/conditional-check-union-tabs/input.ts": [
-      {
-        "options": {
-          "lineWidth": 14,
-          "indentStyle": "tab",
-          "indentWidth": 2,
-          "lineEnding": "crlf"
-        },
-        "swcFormatter": "type X = [\r\n\tA,\r\n\t\t| Ref<\r\n\t\t\t\tA,\r\n\t\t\t\tB\r\n\t\t  >\r\n\t\t| AB extends null\r\n\t\t? Result<\r\n\t\t\t\tK,\r\n\t\t\t\tV\r\n\t\t\t>\r\n\t\t: undefined,\r\n];\r\n",
-        "prettierFormatter": "type X = [\r\n\tA,\r\n\t\t| Ref<A, B>\r\n\t\t| AB extends null\r\n\t\t? Result<\r\n\t\t\t\tK,\r\n\t\t\t\tV\r\n\t\t\t>\r\n\t\t: undefined,\r\n];\r\n"
-      }
     ]
   },
   "SWC plugin + Prettier formatter vs native Prettier + Prettier formatter": {
@@ -59903,7 +59891,7 @@
           "indentWidth": 2,
           "lineEnding": "crlf"
         },
-        "swcPlugin": "type X = [\r\n\tA,\r\n\t\t| Ref<A, B>\r\n\t\t| AB extends null\r\n\t\t? Result<\r\n\t\t\t\tK,\r\n\t\t\t\tV\r\n\t\t\t>\r\n\t\t: undefined,\r\n];\r\n",
+        "swcPlugin": "type X = [\r\n\tA,\r\n\t\t| Ref<\r\n\t\t\t\tA,\r\n\t\t\t\tB\r\n\t\t  >\r\n\t\t| AB extends null\r\n\t\t? Result<\r\n\t\t\t\tK,\r\n\t\t\t\tV\r\n\t\t\t>\r\n\t\t: undefined,\r\n];\r\n",
         "prettierNative": "type X = [\r\n\tA,\r\n\r\n\t\t| Ref<\r\n\t\t\t\tA,\r\n\t\t\t\tB\r\n\t\t  >\r\n\t\t| AB extends null\r\n\t\t? Result<\r\n\t\t\t\tK,\r\n\t\t\t\tV\r\n\t\t\t>\r\n\t\t: undefined,\r\n];\r\n"
       }
     ],

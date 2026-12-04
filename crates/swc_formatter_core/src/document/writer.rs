@@ -208,13 +208,6 @@ impl<'a> Writer<'a> {
         self.if_break_for(ConditionTarget::Current, text);
     }
 
-    /// Add one tab indentation level at a broken line's pending indent.
-    pub fn tab_indent_if_break(&mut self) {
-        let instruction = Instruction::tab_indent_if_break();
-        self.facts.observe(instruction);
-        self.elements.push(instruction);
-    }
-
     pub fn if_flat(&mut self, text: &'a str) {
         self.if_flat_for(ConditionTarget::Current, text);
     }
@@ -488,6 +481,19 @@ impl<'a> Writer<'a> {
         )
     }
 
+    /// Applies a conditional indent to the last line of a separator, leaving
+    /// earlier lines and comments in their original indentation scope.
+    pub fn indent_trailing_line_if_break(&mut self, group: GroupId) -> bool {
+        let Some(&line @ (Instruction::NormalLine | Instruction::SoftLine | Instruction::HardLine)) =
+            self.elements.last()
+        else {
+            return false;
+        };
+        self.elements.pop();
+        self.indent_if_break(group, |writer| writer.elements.push(line));
+        true
+    }
+
     /// Indents the scope when the selected group mode matches the options.
     pub fn indent_if_break_with_options<T>(
         &mut self,
@@ -693,6 +699,19 @@ impl<'a> Writer<'a> {
         let value = write(&mut child)?;
         self.group_count = child.group_count;
         Ok((child.finish_fragment(), value))
+    }
+
+    /// Records content that will be printed at the current nesting level.
+    /// Syntax rules that consult the writing scope see its original indentation.
+    pub fn record_at_current_indent<T, E>(
+        &mut self,
+        write: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<(Fragment<'a>, T), E> {
+        let indent = self.indent_levels;
+        self.record_with_value(|child| {
+            child.indent_levels = indent;
+            write(child)
+        })
     }
 
     fn finish_fragment(self) -> Fragment<'a> {

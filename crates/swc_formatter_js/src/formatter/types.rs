@@ -356,6 +356,17 @@ pub(super) enum TupleCheckOpening {
     Group(GroupId),
 }
 
+pub(super) struct TupleCheck<'ast> {
+    opening: TupleCheckOpening,
+    indented: bool,
+    head: Option<TupleCheckFit<'ast>>,
+}
+
+pub(super) enum TupleCheckFit<'ast> {
+    Broken,
+    Measure(Fragment<'ast>),
+}
+
 /// A complete leading packet whose ignored owner survives either line layout.
 /// The caller formats its operator and indentation; the selected raw type stays separate.
 pub(super) struct SuppressedTypeHead<'ast> {

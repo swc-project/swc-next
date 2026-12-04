@@ -5,16 +5,17 @@ use swc_next_ecma_ast::{
     TsTupleType, TsTypeData,
 };
 
-use super::context::TypeContext;
+use super::context::{TypeContext, type_without_parentheses};
 use super::{
-    Formatter, PreparedType, TupleCheckOpening, TypeBoundaryLayout, TypeLayout, TypeOutput,
+    Formatter, PreparedType, TupleCheck, TupleCheckFit, TupleCheckOpening, TypeBoundaryLayout,
+    TypeLayout, TypeOutput,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::{DelimitedSequence, TrailingCommaPolicy};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
     FormatError, TrailingCommas,
-    document::{GroupId, GroupRequest, Writer},
+    document::{ConditionTarget, GroupId, GroupRequest, Writer, record},
 };
 
 enum PreparedTupleElement {
@@ -22,9 +23,56 @@ enum PreparedTupleElement {
     Named(TsNamedTupleMember),
 }
 
-struct TupleElementCheck {
-    head: PreparedType,
-    opening: TupleCheckOpening,
+struct TupleCheckGroups<'ast> {
+    tuple: GroupId,
+    opening: LineConstraint,
+    groups: Vec<(GroupId, TupleCheckFit<'ast>)>,
+}
+
+fn indent_tuple<'a>(
+    tuple: Option<GroupId>,
+    writer: &mut Writer<'a>,
+    write: impl FnOnce(
+        Option<&mut TupleCheckGroups<'a>>,
+        &mut Writer<'a>,
+    ) -> Result<LineConstraint, FormatError>,
+) -> Result<LineConstraint, FormatError> {
+    writer.indent(|writer| {
+        let Some(tuple) = tuple else {
+            return write(None, writer);
+        };
+        let mut checks = TupleCheckGroups {
+            tuple,
+            opening: LineConstraint::Unconstrained,
+            groups: Vec::new(),
+        };
+        let (elements, closing) =
+            writer.record_at_current_indent(|writer| write(Some(&mut checks), writer))?;
+        checks.opening.write_breakable(writer, FlatSeparator::Empty);
+        for (id, head) in checks.groups {
+            write_tuple_check_group(writer, id, head);
+        }
+        writer.write_fragment(elements);
+        Ok(closing)
+    })
+}
+
+/// Measure from the start of a tuple line before its separators need the
+/// result. When fitting this empty named group, the printer visits the next
+/// group's fallback in break mode. During output that group either prints
+/// its empty primary or binds its own ID to break and skips the measurement.
+fn write_tuple_check_group<'a>(writer: &mut Writer<'a>, check: GroupId, fit: TupleCheckFit<'a>) {
+    let TupleCheckFit::Measure(head) = fit else {
+        writer.group_with_id(GroupRequest::Expanded, Some(check), |_| {});
+        return;
+    };
+    writer.group_with_id(GroupRequest::Auto, Some(check), |_| {});
+    let empty = record(writer, |_| {});
+    let id = writer.next_group_id();
+    let fallback = record(writer, |writer| {
+        writer.if_break_doc(ConditionTarget::Group(id), empty, head);
+    });
+    writer.write_group_with_states(GroupRequest::Auto, Some(id), empty, empty, &[fallback]);
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
@@ -42,6 +90,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             TypeLayout::CallerIndented
         };
+        let trailing_comma =
+            TrailingCommaPolicy::optional(self.options.trailing_commas != TrailingCommas::None);
         let empty_dangling = if elements.is_empty() {
             let comments = self.source_comments_in_range(content);
             if comments.is_empty() {
@@ -56,11 +106,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
-        let trailing_comma =
-            TrailingCommaPolicy::optional(self.options.trailing_commas != TrailingCommas::None);
-        let group = writer.begin_group(GroupRequest::Auto, None);
+        let tuple_group = elements
+            .iter()
+            .skip(1)
+            .any(|id| {
+                let TsTupleElementData::TsType(ty) =
+                    ast.ts_tuple_element_data(ast.get_node_in_sub_range(id))
+                else {
+                    return false;
+                };
+                self.is_tuple_union_check(type_without_parentheses(ast.ts_type_data(ty), ast))
+            })
+            .then(|| writer.next_group_id());
+        let group = writer.begin_group(GroupRequest::Auto, tuple_group);
         writer.text("[");
-        let elements_result = writer.indent(|writer| {
+        let elements_result = indent_tuple(tuple_group, writer, |mut checks, writer| {
             if empty_dangling.is_some() {
                 self.opening_line_constraint(content)
                     .write_breakable(writer, FlatSeparator::Empty);
@@ -132,33 +192,31 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let preceding = if let Some(separator) = sequence.separator() {
                     Some(separator.write(self, element_span.start, source_line, writer)?)
                 } else {
-                    source_line
-                        .unwrap_or_else(|| self.opening_line_constraint(content))
-                        .write_breakable(writer, FlatSeparator::Empty);
-                    None
-                };
-                let check = if source_line.is_none()
-                    && let Some((gap, constraint)) = preceding
-                    && let PreparedTupleElement::Type(node) = &element_content
-                    && let Some(head) = self.tuple_union_check_head(*node)
-                    && let Some(opening) =
-                        self.tuple_check_opening(writer.name_open_group(&group), constraint, gap)
-                {
-                    Some(TupleElementCheck { head, opening })
-                } else {
+                    let opening =
+                        source_line.unwrap_or_else(|| self.opening_line_constraint(content));
+                    if let Some(checks) = &mut checks {
+                        checks.opening = opening;
+                    } else {
+                        opening.write_breakable(writer, FlatSeparator::Empty);
+                    }
                     None
                 };
                 let next = elements.peek().map(|element| element.span(ast));
                 let mut item =
                     sequence.prepare_item(self, element_span, next, trailing_comma, writer)?;
                 item.set_leading_mode(leading_mode);
-                let output = self.format_tuple_element_body(
-                    element_content,
-                    item.mode,
-                    layout,
-                    check,
-                    writer,
-                )?;
+                let output = if item.mode == ContentMode::Formatted
+                    && source_line.is_none()
+                    && let Some(checks) = &mut checks
+                    && let Some((gap, constraint)) = preceding
+                    && let PreparedTupleElement::Type(node) = &element_content
+                    && let Some(head) = self.tuple_union_check_head(*node)
+                    && let Some(opening) = self.tuple_check_opening(checks.tuple, constraint, gap)
+                {
+                    self.format_tuple_element_with_check_opening(head, opening, checks, writer)?
+                } else {
+                    self.format_tuple_element_body(element_content, item.mode, layout, writer)?
+                };
                 sequence.finish_item(self, item, output.pending, writer)?;
             }
             sequence.finish(self, empty_dangling, writer)
@@ -246,20 +304,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             head = pair.child;
         }
-        let TsTypeData::TsConditionalType(conditional) = head.data else {
-            return None;
+        self.is_tuple_union_check(head.data).then_some(head)
+    }
+
+    fn is_tuple_union_check(&self, data: TsTypeData) -> bool {
+        let TsTypeData::TsConditionalType(conditional) = data else {
+            return false;
         };
         let ast = self.ast;
-        let mut check = conditional.check_type(ast);
-        loop {
-            match ast.ts_type_data(check) {
-                TsTypeData::TsParenthesizedType(pair) => check = pair.type_annotation(ast),
-                TsTypeData::TsUnionType(union) => {
-                    return (union.types(ast).len() > 1).then_some(head);
-                }
-                _ => return None,
-            }
-        }
+        matches!(type_without_parentheses(ast.ts_type_data(conditional.check_type(ast)), ast),
+            TsTypeData::TsUnionType(union) if union.types(ast).len() > 1)
     }
 
     fn tuple_check_opening(
@@ -301,15 +355,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         element: PreparedTupleElement,
         mode: ContentMode,
         layout: TypeLayout,
-        check: Option<TupleElementCheck>,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
         match element {
             PreparedTupleElement::Type(mut node) => {
                 if mode == ContentMode::Verbatim {
                     node.source_owner = Some(node.node);
-                } else if let Some(TupleElementCheck { head, opening }) = check {
-                    return self.format_tuple_element_with_check_opening(head, opening, writer);
                 }
                 self.format_prepared_type_body(node, TypeContext::Root, layout, writer)
             }
@@ -324,17 +375,32 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         node: PreparedType,
         opening: TupleCheckOpening,
+        checks: &mut TupleCheckGroups<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
-        let previous = self.tuple_check_opening.replace(opening);
-        let output = self.format_prepared_type_body(
-            node,
-            TypeContext::Root,
-            TypeLayout::TupleCheckOpening,
-            writer,
-        );
-        self.tuple_check_opening = previous;
-        output
+        let previous = self.tuple_check.replace(TupleCheck {
+            opening,
+            indented: false,
+            head: None,
+        });
+        let element = writer.record_at_current_indent(|writer| {
+            self.format_prepared_type_body(
+                node,
+                TypeContext::Root,
+                TypeLayout::TupleCheckOpening,
+                writer,
+            )
+        });
+        let check = std::mem::replace(&mut self.tuple_check, previous).expect("scoped tuple check");
+        let (element, output) = element?;
+        if let Some(head) = check.head {
+            let id = writer.next_group_id();
+            if writer.indent_trailing_line_if_break(id) {
+                checks.groups.push((id, head));
+            }
+        }
+        writer.write_fragment(element);
+        Ok(output)
     }
 
     fn format_named_tuple_member_body(

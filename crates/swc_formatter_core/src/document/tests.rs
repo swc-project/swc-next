@@ -4525,31 +4525,23 @@ fn fill_after_separator_break() {
 }
 
 #[test]
-fn conditional_text_and_tab_indentation() {
+fn conditional_tab_text() {
     let allocator = Allocator::new();
     let options = PrintOptions {
         indent_style: IndentStyle::Tab,
         ..PrintOptions::default()
     };
-    let check = |write: fn(&mut Writer<'_>), expected| {
-        let document = || {
-            let mut writer = Writer::new(&allocator);
-            writer.indent(|writer| {
-                writer.align(2, |writer| {
-                    writer.hard_line();
-                    write(writer);
-                    writer.text("x");
-                });
-            });
-            writer.finish()
-        };
-        assert_eq!(document().print(options), expected);
-        let encoded = document().encode();
-        let decoded = Doc::decode(&allocator, &encoded).unwrap();
-        assert_eq!(decoded.print(options), expected);
-    };
-    check(|writer| writer.if_break("\t"), "\n\t  \tx");
-    check(|writer| writer.tab_indent_if_break(), "\n\t\t\tx");
+    let mut writer = Writer::new(&allocator);
+    writer.indent(|writer| {
+        writer.align(2, |writer| {
+            writer.hard_line();
+            writer.if_break("\t");
+            writer.text("x");
+        });
+    });
+    let doc = writer.finish();
+    assert_eq!(Doc { ..doc }.print(options), "\n\t  \tx");
+    assert_decoded_prints(doc, options);
 }
 
 fn remeasured_fill_continuation(depth: u8) -> String {

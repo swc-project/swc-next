@@ -296,7 +296,6 @@ fn flat_summary(mut elements: &[Instruction<'_>]) -> Option<FlatSummary> {
             }
             Instruction::SoftLine
             | Instruction::TextIfBreak { .. }
-            | Instruction::TabIfBreak { .. }
             | Instruction::StartIndent
             | Instruction::StartAbsoluteIndent { .. }
             | Instruction::EndIndent

@@ -17,8 +17,8 @@ use crate::formatter::comments::{
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
-    FormatError, FormatOptions, IndentStyle,
-    document::{BodyOpening, ConditionTarget, Fragment, Writer},
+    FormatError,
+    document::{BodyOpening, ConditionTarget, Fragment, Writer, record},
 };
 
 #[derive(Clone, Copy)]
@@ -1628,8 +1628,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             preserve_lines,
             ..
         } = union;
-        let options = self.options;
-        let scoped_opening = self.tuple_check_opening;
+        let tuple_opening = if layout == TypeLayout::TupleCheckOpening && !hug && !preserve_lines {
+            let check = self.tuple_check.as_mut().expect("scoped tuple check");
+            check.indented = true;
+            Some(check.opening)
+        } else {
+            None
+        };
         // Optional parentheses cannot insert a line between a directive and its target.
         let tuple_element = layout == TypeLayout::MultipleTupleElement && !preserve_lines;
         let content = |writer: &mut Writer<'ast>| {
@@ -1732,9 +1737,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     match layout {
                         TypeLayout::OpeningProvided => {}
                         TypeLayout::TupleCheckOpening if !preserve_lines => {
-                            let opening = scoped_opening
-                                .expect("tuple check layout is scoped to its element");
-                            Self::write_tuple_check_opening(opening, options, writer)?;
+                            if let Some(TupleCheckOpening::Group(tuple)) = tuple_opening {
+                                let empty = record(writer, |_| {});
+                                let line = record(writer, Writer::soft_line);
+                                writer.if_break_doc(ConditionTarget::Group(tuple), empty, line);
+                            }
                         }
                         _ => opening.write_breakable(writer, FlatSeparator::Empty),
                     }
@@ -1742,38 +1749,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 })
             }),
         }
-    }
-
-    /// Keep the union's fit probe on the tuple element's new line. The existing
-    /// line captures the tuple indent, so a broken check supplies its extra
-    /// indentation before the first bar. Later lines use the union's indent scope.
-    fn write_tuple_check_opening(
-        opening: TupleCheckOpening,
-        options: FormatOptions,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        let write_indent = |writer: &mut Writer<'ast>| match options.indent_style {
-            IndentStyle::Tab => writer.tab_indent_if_break(),
-            IndentStyle::Space => writer.if_break(
-                &"                                                                "
-                    [..usize::from(options.indent_width.value())],
-            ),
-        };
-        match opening {
-            TupleCheckOpening::Line => write_indent(writer),
-            TupleCheckOpening::Group(group) => {
-                let (broken, ()) = writer.record_with_value(|writer| {
-                    write_indent(writer);
-                    Ok::<_, FormatError>(())
-                })?;
-                let (flat, ()) = writer.record_with_value(|writer| {
-                    writer.soft_line();
-                    Ok::<_, FormatError>(())
-                })?;
-                writer.if_break_doc(ConditionTarget::Group(group), broken, flat);
-            }
-        }
-        Ok(())
     }
 
     fn format_union_leading(

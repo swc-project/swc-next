@@ -2,8 +2,6 @@
 
 use super::RichIndentKind;
 
-pub(super) const TAB_INDENT_IF_BREAK: u8 = 30;
-
 pub(super) fn rich_indent_tag(kind: RichIndentKind) -> u8 {
     match kind {
         RichIndentKind::AlignText => 23,

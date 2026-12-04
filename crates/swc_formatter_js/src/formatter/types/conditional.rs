@@ -8,14 +8,17 @@ use super::compound::{PendingTypeHead, PreparedTypeContent};
 use super::context::{TypeContext, type_without_parentheses};
 use super::{
     Formatter, PreparedPrecedingTypePacket, PreparedType, RhsLayout, SuppressedTypeHead,
-    SuppressedTypeHeadRole, TypeLayout, TypeOperatorSlot, TypeOutput,
+    SuppressedTypeHeadRole, TupleCheckFit, TypeLayout, TypeOperatorSlot, TypeOutput,
 };
 use crate::formatter::comments::{CommentBinding, CommentBoundary};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::SourceKeywordSpacing;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::ternary::{TernaryBranch, TernaryLayout, parentheses_on_break};
-use crate::{FormatError, IndentStyle, document::Writer};
+use crate::{
+    FormatError, IndentStyle,
+    document::{Writer, record},
+};
 
 #[derive(Clone, Copy)]
 enum ConditionalTypeSeparator {
@@ -296,9 +299,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if !options.experimental_ternaries && layout == TypeLayout::ConditionalConsequent {
                 writer.if_flat("(");
             }
-            let print_head = |writer: &mut Writer<'ast>| {
-                let span = node.check_type(self.ast).span(self.ast);
-                let output = self.format_type_body_before_continuation(
+            let print_check = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+                let span = node.check_type(formatter.ast).span(formatter.ast);
+                let output = formatter.format_type_body_before_continuation(
                     span,
                     writer,
                     |formatter, writer| match check {
@@ -328,16 +331,49 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }
                     },
                 )?;
-                self.format_expression_tail(output.pending, writer)?;
-                let extends =
-                    self.format_conditional_type_extends(head, extends, &mut question, writer)?;
-                self.format_expression_tail(extends.pending, writer)?;
-                Ok::<_, FormatError>(())
+                formatter.format_expression_tail(output.pending, writer)
             };
-            if !options.experimental_ternaries && layout == TypeLayout::ConditionalAlternate {
-                writer.align(2, print_head)?;
+            let print_extends = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+                let extends = formatter.format_conditional_type_extends(
+                    head,
+                    extends,
+                    &mut question,
+                    writer,
+                )?;
+                formatter.format_expression_tail(extends.pending, writer)
+            };
+            if layout == TypeLayout::TupleCheckOpening {
+                let (left, ()) =
+                    writer.record_at_current_indent(|writer| print_check(self, writer))?;
+                let (right, ()) =
+                    writer.record_at_current_indent(|writer| print_extends(self, writer))?;
+                writer.write_fragment(left);
+                writer.write_fragment(right);
+                if let Some(check) = &mut self.tuple_check
+                    && check.indented
+                {
+                    // The union tries its flat contents while its continuation
+                    // can already break, e.g. at the start of a function type.
+                    check.head = Some(if left.preferred_breaks() {
+                        TupleCheckFit::Broken
+                    } else {
+                        TupleCheckFit::Measure(record(writer, |writer| {
+                            writer.write_inline_fragment(left);
+                            writer.write_fragment(right);
+                            writer.soft_line();
+                        }))
+                    });
+                }
             } else {
-                print_head(writer)?;
+                let print_head = |writer: &mut Writer<'ast>| {
+                    print_check(self, writer)?;
+                    print_extends(self, writer)
+                };
+                if !options.experimental_ternaries && layout == TypeLayout::ConditionalAlternate {
+                    writer.align(2, print_head)?;
+                } else {
+                    print_head(writer)?;
+                }
             }
             let branches = |writer: &mut Writer<'ast>| {
                 let (question_layout, colon_layout) = groups.unzip();

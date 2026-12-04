@@ -5,7 +5,7 @@ import * as javascript from "@swc-next/formatter-prettier-plugin/javascript";
 import { encodeDoc } from "@swc-next/protocol/document";
 import { encodeFormatterConfig } from "@swc-next/protocol/formatter";
 import * as prettier from "prettier";
-import { builders } from "prettier/doc";
+import { builders, printer, utils } from "prettier/doc";
 import { formatJsDocBufferSync } from "../dist/binding.js";
 import { decodeDoc } from "../src-js/decode.js";
 import { formatJsDoc } from "../src-js/javascript/format.js";
@@ -90,6 +90,36 @@ test("round-trips a native Doc inside a Prettier group", () => {
     printDocBufferSync(returned, options),
     printDocBufferSync(native, options),
   );
+});
+
+test("reflows tuple indentation after a Prettier Doc round trip", () => {
+  const source =
+    "type X = [A, Ref<A, B> | AB extends null ? Result<K, V> : undefined];";
+  const native = formatDocBufferSync(
+    source,
+    { lang: "ts" },
+    { indentStyle: "space" },
+  );
+  const { doc } = decodeDoc(native);
+  assert.equal(utils.willBreak(utils.stripTrailingHardline(doc)), false);
+  const returned = encodeDoc(doc).buffer;
+  function checkLine(printWidth) {
+    const options = {
+      lineWidth: printWidth,
+      indentWidth: 2,
+      indentStyle: "tab",
+    };
+    const output = printDocBufferSync(native, options);
+    assert.equal(printDocBufferSync(returned, options), output);
+    assert.equal(
+      printer.printDocToString(doc, { printWidth, tabWidth: 2, useTabs: true })
+        .formatted,
+      output,
+    );
+    return output.split("\n")[2];
+  }
+  assert.equal(checkLine(14), "\t\t| Ref<");
+  assert.equal(checkLine(30), "\tRef<A, B> | AB extends null");
 });
 
 test("Prettier forwards JavaScript and TypeScript layout options", async () => {
