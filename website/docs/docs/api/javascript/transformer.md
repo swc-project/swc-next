@@ -27,7 +27,7 @@ Options encoding is not reentrant. Option getters and `Proxy` traps must not cal
 | Option | Type | Default | Behavior |
 | --- | --- | --- | --- |
 | [`filename`](#filename) | `string` | `undefined` | Infer language and source type, and identify the file in diagnostics, transforms, and source maps. |
-| [`sourceMap`](#sourcemap) | `boolean` | `false` | Emit a JSON source map string in `output.map`. |
+| [`sourceMap`](#sourcemap) | `boolean` | `false` | Emit a Source Map v3 object in `output.map`. |
 | [`comments`](#comments) | `"all" \| "none"` | `"all"` | Preserve or strip comments in the generated output. |
 | [`parser`](#parser) | [`ParserConfig`](/api/javascript/parser#parseapioptions) | `{}` | Override parser language, source type, comments, parentheses, or semantic checks. |
 | [`transformer`](#transformer) | [`TransformerConfig`](#transformerconfig) | `{}` | Configure syntax lowering, TypeScript, JSX, decorators, modules, features, assumptions, and polyfills. |
@@ -59,7 +59,7 @@ Type: `boolean`
 
 Default: `false`
 
-When `true`, `output.map` contains a JSON-encoded source map string. When `false`, `output.map` is omitted.
+When `true`, `output.map` contains a Source Map v3 object. When `false`, `output.map` is omitted.
 
 ```js
 import { transformSync } from "@swc-next/core";
@@ -381,9 +381,17 @@ const output = transformSync("const x = a ?? Object.fromEntries([]);", {
 ## JsOutput
 
 ```ts
+interface SourceMap {
+  version: number;
+  sources: string[];
+  sourcesContent: string[];
+  names: string[];
+  mappings: string;
+}
+
 interface JsOutput {
   code: string;
-  map?: string;
+  map?: SourceMap;
   diagnostics: Diagnostic[];
 }
 ```
@@ -391,7 +399,7 @@ interface JsOutput {
 | Field | Contents |
 | --- | --- |
 | `code` | Transformed JavaScript (or TypeScript/JSX when preserved). Empty string when parsing, semantic checks, or transformer configuration reports an error diagnostic. |
-| `map` | JSON source map string when `sourceMap` is `true`; absent otherwise. |
+| `map` | Source Map v3 object when `sourceMap` is `true`; absent otherwise. |
 | `diagnostics` | Syntax, semantic (when `parser.semanticErrors` is enabled), configuration, and transform diagnostics. |
 
 See [Diagnostics and positions](/api/javascript/parser#diagnostics-and-positions) for the `Diagnostic` and `DiagnosticLabel` shapes.

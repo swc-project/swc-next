@@ -11,7 +11,11 @@ import { transformSync as transformStandalone } from "@swc-next/transformer";
 
 function transformProtocol(source, options) {
   const config = encodeTransformApiOptions(options);
-  return decodeJsOutput(transformNative(encodeSource(source), source.length, config));
+  return decodeJsOutput(
+    transformNative(encodeSource(source), source.length, config),
+    source,
+    options?.filename,
+  );
 }
 
 test("transform transports nested configurations", () => {
@@ -144,7 +148,11 @@ test("transform transports source maps and diagnostics", () => {
   for (const transform of [transformSync, transformStandalone, transformProtocol]) {
     const output = transform(source, options);
     assert.equal(output.code, "const value = 1;\n");
-    assert.deepEqual(JSON.parse(output.map).sources, [filename]);
+    assert.equal(output.map.version, 3);
+    assert.deepEqual(output.map.sources, [filename]);
+    assert.deepEqual(output.map.sourcesContent, [source]);
+    assert.deepEqual(output.map.names, ["value"]);
+    assert.equal(typeof output.map.mappings, "string");
     assert.deepEqual(output.diagnostics, []);
 
     const invalid = transform("const = 1;");

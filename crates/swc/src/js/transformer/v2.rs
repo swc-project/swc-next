@@ -13,7 +13,7 @@ use swc_next_ecma_transformer::{
 
 use crate::{
     BoolOr,
-    js::{CommentsOption, JsOutput, JsTransformApiOptions, serialize_source_map},
+    js::{CommentsOption, JsOutput, JsTransformApiOptions},
 };
 
 use super::{
@@ -166,7 +166,7 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
         generator.comments = output_comments == CommentsOption::All;
         let generated = generate(&ast, generator);
         output.code = generated.code;
-        output.map = generated.map.as_ref().map(serialize_source_map);
+        output.map = generated.map.map(Into::into);
     }
 
     output

@@ -43,7 +43,7 @@ console.log(output.code);
 
 ## Source maps and diagnostics
 
-Enable `sourceMap` to generate a JSON source map alongside the transformed code. Syntax and transform diagnostics are returned in `diagnostics` rather than thrown:
+Enable `sourceMap` to generate a Source Map v3 object alongside the transformed code. Syntax and transform diagnostics are returned in `diagnostics` rather than thrown:
 
 ```js
 import { transformSync } from "@swc-next/core";

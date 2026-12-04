@@ -145,21 +145,31 @@ pub struct JsMinifyApiOptions {
 //     None,
 // }
 
+/// Raw source map data produced by JavaScript transform and minify APIs.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct JsSourceMap {
+    pub mappings: String,
+    pub names: Vec<String>,
+}
+
+#[cfg(any(feature = "js_transformer", feature = "js_minifier"))]
+impl From<swc_next_ecma_codegen::SourceMap<'_>> for JsSourceMap {
+    fn from(map: swc_next_ecma_codegen::SourceMap<'_>) -> Self {
+        let (mappings, names) = map.into_mappings_and_names();
+        Self { mappings, names }
+    }
+}
+
 /// Source processing output.
 #[derive(Debug, Default)]
 pub struct JsOutput {
     pub code: String,
-    /// Source map as a JSON string. `None` when source maps are disabled.
-    pub map: Option<String>,
+    /// Raw source map mappings and names. `None` when source maps are disabled.
+    pub map: Option<JsSourceMap>,
     /// Legal comments when `comments.legal` is `"external"`.
     pub legal_comments: Option<Vec<String>>,
     /// Diagnostics.
     pub diagnostics: Vec<Diagnostic>,
-}
-
-#[cfg(any(feature = "js_transformer", feature = "js_minifier"))]
-fn serialize_source_map(map: &swc_next_ecma_codegen::SourceMap<'_>) -> String {
-    map.to_json_string()
 }
 
 #[cfg(all(feature = "bridge", feature = "js_parser"))]

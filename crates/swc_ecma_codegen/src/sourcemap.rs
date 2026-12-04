@@ -47,6 +47,22 @@ impl<'a> SourceMap<'a> {
         &self.mappings
     }
 
+    pub fn into_mappings_and_names(self) -> (String, Vec<String>) {
+        debug_assert!(std::str::from_utf8(&self.mappings).is_ok());
+        // SAFETY: `mappings` contains only ASCII VLQ characters, `,`, and `;`.
+        let mappings = unsafe { String::from_utf8_unchecked(self.mappings) };
+        let names = self
+            .names
+            .into_iter()
+            .map(|name| {
+                debug_assert!(std::str::from_utf8(name).is_ok());
+                // SAFETY: `names` originate from `&str` inside this crate.
+                unsafe { std::str::from_utf8_unchecked(name) }.to_owned()
+            })
+            .collect();
+        (mappings, names)
+    }
+
     pub fn to_json_string(&self) -> String {
         let mut capacity = 128 + self.mappings.len();
         for source in &self.sources {
