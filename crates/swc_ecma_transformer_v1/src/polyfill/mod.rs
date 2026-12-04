@@ -81,9 +81,7 @@ impl PolyfillConfig {
         let mut exclude = BTreeSet::new();
         for (module, &enabled) in &self.modules {
             if !corejs3::data::is_known_module(module) {
-                return Err(TargetError(format!(
-                    "Unknown core-js module: `{module}`"
-                )));
+                return Err(TargetError(format!("Unknown core-js module: `{module}`")));
             }
             if enabled {
                 include.insert(module.clone());

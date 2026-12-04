@@ -31,7 +31,9 @@ const PROMISE_DEPENDENCIES: &[&str] = &["es.promise", "es.object.to-string"];
 
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/entry.rs#L21>.
 pub(super) fn entries_get(name: &str) -> Option<impl ExactSizeIterator<Item = &'static str>> {
-    let idx = ENTRIES.binary_search_by_key(&name, |(k, _, _)| k.as_str()).ok()?;
+    let idx = ENTRIES
+        .binary_search_by_key(&name, |(k, _, _)| k.as_str())
+        .ok()?;
     let &(_, start, len) = &ENTRIES[idx];
     let slice = &ENTRY_MODULES[start as usize..start as usize + len as usize];
     Some(slice.iter().map(|id| id.as_str()))
@@ -142,7 +144,9 @@ pub(super) fn should_enable(
 }
 
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/builtin.rs#L16>.
-pub(super) fn builtin_types_get(query: &str) -> Option<impl ExactSizeIterator<Item = &'static str>> {
+pub(super) fn builtin_types_get(
+    query: &str,
+) -> Option<impl ExactSizeIterator<Item = &'static str>> {
     let idx = BUILTIN_TYPES
         .binary_search_by_key(&query, |(k, _, _)| k.as_str())
         .ok()?;
@@ -172,7 +176,8 @@ pub(super) fn static_property_get(
         .binary_search_by_key(&obj, |(k, _, _)| k.as_str())
         .ok()?;
     let &(_, outer_start, outer_len) = &STATIC_PROPS_OUTER[outer_idx];
-    let inner = &STATIC_PROPS_INNER[outer_start as usize..outer_start as usize + outer_len as usize];
+    let inner =
+        &STATIC_PROPS_INNER[outer_start as usize..outer_start as usize + outer_len as usize];
     let inner_idx = inner
         .binary_search_by_key(&prop, |(k, _, _)| k.as_str())
         .ok()?;

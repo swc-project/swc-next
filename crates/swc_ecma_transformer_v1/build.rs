@@ -27,7 +27,10 @@ impl StrPool {
         let offset = self.buf.len();
         let len = s.len();
         assert!(offset < (1 << 24), "corejs3 string pool exceeded 16 MiB");
-        assert!(len <= u8::MAX as usize, "corejs3 string exceeded 255 bytes: {s}");
+        assert!(
+            len <= u8::MAX as usize,
+            "corejs3 string exceeded 255 bytes: {s}"
+        );
         self.buf.push_str(s);
         let id = (offset as u32) | ((len as u32) << 24);
         self.index.insert(s.to_owned(), id);
@@ -65,7 +68,8 @@ fn map_engine(name: &str) -> Option<&'static str> {
 
 fn read_json(path: &Path) -> Value {
     println!("cargo:rerun-if-changed={}", path.display());
-    let raw = fs::read_to_string(path).unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
+    let raw = fs::read_to_string(path)
+        .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
     serde_json::from_str(&raw).unwrap_or_else(|e| panic!("failed to parse {}: {e}", path.display()))
 }
 
@@ -189,7 +193,11 @@ fn main() {
     // Write generated Rust tables
     let mut out = BufWriter::new(fs::File::create(out_dir.join("corejs3_data.rs")).unwrap());
 
-    writeln!(out, "const STR_POOL: &str = include_str!(concat!(env!(\"OUT_DIR\"), \"/corejs3_str.bin\"));").unwrap();
+    writeln!(
+        out,
+        "const STR_POOL: &str = include_str!(concat!(env!(\"OUT_DIR\"), \"/corejs3_str.bin\"));"
+    )
+    .unwrap();
     writeln!(out, "#[derive(Clone, Copy)] pub(super) struct StrId(u32);").unwrap();
     writeln!(out, "impl StrId {{ #[inline] pub(super) fn as_str(self) -> &'static str {{ let offset = (self.0 & 0x00ff_ffff) as usize; let len = (self.0 >> 24) as usize; &STR_POOL[offset..offset + len] }} }}").unwrap();
 
@@ -205,7 +213,11 @@ fn main() {
     }
     writeln!(out, "];").unwrap();
 
-    writeln!(out, "pub(super) const MODULES_BY_VERSION: &[(StrId, Version)] = &[").unwrap();
+    writeln!(
+        out,
+        "pub(super) const MODULES_BY_VERSION: &[(StrId, Version)] = &["
+    )
+    .unwrap();
     for &(_, id, (maj, min, pat)) in &modules_by_version {
         writeln!(out, "(StrId({id}), Version({maj}, {min}, {pat})),").unwrap();
     }
@@ -217,13 +229,21 @@ fn main() {
     }
     writeln!(out, "];").unwrap();
 
-    writeln!(out, "pub(super) const COMPAT_ENTRIES: &[(Engine, Version)] = &[").unwrap();
+    writeln!(
+        out,
+        "pub(super) const COMPAT_ENTRIES: &[(Engine, Version)] = &["
+    )
+    .unwrap();
     for &(engine, (maj, min, pat)) in &compat_entries {
         writeln!(out, "({engine}, Version({maj}, {min}, {pat})),").unwrap();
     }
     writeln!(out, "];").unwrap();
 
-    writeln!(out, "pub(super) const COMPAT_MODULES: &[(StrId, u32, u8)] = &[").unwrap();
+    writeln!(
+        out,
+        "pub(super) const COMPAT_MODULES: &[(StrId, u32, u8)] = &["
+    )
+    .unwrap();
     for &(_, id, start, len) in &compat_modules {
         writeln!(out, "(StrId({id}), {start}, {len}),").unwrap();
     }
@@ -235,25 +255,41 @@ fn main() {
     }
     writeln!(out, "];").unwrap();
 
-    writeln!(out, "pub(super) const BUILTIN_TYPES: &[(StrId, u32, u8)] = &[").unwrap();
+    writeln!(
+        out,
+        "pub(super) const BUILTIN_TYPES: &[(StrId, u32, u8)] = &["
+    )
+    .unwrap();
     for &(_, id, start, len) in &builtin_types {
         writeln!(out, "(StrId({id}), {start}, {len}),").unwrap();
     }
     writeln!(out, "];").unwrap();
 
-    writeln!(out, "pub(super) const INSTANCE_PROPS: &[(StrId, u32, u8)] = &[").unwrap();
+    writeln!(
+        out,
+        "pub(super) const INSTANCE_PROPS: &[(StrId, u32, u8)] = &["
+    )
+    .unwrap();
     for &(_, id, start, len) in &instance_props {
         writeln!(out, "(StrId({id}), {start}, {len}),").unwrap();
     }
     writeln!(out, "];").unwrap();
 
-    writeln!(out, "pub(super) const STATIC_PROPS_INNER: &[(StrId, u32, u8)] = &[").unwrap();
+    writeln!(
+        out,
+        "pub(super) const STATIC_PROPS_INNER: &[(StrId, u32, u8)] = &["
+    )
+    .unwrap();
     for &(id, start, len) in &static_props_inner {
         writeln!(out, "(StrId({id}), {start}, {len}),").unwrap();
     }
     writeln!(out, "];").unwrap();
 
-    writeln!(out, "pub(super) const STATIC_PROPS_OUTER: &[(StrId, u16, u16)] = &[").unwrap();
+    writeln!(
+        out,
+        "pub(super) const STATIC_PROPS_OUTER: &[(StrId, u16, u16)] = &["
+    )
+    .unwrap();
     for &(_, id, start, len) in &static_props_outer {
         writeln!(out, "(StrId({id}), {start}, {len}),").unwrap();
     }

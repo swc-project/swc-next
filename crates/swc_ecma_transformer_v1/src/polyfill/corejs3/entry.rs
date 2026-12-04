@@ -69,7 +69,9 @@ impl<'a> Entry<'a> {
             if !import.specifiers(ast).is_empty() {
                 continue;
             }
-            let src = ast.get_wtf8(import.source(ast).value(ast)).to_string_lossy();
+            let src = ast
+                .get_wtf8(import.source(ast).value(ast))
+                .to_string_lossy();
             if self.add(src.as_ref()) {
                 self.removed_imports.push(idx);
             }
