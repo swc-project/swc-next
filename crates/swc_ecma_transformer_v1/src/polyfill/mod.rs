@@ -48,7 +48,6 @@ pub struct PolyfillConfig {
     pub target: Option<Target>,
     pub proposals: bool,
     pub modules: BTreeMap<String, bool>,
-    pub import_source: Option<String>,
 }
 
 impl PolyfillConfig {
@@ -100,10 +99,6 @@ impl PolyfillConfig {
             proposals: self.proposals,
             include,
             exclude,
-            import_source: self
-                .import_source
-                .clone()
-                .unwrap_or_else(|| "core-js".to_owned()),
         })
     }
 }
@@ -119,7 +114,6 @@ pub struct PolyfillOptions {
     pub proposals: bool,
     pub include: BTreeSet<String>,
     pub exclude: BTreeSet<String>,
-    pub import_source: String,
 }
 
 impl Default for PolyfillOptions {
@@ -131,7 +125,6 @@ impl Default for PolyfillOptions {
             proposals: false,
             include: BTreeSet::new(),
             exclude: BTreeSet::new(),
-            import_source: "core-js".to_owned(),
         }
     }
 }
@@ -166,21 +159,18 @@ pub(crate) fn transform(ast: &mut Ast<'_>, resolver: &mut Resolver, options: &Po
             }
         };
 
-    let prefix = options.import_source.trim_end_matches('/');
-    let prefix = if prefix.is_empty() { "core-js" } else { prefix };
-
     let modules: BTreeSet<String> = required
         .iter()
         .filter(|s| {
             !s.starts_with("esnext") || !required.contains(s.replace("esnext", "es").as_str())
         })
         .filter(|s| !options.exclude.contains(**s))
-        .map(|s| format!("{prefix}/modules/{s}.js"))
+        .map(|s| format!("core-js/modules/{s}.js"))
         .chain(
             options
                 .include
                 .iter()
-                .map(|s| format!("{prefix}/modules/{s}.js")),
+                .map(|s| format!("core-js/modules/{s}.js")),
         )
         .collect();
 

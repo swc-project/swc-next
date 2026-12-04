@@ -155,7 +155,6 @@ fn resolve_polyfill(
         target,
         proposals: config.proposals.unwrap_or(false),
         modules: config.modules.unwrap_or_default(),
-        import_source: None,
     }
     .to_polyfill_options(default_target.as_ref())
     .map(Some)
