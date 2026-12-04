@@ -38,6 +38,10 @@ pub struct GroupScope {
 #[must_use]
 pub struct IndentScope(());
 
+/// Start of a sequence of complete Docs in an open writer scope.
+#[must_use]
+pub struct ContentStart(usize);
+
 /// A completed entry can retain a suffix while it is still the final scope.
 pub struct FillEntry {
     start: usize,
@@ -481,17 +485,18 @@ impl<'a> Writer<'a> {
         )
     }
 
-    /// Applies a conditional indent to the last line of a separator, leaving
-    /// earlier lines and comments in their original indentation scope.
-    pub fn indent_trailing_line_if_break(&mut self, group: GroupId) -> bool {
+    /// Applies a conditional indent to the last line of a separator and returns
+    /// the group to bind before it. Earlier lines keep their original indent.
+    pub fn indent_trailing_line_if_break(&mut self) -> Option<GroupId> {
         let Some(&line @ (Instruction::NormalLine | Instruction::SoftLine | Instruction::HardLine)) =
             self.elements.last()
         else {
-            return false;
+            return None;
         };
+        let group = self.next_group_id();
         self.elements.pop();
         self.indent_if_break(group, |writer| writer.elements.push(line));
-        true
+        Some(group)
     }
 
     /// Indents the scope when the selected group mode matches the options.
@@ -712,6 +717,26 @@ impl<'a> Writer<'a> {
             child.indent_levels = indent;
             write(child)
         })
+    }
+
+    /// Marks where a prefix discovered while writing the contents belongs.
+    pub fn mark_content_start(&self) -> ContentStart {
+        ContentStart(self.elements.len())
+    }
+
+    /// Writes a prefix before the completed contents since `start`. The mark
+    /// must belong to this writer and the same open scope.
+    pub fn prepend_to_content(
+        &mut self,
+        ContentStart(start): ContentStart,
+        write: impl FnOnce(&mut Self),
+    ) {
+        // Sealing the body keeps an enclosing prefix from moving its instructions again.
+        let mut body = self.elements.split_off(start);
+        let summary = transform::summarize_elements(&mut body);
+        self.last_unmeasured_group_end = self.last_unmeasured_group_end.min(start);
+        write(self);
+        self.write_fragment(Fragment::new(body.into_bump_slice(), summary));
     }
 
     fn finish_fragment(self) -> Fragment<'a> {

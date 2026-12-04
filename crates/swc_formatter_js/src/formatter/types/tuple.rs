@@ -23,40 +23,6 @@ enum PreparedTupleElement {
     Named(TsNamedTupleMember),
 }
 
-struct TupleCheckGroups<'ast> {
-    tuple: GroupId,
-    opening: LineConstraint,
-    groups: Vec<(GroupId, TupleCheckFit<'ast>)>,
-}
-
-fn indent_tuple<'a>(
-    tuple: Option<GroupId>,
-    writer: &mut Writer<'a>,
-    write: impl FnOnce(
-        Option<&mut TupleCheckGroups<'a>>,
-        &mut Writer<'a>,
-    ) -> Result<LineConstraint, FormatError>,
-) -> Result<LineConstraint, FormatError> {
-    writer.indent(|writer| {
-        let Some(tuple) = tuple else {
-            return write(None, writer);
-        };
-        let mut checks = TupleCheckGroups {
-            tuple,
-            opening: LineConstraint::Unconstrained,
-            groups: Vec::new(),
-        };
-        let (elements, closing) =
-            writer.record_at_current_indent(|writer| write(Some(&mut checks), writer))?;
-        checks.opening.write_breakable(writer, FlatSeparator::Empty);
-        for (id, head) in checks.groups {
-            write_tuple_check_group(writer, id, head);
-        }
-        writer.write_fragment(elements);
-        Ok(closing)
-    })
-}
-
 /// Measure from the start of a tuple line before its separators need the
 /// result. When fitting this empty named group, the printer visits the next
 /// group's fallback in break mode. During output that group either prints
@@ -106,21 +72,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
-        let tuple_group = elements
-            .iter()
-            .skip(1)
-            .any(|id| {
-                let TsTupleElementData::TsType(ty) =
-                    ast.ts_tuple_element_data(ast.get_node_in_sub_range(id))
-                else {
-                    return false;
-                };
-                self.is_tuple_union_check(type_without_parentheses(ast.ts_type_data(ty), ast))
-            })
-            .then(|| writer.next_group_id());
-        let group = writer.begin_group(GroupRequest::Auto, tuple_group);
+        let group = writer.begin_group(GroupRequest::Auto, None);
         writer.text("[");
-        let elements_result = indent_tuple(tuple_group, writer, |mut checks, writer| {
+        let elements_result = writer.indent(|writer| {
+            let mut first_member = None;
+            let mut checks = Vec::new();
             if empty_dangling.is_some() {
                 self.opening_line_constraint(content)
                     .write_breakable(writer, FlatSeparator::Empty);
@@ -192,34 +148,49 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let preceding = if let Some(separator) = sequence.separator() {
                     Some(separator.write(self, element_span.start, source_line, writer)?)
                 } else {
-                    let opening =
-                        source_line.unwrap_or_else(|| self.opening_line_constraint(content));
-                    if let Some(checks) = &mut checks {
-                        checks.opening = opening;
-                    } else {
-                        opening.write_breakable(writer, FlatSeparator::Empty);
-                    }
+                    source_line
+                        .unwrap_or_else(|| self.opening_line_constraint(content))
+                        .write_breakable(writer, FlatSeparator::Empty);
+                    first_member = Some(writer.mark_content_start());
                     None
                 };
                 let next = elements.peek().map(|element| element.span(ast));
                 let mut item =
                     sequence.prepare_item(self, element_span, next, trailing_comma, writer)?;
                 item.set_leading_mode(leading_mode);
-                let output = if item.mode == ContentMode::Formatted
+                let output = if let PreparedTupleElement::Type(node) = &element_content
+                    && matches!(
+                        node.data,
+                        TsTypeData::TsConditionalType(_) | TsTypeData::TsParenthesizedType(_)
+                    )
+                    && item.mode == ContentMode::Formatted
                     && source_line.is_none()
-                    && let Some(checks) = &mut checks
                     && let Some((gap, constraint)) = preceding
-                    && let PreparedTupleElement::Type(node) = &element_content
                     && let Some(head) = self.tuple_union_check_head(*node)
-                    && let Some(opening) = self.tuple_check_opening(checks.tuple, constraint, gap)
+                    && let Some(opening) =
+                        self.tuple_check_opening(constraint, gap, || writer.name_open_group(&group))
                 {
-                    self.format_tuple_element_with_check_opening(head, opening, checks, writer)?
+                    self.format_tuple_element_with_check_opening(
+                        head,
+                        opening,
+                        &mut checks,
+                        writer,
+                    )?
                 } else {
                     self.format_tuple_element_body(element_content, item.mode, layout, writer)?
                 };
                 sequence.finish_item(self, item, output.pending, writer)?;
             }
-            sequence.finish(self, empty_dangling, writer)
+            let closing = sequence.finish(self, empty_dangling, writer)?;
+            if !checks.is_empty() {
+                let start = first_member.expect("a tuple check follows the first member");
+                writer.prepend_to_content(start, |writer| {
+                    for (id, head) in checks {
+                        write_tuple_check_group(writer, id, head);
+                    }
+                });
+            }
+            Ok::<_, FormatError>(closing)
         });
         let output = elements_result.map(|closing| {
             closing.write_breakable(writer, FlatSeparator::Empty);
@@ -304,23 +275,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             head = pair.child;
         }
-        self.is_tuple_union_check(head.data).then_some(head)
-    }
-
-    fn is_tuple_union_check(&self, data: TsTypeData) -> bool {
-        let TsTypeData::TsConditionalType(conditional) = data else {
-            return false;
+        let TsTypeData::TsConditionalType(conditional) = head.data else {
+            return None;
         };
         let ast = self.ast;
         matches!(type_without_parentheses(ast.ts_type_data(conditional.check_type(ast)), ast),
             TsTypeData::TsUnionType(union) if union.types(ast).len() > 1)
+        .then_some(head)
     }
 
     fn tuple_check_opening(
         &self,
-        group: GroupId,
         constraint: LineConstraint,
         before: Span,
+        tuple_group: impl FnOnce() -> GroupId,
     ) -> Option<TupleCheckOpening> {
         if let Some(&comment) = self.source_comments_in_range(before).last() {
             // A leading packet owns its own final gap to the check.
@@ -333,7 +301,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         match constraint {
             LineConstraint::NewLine(_) => Some(TupleCheckOpening::Line),
-            LineConstraint::Unconstrained => Some(TupleCheckOpening::Group(group)),
+            LineConstraint::Unconstrained => Some(TupleCheckOpening::Group(tuple_group())),
             LineConstraint::SameLine => None,
         }
     }
@@ -375,7 +343,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         node: PreparedType,
         opening: TupleCheckOpening,
-        checks: &mut TupleCheckGroups<'ast>,
+        checks: &mut Vec<(GroupId, TupleCheckFit<'ast>)>,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
         let previous = self.tuple_check.replace(TupleCheck {
@@ -393,11 +361,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         });
         let check = std::mem::replace(&mut self.tuple_check, previous).expect("scoped tuple check");
         let (element, output) = element?;
-        if let Some(head) = check.head {
-            let id = writer.next_group_id();
-            if writer.indent_trailing_line_if_break(id) {
-                checks.groups.push((id, head));
-            }
+        if let Some(head) = check.head
+            && let Some(id) = writer.indent_trailing_line_if_break()
+        {
+            checks.push((id, head));
         }
         writer.write_fragment(element);
         Ok(output)
