@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { stripVTControlCharacters } from "node:util";
 import { printers } from "prettier/plugins/estree";
 import * as plugin from "@swc-next/formatter-prettier-plugin/javascript";
 
@@ -177,7 +178,8 @@ describe("Prettier plugin range formatting", { skip }, () => {
       (error) => {
         assert.ok(error instanceof SyntaxError);
         assert.equal(error.loc.start.line, 2);
-        assert.ok(error.codeFrame.includes("const = 2;"));
+        const frame = stripVTControlCharacters(error.codeFrame);
+        assert.ok(frame.includes("const = 2;"));
         return true;
       },
     );
