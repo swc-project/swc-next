@@ -4,7 +4,7 @@
 //! change without notice.
 //!
 //! [`EcmaDocumentProducer`] parses source into documents for a host session.
-//! [`ast_to_doc()`] builds a document from an existing program, and
+//! [`ast_to_writer()`] builds formatting instructions from an existing program, and
 //! [`format_to_doc_buffer()`] returns an encoded document. Printing and source
 //! formatting convenience APIs belong to `swc_next_formatter`.
 //! Formatting options live in `options`. Syntax support is added incrementally;
@@ -33,7 +33,7 @@ pub use options::{
     TrailingCommas,
 };
 pub use producer::{
-    EcmaDocumentProducer, FormatRangeError, ast_range_to_doc, ast_to_doc, format_to_doc_buffer,
+    EcmaDocumentProducer, FormatRangeError, ast_range_to_doc, ast_to_writer, format_to_doc_buffer,
 };
 pub use swc_next_formatter_host::RangeDocument;
 

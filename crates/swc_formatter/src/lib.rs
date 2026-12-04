@@ -38,7 +38,7 @@ fn printed_edit(source: &str, doc: RangeDocument<'_>, options: PrintOptions) -> 
 }
 
 fn print_source_document(source: &str, document: Doc<'_>, options: PrintOptions) -> String {
-    let mut output = document.print(options);
+    let mut output = document.print_with_capacity(options, source.len());
     if source.starts_with('\u{feff}') {
         output.insert(0, '\u{feff}');
     }
