@@ -1314,8 +1314,9 @@ impl<'peek, 'a, C: ParserConfig> Peek<'peek, 'a, C> {
     }
 
     /// Keeps the scanned tokens and their lexer side effects.
-    fn commit(mut self) {
+    fn commit(mut self) -> Token {
         self.active = false;
+        self.token
     }
 
     fn end(mut self) {
@@ -1342,6 +1343,8 @@ impl<C: ParserConfig> Iterator for Peek<'_, '_, C> {
 
     fn next(&mut self) -> Option<Self::Item> {
         debug_assert!(self.active);
+        // A committed scan must attach trailing comments to the token it consumes.
+        self.lexer.state.prev_token_end = self.token.end();
         if !self.lexer.try_next_token(&mut self.token) {
             self.lexer.next_token(&mut self.token).ok()?;
         }
@@ -2580,19 +2583,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_import_declaration_or_expression(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Import);
-        let import = self.current_token;
-        let mut peek = self.begin_peek();
-        // Keep the previous-token boundary identical to `advance`.
-        peek.lexer.state.prev_token_end = import.end();
-        let next = peek.next()?;
-        if matches!(next.tag(), TokenTag::LeftParen | TokenTag::Dot) {
-            peek.end();
-            return self.parse_expression_statement();
+        let start = self.current_token.start();
+        if self
+            .advance_if_next(|next| !matches!(next.tag(), TokenTag::LeftParen | TokenTag::Dot))?
+        {
+            return self.parse_import_declaration_from(start);
         }
-        peek.commit();
-        self.check_escaped_keyword();
-        self.current_token = next;
-        self.parse_import_declaration_from(import.start())
+        self.parse_expression_statement()
     }
 
     fn is_let_identifier(&mut self) -> Option<bool> {
@@ -5409,11 +5406,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(result)
     }
 
-    fn is_legacy_accessibility_import(&mut self) -> Option<bool> {
-        let next = self.peek_ahead()?;
-        Some(next.tag() == TokenTag::Import && !next.has_line_terminator_before())
-    }
-
     fn parse_export_all_declaration(
         &mut self,
         start: u32,
@@ -5480,15 +5472,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 ImportOrExportKind::Value,
             ));
         }
+        let declaration_start = self.current_token.start();
         if self.lang.is_typescript()
             && matches!(
                 self.current_token.tag(),
                 TokenTag::Public | TokenTag::Private | TokenTag::Static
             )
-            && self.is_legacy_accessibility_import()?
+            && self.advance_if_next_on_same_line(TokenTag::Import)?
         {
-            let declaration_start = self.current_token.start();
-            self.advance()?;
             let statement = self.parse_import_declaration_from(declaration_start)?;
             let StmtData::Declaration(declaration) = self.ast.stmt_data(statement) else {
                 unreachable!()
@@ -5509,7 +5500,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             self.current_token.tag(),
             TokenTag::Var | TokenTag::Let | TokenTag::Const
         ) {
-            let declaration_start = self.current_token.start();
             let kind = if self.lang.is_typescript() && self.current_token.tag() == TokenTag::Const {
                 if let Some(statement) = self.parse_const_enum_or_advance(declaration_start)? {
                     return self.finish_export_ts_declaration(start, statement);
@@ -13030,7 +13020,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn advance_jsx_tag(&mut self) -> Option<()> {
-        self.check_escaped_keyword();
+        self.check_escaped_keyword(self.current_token);
         self.lexer.state.prev_token_end = self.current_token.end();
         match self.lexer.next_jsx_tag_token(&mut self.current_token) {
             Ok(()) => Some(()),
@@ -14530,7 +14520,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// position.
     #[inline]
     fn advance(&mut self) -> Option<()> {
-        self.check_escaped_keyword();
+        self.check_escaped_keyword(self.current_token);
         self.lexer.state.prev_token_end = self.current_token.end();
         if self.lexer.try_next_token(&mut self.current_token) {
             Some(())
@@ -14546,7 +14536,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         if !self.lexer.try_next_token(&mut next) {
             return false;
         }
-        self.check_escaped_keyword();
+        self.check_escaped_keyword(self.current_token);
         self.lexer.state.prev_token_end = self.current_token.end();
         self.current_token = next;
         true
@@ -14554,17 +14544,34 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     /// Advance without reporting lexical errors, restoring lexer state on failure.
     fn try_advance(&mut self) -> bool {
-        let previous_end = self.current_token.end();
-        let mut next = self.current_token;
-        let peek = self.begin_peek();
-        peek.lexer.state.prev_token_end = previous_end;
-        if !peek.lexer.try_next_token(&mut next) && peek.lexer.next_token(&mut next).is_err() {
-            return false;
+        self.advance_if_next(|_| true).unwrap_or(false)
+    }
+
+    /// Consumes the current token only if its successor matches. Both a mismatch
+    /// (`Some(false)`) and a lexical error (`None`) restore the lexer state.
+    fn advance_if_next(&mut self, matches: impl FnOnce(Token) -> bool) -> Option<bool> {
+        let token = self.current_token;
+        let matched = self.advance_if_next_without_escape_check(matches)?;
+        if matched {
+            self.check_escaped_keyword(token);
         }
-        peek.commit();
-        self.check_escaped_keyword();
-        self.current_token = next;
-        true
+        Some(matched)
+    }
+
+    fn advance_if_next_on_same_line(&mut self, tag: TokenTag) -> Option<bool> {
+        self.advance_if_next(|next| next.tag() == tag && !next.has_line_terminator_before())
+    }
+
+    fn advance_if_next_without_escape_check(
+        &mut self,
+        matches: impl FnOnce(Token) -> bool,
+    ) -> Option<bool> {
+        let mut peek = self.begin_peek();
+        if !matches(peek.next()?) {
+            return Some(false);
+        }
+        self.current_token = peek.commit();
+        Some(true)
     }
 
     #[inline]
@@ -14589,8 +14596,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     #[inline]
-    fn check_escaped_keyword(&mut self) {
-        let current_token = self.current_token;
+    fn check_escaped_keyword(&mut self, current_token: Token) {
         if !current_token.is_escaped() {
             return;
         }
@@ -15350,7 +15356,16 @@ mod tests {
         };
 
         let mut parsed = parser("head /* note */ next");
-        assert!(parsed.try_advance());
+        assert_eq!(
+            parsed.advance_if_next_on_same_line(TokenTag::Function),
+            Some(false)
+        );
+        assert_eq!(token_texts(parsed.source, &parsed.lexer.tokens), ["head"]);
+        assert!(parsed.lexer.comments.is_empty());
+        assert_eq!(
+            parsed.advance_if_next_on_same_line(TokenTag::Identifier),
+            Some(true)
+        );
         assert_eq!(
             token_texts(parsed.source, &parsed.lexer.tokens),
             ["head", "next"]
@@ -15359,8 +15374,23 @@ mod tests {
         assert_eq!(parsed.lexer.comments[0].position, CommentPosition::Trailing);
         assert_eq!(parsed.lexer.comments[0].attached_to, 4);
 
+        let mut parsed = parser(r"as\u0079nc /* note */ function");
+        assert_eq!(
+            parsed.advance_if_next_on_same_line(TokenTag::Class),
+            Some(false)
+        );
+        assert!(parsed.diagnostics.entries.is_empty());
+        assert_eq!(
+            parsed.advance_if_next_on_same_line(TokenTag::Function),
+            Some(true)
+        );
+        assert_eq!(parsed.diagnostics.entries.len(), 1);
+
         let mut parsed = parser("head /*");
-        assert!(!parsed.try_advance());
+        assert_eq!(
+            parsed.advance_if_next_on_same_line(TokenTag::Identifier),
+            None
+        );
         assert_eq!(parsed.current_token.span(), Span::new(0, 4));
         assert_eq!(token_texts(parsed.source, &parsed.lexer.tokens), ["head"]);
         assert!(parsed.lexer.comments.is_empty());
