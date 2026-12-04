@@ -4,6 +4,35 @@ use swc_next_ecma_ast::*;
 pub(crate) struct ExponentiationOperatorPass;
 
 impl ExponentiationOperatorPass {
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2016/exponentiation_operator.rs#L48>.
+    #[inline]
+    pub(crate) fn enter_expr(
+        &mut self,
+        expression: Expr,
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) -> Option<Expr> {
+        match ctx.ast.expr_data(expression) {
+            ExprData::BinaryExpression(binary)
+                if binary.operator(ctx.ast) == BinaryOperator::Exponent
+                    && !binary.left(ctx.ast).is_big_int_literal(ctx.ast)
+                    && !binary.right(ctx.ast).is_big_int_literal(ctx.ast) =>
+            {
+                Some(create_math_pow(
+                    ctx,
+                    binary.left(ctx.ast),
+                    binary.right(ctx.ast),
+                ))
+            }
+            ExprData::AssignmentExpression(assignment)
+                if assignment.operator(ctx.ast) == AssignmentOperator::ExponentAssign
+                    && !assignment.right(ctx.ast).is_big_int_literal(ctx.ast) =>
+            {
+                self.transform_exp_assign(assignment, ctx)
+            }
+            _ => None,
+        }
+    }
+
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2016/exponentiation_operator.rs#L91>.
     fn transform_exp_assign(
         &mut self,
@@ -58,38 +87,6 @@ impl ExponentiationOperatorPass {
         let pow = create_math_pow(ctx, read, right);
         expressions.push(build::assign(ctx.ast, left, pow));
         Some(build::sequence(ctx.ast, expressions))
-    }
-}
-
-impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for ExponentiationOperatorPass {
-    const VISIT_TS_TYPES: bool = false;
-    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2016/exponentiation_operator.rs#L48>.
-    fn enter_expr(
-        &mut self,
-        expression: Expr,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<Expr> {
-        let replacement = match ctx.ast.expr_data(expression) {
-            ExprData::BinaryExpression(binary)
-                if binary.operator(ctx.ast) == BinaryOperator::Exponent
-                    && !binary.left(ctx.ast).is_big_int_literal(ctx.ast)
-                    && !binary.right(ctx.ast).is_big_int_literal(ctx.ast) =>
-            {
-                Some(create_math_pow(
-                    ctx,
-                    binary.left(ctx.ast),
-                    binary.right(ctx.ast),
-                ))
-            }
-            ExprData::AssignmentExpression(assignment)
-                if assignment.operator(ctx.ast) == AssignmentOperator::ExponentAssign
-                    && !assignment.right(ctx.ast).is_big_int_literal(ctx.ast) =>
-            {
-                self.transform_exp_assign(assignment, ctx)
-            }
-            _ => None,
-        };
-        replacement.map_or(TraverseAction::Continue, TraverseAction::ReplaceContinue)
     }
 }
 

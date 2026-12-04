@@ -1,6 +1,7 @@
 //! SWC private-brand checks. Each class gets one syntax context for its brands.
 use crate::common::{
     TraverseCtx, build as b, constructor::default_constructor, resolver::context::Resolver,
+    var_declarations::VarDeclarationsStore,
 };
 use std::collections::HashSet;
 use swc_next_ecma_ast::*;
@@ -9,6 +10,7 @@ pub(crate) struct PrivatePropertyInObjectPass {
     cls_stack: Vec<ClassData>,
     prepend_exprs_stack: Vec<Vec<Expr>>,
     injected_vars: HashSet<SymbolId>,
+    vars: VarDeclarationsStore,
 }
 struct ClassData {
     ident: Option<BindingIdentifier>,
@@ -28,7 +30,18 @@ impl PrivatePropertyInObjectPass {
             cls_stack: Vec::new(),
             prepend_exprs_stack: Vec::new(),
             injected_vars: HashSet::new(),
+            vars: VarDeclarationsStore::default(),
         }
+    }
+
+    #[inline]
+    pub(crate) fn enter_stmts(&mut self) {
+        self.vars.record_entering_stmts();
+    }
+
+    #[inline]
+    pub(crate) fn exit_stmts(&mut self, ast: &mut Ast<'_>, body: SubRange<Stmt>) -> SubRange<Stmt> {
+        self.vars.insert_into_stmts(ast, body)
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L163>.
@@ -84,13 +97,13 @@ impl PrivatePropertyInObjectPass {
 }
 
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L261>.
-impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for PrivatePropertyInObjectPass {
-    const VISIT_TS_TYPES: bool = false;
-    fn enter_class(
+impl PrivatePropertyInObjectPass {
+    #[inline]
+    pub(crate) fn enter_class(
         &mut self,
         node: Class,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<Class> {
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         let mut class = ClassData {
             ident: node.id(ctx.ast),
             scope: ctx.state.resolver.fresh_scope(),
@@ -125,14 +138,15 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for PrivatePropertyInObjectPass {
             }
         }
         self.cls_stack.push(class);
-        TraverseAction::Continue
     }
+
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L215>.
-    fn exit_class(
+    #[inline]
+    pub(crate) fn exit_class(
         &mut self,
         node: Class,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<Class> {
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         let class = self.cls_stack.pop().unwrap();
         if !class.constructor_exprs.is_empty() {
             let body = node.body(ctx.ast);
@@ -173,7 +187,7 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for PrivatePropertyInObjectPass {
             body.set_body(ctx.ast, members);
         }
         for variable in class.vars {
-            ctx.state.var_declarations.insert_var_declarator(variable);
+            self.vars.insert_var_declarator(variable);
         }
         if class.expression {
             self.prepend_exprs_stack
@@ -181,42 +195,42 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for PrivatePropertyInObjectPass {
                 .unwrap()
                 .extend(class.initializers);
         }
-        TraverseAction::Continue
     }
-    fn enter_assignment_pattern(
+
+    #[inline]
+    pub(crate) fn enter_assignment_pattern(
         &mut self,
         node: AssignmentPattern,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<AssignmentPattern> {
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         let right = self.wrap_default(ctx.ast, node.right(ctx.ast));
         node.set_right(ctx.ast, right);
-        TraverseAction::Continue
     }
-    fn enter_formal_parameter(
+
+    #[inline]
+    pub(crate) fn enter_formal_parameter(
         &mut self,
         node: FormalParameter,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<FormalParameter> {
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         if let Some(init) = node.initializer(ctx.ast) {
             let init = self.wrap_default(ctx.ast, init);
             node.set_initializer(ctx.ast, Some(init));
         }
-        TraverseAction::Continue
     }
-    fn enter_expr(
-        &mut self,
-        _: Expr,
-        _: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<Expr> {
+
+    #[inline]
+    pub(crate) fn enter_expr(&mut self) {
         self.prepend_exprs_stack.push(Vec::new());
-        TraverseAction::Continue
     }
+
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L350>.
-    fn exit_expr(
+    #[inline]
+    pub(crate) fn exit_expr(
         &mut self,
         node: Expr,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<Expr> {
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) -> Option<Expr> {
         let mut prepend = self.prepend_exprs_stack.pop().unwrap();
         if !prepend.is_empty() {
             if let Some(sequence) = node.as_sequence_expression(ctx.ast) {
@@ -229,17 +243,13 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for PrivatePropertyInObjectPass {
             } else {
                 prepend.push(node);
             }
-            return TraverseAction::ReplaceSkip(b::sequence(ctx.ast, prepend));
+            return Some(b::sequence(ctx.ast, prepend));
         }
-        let Some(binary) = node.as_binary_expression(ctx.ast) else {
-            return TraverseAction::Continue;
-        };
+        let binary = node.as_binary_expression(ctx.ast)?;
         if binary.operator(ctx.ast) != BinaryOperator::In {
-            return TraverseAction::Continue;
+            return None;
         }
-        let Some(private) = binary.left(ctx.ast).as_private_identifier(ctx.ast) else {
-            return TraverseAction::Continue;
-        };
+        let private = binary.left(ctx.ast).as_private_identifier(ctx.ast)?;
         let name = ctx.ast.get_utf8(private.name(ctx.ast)).to_owned();
         let class = self.cls_stack.last().unwrap();
         let method = class.methods.contains(&name);
@@ -248,7 +258,7 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for PrivatePropertyInObjectPass {
             && let Some(ident) = class.ident
         {
             let left = ctx.state.resolver.reference(ctx.ast, ident);
-            return TraverseAction::ReplaceSkip(ctx.ast.expr_binary_expression(
+            return Some(ctx.ast.expr_binary_expression(
                 binary.span(ctx.ast),
                 left,
                 binary.right(ctx.ast),
@@ -283,16 +293,18 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for PrivatePropertyInObjectPass {
         }
         let object = ctx.state.resolver.symbol_reference(ctx.ast, brand);
         let callee = b::member(ctx.ast, object, "has");
-        TraverseAction::ReplaceSkip(b::call(ctx.ast, callee, [binary.right(ctx.ast)], false))
+        Some(b::call(ctx.ast, callee, [binary.right(ctx.ast)], false))
     }
+
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L474>.
-    fn exit_property_definition(
+    #[inline]
+    pub(crate) fn exit_property_definition(
         &mut self,
         node: PropertyDefinition,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<PropertyDefinition> {
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         let Some(name) = b::private_name(ctx.ast, node.key(ctx.ast)) else {
-            return TraverseAction::Continue;
+            return;
         };
         if node.accessor(ctx.ast)
             || !self
@@ -302,7 +314,7 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for PrivatePropertyInObjectPass {
                 .names_used_for_brand_checks
                 .contains(&name)
         {
-            return TraverseAction::Continue;
+            return;
         }
         let brand = self.var_name_for_brand_check(ctx.ast, ctx.state.resolver, &name);
         let object = ctx.state.resolver.symbol_reference(ctx.ast, brand);
@@ -321,7 +333,6 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for PrivatePropertyInObjectPass {
                 .expr_unary_expression(DUMMY_SP, add, UnaryOperator::Void)
         };
         node.set_value(ctx.ast, Some(value));
-        TraverseAction::Continue
     }
 }
 

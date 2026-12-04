@@ -2,7 +2,7 @@
 
 use swc_next_ecma_ast::*;
 
-use crate::common::{build as b, resolver::context::Resolver};
+use crate::common::{TraverseCtx, build as b};
 
 /// SWC's `swc_ecma_transformer::RegExpOptions` feature switches.
 ///
@@ -44,23 +44,15 @@ impl RegExpOptions {
     }
 }
 
-pub(crate) fn transform(ast: &mut Ast<'_>, resolver: &mut Resolver, options: RegExpOptions) {
-    if options.is_enabled() {
-        ast.root_program().visit_mut_with(&mut RegexpPass {
-            ast,
-            resolver,
-            options,
-        });
-    }
-}
-
-struct RegexpPass<'a, 'ast> {
-    ast: &'a mut Ast<'ast>,
-    resolver: &'a mut Resolver,
+pub(crate) struct RegexpPass {
     options: RegExpOptions,
 }
 
-impl RegexpPass<'_, '_> {
+impl RegexpPass {
+    pub(crate) fn new(options: RegExpOptions) -> Self {
+        Self { options }
+    }
+
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/regexp.rs#L403>.
     fn needs_regexp_constructor(&self, pattern: &str, flags: &str) -> bool {
         (self.options.dot_all_regex && flags.contains('s'))
@@ -70,6 +62,33 @@ impl RegexpPass<'_, '_> {
             || (self.options.has_indices && flags.contains('d'))
             || (self.options.lookbehind_assertion
                 && has_lookbehind_assertion(pattern, flags.contains('v')))
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/regexp.rs#L454>.
+    #[inline]
+    pub(crate) fn enter_expr(
+        &self,
+        node: Expr,
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) -> Option<Expr> {
+        let regex = node.as_reg_exp_literal(ctx.ast)?;
+        let span = regex.span(ctx.ast);
+        let pattern = ctx.ast.get_utf8(regex.pattern(ctx.ast));
+        let flags = ctx.ast.get_utf8(regex.flags(ctx.ast));
+        if !self.needs_regexp_constructor(pattern, flags) {
+            return None;
+        }
+
+        let mut args = vec![b::string(ctx.ast, pattern)];
+        if !flags.is_empty() {
+            args.push(b::string(ctx.ast, flags));
+        }
+        let arguments = ctx.ast.add_sub_range(args.into_iter().map(Argument::Expr));
+        let callee = ctx.state.resolver.marked_reference(ctx.ast, "RegExp", true);
+        Some(
+            ctx.ast
+                .expr_call_expression(span, callee, None, arguments, false, false),
+        )
     }
 }
 
@@ -110,35 +129,4 @@ fn has_lookbehind_assertion(pattern: &str, unicode_sets: bool) -> bool {
     }
 
     false
-}
-
-/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/regexp.rs#L488>.
-impl<'ast> VisitMut<'ast> for RegexpPass<'_, 'ast> {
-    const VISIT_TS_TYPES: bool = false;
-    fn ast(&mut self) -> &mut Ast<'ast> {
-        self.ast
-    }
-
-    fn visit_mut_expr(&mut self, node: Expr) -> Option<Expr> {
-        let Some(regex) = node.as_reg_exp_literal(self.ast) else {
-            return node.visit_mut_children_with(self);
-        };
-        let span = regex.span(self.ast);
-        let pattern = self.ast.get_utf8(regex.pattern(self.ast));
-        let flags = self.ast.get_utf8(regex.flags(self.ast));
-        if !self.needs_regexp_constructor(pattern, flags) {
-            return None;
-        }
-
-        let mut args = vec![b::string(self.ast, pattern)];
-        if !flags.is_empty() {
-            args.push(b::string(self.ast, flags));
-        }
-        let arguments = self.ast.add_sub_range(args.into_iter().map(Argument::Expr));
-        let callee = self.resolver.marked_reference(self.ast, "RegExp", true);
-        Some(
-            self.ast
-                .expr_call_expression(span, callee, None, arguments, false, false),
-        )
-    }
 }

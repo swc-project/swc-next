@@ -3,29 +3,24 @@ use swc_next_ecma_ast::*;
 
 pub(crate) struct LogicalAssignmentOperatorsPass;
 
-impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for LogicalAssignmentOperatorsPass {
-    const VISIT_TS_TYPES: bool = false;
+impl LogicalAssignmentOperatorsPass {
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2021/logical_assignment_operators.rs#L48>.
-    fn enter_expr(
+    #[inline]
+    pub(crate) fn enter_expr(
         &mut self,
         expression: Expr,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<Expr> {
-        let Some(assignment) = expression.as_assignment_expression(ctx.ast) else {
-            return TraverseAction::Continue;
-        };
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) -> Option<Expr> {
+        let assignment = expression.as_assignment_expression(ctx.ast)?;
         let operator = match assignment.operator(ctx.ast) {
             AssignmentOperator::LogicalAndAssign => LogicalOperator::And,
             AssignmentOperator::LogicalOrAssign => LogicalOperator::Or,
             AssignmentOperator::NullishAssign => LogicalOperator::NullishCoalescing,
-            _ => return TraverseAction::Continue,
+            _ => return None,
         };
-        let Some(target) = assignment
+        let target = assignment
             .left(ctx.ast)
-            .as_simple_assignment_target(ctx.ast)
-        else {
-            return TraverseAction::Continue;
-        };
+            .as_simple_assignment_target(ctx.ast)?;
         let (read, write) = if let Some(member) = target.as_member_expression(ctx.ast) {
             transform_member_expression(ctx, member)
         } else {
@@ -34,12 +29,10 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for LogicalAssignmentOperatorsPass
             (read, build::target_expr(ctx.ast, target))
         };
         let value = build::assign(ctx.ast, write, assignment.right(ctx.ast));
-        TraverseAction::ReplaceContinue(ctx.ast.expr_logical_expression(
-            assignment.span(ctx.ast),
-            read,
-            value,
-            operator,
-        ))
+        Some(
+            ctx.ast
+                .expr_logical_expression(assignment.span(ctx.ast), read, value, operator),
+        )
     }
 }
 

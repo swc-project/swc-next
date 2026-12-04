@@ -6,6 +6,7 @@
 
 mod compat;
 mod config;
+mod pass;
 mod target;
 
 pub use crate::module::ModuleFeatures;
@@ -14,6 +15,7 @@ pub use config::{
     ES2017Config, ES2018Config, ES2019Config, ES2020Config, ES2021Config, ES2022Config, EnvConfig,
     NullishCoalescingConfig, ObjectRestSpreadConfig, OptionalChainingConfig, RegExpConfig,
 };
+pub(crate) use pass::transform;
 pub(crate) use target::ResolvedTarget;
 pub use target::{Engine, EsVersion, Target, TargetError, Version};
 

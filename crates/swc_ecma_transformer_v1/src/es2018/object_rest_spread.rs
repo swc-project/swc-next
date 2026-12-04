@@ -216,47 +216,48 @@ impl ObjectRestSpreadPass {
     }
 }
 
-impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for ObjectRestSpreadPass {
-    const VISIT_TS_TYPES: bool = false;
-    fn enter_program(
+impl ObjectRestSpreadPass {
+    #[inline]
+    pub(crate) fn enter_program(
         &mut self,
         node: Program,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<Program> {
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         self.collect_exports(node, ctx);
-        TraverseAction::Continue
     }
 
-    fn exit_program(
+    #[inline]
+    pub(crate) fn exit_program(
         &mut self,
         node: Program,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<Program> {
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         self.rewrite_exports(node, ctx);
-        TraverseAction::Continue
     }
 
-    fn exit_arrow_function_expression(
+    #[inline]
+    pub(crate) fn exit_arrow_function_expression(
         &mut self,
         node: ArrowFunctionExpression,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<ArrowFunctionExpression> {
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         self.arrow_parameters(node, ctx);
-        TraverseAction::Continue
     }
+
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L64>.
-    fn exit_expr(
+    #[inline]
+    pub(crate) fn exit_expr(
         &mut self,
         expression: Expr,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<Expr> {
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) -> Option<Expr> {
         if let Some(object) = expression.as_object_expression(ctx.ast) {
             if !object.properties(ctx.ast).iter().any(|slot| {
                 ctx.ast
                     .get_node_in_sub_range(slot)
                     .is_spread_element(ctx.ast)
             }) {
-                return TraverseAction::Continue;
+                return None;
             }
             let mut helper_name = if self.options.set_property {
                 "extends"
@@ -298,7 +299,7 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for ObjectRestSpreadPass {
             let helper = ctx.state.helper(ctx.ast, helper_name);
             let call = build::call(ctx.ast, helper, arguments, false);
             call.set_span(ctx.ast, object.span(ctx.ast));
-            return TraverseAction::ReplaceSkip(call);
+            return Some(call);
         }
         if let Some(assignment) = expression.as_assignment_expression(ctx.ast)
             && assignment.operator(ctx.ast) == AssignmentOperator::Assign
@@ -325,22 +326,23 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for ObjectRestSpreadPass {
                 expressions.push(result);
                 let expression = build::sequence(ctx.ast, expressions);
                 expression.set_span(ctx.ast, assignment.span(ctx.ast));
-                return TraverseAction::ReplaceSkip(expression);
+                return Some(expression);
             }
         }
-        TraverseAction::Continue
+        None
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2018/object_rest_spread.rs#L187>.
-    fn exit_variable_declaration(
+    #[inline]
+    pub(crate) fn exit_variable_declaration(
         &mut self,
         variable: VariableDeclaration,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<VariableDeclaration> {
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         if !variable.declarators(ctx.ast).iter().any(|slot| {
             has_object_rest_in_pat(ctx.ast, ctx.ast.get_node_in_sub_range(slot).id(ctx.ast))
         }) {
-            return TraverseAction::Continue;
+            return;
         }
         let mut declarations = Vec::new();
         for slot in variable.declarators(ctx.ast).iter() {
@@ -373,13 +375,14 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for ObjectRestSpreadPass {
         }
         let declarations = ctx.ast.add_sub_range(declarations);
         variable.set_declarators(ctx.ast, declarations);
-        TraverseAction::Continue
     }
-    fn exit_function(
+
+    #[inline]
+    pub(crate) fn exit_function(
         &mut self,
         function: Function,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<Function> {
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         let statements = ParamCollector {
             options: self.options,
         }
@@ -389,13 +392,14 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for ObjectRestSpreadPass {
             let statements = build::prepend_stmts(ctx.ast, statements, body.body(ctx.ast));
             body.set_body(ctx.ast, statements);
         }
-        TraverseAction::Continue
     }
-    fn exit_catch_clause(
+
+    #[inline]
+    pub(crate) fn exit_catch_clause(
         &mut self,
         clause: CatchClause,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<CatchClause> {
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         if let Some(pattern) = clause.param(ctx.ast)
             && has_object_rest_in_pat(ctx.ast, pattern)
         {
@@ -417,33 +421,34 @@ impl<'ast> TraverseMut<'ast, TraverseCtx<'_>> for ObjectRestSpreadPass {
             let statements = build::prepend_stmts(ctx.ast, [statement], block.body(ctx.ast));
             block.set_body(ctx.ast, statements);
         }
-        TraverseAction::Continue
     }
-    fn exit_for_in_statement(
+
+    #[inline]
+    pub(crate) fn exit_for_in_statement(
         &mut self,
         statement: ForInStatement,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<ForInStatement> {
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         if let Some((left, body)) =
             self.transform_for_loop(statement.left(ctx.ast), statement.body(ctx.ast), ctx)
         {
             statement.set_left(ctx.ast, left);
             statement.set_body(ctx.ast, body);
         }
-        TraverseAction::Continue
     }
-    fn exit_for_of_statement(
+
+    #[inline]
+    pub(crate) fn exit_for_of_statement(
         &mut self,
         statement: ForOfStatement,
-        ctx: &mut TraverseMutCtx<'_, 'ast, TraverseCtx<'_>>,
-    ) -> TraverseAction<ForOfStatement> {
+        ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
+    ) {
         if let Some((left, body)) =
             self.transform_for_loop(statement.left(ctx.ast), statement.body(ctx.ast), ctx)
         {
             statement.set_left(ctx.ast, left);
             statement.set_body(ctx.ast, body);
         }
-        TraverseAction::Continue
     }
 }
 
