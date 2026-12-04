@@ -5,15 +5,16 @@
 
 use std::ops::Range;
 
-use swc_next_formatter_core::PrintOptions;
+use swc_next_formatter_core::{Doc, PrintOptions};
 use swc_next_formatter_host::{EmbeddedDispatcher, EmbeddedError, EmbeddedOptions, FormatSession};
+use swc_next_formatter_markdown::ast_to_writer;
 pub use swc_next_formatter_markdown::{
     FormatRangeError, MarkdownDocumentProducer, ProseWrap, SyntaxOptions,
 };
 use swc_next_markdown_parser::Document;
 
 pub use crate::FormatEdit;
-use crate::{BuiltinFormatters, print_source_document, printed_edit};
+use crate::{BuiltinFormatters, print_source_document_with_capacity, printed_edit};
 
 /// Options for Markdown formatting.
 #[derive(Clone, Copy, Debug, Default)]
@@ -107,8 +108,8 @@ pub fn format_with_dispatcher(
 ) -> Result<String, EmbeddedError> {
     let session = FormatSession::new(options.layout);
     let context = session.context_with_embedded(dispatcher, options.embedded);
-    let doc = context.produce(&MarkdownDocumentProducer, source, &options.syntax)?;
-    Ok(print_source_document(source, doc, options.layout))
+    let writer = MarkdownDocumentProducer.write(context, source, options.syntax)?;
+    Ok(writer.with_doc(|doc| print_markdown_document(source, doc, options.layout)))
 }
 
 /// Format a parsed document using the supplied host, preserving its file-leading BOM.
@@ -119,6 +120,12 @@ pub fn format_ast_with_dispatcher(
 ) -> Result<String, EmbeddedError> {
     let session = FormatSession::new(options.layout);
     let context = session.context_with_embedded(dispatcher, options.embedded);
-    let doc = swc_next_formatter_markdown::ast_to_doc(ast, context, options.syntax)?;
-    Ok(print_source_document(ast.source(), doc, options.layout))
+    let writer = ast_to_writer(ast, context, options.syntax)?;
+    Ok(writer.with_doc(|doc| print_markdown_document(ast.source(), doc, options.layout)))
+}
+
+fn print_markdown_document(source: &str, document: Doc<'_>, options: PrintOptions) -> String {
+    // A little room for added spaces and line endings avoids doubling the output buffer.
+    let capacity = source.len() + source.len() / 512;
+    print_source_document_with_capacity(source, document, options, capacity)
 }

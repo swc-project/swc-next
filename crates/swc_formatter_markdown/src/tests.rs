@@ -10,21 +10,30 @@ use swc_next_markdown_parser::{
     parse_with_options,
 };
 
-use crate::{MarkdownDocumentProducer, ProseWrap, SyntaxOptions, ast_to_doc, plugin_document};
+use crate::{MarkdownDocumentProducer, ProseWrap, SyntaxOptions, ast_to_writer, plugin_document};
 
 fn format(source: &str, layout: PrintOptions, syntax: SyntaxOptions) -> String {
     let session = FormatSession::new(layout);
     let produced = session
         .produce(&MarkdownDocumentProducer, source, &syntax)
         .unwrap();
-    let ast = ast_to_doc(&parse(source), session.context(), syntax).unwrap();
+    let from_ast = format_ast(&parse(source), session.context(), syntax).unwrap();
     let result = produced.print(layout);
-    assert_eq!(ast.print(layout), result);
+    assert_eq!(from_ast, result);
     let repeated = session
         .produce(&MarkdownDocumentProducer, &result, &syntax)
         .unwrap();
     assert_eq!(repeated.print(layout), result);
     result
+}
+
+fn format_ast<'a>(
+    document: &Document<'a>,
+    context: FormatContext<'a, '_>,
+    syntax: SyntaxOptions,
+) -> Result<String, EmbeddedError> {
+    let writer = ast_to_writer(document, context, syntax)?;
+    Ok(writer.with_doc(|doc| doc.print(context.print_options())))
 }
 
 #[test]
@@ -1228,11 +1237,7 @@ fn verbatim() {
 fn extended_dialect_and_recovery() {
     let session = FormatSession::default();
     let syntax = SyntaxOptions::default();
-    let print = |document: &Document<'_>| {
-        ast_to_doc(document, session.context(), syntax)
-            .unwrap()
-            .print(session.print_options())
-    };
+    let print = |document: &Document<'_>| format_ast(document, session.context(), syntax).unwrap();
     let markdown = ParseOptions::default();
     let extended = ParseOptions {
         dialect: Dialect::Extended,
@@ -1276,13 +1281,12 @@ fn format_extended(source: &str, layout: PrintOptions, syntax: SyntaxOptions) ->
         ..ParseOptions::default()
     };
     let print = |source: &str| {
-        ast_to_doc(
+        format_ast(
             &parse_with_options(source, options),
             session.context(),
             syntax,
         )
         .unwrap()
-        .print(layout)
     };
     let formatted = print(source);
     assert_eq!(print(&formatted), formatted);
@@ -1370,9 +1374,7 @@ fn display_math() {
     fn round_trip(source: &str, options: ParseOptions, layout: PrintOptions) -> String {
         let session = FormatSession::new(layout);
         let format = |parsed: &Document<'_>| {
-            ast_to_doc(parsed, session.context(), SyntaxOptions::default())
-                .unwrap()
-                .print(layout)
+            format_ast(parsed, session.context(), SyntaxOptions::default()).unwrap()
         };
         let parsed = parse_with_options(source, options);
         let formatted = format(&parsed);
@@ -1545,35 +1547,25 @@ fn fence_dispatch() {
     let context = session.context_with_embedded(&dispatcher, EmbeddedOptions::default());
     let options = SyntaxOptions::default();
     let source = "> ~~~long\n> any source\n> ~~~\n\n~~~short\n```````\n~~~\n\n~~~empty\nbody to discard\n~~~\n";
-    let result = ast_to_doc(&parse(source), context, options)
-        .unwrap()
-        .print(context.print_options());
+    let result = format_ast(&parse(source), context, options).unwrap();
     assert_eq!(
         result,
         "> `````long\n> line\n> ````\n> line\n> `````\n\n```short\nshort\n```\n\n```empty\n\n```\n"
     );
     assert_eq!(
-        ast_to_doc(&parse(&result), context, options)
-            .unwrap()
-            .print(context.print_options()),
+        format_ast(&parse(&result), context, options).unwrap(),
         result
     );
 
     let source = "~~~none `meta`\ncontent\n~~~\n";
-    let result = ast_to_doc(&parse(source), context, options)
-        .unwrap()
-        .print(context.print_options());
+    let result = format_ast(&parse(source), context, options).unwrap();
     assert_eq!(result, source);
 
     let source = "~~~ ~foo `flag`\nbody\n~~~\n\nafter\n";
-    let result = ast_to_doc(&parse(source), context, options)
-        .unwrap()
-        .print(context.print_options());
+    let result = format_ast(&parse(source), context, options).unwrap();
     assert_eq!(result, "~~~ ~foo `flag`\nformatted\n~~~\n\nafter\n");
     assert_eq!(
-        ast_to_doc(&parse(&result), context, options)
-            .unwrap()
-            .print(context.print_options()),
+        format_ast(&parse(&result), context, options).unwrap(),
         result
     );
     assert_eq!(format(source, session.print_options(), options), source);
@@ -1589,36 +1581,26 @@ fn fence_dispatch() {
     assert_eq!(format(source, session.print_options(), options), source);
 
     let source = "```short note=&#xFDD0;\nbody\n```\n";
-    let result = ast_to_doc(&parse(source), context, options)
-        .unwrap()
-        .print(context.print_options());
+    let result = format_ast(&parse(source), context, options).unwrap();
     assert_eq!(result, "```short note=&#xFDD0;\nshort\n```\n");
 
     let source = "```unknown note=&amp;copy;\nbody\n```\n";
     assert_eq!(format(source, session.print_options(), options), source);
 
     let source = "```short note=&#92;*\nbody\n```\n";
-    let result = ast_to_doc(&parse(source), context, options)
-        .unwrap()
-        .print(context.print_options());
+    let result = format_ast(&parse(source), context, options).unwrap();
     assert_eq!(result, "```short note=&#92;*\nshort\n```\n");
 
     let source = "```sh&#111;rt flags&#13;note\nbody\n```\n";
-    let result = ast_to_doc(&parse(source), context, options)
-        .unwrap()
-        .print(context.print_options());
+    let result = format_ast(&parse(source), context, options).unwrap();
     assert_eq!(result, "```sh&#111;rt flags&#13;note\nshort\n```\n");
 
     let source = "~~~md\n#  inner   #\n~~~\n";
-    let result = ast_to_doc(&parse(source), context, options)
-        .unwrap()
-        .print(context.print_options());
+    let result = format_ast(&parse(source), context, options).unwrap();
     assert_eq!(result, "```md\n# inner\n```\n");
 
     let source = "[^n]:\n    > ~~~short\n    > input\n    > ~~~\n";
-    let result = ast_to_doc(&parse(source), context, options)
-        .unwrap()
-        .print(context.print_options());
+    let result = format_ast(&parse(source), context, options).unwrap();
     assert_eq!(result, "[^n]:\n    > ```short\n    > short\n    > ```\n");
 }
 
@@ -1632,11 +1614,8 @@ fn front_matter_boundary() {
     ) -> String {
         let session = FormatSession::new(layout);
         let document = parse_with_options(source, parsing);
-        let print = |document: &Document<'_>| {
-            ast_to_doc(document, session.context(), syntax)
-                .unwrap()
-                .print(layout)
-        };
+        let print =
+            |document: &Document<'_>| format_ast(document, session.context(), syntax).unwrap();
         let output = print(&document);
         let reparsed = parse_with_options(&output, parsing);
         let structure = |document: &Document<'_>| {
@@ -1710,12 +1689,12 @@ fn front_matter_dispatch() {
     };
     let context = session.context_with_embedded(&dispatcher, EmbeddedOptions::default());
     let source = "+++\nvalue\n+++\n";
-    let doc = ast_to_doc(&parse(source), context, SyntaxOptions::default()).unwrap();
-    assert_eq!(doc.print(context.print_options()), "+++\n+++\n");
+    let result = format_ast(&parse(source), context, SyntaxOptions::default()).unwrap();
+    assert_eq!(result, "+++\n+++\n");
 
     let source = "---\n  message: |+\n    value  \n\n---\n";
-    let doc = ast_to_doc(&parse(source), context, SyntaxOptions::default()).unwrap();
-    assert_eq!(doc.print(context.print_options()), source);
+    let result = format_ast(&parse(source), context, SyntaxOptions::default()).unwrap();
+    assert_eq!(result, source);
 }
 
 #[test]
@@ -1734,13 +1713,13 @@ fn fence_errors() {
     let options = SyntaxOptions::default();
 
     let source = "```recurse\ntext\n```\n";
-    let output = ast_to_doc(&parse(source), context, options);
+    let output = format_ast(&parse(source), context, options);
     assert!(
         matches!(output, Err(error) if error.kind() == EmbeddedErrorKind::DepthLimit { max_depth: 1 })
     );
 
     let source = "```fail\ntext\n```\n";
-    let output = ast_to_doc(&parse(source), context, options);
+    let output = format_ast(&parse(source), context, options);
     assert!(matches!(output, Err(error) if error.kind() == EmbeddedErrorKind::Provider));
 
     let disabled = session.context_with_embedded(
@@ -1750,9 +1729,7 @@ fn fence_errors() {
             max_depth: 0,
         },
     );
-    let output = ast_to_doc(&parse(source), disabled, options)
-        .unwrap()
-        .print(disabled.print_options());
+    let output = format_ast(&parse(source), disabled, options).unwrap();
     assert_eq!(output, source);
     assert_eq!(dispatcher.calls.get(), 2);
 }
@@ -1814,9 +1791,6 @@ fn fence_body_lines() {
     };
     fence.code.value.push_str("\nnew line");
     let session = FormatSession::default();
-    let doc = ast_to_doc(&document, session.context(), SyntaxOptions::default()).unwrap();
-    assert_eq!(
-        doc.print(session.print_options()),
-        "```\nbody\nnew line\n```\n"
-    );
+    let result = format_ast(&document, session.context(), SyntaxOptions::default()).unwrap();
+    assert_eq!(result, "```\nbody\nnew line\n```\n");
 }
