@@ -76,28 +76,26 @@ jobs:
         run: cargo test --workspace --locked
 
   cargo-test-main:
-    name: Test (${{ matrix.name }})
+    name: Test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.target == 'windows-latest' && 'windows-latest' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: windows-latest
-            os: windows-latest
-          - name: s390x
-            os: ubuntu-latest
+        target:
+          - windows-latest
+          - s390x
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
       - uses: actions-rust-lang/setup-rust-toolchain@dc354b3df5a8e4db0bff5361fa176da74fcf3151 # v1v1
       - uses: taiki-e/install-action@25435dc8dd3baed7417e0c96d3fe89013a5b2e09 # v2
-        if: matrix.name == 's390x'
+        if: matrix.target == 's390x'
         with:
           tool: cross
       - name: Run tests
         run: >-
-          ${{ matrix.name == 's390x' && 'cross' || 'cargo' }} test --workspace --locked
-          ${{ matrix.name == 's390x' && '--target s390x-unknown-linux-gnu' || '' }}
+          ${{ matrix.target == 's390x' && 'cross' || 'cargo' }} test --workspace --locked
+          ${{ matrix.target == 's390x' && '--target s390x-unknown-linux-gnu' || '' }}
 
   wasm-build:
     name: Build WebAssembly bindings

@@ -4,6 +4,9 @@ name: Profile Performance
 # compare instruction counts. Wall time runs in the CodSpeed workflow.
 
 on:
+  push:
+    branches:
+      - main
   pull_request:
   workflow_dispatch:
     inputs:
@@ -26,8 +29,69 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  warm-base:
+    name: Build base Gungraun cache
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup rust toolchain and cache
+        uses: actions-rust-lang/setup-rust-toolchain@dc354b3df5a8e4db0bff5361fa176da74fcf3151 # v1
+        with:
+          cache-key: profile-perf-gungraun
+
+      - name: Resolve toolchain and runner version
+        id: toolchain
+        run: |
+          toolchain="$(rustup show active-toolchain | cut -d ' ' -f 1)"
+          runner_version="$(cargo metadata --locked --format-version=1 | jq -er '.packages[] | select(.name == "gungraun-runner") | .version')"
+          {
+            echo "toolchain=$toolchain"
+            echo "runner-version=$runner_version"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Cache gungraun-runner
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gungraun-runner-cache
+          key: gungraun-runner-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.runner-version }}
+          restore-keys: |
+            gungraun-runner-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Cache base Gungraun benchmark
+        id: cache-base
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gungraun-bin/base
+          key: profile-perf-gungraun-base-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.toolchain }}-${{ github.sha }}
+
+      - name: Build base Gungraun benchmark
+        if: steps.cache-base.outputs.cache-hit != 'true'
+        run: |
+          set -o pipefail
+          bin="$RUNNER_TEMP/gungraun-bin/base"
+          mkdir -p "$bin"
+
+          runner_version="${{ steps.toolchain.outputs.runner-version }}"
+          runner_root="$RUNNER_TEMP/gungraun-runner-cache/$runner_version"
+          if [[ ! -x "$runner_root/bin/gungraun-runner" ]]
+          then
+            cargo install --locked --root "$runner_root" --version "$runner_version" gungraun-runner
+          fi
+          cp "$runner_root/bin/gungraun-runner" "$bin/gungraun-runner"
+
+          executable="$(cargo bench --locked -p benchmark --bench gungraun --no-run --message-format=json |
+            jq -er 'select(.executable != null and .target.name == "gungraun") | .executable')"
+          cp "$executable" "$bin/gungraun"
+
   gungraun:
     name: Measure Gungraun instruction counts
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -90,6 +154,7 @@ jobs:
               git checkout --detach "$head_sha"
               ;;
           esac
+          echo "base-sha=$base_sha" >> "$GITHUB_OUTPUT"
           {
             echo "BASE_SHA=$base_sha"
             echo "HEAD_SHA=$head_sha"
@@ -104,13 +169,17 @@ jobs:
 
       - name: Setup rust toolchain and cache
         uses: actions-rust-lang/setup-rust-toolchain@dc354b3df5a8e4db0bff5361fa176da74fcf3151 # v1
+        with:
+          cache-key: profile-perf-gungraun
 
       - name: Keep the same Rust toolchain for base and head
         id: toolchain
         run: |
-          echo "RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | cut -d ' ' -f 1)" >> "$GITHUB_ENV"
+          toolchain="$(rustup show active-toolchain | cut -d ' ' -f 1)"
+          echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
           runner_version="$(cargo metadata --locked --format-version=1 | jq -er '.packages[] | select(.name == "gungraun-runner") | .version')"
           {
+            echo "toolchain=$toolchain"
             echo "rustc=$(rustc --version)"
             echo "cargo=$(cargo --version)"
             echo "runner-version=$runner_version"
@@ -124,11 +193,20 @@ jobs:
           restore-keys: |
             gungraun-runner-${{ runner.os }}-${{ runner.arch }}-
 
+      - name: Cache base Gungraun benchmark
+        id: cache-base
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gungraun-bin/base
+          key: profile-perf-gungraun-base-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.toolchain }}-${{ steps.revisions.outputs.base-sha }}
+
       - name: Check out base
+        if: steps.cache-base.outputs.cache-hit != 'true'
         run: git checkout --detach "$BASE_SHA"
 
       - name: Build base Gungraun benchmark
         id: gungraun-base
+        if: steps.cache-base.outputs.cache-hit != 'true'
         run: |
           set -o pipefail
           bin="$GUNGRAUN_BIN/base"
@@ -147,6 +225,7 @@ jobs:
           cp "$executable" "$bin/gungraun"
 
       - name: Check out head
+        if: steps.cache-base.outputs.cache-hit != 'true'
         run: git checkout --detach "$HEAD_SHA"
 
       - name: Build head Gungraun benchmark
