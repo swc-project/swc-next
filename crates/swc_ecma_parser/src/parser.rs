@@ -4724,14 +4724,23 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             _ => {}
         }
 
-        if self.lang.is_typescript()
-            && self.current_token.tag().is_identifier_like()
-            && self.peek_ahead()?.tag() == TokenTag::Assign
-        {
-            return self.parse_import_equals_body(start, import_kind);
-        }
-
-        let specifiers = self.parse_import_clause()?;
+        let specifiers = match self.current_token.tag() {
+            TokenTag::Star => {
+                let specifier = self.parse_import_namespace_specifier()?;
+                self.ast
+                    .add_sub_range([ImportDeclarationSpecifier::ImportNamespaceSpecifier(
+                        specifier,
+                    )])
+            }
+            TokenTag::LeftBrace => self.parse_named_imports()?,
+            _ => {
+                let local = self.parse_default_import_binding()?;
+                if self.lang.is_typescript() && self.current_token.tag() == TokenTag::Assign {
+                    return self.parse_import_equals_body(start, local, import_kind);
+                }
+                self.parse_default_import_clause(local)?
+            }
+        };
         if self.current_token.tag() != TokenTag::From {
             self.report_expected(
                 self.current_token.span(),
@@ -4793,8 +4802,32 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ))
     }
 
-    fn parse_import_clause(&mut self) -> Option<SubRange<ImportDeclarationSpecifier>> {
+    fn parse_default_import_binding(&mut self) -> Option<BindingIdentifier> {
+        let token = self.current_token;
+        if !self.lang.is_typescript() || !token.tag().is_identifier_like() {
+            return self.parse_imported_binding();
+        }
+        // Both TS import forms consume the binding. A lexical error after it
+        // must leave it in place for statement recovery.
+        let mut peek = self.begin_peek();
+        peek.next()?;
+        self.current_token = peek.commit();
+        Some(self.binding_identifier_from_token(token, IdentifierRole::Binding))
+    }
+
+    fn parse_default_import_clause(
+        &mut self,
+        local: BindingIdentifier,
+    ) -> Option<SubRange<ImportDeclarationSpecifier>> {
+        let specifier = self
+            .ast
+            .import_default_specifier(local.span(&self.ast), local);
+        let default = ImportDeclarationSpecifier::ImportDefaultSpecifier(specifier);
+        if !self.eat(TokenTag::Comma)? {
+            return Some(self.ast.add_sub_range([default]));
+        }
         let checkpoint = self.scratch_a.begin();
+        self.scratch_a.append(default);
         let result = (|| {
             if self.current_token.tag() == TokenTag::Star {
                 let specifier = self.parse_import_namespace_specifier()?;
@@ -4802,51 +4835,23 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     .append(ImportDeclarationSpecifier::ImportNamespaceSpecifier(
                         specifier,
                     ));
-                return Some(self.add_extra_from_scratch_a(checkpoint));
-            }
-            if self.current_token.tag() == TokenTag::LeftBrace {
-                return self.parse_named_imports();
-            }
-
-            let specifier = self.parse_import_default_specifier()?;
-            self.scratch_a
-                .append(ImportDeclarationSpecifier::ImportDefaultSpecifier(
-                    specifier,
-                ));
-            if self.eat(TokenTag::Comma)? {
-                if self.current_token.tag() == TokenTag::Star {
-                    let specifier = self.parse_import_namespace_specifier()?;
-                    self.scratch_a
-                        .append(ImportDeclarationSpecifier::ImportNamespaceSpecifier(
-                            specifier,
-                        ));
-                } else if self.current_token.tag() == TokenTag::LeftBrace {
-                    let named = self.parse_named_imports()?;
-                    for id in named.iter() {
-                        self.scratch_a.append(self.ast.get_node_in_sub_range(id));
-                    }
-                } else {
-                    self.report_expected(
-                        self.current_token.span(),
-                        "Expected namespace import (* as name) or named imports ({...}) after ','",
-                        ReportOptions::default(),
-                    );
-                    return None;
+            } else if self.current_token.tag() == TokenTag::LeftBrace {
+                let named = self.parse_named_imports()?;
+                for id in named.iter() {
+                    self.scratch_a.append(self.ast.get_node_in_sub_range(id));
                 }
+            } else {
+                self.report_expected(
+                    self.current_token.span(),
+                    "Expected namespace import (* as name) or named imports ({...}) after ','",
+                    ReportOptions::default(),
+                );
+                return None;
             }
             Some(self.add_extra_from_scratch_a(checkpoint))
         })();
         self.scratch_a.reset(checkpoint);
         result
-    }
-
-    fn parse_import_default_specifier(&mut self) -> Option<ImportDefaultSpecifier> {
-        let start = self.current_token.start();
-        let local = self.parse_imported_binding()?;
-        Some(
-            self.ast
-                .import_default_specifier(Span::new(start, local.span(&self.ast).end), local),
-        )
     }
 
     fn parse_import_namespace_specifier(&mut self) -> Option<ImportNamespaceSpecifier> {
@@ -5042,9 +5047,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_import_equals_body(
         &mut self,
         start: u32,
+        id: BindingIdentifier,
         import_kind: ImportOrExportKind,
     ) -> Option<Stmt> {
-        let id = self.parse_binding_identifier()?;
         if !self.expect(
             TokenTag::Assign,
             "Expected '=' in import equals declaration",
@@ -5065,10 +5070,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn parse_module_reference(&mut self) -> Option<TsModuleReference> {
+        let start = self.current_token.start();
         if self.current_token.tag() == TokenTag::Require
-            && self.peek_ahead()?.tag() == TokenTag::LeftParen
+            && self.advance_if_next(|next| next.tag() == TokenTag::LeftParen)?
         {
-            return self.parse_external_module_reference();
+            return self.parse_external_module_reference(start);
         }
 
         let head_token = self.consume_identifier(IdentifierRole::TypeScript)?;
@@ -5099,16 +5105,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
-    fn parse_external_module_reference(&mut self) -> Option<TsModuleReference> {
-        let start = self.current_token.start();
+    fn parse_external_module_reference(&mut self, start: u32) -> Option<TsModuleReference> {
+        debug_assert_eq!(self.current_token.tag(), TokenTag::LeftParen);
         self.advance()?;
-        if !self.expect(
-            TokenTag::LeftParen,
-            "Expected '(' after 'require'",
-            Some("External module references are written 'require(\"module\")'"),
-        ) {
-            return None;
-        }
         let expression = self.parse_string_literal()?;
         let end = self.current_token.end();
         if !self.expect(
@@ -6004,7 +6003,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_declare_import_equals(&mut self, start: u32) -> Option<Stmt> {
         self.advance()?;
-        self.parse_import_equals_body(start, ImportOrExportKind::Value)
+        let id = self.parse_binding_identifier()?;
+        self.parse_import_equals_body(start, id, ImportOrExportKind::Value)
     }
 
     fn parse_type_alias_declaration(&mut self, start: u32, declare: bool) -> Option<Stmt> {
@@ -14321,6 +14321,16 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(self.ast.binding_identifier(token.span(), name))
     }
 
+    fn binding_identifier_from_token(
+        &mut self,
+        token: Token,
+        role: IdentifierRole,
+    ) -> BindingIdentifier {
+        self.validate_identifier(token, role);
+        let name = self.identifier_name(token);
+        self.ast.binding_identifier(token.span(), name)
+    }
+
     fn parse_label_identifier(&mut self) -> Option<LabelIdentifier> {
         let token = self.consume_identifier(IdentifierRole::Label)?;
         let name = self.identifier_name(token);
@@ -15631,6 +15641,12 @@ mod tests {
         assert_eq!(name, "A");
 
         let allocator = Allocator::new();
+        let source = "import await /*";
+        let parsed = parse_tokens(&allocator, source);
+        assert_eq!(parsed.diagnostics.len(), 1);
+        assert_eq!(parsed.diagnostics[0].span, Span::new(7, 12));
+        assert_eq!(token_texts(source, &parsed.tokens), ["import", "await"]);
+
         let parsed = parse_tokens(&allocator, "export as namespace 1;");
         assert!(!parsed.diagnostics.is_empty());
         assert!(
