@@ -22,12 +22,15 @@ pub(super) enum Feature {
     StaticBlocks,
     PrivateInObject,
     DotAllRegex,
+    HasIndicesRegex,
+    LookbehindAssertion,
     NamedCapturingGroupsRegex,
     DuplicateNamedCapturingGroupsRegex,
     StickyRegex,
     UnicodePropertyRegex,
     UnicodeRegex,
     UnicodeSetsRegex,
+    RegexpModifiers,
 }
 
 impl Feature {
@@ -48,12 +51,15 @@ impl Feature {
             Self::StaticBlocks => EsVersion::Es2022,
             Self::PrivateInObject => EsVersion::Es2022,
             Self::DotAllRegex => EsVersion::Es2018,
+            Self::HasIndicesRegex => EsVersion::Es2022,
+            Self::LookbehindAssertion => EsVersion::Es2018,
             Self::NamedCapturingGroupsRegex => EsVersion::Es2018,
             Self::DuplicateNamedCapturingGroupsRegex => EsVersion::Es2025,
             Self::StickyRegex => EsVersion::Es2015,
             Self::UnicodePropertyRegex => EsVersion::Es2018,
             Self::UnicodeRegex => EsVersion::Es2015,
             Self::UnicodeSetsRegex => EsVersion::Es2024,
+            Self::RegexpModifiers => EsVersion::Es2025,
         }
     }
 
@@ -268,6 +274,30 @@ impl Feature {
                 (Engine::OperaMobile, Version(46, 0, 0)),
                 (Engine::Electron, Version(3, 0, 0)),
             ],
+            Self::HasIndicesRegex => &[
+                (Engine::Chrome, Version(90, 0, 0)),
+                (Engine::Opera, Version(76, 0, 0)),
+                (Engine::Edge, Version(90, 0, 0)),
+                (Engine::Firefox, Version(88, 0, 0)),
+                (Engine::Safari, Version(15, 0, 0)),
+                (Engine::Node, Version(16, 0, 0)),
+                (Engine::Deno, Version(1, 8, 0)),
+                (Engine::Ios, Version(15, 0, 0)),
+                (Engine::Electron, Version(13, 0, 0)),
+            ],
+            Self::LookbehindAssertion => &[
+                (Engine::Chrome, Version(62, 0, 0)),
+                (Engine::Opera, Version(49, 0, 0)),
+                (Engine::Edge, Version(79, 0, 0)),
+                (Engine::Firefox, Version(78, 0, 0)),
+                (Engine::Safari, Version(16, 4, 0)),
+                (Engine::Node, Version(8, 10, 0)),
+                (Engine::Deno, Version(1, 0, 0)),
+                (Engine::Ios, Version(16, 4, 0)),
+                (Engine::Samsung, Version(8, 0, 0)),
+                (Engine::OperaMobile, Version(46, 0, 0)),
+                (Engine::Electron, Version(3, 0, 0)),
+            ],
             Self::NamedCapturingGroupsRegex => &[
                 (Engine::Chrome, Version(64, 0, 0)),
                 (Engine::Opera, Version(51, 0, 0)),
@@ -342,6 +372,17 @@ impl Feature {
                 (Engine::Samsung, Version(23, 0, 0)),
                 (Engine::OperaMobile, Version(75, 0, 0)),
                 (Engine::Electron, Version(24, 0, 0)),
+            ],
+            Self::RegexpModifiers => &[
+                (Engine::Chrome, Version(125, 0, 0)),
+                (Engine::Opera, Version(111, 0, 0)),
+                (Engine::Edge, Version(125, 0, 0)),
+                (Engine::Firefox, Version(132, 0, 0)),
+                (Engine::Safari, Version(26, 0, 0)),
+                (Engine::Node, Version(23, 0, 0)),
+                (Engine::Ios, Version(26, 0, 0)),
+                (Engine::Samsung, Version(27, 0, 0)),
+                (Engine::Electron, Version(31, 0, 0)),
             ],
         }
     }

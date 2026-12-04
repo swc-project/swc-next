@@ -94,6 +94,8 @@ config!(
     /// Explicit RegExp overrides.
     RegExpConfig {
         dot_all_regex: bool,
+        has_indices: bool,
+        lookbehind_assertion: bool,
         /// Reserved for named capture group lowering. Currently ignored.
         named_capturing_groups_regex: bool,
         /// Reserved for duplicate named capture group lowering. Currently ignored.
@@ -103,6 +105,8 @@ config!(
         unicode_property_regex: bool,
         unicode_regex: bool,
         unicode_sets_regex: bool,
+        /// Reserved for RegExp modifiers (`(?ims-ims:...)`) lowering. Currently ignored.
+        regexp_modifiers: bool,
     }
 );
 
@@ -183,6 +187,8 @@ impl EnvConfig {
         .then_some(Default::default());
         options.es2022.private_in_object = needs(Feature::PrivateInObject);
         options.regexp.dot_all_regex = needs(Feature::DotAllRegex);
+        options.regexp.has_indices = needs(Feature::HasIndicesRegex);
+        options.regexp.lookbehind_assertion = needs(Feature::LookbehindAssertion);
         options.regexp.named_capturing_groups_regex = needs(Feature::NamedCapturingGroupsRegex);
         options.regexp.duplicate_named_capturing_groups_regex =
             needs(Feature::DuplicateNamedCapturingGroupsRegex);
@@ -190,6 +196,7 @@ impl EnvConfig {
         options.regexp.unicode_property_regex = needs(Feature::UnicodePropertyRegex);
         options.regexp.unicode_regex = needs(Feature::UnicodeRegex);
         options.regexp.unicode_sets_regex = needs(Feature::UnicodeSetsRegex);
+        options.regexp.regexp_modifiers = needs(Feature::RegexpModifiers);
 
         apply_flags!(options.es2016, self.es2016, exponentiation);
         apply_pass(
@@ -233,12 +240,15 @@ impl EnvConfig {
             options.regexp,
             self.regexp,
             dot_all_regex,
+            has_indices,
+            lookbehind_assertion,
             named_capturing_groups_regex,
             duplicate_named_capturing_groups_regex,
             sticky_regex,
             unicode_property_regex,
             unicode_regex,
-            unicode_sets_regex
+            unicode_sets_regex,
+            regexp_modifiers
         );
         Ok(options)
     }
@@ -311,9 +321,22 @@ mod tests {
 
         let options = resolve(engine(Engine::Node, "8.9"));
         assert!(options.regexp.dot_all_regex);
+        assert!(options.regexp.lookbehind_assertion);
 
         let options = resolve(engine(Engine::Node, "8.10"));
         assert!(!options.regexp.dot_all_regex);
+        assert!(!options.regexp.lookbehind_assertion);
+        assert!(options.regexp.has_indices);
+
+        let options = resolve(engine(Engine::Node, "16"));
+        assert!(!options.regexp.has_indices);
+
+        let options = resolve(Target::EsVersion(EsVersion::Es2021));
+        assert!(options.regexp.has_indices);
+        assert!(!options.regexp.lookbehind_assertion);
+
+        let options = resolve(Target::EsVersion(EsVersion::Es2022));
+        assert!(!options.regexp.has_indices);
 
         let options = resolve(Target::Engines(BTreeMap::from([
             (Engine::Chrome, "120".into()),

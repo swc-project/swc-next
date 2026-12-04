@@ -92,6 +92,8 @@ const featureList = [
   "class-properties",
   "private-property-in-object",
   "dotall-regex",
+  "has-indices-regex",
+  "lookbehind-assertion",
   "sticky-regex",
   "unicode-regex",
   "unicode-sets-regex",
@@ -409,12 +411,19 @@ function writeTransformerConfig(transformer) {
 
   if (hasFeatures) {
     const features = transformer.features;
-    let word = 0;
+    let lo = 0;
+    let hi = 0;
     for (let i = 0; i < featureList.length; i++) {
       const key = featureList[i];
-      word |= boolean(features[key], `transformer.features["${key}"]`) << (i * 2);
+      const bits = boolean(features[key], `transformer.features["${key}"]`);
+      if (i < 16) {
+        lo |= bits << (i * 2);
+      } else {
+        hi |= bits << ((i - 16) * 2);
+      }
     }
-    writeU32(word >>> 0);
+    writeU32(lo >>> 0);
+    writeU32(hi >>> 0);
   }
 
   if (hasAssumptions) {
