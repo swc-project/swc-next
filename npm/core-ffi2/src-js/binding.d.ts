@@ -296,7 +296,7 @@ export interface TransformerConfig {
   /** Module output format. Defaults to preserving ECMAScript modules. */
   module?: "preserve" | "commonjs" | "amd" | "umd" | "systemjs" | ({ type: "preserve" } & PreserveModuleConfig) | ({ type: "commonjs" } & CommonJsModuleConfig) | ({ type: "amd" } & AmdModuleConfig) | ({ type: "umd" } & UmdModuleConfig) | ({ type: "systemjs" } & SystemJsModuleConfig)
   /** Per-feature overrides. `true` enables a transform; `false` disables it. */
-  features?: Partial<Record<"exponentiation-operator" | "async-to-generator" | "async-generator-functions" | "object-rest-spread" | "optional-catch-binding" | "export-namespace-from" | "nullish-coalescing-operator" | "optional-chaining" | "logical-assignment-operators" | "class-static-block" | "class-properties" | "private-property-in-object" | "dotall-regex" | "sticky-regex" | "unicode-regex" | "unicode-sets-regex", boolean>>
+  features?: Partial<Record<"exponentiation-operator" | "async-to-generator" | "async-generator-functions" | "object-rest-spread" | "optional-catch-binding" | "export-namespace-from" | "nullish-coalescing-operator" | "optional-chaining" | "logical-assignment-operators" | "class-static-block" | "class-properties" | "private-property-in-object" | "dotall-regex" | "has-indices-regex" | "lookbehind-assertion" | "sticky-regex" | "unicode-regex" | "unicode-sets-regex", boolean>>
   /** Babel-compatible assumptions. */
   assumptions?: Assumptions
 }
