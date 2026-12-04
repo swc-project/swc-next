@@ -233,6 +233,52 @@ fn range_formatting() {
 }
 
 #[test]
+fn range_blocks() {
+    let options = FormatOptions::prettier();
+    let source = "const f = (x) => // keep\n{\n  work( x );\n}";
+    let start = source.find('{').unwrap();
+    let edit = range_edit(source, start..start + 1, options).unwrap();
+    assert_eq!(edit.source_range, start..source.len());
+    assert_eq!(
+        apply_edit(source, edit),
+        "const f = (x) => // keep\n{\n  work(x);\n}"
+    );
+    let start = source.find("work").unwrap();
+    let edit = range_edit(source, start..start + 1, options).unwrap();
+    assert_eq!(edit.source_range.start, start);
+    assert_eq!(
+        apply_edit(source, edit),
+        source.replace("work( x )", "work(x)")
+    );
+
+    let source = "switch(x){ case 1: // keep\n {\n  work( x );\n } }";
+    let start = source.find("work").unwrap();
+    let edit = range_edit(source, start..start + 1, options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        source.replace("work( x )", "work(x)")
+    );
+
+    let source = "function f() { // note\n    // about a\n    a( );\n    b( );\n}";
+    let start = source.find("a(").unwrap();
+    let edit = range_edit(source, start..start + 1, options).unwrap();
+    assert_eq!(edit.source_range.start, source.find("// about").unwrap());
+    assert_eq!(apply_edit(source, edit), source.replace("a( )", "a()"));
+
+    let source = "function outer(){ class C {  method(){call( );} } }";
+    let start = source.find("  method").unwrap();
+    assert_eq!(range_edit(source, start..start + 2, options), None);
+
+    let source = "function f(){ /* two  words */ call( ); }";
+    let start = source.find("  words").unwrap();
+    assert_eq!(range_edit(source, start..start + 2, options), None);
+
+    let source = "// prettier-ignore\nfunction f(){ a( );  b( ); }";
+    let start = source.find("  b").unwrap();
+    assert_eq!(range_edit(source, start..start + 2, options), None);
+}
+
+#[test]
 fn range_statement_boundaries() {
     let options = FormatOptions {
         semicolons: Semicolons::AsNeeded,
@@ -249,6 +295,14 @@ fn range_statement_boundaries() {
     let result = apply_edit(source, edit);
     assert_eq!(result, "const xs = get();\n[0].forEach(log);");
     assert_eq!(statement_count(&result), 2);
+
+    let source = "run( )\n// Process each item.\n;[1,2].forEach(log)";
+    for options in [options, FormatOptions::prettier()] {
+        let edit = range_edit(source, 0..3, options).unwrap();
+        let result = apply_edit(source, edit);
+        assert_eq!(result, source.replace("run( )", "run()"));
+        assert_eq!(statement_count(&result), 2);
+    }
 
     let source = "const x=get();\n[ 0 ].forEach(log);";
     let start = source.find('[').unwrap();

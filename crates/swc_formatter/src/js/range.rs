@@ -14,8 +14,10 @@ use crate::printed_edit;
 /// Format the statements selected by a half-open UTF-8 byte range in `source`.
 ///
 /// The edit covers the intersecting statements in the innermost statement list
-/// containing the selection, together with their attached comments. Apply it
-/// with `source.replace_range(edit.source_range, &edit.replacement)`. Empty,
+/// and their attached comments. A selection within a block expands to its
+/// braces if it touches either brace or covers only whitespace between
+/// statements. Apply it with
+/// `source.replace_range(edit.source_range, &edit.replacement)`. Empty,
 /// unchanged, and wholly ignored selections yield `Ok(None)`. Selecting the
 /// entire source produces the same text as [`super::format`], including its
 /// final line ending.
