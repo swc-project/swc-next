@@ -4712,23 +4712,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         // Ordinary imports do not need another token to classify the clause.
         let tag = self.current_token.tag();
         match tag {
-            TokenTag::Type if self.lang.is_typescript() => {
-                let next = self.peek_ahead()?;
-                if self.is_type_import_modifier(next) {
-                    import_kind = ImportOrExportKind::Type;
-                    self.advance()?;
-                }
+            TokenTag::Type if self.lang.is_typescript() && self.eat_import_modifier()? => {
+                import_kind = ImportOrExportKind::Type;
             }
-            TokenTag::Source => {
-                let next = self.peek_ahead()?;
-                if self.is_source_phase_import(next) {
-                    phase = Some(ImportPhase::Source);
-                    self.advance()?;
-                }
+            TokenTag::Source if self.eat_import_modifier()? => {
+                phase = Some(ImportPhase::Source);
             }
-            TokenTag::Defer if self.peek_ahead()?.tag() == TokenTag::Star => {
+            TokenTag::Defer if self.advance_if_next(|next| next.tag() == TokenTag::Star)? => {
                 phase = Some(ImportPhase::Defer);
-                self.advance()?;
             }
             _ => {}
         }
@@ -4768,43 +4759,23 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ))
     }
 
-    fn is_type_import_modifier(&mut self, after_type: Token) -> bool {
-        if matches!(after_type.tag(), TokenTag::LeftBrace | TokenTag::Star) {
-            return true;
-        }
-        if !after_type.tag().is_identifier_like() {
-            return false;
-        }
-        if after_type.tag() == TokenTag::From {
-            let mut peek = self.begin_peek();
-            let after_from = (|| {
-                peek.next()?;
-                peek.next()
-            })();
-            peek.end();
-            return matches!(
-                after_from.map(|token| token.tag()),
-                Some(TokenTag::From | TokenTag::Assign)
-            );
-        }
-        true
-    }
-
-    fn is_source_phase_import(&mut self, after_source: Token) -> bool {
-        if !after_source.tag().is_identifier_like() {
-            return false;
-        }
-        if after_source.tag() != TokenTag::From {
-            return true;
-        }
-
+    fn eat_import_modifier(&mut self) -> Option<bool> {
+        let modifier = self.current_token;
+        let is_type = modifier.tag() == TokenTag::Type;
         let mut peek = self.begin_peek();
-        let after_from = (|| {
-            peek.next()?;
-            peek.next()
-        })();
-        peek.end();
-        after_from.is_some_and(|token| token.tag() == TokenTag::From)
+        let matched = match peek.next()?.tag() {
+            // `from` can be either the imported binding or the start of the from clause.
+            TokenTag::From => peek.peek_next().is_some_and(|after| {
+                after.tag() == TokenTag::From || is_type && after.tag() == TokenTag::Assign
+            }),
+            TokenTag::LeftBrace | TokenTag::Star => is_type,
+            tag => tag.is_identifier_like(),
+        };
+        if matched {
+            self.current_token = peek.commit();
+            self.report_if_escaped_keyword(modifier);
+        }
+        Some(matched)
     }
 
     fn parse_side_effect_import(&mut self, start: u32, phase: Option<ImportPhase>) -> Option<Stmt> {
