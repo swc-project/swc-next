@@ -9,7 +9,10 @@
 
 use std::collections::BTreeMap;
 
-use crate::env::{Engine, Version};
+use crate::{
+    env::{Engine, Version},
+    polyfill::PolyfillTargets,
+};
 
 include!(concat!(env!("OUT_DIR"), "/corejs3_data.rs"));
 
@@ -58,6 +61,52 @@ pub(super) fn compat_get(module: &str) -> Option<&'static [(Engine, Version)]> {
         .ok()?;
     let &(_, start, len) = &COMPAT_MODULES[idx];
     Some(&COMPAT_ENTRIES[start as usize..start as usize + len as usize])
+}
+
+pub(crate) fn is_known_module(module: &str) -> bool {
+    compat_get(module).is_some() || modules_by_version(module).is_some()
+}
+
+/// Filter a candidate `core-js@3` module against target engines, `core-js` version,
+/// and proposal settings, returning the module name to inject (or `esnext.*` fallback).
+///
+/// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L62>.
+pub(super) fn resolve_module(
+    module: &'static str,
+    targets: &PolyfillTargets,
+    corejs_version: Version,
+    proposals: bool,
+) -> Option<&'static str> {
+    if !proposals && module.starts_with("esnext.") {
+        return None;
+    }
+
+    match targets {
+        PolyfillTargets::EsNext | PolyfillTargets::EmptyQuery => return None,
+        PolyfillTargets::Engines(engines) if !engines.is_empty() => {
+            if let Some(feature) = compat_get(module)
+                && !should_enable(engines, feature, true)
+            {
+                return None;
+            }
+        }
+        PolyfillTargets::Any | PolyfillTargets::Engines(_) => {}
+    }
+
+    if let Some(version) = modules_by_version(module)
+        && version > corejs_version
+    {
+        if proposals
+            && let Some(esnext_module) = esnext_fallback(module)
+            && let Some(esnext_version) = modules_by_version(esnext_module)
+            && esnext_version <= corejs_version
+        {
+            return Some(esnext_module);
+        }
+        return None;
+    }
+
+    Some(module)
 }
 
 /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/preset_env_base/src/version.rs#L168>.

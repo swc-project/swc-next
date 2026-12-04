@@ -2,10 +2,10 @@
 //!
 //! SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/lib.rs#L413>.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use indexmap::IndexSet;
-use rustc_hash::{FxBuildHasher, FxHashSet};
+use rustc_hash::FxBuildHasher;
 use swc_next_ecma_ast::*;
 
 use crate::{
@@ -27,8 +27,12 @@ pub enum PolyfillMode {
 /// Resolved target environments for `core-js@3` compatibility filtering.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum PolyfillTargets {
-    /// No target filter; inject all matching `core-js@3` modules.
+    /// Modern default (`esnext`): assumes all standard features are natively
+    /// supported so auto-detection injects nothing, while explicit `modules`
+    /// overrides still apply.
     #[default]
+    EsNext,
+    /// No target filter; inject all matching `core-js@3` modules.
     Any,
     /// Minimum supported versions per engine.
     Engines(BTreeMap<Engine, Version>),
@@ -62,7 +66,7 @@ impl PolyfillConfig {
 
         let effective_target = self.target.as_ref().or(default_target);
         let targets = match effective_target {
-            None => PolyfillTargets::Any,
+            None => PolyfillTargets::EsNext,
             Some(target) => match target.resolve()? {
                 ResolvedTarget::Edition(edition) => {
                     return Err(TargetError(format!(
@@ -74,9 +78,14 @@ impl PolyfillConfig {
             },
         };
 
-        let mut include = FxHashSet::default();
-        let mut exclude = FxHashSet::default();
+        let mut include = BTreeSet::new();
+        let mut exclude = BTreeSet::new();
         for (module, &enabled) in &self.modules {
+            if !corejs3::data::is_known_module(module) {
+                return Err(TargetError(format!(
+                    "Unknown core-js module: `{module}`"
+                )));
+            }
             if enabled {
                 include.insert(module.clone());
             } else {
@@ -108,8 +117,8 @@ pub struct PolyfillOptions {
     pub targets: PolyfillTargets,
     pub corejs: Version,
     pub proposals: bool,
-    pub include: FxHashSet<String>,
-    pub exclude: FxHashSet<String>,
+    pub include: BTreeSet<String>,
+    pub exclude: BTreeSet<String>,
     pub import_source: String,
 }
 
@@ -117,11 +126,11 @@ impl Default for PolyfillOptions {
     fn default() -> Self {
         Self {
             mode: PolyfillMode::Usage,
-            targets: PolyfillTargets::Any,
+            targets: PolyfillTargets::EsNext,
             corejs: Version(3, 0, 0),
             proposals: false,
-            include: FxHashSet::default(),
-            exclude: FxHashSet::default(),
+            include: BTreeSet::new(),
+            exclude: BTreeSet::new(),
             import_source: "core-js".to_owned(),
         }
     }
@@ -136,17 +145,22 @@ pub(crate) fn transform(ast: &mut Ast<'_>, resolver: &mut Resolver, options: &Po
     let (required, removed_imports): (IndexSet<&'static str, FxBuildHasher>, Vec<usize>) =
         match options.mode {
             PolyfillMode::Usage => {
-                let mut visitor = corejs3::usage::UsageVisitor::new(
-                    ast,
-                    &options.targets,
-                    options.proposals,
-                    options.corejs,
-                );
-                ast.root_program().visit_with(&mut visitor);
-                (visitor.required, Vec::new())
+                if options.targets == PolyfillTargets::EsNext {
+                    (IndexSet::default(), Vec::new())
+                } else {
+                    let mut visitor = corejs3::usage::UsageVisitor::new(
+                        ast,
+                        &options.targets,
+                        options.proposals,
+                        options.corejs,
+                    );
+                    ast.root_program().visit_with(&mut visitor);
+                    (visitor.required, Vec::new())
+                }
             }
             PolyfillMode::Entry => {
-                let mut entry = corejs3::entry::Entry::new(&options.targets, options.corejs);
+                let mut entry =
+                    corejs3::entry::Entry::new(&options.targets, options.corejs, options.proposals);
                 entry.collect(ast);
                 (entry.imports, entry.removed_imports)
             }
@@ -155,7 +169,7 @@ pub(crate) fn transform(ast: &mut Ast<'_>, resolver: &mut Resolver, options: &Po
     let prefix = options.import_source.trim_end_matches('/');
     let prefix = if prefix.is_empty() { "core-js" } else { prefix };
 
-    let mut modules: Vec<String> = required
+    let modules: BTreeSet<String> = required
         .iter()
         .filter(|s| {
             !s.starts_with("esnext") || !required.contains(s.replace("esnext", "es").as_str())
@@ -169,10 +183,6 @@ pub(crate) fn transform(ast: &mut Ast<'_>, resolver: &mut Resolver, options: &Po
                 .map(|s| format!("{prefix}/modules/{s}.js")),
         )
         .collect();
-
-    if cfg!(debug_assertions) {
-        modules.sort();
-    }
 
     if modules.is_empty() && removed_imports.is_empty() {
         return;

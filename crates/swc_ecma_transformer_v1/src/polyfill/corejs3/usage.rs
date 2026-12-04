@@ -38,32 +38,11 @@ impl<'a, 'ast> UsageVisitor<'a, 'ast> {
     /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L62>.
     fn may_inject_global(&mut self, features: impl ExactSizeIterator<Item = &'static str>) {
         for f in features {
-            if !self.shipped_proposals && f.starts_with("esnext.") {
-                continue;
-            }
-
-            if let PolyfillTargets::Engines(engines) = self.targets
-                && !engines.is_empty()
-                && let Some(feature) = data::compat_get(f)
-                && !data::should_enable(engines, feature, true)
+            if let Some(module) =
+                data::resolve_module(f, self.targets, self.corejs_version, self.shipped_proposals)
             {
-                continue;
+                self.required.insert(module);
             }
-
-            if let Some(version) = data::modules_by_version(f)
-                && version > self.corejs_version
-            {
-                if self.shipped_proposals
-                    && let Some(esnext_module) = data::esnext_fallback(f)
-                    && let Some(esnext_version) = data::modules_by_version(esnext_module)
-                    && esnext_version <= self.corejs_version
-                {
-                    self.required.insert(esnext_module);
-                }
-                continue;
-            }
-
-            self.required.insert(f);
         }
     }
 
