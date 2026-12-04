@@ -14,7 +14,8 @@ pub use config::{
     ES2017Config, ES2018Config, ES2019Config, ES2020Config, ES2021Config, ES2022Config, EnvConfig,
     NullishCoalescingConfig, ObjectRestSpreadConfig, OptionalChainingConfig, RegExpConfig,
 };
-pub use target::{Engine, EsVersion, Target, TargetError};
+pub(crate) use target::ResolvedTarget;
+pub use target::{Engine, EsVersion, Target, TargetError, Version};
 
 use crate::{es2016, es2017, es2018, es2019, es2020, es2021, es2022, regexp};
 

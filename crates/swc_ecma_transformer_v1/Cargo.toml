@@ -23,6 +23,9 @@ swc_next_ecma_ast  = { workspace = true }
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 getrandom = { workspace = true }
 
+[build-dependencies]
+serde_json = { workspace = true }
+
 [dev-dependencies]
 insta                 = { workspace = true, features = ["glob"] }
 serde_json            = { workspace = true }

@@ -160,6 +160,7 @@ pub(super) fn to_options(
         jsx,
         typescript,
         module,
+        polyfill: None,
     })
 }
 
