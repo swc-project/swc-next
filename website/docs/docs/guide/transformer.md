@@ -60,4 +60,4 @@ if (diagnostics.length > 0) {
 
 ## Reference
 
-See the [Transformer API](/api/javascript/transformer) for all options, including `typescript`, `jsx`, `decorators`, `module`, `features`, `assumptions`, `comments`, and nested `parser` / `generator` settings.
+See the [Transformer API](/api/javascript/transformer) for all options, including `typescript`, `jsx`, `decorators`, `module`, `features`, `assumptions`, `polyfill`, `comments`, and nested `parser` / `generator` settings.
