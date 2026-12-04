@@ -13,6 +13,7 @@ use crate::common::resolver::context::Resolver;
 
 pub(in crate::common::rename) struct Scope<'ast> {
     pub(in crate::common::rename) function: bool,
+    pub(in crate::common::rename) is_expr_name: bool,
     used_symbols: ArenaVec<'ast, SymbolId>,
     // Positions of uses in this scope and its descendants.
     uses: Range<usize>,
@@ -26,6 +27,7 @@ impl<'ast> Scope<'ast> {
     pub(in crate::common::rename) fn new(function: bool, allocator: &'ast Allocator) -> Self {
         Self {
             function,
+            is_expr_name: false,
             used_symbols: allocator.vec(),
             uses: 0..0,
             queue: allocator.vec(),
@@ -35,8 +37,8 @@ impl<'ast> Scope<'ast> {
         }
     }
 
-    /// SWC declaration queue: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/analyzer/scope.rs#L52>.
-    /// SWC var hoisting: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/analyzer/mod.rs#L53>.
+    /// SWC declaration queue: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/analyzer/scope.rs#L60>.
+    /// SWC var hoisting: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/analyzer/mod.rs#L53>.
     pub(in crate::common::rename) fn add_decl(&mut self, id: SymbolId) {
         self.add_usage(id);
         if self.queued.insert(id) {
@@ -44,14 +46,14 @@ impl<'ast> Scope<'ast> {
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/analyzer/scope.rs#L74>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/analyzer/scope.rs#L82>.
     pub(in crate::common::rename) fn add_usage(&mut self, id: SymbolId) {
         if self.used_symbols.last().copied() != Some(id) {
             self.used_symbols.push(id);
         }
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/analyzer/scope.rs#L91>.
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/analyzer/scope.rs#L99>.
     pub(in crate::common::rename) fn prepare_renaming(
         &mut self,
         symbols: &mut ScopeSymbolsBuilder<'ast>,
@@ -64,8 +66,8 @@ impl<'ast> Scope<'ast> {
         self.uses = start..symbols.symbols.len();
     }
 
-    /// SWC scope traversal: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/analyzer/scope.rs#L102>.
-    /// SWC name assignment: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/analyzer/scope.rs#L140>.
+    /// SWC scope traversal: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/analyzer/scope.rs#L113>.
+    /// SWC name assignment: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/analyzer/scope.rs#L154>.
     pub(in crate::common::rename) fn rename_in_normal_mode(
         &self,
         ast: &Ast<'ast>,
@@ -88,7 +90,11 @@ impl<'ast> Scope<'ast> {
                     Cow::Owned(format!("{original}{index}"))
                 };
                 *index += 1;
-                if unresolved.contains(name.as_ref()) || self.reserved.contains(name.as_ref()) {
+                if (unresolved.contains(name.as_ref())
+                    && (!self.is_expr_name
+                        || self.captures_kept_name(ast, resolver, &name, id, symbols)))
+                    || self.reserved.contains(name.as_ref())
+                {
                     continue;
                 }
                 if assignments.conflicts(&name, &self.uses, symbols) {
@@ -101,6 +107,29 @@ impl<'ast> Scope<'ast> {
         for child in &self.children {
             child.rename_in_normal_mode(ast, resolver, unresolved, assignments, symbols);
         }
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/analyzer/scope.rs#L253>.
+    fn captures_kept_name(
+        &self,
+        ast: &Ast<'ast>,
+        resolver: &Resolver,
+        symbol: &str,
+        except: SymbolId,
+        symbols: &ScopeSymbols<'ast>,
+    ) -> bool {
+        symbols.symbols[self.uses.clone()].iter().any(|&used| {
+            let name = ast.get_utf8(resolver.symbol_name(used));
+            name == "eval"
+                || (name == symbol
+                    && used != except
+                    && !self.children.iter().any(|child| child.declares(used)))
+        })
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/analyzer/scope.rs#L274>.
+    fn declares(&self, id: SymbolId) -> bool {
+        self.queued.contains(&id) || self.children.iter().any(|child| child.declares(id))
     }
 }
 
@@ -208,7 +237,7 @@ impl<'ast> Assignments<'ast> {
         group.push(id);
     }
 
-    /// SWC conflict check: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_transforms_base/src/rename/analyzer/scope.rs#L199>.
+    /// SWC conflict check: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/analyzer/scope.rs#L278>.
     fn conflicts(&self, name: &str, scope: &Range<usize>, symbols: &ScopeSymbols<'ast>) -> bool {
         let Some(group) = self.reverse.get(name) else {
             return false;

@@ -1,5 +1,5 @@
-mod analyer_and_collector;
 mod analyzer;
+mod analyzer_and_collector;
 mod ops;
 
 use rustc_hash::FxHashMap;
@@ -10,5 +10,5 @@ use crate::common::resolver::context::Resolver;
 pub(crate) use ops::rename;
 
 pub(crate) fn renamer_single(ast: &Ast<'_>, resolver: &Resolver) -> FxHashMap<SymbolId, String> {
-    analyer_and_collector::analyzer_and_collect_unresolved(ast, resolver)
+    analyzer_and_collector::analyzer_and_collect_unresolved(ast, resolver)
 }
