@@ -508,6 +508,10 @@ fn build<'a>(
     ids: &mut HashMap<u32, GroupId>,
     strings: &mut StringCache<'a>,
 ) -> Result<(Fragment<'a>, bool)> {
+    // A reference-only fragment shares its target, including any enclosing fill requirement.
+    if let [Op::Ref(id)] = ops {
+        return built[*id].ok_or(DocumentBufferError::InvalidDocument);
+    }
     let StringCache {
         texts,
         prefixes,
@@ -783,11 +787,21 @@ fn build<'a>(
                     [*ids.last().ok_or(DocumentBufferError::InvalidDocument)?]
                 .ok_or(DocumentBufferError::InvalidDocument)?;
                 context.require_fill_body(requires_fill)?;
-                if preferred.is_empty() {
-                    preferred.push(fallback);
-                }
-                let group = super::group::compact(allocator, preferred.into_bump_slice(), fallback);
-                context.push(group.element());
+                let group = if preferred.is_empty() {
+                    // A sole state is both contents and fallback in Prettier.
+                    super::group::with_states(
+                        allocator,
+                        GroupRequest::Auto,
+                        None,
+                        fallback,
+                        allocator.alloc([fallback]),
+                    )
+                    .element()
+                } else {
+                    super::group::compact(allocator, preferred.into_bump_slice(), fallback)
+                        .element()
+                };
+                context.push(group);
             }
             Op::Group {
                 expanded,

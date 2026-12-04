@@ -51,14 +51,6 @@ pub(super) struct GroupLayouts<'a> {
     pub(super) fallback: &'a Fragment<'a>,
 }
 
-impl<'a> GroupLayouts<'a> {
-    pub(super) fn all(&self) -> impl DoubleEndedIterator<Item = Fragment<'a>> + '_ {
-        std::iter::once(*self.primary)
-            .chain(self.alternatives.iter().copied())
-            .chain(std::iter::once(*self.fallback))
-    }
-}
-
 #[inline(always)]
 pub(super) fn compact<'a>(
     allocator: &'a Allocator,
@@ -103,17 +95,14 @@ pub(super) trait Group<'a>: Copy {
     fn fallback_ref(self) -> &'a Fragment<'a>;
     fn layouts(self) -> GroupLayouts<'a>;
     fn preferred(self) -> impl Iterator<Item = &'a Fragment<'a>>;
+    /// Prettier propagates breaks through every original expanded state.
+    fn expanded_states(self) -> impl DoubleEndedIterator<Item = Fragment<'a>>;
     /// Raw states for source storage, preferred candidates for compact storage.
     fn stored_states(self) -> &'a [Fragment<'a>];
 
     #[inline]
     fn primary(self) -> Fragment<'a> {
         *self.primary_ref()
-    }
-
-    #[inline]
-    fn fallback(self) -> Fragment<'a> {
-        *self.fallback_ref()
     }
 
     #[inline]
@@ -197,16 +186,15 @@ impl<'a> Group<'a> for &'a CompactGroup<'a> {
         self.preferred.first().copied().unwrap_or(self.fallback)
     }
     #[inline]
-    fn fallback(self) -> Fragment<'a> {
-        self.fallback
-    }
-    #[inline]
     fn fallback_ref(self) -> &'a Fragment<'a> {
         &self.fallback
     }
     #[inline]
     fn preferred(self) -> impl Iterator<Item = &'a Fragment<'a>> {
         self.preferred.iter()
+    }
+    fn expanded_states(self) -> impl DoubleEndedIterator<Item = Fragment<'a>> {
+        self.preferred.iter().copied().chain([self.fallback])
     }
     #[inline]
     fn stored_states(self) -> &'a [Fragment<'a>] {
@@ -308,6 +296,9 @@ impl<'a> Group<'a> for &'a SourceGroup<'a> {
     fn stored_states(self) -> &'a [Fragment<'a>] {
         self.states
     }
+    fn expanded_states(self) -> impl DoubleEndedIterator<Item = Fragment<'a>> {
+        self.states.iter().copied()
+    }
     fn layouts(self) -> GroupLayouts<'a> {
         let (fallback, earlier) = self.states.split_last().expect("group states are nonempty");
         GroupLayouts {
@@ -324,7 +315,7 @@ impl<'a> Group<'a> for &'a SourceGroup<'a> {
     }
     #[inline]
     fn source_fragments(self) -> impl Iterator<Item = Fragment<'a>> {
-        std::iter::once(self.contents).chain(self.states.iter().copied())
+        std::iter::once(self.contents).chain(self.expanded_states())
     }
 
     #[inline(always)]
@@ -411,12 +402,12 @@ pub(super) fn requires_analysis<'a>(root: Fragment<'a>) -> bool {
                 visit(conditional.broken);
                 visit(conditional.flat);
             }
-            Instruction::CompactGroup(group) => group.layouts().all().for_each(visit),
+            Instruction::CompactGroup(group) => group.expanded_states().for_each(visit),
             Instruction::SourceGroup(group) => {
                 if group.requires_analysis() {
                     return true;
                 }
-                group.layouts().all().for_each(visit);
+                group.expanded_states().for_each(visit);
             }
             _ => {}
         }

@@ -9,8 +9,8 @@ use rustc_hash::FxHashMap;
 
 use super::{ConditionTarget, Doc, DocumentBufferError, Group, GroupId, Instruction};
 
-pub(crate) fn encode<const PRETTIER: bool>(document: Doc<'_>) -> Vec<u8> {
-    let (mut output, _) = encode_layout::<PRETTIER>(&document);
+pub(crate) fn encode(document: Doc<'_>) -> Vec<u8> {
+    let (mut output, _) = encode_layout(&document);
     output.extend_from_slice(document.label_data);
     output
 }
@@ -20,7 +20,7 @@ pub(super) fn encode_with_label_data(
     records: &[impl AsRef<[u8]>],
 ) -> Result<Vec<u8>, DocumentBufferError> {
     let count = u32::try_from(records.len()).map_err(|_| DocumentBufferError::LimitExceeded)?;
-    let (mut output, max_label) = encode_layout::<true>(&document);
+    let (mut output, max_label) = encode_layout(&document);
     if count == 0 {
         return Ok(output);
     }
@@ -59,7 +59,7 @@ fn reserve_label_data(output: &mut Vec<u8>, size: usize) -> Result<(), DocumentB
         .map_err(|_| DocumentBufferError::LimitExceeded)
 }
 
-fn encode_layout<const PRETTIER: bool>(document: &Doc<'_>) -> (Vec<u8>, Option<u32>) {
+fn encode_layout(document: &Doc<'_>) -> (Vec<u8>, Option<u32>) {
     let mut encoder = Encoder {
         normalize_groups: document.root.has_source_groups(),
         ..Encoder::default()
@@ -69,7 +69,7 @@ fn encode_layout<const PRETTIER: bool>(document: &Doc<'_>) -> (Vec<u8>, Option<u
     let mut index = 0;
     while index < encoder.pending.len() {
         let (elements, flat, group_root) = encoder.pending[index];
-        let instructions = encoder.instructions::<PRETTIER>(elements, flat, group_root);
+        let instructions = encoder.instructions(elements, flat, group_root);
         encoder.fragments.push(instructions);
         index += 1;
     }
@@ -140,7 +140,7 @@ impl<'a> Encoder<'a> {
         word(output, length);
     }
 
-    fn instructions<const PRETTIER: bool>(
+    fn instructions(
         &mut self,
         elements: &'a [Instruction<'a>],
         flat: bool,
@@ -241,11 +241,8 @@ impl<'a> Encoder<'a> {
                     group(&mut output, Some(id));
                     output.extend([2, 1, 17, 8]);
                 }
-                Instruction::TabIfBreak { .. } if !PRETTIER => {
-                    output.push(super::wire::TAB_INDENT_IF_BREAK);
-                }
+                Instruction::TabIfBreak { .. } => output.push(super::wire::TAB_INDENT_IF_BREAK),
                 Instruction::TextIfBreak { source, .. }
-                | Instruction::TabIfBreak { source, .. }
                 | Instruction::TextIfFlat { source, .. } => {
                     output.extend([
                         8,
@@ -327,46 +324,26 @@ impl<'a> Encoder<'a> {
                     output.push(9);
                     word(&mut output, self.reference(elements.get(), true));
                 }
-                Instruction::CompactGroup(data) => {
-                    let group = data;
+                Instruction::CompactGroup(group) => {
                     output.push(10);
                     word(&mut output, group.stored_states().len() + 1);
-                    for fragment in group.stored_states() {
+                    for fragment in group.expanded_states() {
                         word(&mut output, self.reference(fragment.elements(), false));
                     }
-                    word(
-                        &mut output,
-                        self.reference(group.fallback().elements(), false),
-                    );
                 }
                 Instruction::SourceGroup(data) => {
-                    let group_data = data;
                     output.extend([
                         22,
-                        2 | u8::from(matches!(
-                            group_data.request(),
-                            super::GroupRequest::Expanded
-                        )),
+                        2 | u8::from(matches!(data.request(), super::GroupRequest::Expanded)),
                     ]);
-                    group(&mut output, group_data.id());
+                    group(&mut output, data.id());
                     word(
                         &mut output,
-                        self.reference(group_data.primary().elements(), false),
+                        self.reference(data.primary().elements(), false),
                     );
-                    if PRETTIER {
-                        // Prettier's propagation visits expandedStates instead
-                        // of contents. Put the primary first so every executable
-                        // layout is visible, including independently rewritten contents.
-                        let layouts = group_data.layouts();
-                        word(&mut output, layouts.alternatives.len() + 2);
-                        for state in layouts.all() {
-                            word(&mut output, self.reference(state.elements(), false));
-                        }
-                    } else {
-                        word(&mut output, group_data.stored_states().len());
-                        for state in group_data.stored_states() {
-                            word(&mut output, self.reference(state.elements(), false));
-                        }
+                    word(&mut output, data.stored_states().len());
+                    for state in data.expanded_states() {
+                        word(&mut output, self.reference(state.elements(), false));
                     }
                 }
                 Instruction::BreakParent => output.push(16),

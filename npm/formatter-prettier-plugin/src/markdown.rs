@@ -61,7 +61,7 @@ pub fn format_markdown_doc_buffer_sync(
         let doc = context
             .produce(&MarkdownDocumentProducer, &source, &options)
             .map_err(|error| error.to_string())?;
-        return Ok(doc.encode_for_prettier());
+        return Ok(doc.encode());
     }
     let (doc, blocks) =
         plugin_document(&swc_next_markdown_parser::parse(&source), context, options)
@@ -70,7 +70,7 @@ pub fn format_markdown_doc_buffer_sync(
         .into_iter()
         .map(encode_block)
         .collect::<Result<Vec<_>, _>>()?;
-    doc.encode_for_prettier_with_label_data(&records)
+    doc.encode_with_label_data(&records)
         .map_err(|error| error.to_string())
 }
 
