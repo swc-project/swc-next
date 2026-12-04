@@ -49,7 +49,7 @@ use swc_next_ecma_ast::{Ast, AwaitExpression, GetSpan, NodeId, Program, Span, St
 use self::candidates::SourceObjectObservation;
 use self::comments::{CommentCursor, FileCommentAnalysis};
 use self::range::RangeFormatting;
-use self::statements::{StatementItem, StatementSequenceKind};
+use self::statements::{StatementItems, StatementSequenceKind};
 use crate::{FormatError, FormatOptions, document::Writer};
 
 const MAX_RECURSION_DEPTH: usize = if cfg!(debug_assertions) { 32 } else { 128 };
@@ -284,16 +284,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.literal_line();
         }
         let ast = self.ast;
-        let statements = program
-            .body(ast)
-            .iter()
-            .map(|id| StatementItem::Statement(ast.get_node_in_sub_range(id)));
-        let directives = program
-            .directives(ast)
-            .iter()
-            .map(|id| StatementItem::Directive(ast.get_node_in_sub_range(id)));
         let has_content = self.format_statement_sequence(
-            directives.chain(statements).peekable(),
+            StatementItems::new(Some(program.directives(ast)), program.body(ast)),
             program.span(ast),
             StatementSequenceKind::Program {
                 hashbang_end: hashbang.map(|node| node.span(ast).end),

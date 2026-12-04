@@ -14,7 +14,7 @@ mod list;
 
 #[derive(Clone, Copy)]
 pub(super) enum Container {
-    Document,
+    Document { keep_front_matter_open: bool },
     Quote { per_block_indent: bool },
     Footnote,
     Item(ItemLayout),
@@ -55,19 +55,32 @@ impl<'a> Formatter<'a, '_, '_> {
         container: Container,
         writer: &mut Writer<'a>,
     ) -> Result<bool, EmbeddedError> {
-        self.block_window(blocks, 0..blocks.len(), container, writer)
+        self.write_blocks(blocks, 0..blocks.len(), None, container, writer)
     }
 
     pub(super) fn block_window(
         &mut self,
         blocks: &[Block],
         window: Range<usize>,
-        container: Container,
         writer: &mut Writer<'a>,
-    ) -> Result<bool, EmbeddedError> {
-        let mut index = window.start;
-        // An untouched opening line can acquire a front-matter closer when a later rule is normalized to "---".
-        let open_front_matter = index != 0
+    ) -> Result<(), EmbeddedError> {
+        // Selection starts on a printable top-level block. Its untouched predecessor
+        // affects layout, but the gap between them belongs to the original source.
+        let index = window.start;
+        let first = &blocks[index];
+        let before = blocks[..index]
+            .iter()
+            .rfind(|block| !matches!(block.kind, BlockKind::Blank));
+        let alternate = before.is_some_and(|block| match &block.kind {
+            BlockKind::List(list) => list
+                .items
+                .first()
+                .is_some_and(|item| self.text(item.marker).ends_with(['*', ')'])),
+            _ => false,
+        });
+
+        // A normalized divider must not close an untouched front-matter opener.
+        let keep_front_matter_open = index != 0
             && !matches!(blocks[0].kind, BlockKind::FrontMatter(_))
             && self.document.lines.first().is_some_and(|line| {
                 matches!(
@@ -75,31 +88,50 @@ impl<'a> Formatter<'a, '_, '_> {
                     Some(("---", _))
                 )
             });
-        let mut previous = blocks[..index]
-            .iter()
-            .rfind(|b| !matches!(b.kind, BlockKind::Blank));
-        let mut alternate_list = previous.is_some_and(|block| match &block.kind {
-            BlockKind::List(list) => list
-                .items
-                .first()
-                .is_some_and(|item| self.text(item.marker).ends_with(['*', ')'])),
-            _ => false,
-        });
-        let mut printed = false;
+        let container = Container::Document {
+            keep_front_matter_open,
+        };
+        let list = self.list_layout(blocks, index, before, container, alternate, false);
+        if matches!(first.kind, BlockKind::ThematicBreak)
+            && before.is_some_and(|before| {
+                matches!(before.kind, BlockKind::Paragraph(_))
+                    && !has_blank_line(&self.document.source[before.span.end..first.span.start])
+            })
+        {
+            // The untouched paragraph would absorb dashes as a Setext underline.
+            writer.text("***");
+        } else {
+            self.present_block(first, container, before, list, writer)?;
+        }
+        self.write_blocks(
+            blocks,
+            index + 1..window.end,
+            Some((first, list.alternate_marker)),
+            container,
+            writer,
+        )?;
+        Ok(())
+    }
+
+    fn write_blocks<'b>(
+        &mut self,
+        blocks: &'b [Block],
+        window: Range<usize>,
+        preceding: Option<(&'b Block, bool)>,
+        container: Container,
+        writer: &mut Writer<'a>,
+    ) -> Result<bool, EmbeddedError> {
+        let mut index = window.start;
+        let selected = &blocks[..window.end];
+        let (mut previous, mut alternate_list) = match preceding {
+            Some((block, alternate)) => (Some(block), alternate),
+            None => (None, false),
+        };
         let mut quote_prefix = "";
         let mut ignore_next = false;
-        // Range directives apply to document siblings. Single-block directives
-        // also work inside lists and block quotes.
-        let last_ignore_end = if matches!(container, Container::Document) {
-            blocks
-                .iter()
-                .rposition(|block| matches!(block.kind, BlockKind::Ignore(Ignore::End)))
-        } else {
-            None
-        };
+        let mut can_close_ignore = matches!(container, Container::Document { .. });
 
-        while index < window.end {
-            let block = &blocks[index];
+        while let Some(block) = selected.get(index) {
             if matches!(block.kind, BlockKind::Blank) {
                 index += 1;
                 continue;
@@ -125,23 +157,21 @@ impl<'a> Formatter<'a, '_, '_> {
                     quote_prefix = self.quote_prefix(block, list.minimum_indent);
                 }
             }
-            let separate = printed;
-            printed = true;
-            if separate
-                && !ignore_next
+            if !ignore_next
                 && matches!(block.kind, BlockKind::Html)
                 && let Some(before) = previous
                 && let Some(opening) = lazy_html_opening(before, block)
             {
-                let blank = self.needs_blank_line(&blocks[..index], before, block, container);
+                let blank = self.needs_blank_line(&selected[..index], before, block, container);
                 self.lazy_html_block(block, opening, blank, container, quote_prefix, writer);
                 previous = Some(block);
                 index += 1;
                 continue;
             }
-            if let Some(before) = previous.filter(|_| separate) {
+            if let Some(before) = previous {
                 writer.literal_line_with_indent();
-                if !ignore_next && self.needs_blank_line(&blocks[..index], before, block, container)
+                if !ignore_next
+                    && self.needs_blank_line(&selected[..index], before, block, container)
                 {
                     if !quote_prefix.is_empty() {
                         writer.text(&quote_prefix[..quote_prefix.len() - 1]);
@@ -152,22 +182,27 @@ impl<'a> Formatter<'a, '_, '_> {
 
             if !ignore_next
                 && matches!(block.kind, BlockKind::Ignore(Ignore::Start))
-                && last_ignore_end.is_some_and(|end| end > index)
-                && let Some(end) = blocks[index + 1..]
+                && can_close_ignore
+            {
+                if let Some(end) = blocks[index + 1..]
                     .iter()
                     .position(|block| matches!(block.kind, BlockKind::Ignore(Ignore::End)))
-            {
-                let last = index + 1 + end;
-                write_borrowed_lines(
-                    writer,
-                    &self.document.source[block.span.start..blocks[last].span.end],
-                );
-                previous = Some(&blocks[last]);
-                index = last + 1;
-                continue;
+                {
+                    let last = index + 1 + end;
+                    write_borrowed_lines(
+                        writer,
+                        &self.document.source[block.span.start..blocks[last].span.end],
+                    );
+                    previous = Some(&blocks[last]);
+                    index = last + 1;
+                    continue;
+                }
+                // Later openers share this suffix, which contains no closer.
+                can_close_ignore = false;
             }
-            let render = |formatter: &mut Self, writer: &mut Writer<'a>| {
-                if ignore_next {
+            if ignore_next {
+                writer.text(quote_prefix);
+                self.aligned(Prefix::Quote(quote_prefix), writer, |formatter, writer| {
                     formatter.raw_block(block, container, writer);
                     if matches!(container, Container::Quote { .. })
                         && formatter.options.prose_wrap == ProseWrap::Always
@@ -177,36 +212,20 @@ impl<'a> Formatter<'a, '_, '_> {
                         writer.hard_line();
                         writer.trim();
                     }
-                    Ok(())
-                } else if matches!(block.kind, BlockKind::ThematicBreak)
-                    && (open_front_matter
-                        || !separate
-                            && previous.is_some_and(|before| {
-                                matches!(before.kind, BlockKind::Paragraph(_))
-                                    && !has_blank_line(
-                                        &formatter.document.source
-                                            [before.span.end..block.span.start],
-                                    )
-                            }))
-                {
-                    // The unedited paragraph would absorb a line of dashes as a Setext underline.
-                    writer.text("***");
-                    Ok(())
-                } else {
-                    formatter.present_block(block, container, previous, list, writer)
-                }
-            };
-            if quote_prefix.is_empty() {
-                render(self, writer)?;
+                });
+            } else if quote_prefix.is_empty() {
+                self.present_block(block, container, previous, list, writer)?;
             } else {
                 writer.text(quote_prefix);
-                self.aligned(Prefix::Quote(quote_prefix), writer, render)?;
+                self.aligned(Prefix::Quote(quote_prefix), writer, |formatter, writer| {
+                    formatter.present_block(block, container, previous, list, writer)
+                })?;
             }
             ignore_next = !ignore_next && matches!(block.kind, BlockKind::Ignore(Ignore::Next));
             previous = Some(block);
             index += 1;
         }
-        Ok(printed)
+        Ok(previous.is_some())
     }
 
     fn present_block(
@@ -217,24 +236,24 @@ impl<'a> Formatter<'a, '_, '_> {
         list: ListLayout,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
-        let first = previous.is_none();
-        let (opening, alignment) = match container {
-            Container::Item(item) => item.block_prefix(&block.kind, first),
-            _ => ("", ""),
-        };
-        writer.text(opening);
-        self.aligned(Prefix::Indent(alignment), writer, |formatter, writer| {
-            if first && matches!(container, Container::Footnote) {
+        match container {
+            Container::Item(item) => {
+                let (opening, alignment) = item.block_prefix(&block.kind, previous.is_none());
+                writer.text(opening);
+                self.aligned(Prefix::Indent(alignment), writer, |formatter, writer| {
+                    formatter.block(block, container, previous, list, alignment, writer)
+                })
+            }
+            Container::Footnote if previous.is_none() => {
                 // Indented code needs its own line to retain its code-block indentation.
                 let must_break = matches!(block.kind, BlockKind::IndentedCode(_));
                 writer.group(must_break, |writer| {
                     writer.soft_line();
-                    formatter.block(block, container, previous, list, alignment, writer)
+                    self.block(block, container, previous, list, "", writer)
                 })
-            } else {
-                formatter.block(block, container, previous, list, alignment, writer)
             }
-        })
+            _ => self.block(block, container, previous, list, "", writer),
+        }
     }
 
     fn block(
@@ -266,7 +285,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     }
                 } else {
                     InlinePlacement::for_prose(
-                        first && matches!(container, Container::Document),
+                        first && matches!(container, Container::Document { .. }),
                         alignment,
                     )
                 };
@@ -275,7 +294,7 @@ impl<'a> Formatter<'a, '_, '_> {
             BlockKind::Heading(heading) => self.heading(
                 block,
                 heading,
-                first && matches!(container, Container::Document),
+                first && matches!(container, Container::Document { .. }),
                 alignment,
                 writer,
             ),
@@ -283,7 +302,9 @@ impl<'a> Formatter<'a, '_, '_> {
                 let follows_paragraph =
                     previous.is_some_and(|block| matches!(block.kind, BlockKind::Paragraph(_)));
                 writer.text(match container {
-                    Container::Document if first => "***",
+                    Container::Document {
+                        keep_front_matter_open,
+                    } if first || keep_front_matter_open => "***",
                     Container::Item(ItemLayout {
                         alternate_marker: false,
                         ..
@@ -461,7 +482,7 @@ impl<'a> Formatter<'a, '_, '_> {
     }
 
     fn raw_block(&self, block: &Block, container: Container, writer: &mut Writer<'a>) {
-        if matches!(container, Container::Document) {
+        if matches!(container, Container::Document { .. }) {
             write_borrowed_lines(writer, self.text(block.span));
         } else {
             let content = block.logical_text(self.document.source, block.span);

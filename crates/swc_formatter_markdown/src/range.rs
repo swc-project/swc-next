@@ -4,7 +4,7 @@ use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{EmbeddedError, FormatContext, RangeDocument, RangeDocumentProducer};
 use swc_next_markdown_parser::{Block, BlockExtension, BlockKind, Document, Ignore, parse};
 
-use crate::{EmbeddedBlock, Formatter, MarkdownDocumentProducer, SyntaxOptions, blocks::Container};
+use crate::{EmbeddedBlock, Formatter, MarkdownDocumentProducer, SyntaxOptions};
 
 /// An invalid Markdown selection or a failure formatting one of its embedded blocks.
 #[derive(Debug)]
@@ -143,7 +143,7 @@ impl<'a> Formatter<'a, '_, '_> {
         };
         let mut span = blocks[window.start].span.start..blocks[window.end - 1].span.end;
         let mut writer = Writer::new(self.context.allocator());
-        self.block_window(blocks, window, Container::Document, &mut writer)?;
+        self.block_window(blocks, window, &mut writer)?;
         // Both hosts splice the file's trailing whitespace back from the original source.
         let printable_end = source.trim_end_matches(MARKDOWN_WHITESPACE).len();
         if span.end > printable_end {

@@ -179,6 +179,43 @@ pub(super) enum StatementItem {
     Statement(Stmt),
 }
 
+/// Directives precede the ordinary statements in a program or function body.
+#[derive(Clone, Copy)]
+pub(super) struct StatementItems {
+    directives: SubRange<Directive>,
+    body: SubRange<Stmt>,
+}
+
+impl StatementItems {
+    pub(super) fn new(directives: Option<SubRange<Directive>>, body: SubRange<Stmt>) -> Self {
+        Self {
+            directives: directives.unwrap_or_else(SubRange::empty),
+            body,
+        }
+    }
+
+    fn first(self, ast: &Ast<'_>) -> Option<StatementItem> {
+        self.directives
+            .get_node(ast, 0)
+            .map(StatementItem::Directive)
+            .or_else(|| self.body.get_node(ast, 0).map(StatementItem::Statement))
+    }
+
+    fn next(&mut self, ast: &Ast<'_>) -> Option<StatementItem> {
+        if !self.directives.is_empty() {
+            Some(StatementItem::Directive(
+                ast.get_node_in_sub_range(self.directives.remove_first()),
+            ))
+        } else if !self.body.is_empty() {
+            Some(StatementItem::Statement(
+                ast.get_node_in_sub_range(self.body.remove_first()),
+            ))
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum ExpressionOrType {
     Expression(Expr),
@@ -802,12 +839,12 @@ impl StatementBoundary {
 impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn format_statement_sequence(
         &mut self,
-        mut statements: std::iter::Peekable<impl Iterator<Item = StatementItem> + Clone>,
+        statements: StatementItems,
         span: Span,
         kind: StatementSequenceKind<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<StatementSequence, FormatError> {
-        let has_lint_lines = statements.peek().is_some() && self.lint_line_intersects(span);
+        let has_lint_lines = self.lint_line_intersects(span);
         self.format_statement_sequence_with_lines(
             statements,
             span,
@@ -821,41 +858,41 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     /// Coverage is scoped to this sequence, including its closing brace when it has one.
     fn format_statement_sequence_with_lines(
         &mut self,
-        statements: std::iter::Peekable<impl Iterator<Item = StatementItem> + Clone>,
+        statements: StatementItems,
         span: Span,
         kind: StatementSequenceKind<'ast>,
         has_lint_lines: bool,
         coverage: &[Span],
         writer: &mut Writer<'ast>,
     ) -> Result<StatementSequence, FormatError> {
-        if self.range.is_some() {
-            self.write_statement_sequence::<true>(
+        let lines = (has_lint_lines || !coverage.is_empty()).then_some(StatementLineSources {
+            lint: has_lint_lines,
+            coverage,
+        });
+        // Ordinary whole-file sequences need neither selection capture nor a source-line frontier.
+        match (self.range.is_some(), lines) {
+            (true, lines) => {
+                self.write_statement_sequence::<true, true>(statements, span, kind, lines, writer)
+            }
+            (false, Some(lines)) => self.write_statement_sequence::<false, true>(
                 statements,
                 span,
                 kind,
-                has_lint_lines,
-                coverage,
+                Some(lines),
                 writer,
-            )
-        } else {
-            self.write_statement_sequence::<false>(
-                statements,
-                span,
-                kind,
-                has_lint_lines,
-                coverage,
-                writer,
-            )
+            ),
+            (false, None) => {
+                self.write_statement_sequence::<false, false>(statements, span, kind, None, writer)
+            }
         }
     }
 
-    fn write_statement_sequence<const RANGE: bool>(
+    fn write_statement_sequence<const RANGE: bool, const SOURCE_LINES: bool>(
         &mut self,
-        mut statements: std::iter::Peekable<impl Iterator<Item = StatementItem> + Clone>,
+        mut statements: StatementItems,
         span: Span,
         kind: StatementSequenceKind<'ast>,
-        has_lint_lines: bool,
-        coverage: &[Span],
+        lines: Option<StatementLineSources<'_>>,
         outer_writer: &mut Writer<'ast>,
     ) -> Result<StatementSequence, FormatError> {
         let ast = self.ast;
@@ -866,6 +903,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
+        let lines = if SOURCE_LINES { lines } else { None };
+        let has_lint_lines = lines.is_some_and(|lines| lines.lint);
+        let coverage = lines.map_or(&[][..], |lines| lines.coverage);
         let coverage_end = coverage.last().map(|range| range.end);
         let incoming = match kind {
             StatementSequenceKind::Block { incoming, .. }
@@ -909,33 +949,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut preparation = StatementPreparation {
             end: hashbang_end.unwrap_or(span.start),
             source_line: StatementSourceLine::default(),
-            line_sources: (has_lint_lines || !coverage.is_empty()).then_some(
-                StatementLineSources {
-                    lint: has_lint_lines,
-                    coverage,
-                },
-            ),
+            line_sources: lines,
             header_barrier,
             prologue,
         };
-        let mut pending = statements.next().map(|item| {
-            self.prepare_sequence_statement(
-                item,
-                statements.peek().copied(),
+        let mut pending = self.prepare_next_statement::<SOURCE_LINES>(
+            &mut statements,
+            incoming,
+            &mut preparation,
+        );
+        while let Some(prepared) = pending {
+            let source_line = if SOURCE_LINES {
+                preparation.source_line
+            } else {
+                StatementSourceLine::default()
+            };
+            pending = self.prepare_next_statement::<SOURCE_LINES>(
+                &mut statements,
                 incoming,
                 &mut preparation,
-            )
-        });
-        while let Some(prepared) = pending {
-            let source_line = preparation.source_line;
-            pending = statements.next().map(|item| {
-                self.prepare_sequence_statement(
-                    item,
-                    statements.peek().copied(),
-                    incoming,
-                    &mut preparation,
-                )
-            });
+            );
             if prepared.retention == StatementRetention::OmitEmpty {
                 continue;
             }
@@ -962,14 +995,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     omitted.map_or(empty.start, |span| span.start),
                     empty.end,
                 ));
-                pending = statements.next().map(|item| {
-                    self.prepare_sequence_statement(
-                        item,
-                        statements.peek().copied(),
-                        incoming,
-                        &mut preparation,
-                    )
-                });
+                pending = self.prepare_next_statement::<SOURCE_LINES>(
+                    &mut statements,
+                    incoming,
+                    &mut preparation,
+                );
             }
             let following = pending.as_ref().map(|next| next.span.start);
             let outside_range = range
@@ -1064,14 +1094,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let after_next = if self.has_suppression
                 && (as_needed || matches!(content, StatementMode::Verbatim(_)))
             {
-                let after_next = statements.peek().copied();
+                let after_next = statements.first(ast);
                 if after_next.is_some_and(|item| item.empty(ast).is_some())
                     && pending.as_ref().is_some_and(|next| {
                         next.needs_suppression_frontier(ast, prepared.annotation_tail.as_ref())
                     })
                 {
                     // The following statement's suppression tail extends past omitted empty owners.
-                    self.next_retained_statement(statements.clone(), preparation)
+                    self.next_retained_statement(statements, preparation)
                 } else {
                     after_next
                 }
@@ -1514,21 +1544,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     #[cold]
     fn next_retained_statement(
         &self,
-        mut statements: std::iter::Peekable<impl Iterator<Item = StatementItem>>,
+        mut statements: StatementItems,
         mut preparation: StatementPreparation,
     ) -> Option<StatementItem> {
-        while let Some(item) = statements.next() {
+        while let Some(item) = statements.next(self.ast) {
             let Some(empty) = item.empty(self.ast) else {
                 return Some(item);
             };
             let span = empty.span(self.ast);
             let gap_start = preparation.end;
-            self.advance_statement_source_line(
-                item,
-                span,
-                statements.peek().copied(),
-                &mut preparation,
-            );
+            self.advance_statement_source_line(item, span, statements, &mut preparation);
             if self.empty_statement_retention(span, gap_start, &preparation)
                 != StatementRetention::OmitEmpty
             {
@@ -1539,13 +1564,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         None
     }
 
-    fn prepare_sequence_statement(
+    fn prepare_next_statement<const SOURCE_LINES: bool>(
         &self,
-        item: StatementItem,
-        following: Option<StatementItem>,
+        statements: &mut StatementItems,
         incoming: Option<IncomingStatement>,
         preparation: &mut StatementPreparation<'_>,
-    ) -> PreparedStatement<'ast> {
+    ) -> Option<PreparedStatement<'ast>> {
+        let item = statements.next(self.ast)?;
         let decorators = match item {
             StatementItem::Statement(node) => self.statement_decorators(node),
             StatementItem::Directive(_) => None,
@@ -1555,7 +1580,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None => (item.span(self.ast), None),
         };
         let gap_start = preparation.end;
-        self.advance_statement_source_line(item, span, following, preparation);
+        if SOURCE_LINES {
+            self.advance_statement_source_line(item, span, *statements, preparation);
+        } else {
+            preparation.end = span.end;
+        }
         let empty = item.empty(self.ast).is_some();
         let retention = if empty {
             self.empty_statement_retention(span, gap_start, preparation)
@@ -1563,11 +1592,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             StatementRetention::Keep
         };
         let annotation_tail = if (self.has_target_annotations || self.has_suppression) && !empty {
-            self.prepare_statement_annotation_tail(item, span, following)
+            self.prepare_statement_annotation_tail(item, span, statements.first(self.ast))
         } else {
             None
         };
-        PreparedStatement {
+        Some(PreparedStatement {
             item,
             span,
             decorators,
@@ -1575,7 +1604,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .is_some_and(|target| target.span == span && target.mode == ContentMode::Verbatim)
             {
                 StatementPrinting::Suppressed
-            } else if !preparation.source_line.owns() {
+            } else if !SOURCE_LINES || !preparation.source_line.owns() {
                 StatementPrinting::Formatted
             } else if preparation.source_line.can_format_flat(self, span) {
                 StatementPrinting::FlatOrSource
@@ -1586,7 +1615,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             annotation_tail,
             retention,
             prologue: preparation.prologue.before(item, retention),
-        }
+        })
     }
 
     #[cold]
@@ -1618,7 +1647,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         item: StatementItem,
         span: Span,
-        following: Option<StatementItem>,
+        following: StatementItems,
         preparation: &mut StatementPreparation<'_>,
     ) {
         preparation.end = span.end;
@@ -1627,7 +1656,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.advance_constrained_statement_line(
                 item,
                 span,
-                following,
+                following.first(self.ast),
                 sources,
                 &mut preparation.source_line,
             );
@@ -2634,22 +2663,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             });
         } else {
             let coverage = inherited_lines.unwrap_or_else(|| self.coverage_lines.ranges(span));
-            let directives = directives
-                .into_iter()
-                .flat_map(|directives| directives.iter())
-                .map(|id| StatementItem::Directive(ast.get_node_in_sub_range(id)));
-            let statements = body
-                .iter()
-                .map(|id| StatementItem::Statement(ast.get_node_in_sub_range(id)));
-            let mut items = directives.chain(statements).peekable();
+            let items = StatementItems::new(directives, body);
             // Share the body's coverage with its statement frontier and brace gaps.
             let has_lint_lines = self.lint_line_intersects(content);
             let opening = if opening == LineConstraint::Unconstrained
                 && has_lint_lines
                 && self.lint_brace_owns_line(content.start - 1, span, enclosing_header, || {
-                    items.peek().map(|item| item.span(ast))
+                    items.first(ast).map(|item| item.span(ast))
                 }) {
-                let first = items.peek().map_or(content.end, |item| match *item {
+                let first = items.first(ast).map_or(content.end, |item| match item {
                     StatementItem::Statement(node) => self
                         .statement_decorators(node)
                         .map_or_else(|| node.span(ast).start, |(span, _)| span.start),
@@ -2666,10 +2688,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     None
                 } else {
                     items
-                        .peek()
-                        .map(|&first| {
-                            Span::new(content.start, self.sequence_statement_start(first))
-                        })
+                        .first(ast)
+                        .map(|first| Span::new(content.start, self.sequence_statement_start(first)))
                         .filter(|&gap| gap_is_covered(coverage, gap))
                 };
                 if let Some(gap) = source_opening {
