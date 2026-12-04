@@ -987,6 +987,7 @@ impl ClassElementModifiers {
 enum ClassModifierStep {
     Consumed,
     Key(PropertyKey),
+    StaticBlock,
     None,
 }
 
@@ -3593,23 +3594,22 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let mut key = None;
         let mut has_modifiers = false;
         loop {
-            let modifier_end = self.current_token.start();
-            if self.current_token.tag() == TokenTag::Static
-                && let Some(block) = self.try_static_block(decorators)?
-            {
-                if has_modifiers {
-                    self.report(
-                        Span::new(element_start, modifier_end),
-                        "Static blocks cannot have modifiers",
-                        ReportOptions::default(),
-                    );
-                    let end = block.span(&self.ast).end;
-                    block.set_span(&mut self.ast, Span::new(element_start, end));
-                }
-                return Some(block);
-            }
-            match self.consume_modifier(&mut modifiers)? {
+            let modifier_start = self.current_token.start();
+            match self.consume_modifier(&mut modifiers) {
                 ClassModifierStep::Consumed => has_modifiers = true,
+                ClassModifierStep::StaticBlock => {
+                    let block = self.parse_static_block(modifier_start, decorators)?;
+                    if has_modifiers {
+                        self.report(
+                            Span::new(element_start, modifier_start),
+                            "Static blocks cannot have modifiers",
+                            ReportOptions::default(),
+                        );
+                        let end = block.span(&self.ast).end;
+                        block.set_span(&mut self.ast, Span::new(element_start, end));
+                    }
+                    return Some(block);
+                }
                 ClassModifierStep::Key(property_key) => {
                     key = Some(property_key);
                     break;
@@ -3619,7 +3619,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
 
         if key.is_none() {
-            self.try_accessor_prefix(&mut modifiers)?;
+            self.try_accessor_prefix(&mut modifiers);
         }
 
         if key.is_none()
@@ -3766,22 +3766,23 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(ClassElement::TsIndexSignature(signature))
     }
 
-    fn try_accessor_prefix(&mut self, modifiers: &mut ClassElementModifiers) -> Option<()> {
+    fn try_accessor_prefix(&mut self, modifiers: &mut ClassElementModifiers) {
         let token = self.current_token;
         if token.is_escaped() {
-            return Some(());
+            return;
         }
         let kind = match token.tag() {
             TokenTag::Get => MethodDefinitionKind::Get,
             TokenTag::Set => MethodDefinitionKind::Set,
-            _ => return Some(()),
+            _ => return,
         };
-        let Some(next) = self.peek_ahead() else {
-            return Some(());
-        };
-        let next_tag = next.tag();
-        if !can_start_element_key(next_tag) || next_tag == TokenTag::Star {
-            return Some(());
+        if !self
+            .advance_if_next(|next| {
+                can_start_element_key(next.tag()) && next.tag() != TokenTag::Star
+            })
+            .unwrap_or(false)
+        {
+            return;
         }
         if modifiers.flags.contains(ClassModifierFlags::ASYNC) {
             self.report(
@@ -3791,17 +3792,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             );
         }
         modifiers.kind = kind;
-        self.advance_without_escape_check()?;
-        Some(())
     }
 
-    fn consume_modifier(
-        &mut self,
-        modifiers: &mut ClassElementModifiers,
-    ) -> Option<ClassModifierStep> {
+    fn consume_modifier(&mut self, modifiers: &mut ClassElementModifiers) -> ClassModifierStep {
         let token = self.current_token;
         if token.is_escaped() {
-            return Some(ClassModifierStep::None);
+            return ClassModifierStep::None;
         }
 
         let tag = token.tag();
@@ -3810,12 +3806,16 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             && self.lang.is_typescript()
             && matches!(tag, TokenTag::Const | TokenTag::Export);
         if rule.is_none() && !invalid_modifier {
-            return Some(ClassModifierStep::None);
+            return ClassModifierStep::None;
         }
 
-        let Some(next) = self.peek_ahead() else {
-            return Some(ClassModifierStep::None);
-        };
+        if !self.try_advance() {
+            return ClassModifierStep::None;
+        }
+        let next = self.current_token;
+        if tag == TokenTag::Static && next.tag() == TokenTag::LeftBrace {
+            return ClassModifierStep::StaticBlock;
+        }
         let can_start_modifier = can_start_element_key(next.tag())
             && !(tag != TokenTag::Static && next.has_line_terminator_before());
         let conflicting_modifier = can_start_modifier
@@ -3824,11 +3824,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             can_start_modifier && !(conflicting_modifier && next.has_line_terminator_before());
 
         if !consume_as_modifier {
-            self.advance_without_escape_check()?;
             let name = self.identifier_name(token);
-            return Some(ClassModifierStep::Key(
+            return ClassModifierStep::Key(
                 self.ast.property_key_identifier_name(token.span(), name),
-            ));
+            );
         }
 
         if let Some((flag, _)) = rule {
@@ -3847,37 +3846,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 ReportOptions::default(),
             );
         }
-        self.advance_without_escape_check()?;
-        Some(ClassModifierStep::Consumed)
-    }
-
-    fn try_static_block(
-        &mut self,
-        decorators: SubRange<Decorator>,
-    ) -> Option<Option<ClassElement>> {
-        let static_token = self.current_token;
-        if static_token.tag() != TokenTag::Static || static_token.is_escaped() {
-            return Some(None);
-        }
-        let Some(next) = self.peek_ahead() else {
-            // Normal modifier parsing will report the lexical error.
-            return Some(None);
-        };
-        if next.tag() != TokenTag::LeftBrace {
-            return Some(None);
-        }
-        if !decorators.is_empty() {
-            self.report(
-                decorators
-                    .get_node(&self.ast, 0)
-                    .expect("non-empty decorator range contains its first node")
-                    .span(&self.ast),
-                "Decorators cannot be applied to static blocks",
-                ReportOptions::default(),
-            );
-        }
-        self.advance_without_escape_check()?;
-        self.parse_static_block(static_token.start()).map(Some)
+        ClassModifierStep::Consumed
     }
 
     // ClassStaticBlock :
@@ -3888,14 +3857,23 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     //
     // ClassStaticBlockStatementList :
     //   StatementList[~Yield, +Await, ~Return]?
-    fn parse_static_block(&mut self, start: u32) -> Option<ClassElement> {
-        if !self.expect(
-            TokenTag::LeftBrace,
-            "Expected '{' to start static block",
-            None,
-        ) {
-            return None;
+    fn parse_static_block(
+        &mut self,
+        start: u32,
+        decorators: SubRange<Decorator>,
+    ) -> Option<ClassElement> {
+        if !decorators.is_empty() {
+            self.report(
+                decorators
+                    .get_node(&self.ast, 0)
+                    .expect("non-empty decorator range contains its first node")
+                    .span(&self.ast),
+                "Decorators cannot be applied to static blocks",
+                ReportOptions::default(),
+            );
         }
+        debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBrace);
+        self.advance()?;
         let checkpoint = self.scratch_statements.begin();
         let body = self.with_scope(BoundaryContext::local(), |parser| {
             enter_grammar_context![&mut parser.context, +In, ~Yield, +Await, ~Return];
