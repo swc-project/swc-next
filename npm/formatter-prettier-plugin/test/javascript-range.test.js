@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { stripVTControlCharacters } from "node:util";
 import { printers } from "prettier/plugins/estree";
 import * as plugin from "@swc-next/formatter-prettier-plugin/javascript";
 
@@ -177,9 +176,11 @@ describe("Prettier plugin range formatting", { skip }, () => {
       prettier.format('const first="😀";\nconst = 2;', { ...js, rangeEnd: 6 }),
       (error) => {
         assert.ok(error instanceof SyntaxError);
-        assert.equal(error.loc.start.line, 2);
-        const frame = stripVTControlCharacters(error.codeFrame);
-        assert.ok(frame.includes("const = 2;"));
+        assert.deepEqual(error.loc.start, { line: 2, column: 7 });
+        assert.equal(
+          error.message,
+          "Unexpected token '=' in binding pattern (2:7)",
+        );
         return true;
       },
     );

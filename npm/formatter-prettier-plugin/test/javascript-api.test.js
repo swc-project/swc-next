@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { stripVTControlCharacters } from "node:util";
 import { printDocBufferSync } from "@swc-next/formatter";
 import * as javascript from "@swc-next/formatter-prettier-plugin/javascript";
 import { encodeDoc } from "@swc-next/protocol/document";
@@ -264,9 +263,14 @@ test("printing reports syntax errors at the original UTF-16 location", async () 
     prettier.format(source, { parser: "swc", plugins: [javascript] }),
     (error) => {
       assert.ok(error instanceof SyntaxError);
-      assert.deepEqual(error.loc.start, { line: 2, column: 13 });
-      const frame = stripVTControlCharacters(error.codeFrame);
-      assert.ok(frame.includes('"😀"; const = 2;'));
+      assert.deepEqual(error.loc, {
+        start: { line: 2, column: 13 },
+        end: { line: 2, column: 14 },
+      });
+      assert.equal(
+        error.message,
+        "Unexpected token '=' in binding pattern (2:13)",
+      );
       return true;
     },
   );
