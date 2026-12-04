@@ -133,35 +133,38 @@ pub(crate) fn transform(ast: &mut Ast<'_>, resolver: &mut Resolver, options: &Po
         return;
     }
 
-    let (required, removed_imports): (IndexSet<&'static str, FxBuildHasher>, Vec<usize>) =
-        match options.mode {
-            PolyfillMode::Usage => {
-                if options.targets == PolyfillTargets::EsNext {
-                    (IndexSet::default(), Vec::new())
-                } else {
-                    let mut visitor = corejs3::usage::UsageVisitor::new(
-                        ast,
-                        &options.targets,
-                        options.proposals,
-                        options.corejs,
-                    );
-                    ast.root_program().visit_with(&mut visitor);
-                    (visitor.required, Vec::new())
-                }
+    let (required, removed_imports): (IndexSet<u16, FxBuildHasher>, Vec<usize>) = match options.mode
+    {
+        PolyfillMode::Usage => {
+            if options.targets == PolyfillTargets::EsNext {
+                (IndexSet::default(), Vec::new())
+            } else {
+                let mut visitor = corejs3::usage::UsageVisitor::new(
+                    ast,
+                    &options.targets,
+                    options.proposals,
+                    options.corejs,
+                );
+                ast.root_program().visit_with(&mut visitor);
+                (visitor.required, Vec::new())
             }
-            PolyfillMode::Entry => {
-                let mut entry = corejs3::entry::Entry::new(&options.targets, options.corejs);
-                entry.collect(ast);
-                (entry.imports, entry.removed_imports)
-            }
-        };
+        }
+        PolyfillMode::Entry => {
+            let mut entry = corejs3::entry::Entry::new(&options.targets, options.corejs);
+            entry.collect(ast);
+            (entry.imports, entry.removed_imports)
+        }
+    };
 
     let modules: BTreeSet<String> = required
         .iter()
+        .map(|&id| corejs3::data::module_name(id))
         .filter(|s| {
-            !s.starts_with("esnext") || !required.contains(s.replace("esnext", "es").as_str())
+            !s.starts_with("esnext")
+                || corejs3::data::module_id_by_name(&s.replace("esnext", "es"))
+                    .is_none_or(|es_id| !required.contains(&es_id))
         })
-        .filter(|s| !options.exclude.contains(**s))
+        .filter(|s| !options.exclude.contains(*s))
         .map(|s| format!("core-js/modules/{s}.js"))
         .chain(
             options

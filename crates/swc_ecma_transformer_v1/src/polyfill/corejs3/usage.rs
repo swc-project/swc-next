@@ -15,7 +15,7 @@ pub(crate) struct UsageVisitor<'a, 'ast> {
     shipped_proposals: bool,
     targets: &'a PolyfillTargets,
     corejs_version: Version,
-    pub(crate) required: IndexSet<&'static str, FxBuildHasher>,
+    pub(crate) required: IndexSet<u16, FxBuildHasher>,
 }
 
 impl<'a, 'ast> UsageVisitor<'a, 'ast> {
@@ -36,11 +36,14 @@ impl<'a, 'ast> UsageVisitor<'a, 'ast> {
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L62>.
-    fn may_inject_global(&mut self, features: impl ExactSizeIterator<Item = &'static str>) {
-        for f in features {
-            if let Some(module) =
-                data::resolve_module(f, self.targets, self.corejs_version, self.shipped_proposals)
-            {
+    fn may_inject_global(&mut self, features: impl Iterator<Item = u16>) {
+        for id in features {
+            if let Some(module) = data::resolve_module(
+                id,
+                self.targets,
+                self.corejs_version,
+                self.shipped_proposals,
+            ) {
                 self.required.insert(module);
             }
         }
@@ -49,7 +52,7 @@ impl<'a, 'ast> UsageVisitor<'a, 'ast> {
     /// SWC: <https://github.com/swc-project/swc/blob/3ad7952d41f6ee568ce1e7084a44e2b6aafa3752/crates/swc_ecma_preset_env/src/corejs3/usage.rs#L106>.
     fn add_builtin(&mut self, built_in: &str) {
         if let Some(features) = data::builtin_types_get(built_in) {
-            self.may_inject_global(features);
+            self.may_inject_global(features.iter().copied());
         }
     }
 
@@ -70,13 +73,13 @@ impl<'a, 'ast> UsageVisitor<'a, 'ast> {
             }
 
             if let Some(features) = data::static_property_get(obj, prop) {
-                self.may_inject_global(features);
+                self.may_inject_global(features.iter().copied());
                 return;
             }
         }
 
         if let Some(features) = data::instance_properties_get(prop) {
-            self.may_inject_global(features);
+            self.may_inject_global(features.iter().copied());
         }
     }
 
