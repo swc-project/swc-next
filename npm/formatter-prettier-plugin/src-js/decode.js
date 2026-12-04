@@ -279,6 +279,7 @@ function build(
         ) {
           throw invalid();
         }
+        // Prettier's stripTrailingHardline can change contents independently of the states.
         append(
           b.group(docs[third], {
             id: group(second),

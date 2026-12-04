@@ -1112,7 +1112,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer.break_parent();
         if deferred {
             let group = writer.next_group_id();
-            writer.write_group_with_states(GroupRequest::Auto, Some(group), flat, fallback, &[]);
+            // Prettier's mapDoc takes the primary layout from the first state in an embed.
+            writer.write_group_with_states(
+                GroupRequest::Auto,
+                Some(group),
+                flat,
+                flat,
+                &[fallback],
+            );
             return Ok(Some(self.allocator.alloc(PunctuationTail::operator_line(
                 &boundary.trailing[boundary.trailing.len() - 1..],
                 boundary.punctuation_destination,

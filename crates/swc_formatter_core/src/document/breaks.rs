@@ -121,7 +121,7 @@ fn enter_group<'a>(
     }
     effects.push(false);
     events.push(Event::EndBarrier(expanded));
-    for state in group.layouts().all().rev() {
+    for state in group.expanded_states().rev() {
         events.push(Event::Slice(state.elements(), false));
     }
 }

@@ -9,7 +9,7 @@
 //! [`Writer`] selects flat [`Instruction`] storage directly from semantic builders.
 //! [`Fragment`] seals a complete scope with its construction facts. Fit probes and
 //! printing execute the same instructions; each graph analysis chooses its own
-//! traversal policy. Encoding and decoding handle transport and Prettier interop.
+//! traversal policy. SWCD preserves group contents and states for host adapters.
 
 mod breaks;
 mod decode;
@@ -591,32 +591,22 @@ impl<'a> Doc<'a> {
     /// Encodes the logical document into an owned version-0 buffer.
     ///
     /// Text instructions retain their complete strings, including source newlines.
+    /// Groups retain their original contents and expanded states independently.
     /// A decoded document retains its label records when re-encoded.
     /// This transport is still evolving and does not yet cover every document that
     /// the native printer can render.
     pub fn encode(self) -> Vec<u8> {
-        encode::encode::<false>(self)
+        encode::encode(self)
     }
 
-    /// Encodes a version-0 buffer for execution by a Prettier Doc printer.
+    /// Encodes the same layout as [`Self::encode`] with replacement label records.
     ///
-    /// Expanded groups export their primary contents as the first state,
-    /// followed by their executable alternatives and fallback. This preserves
-    /// group decisions and shared scopes while exposing all executable layouts
-    /// to Prettier's break propagation. Use [`Self::encode`] to retain the
-    /// original contents and expanded-state fields for structural round trips.
-    pub fn encode_for_prettier(self) -> Vec<u8> {
-        encode::encode::<true>(self)
-    }
-
-    /// Encodes a Prettier Doc buffer with opaque records indexed by [`LabelId`].
-    ///
-    /// Every exported label ID must index the supplied records. Several scopes
-    /// can use the same ID, and records may be empty or unused. An empty slice
-    /// emits the ordinary version-0 layout. The native printer renders the label contents.
+    /// A nonempty table must cover every retained [`LabelId`], including those in
+    /// inactive group states. Several scopes can use the same ID, and records may
+    /// be empty or unused. An empty slice omits the table.
     ///
     /// Returns an error for out-of-range IDs and tables beyond the transport limits.
-    pub fn encode_for_prettier_with_label_data(
+    pub fn encode_with_label_data(
         self,
         records: &[impl AsRef<[u8]>],
     ) -> Result<Vec<u8>, DocumentBufferError> {

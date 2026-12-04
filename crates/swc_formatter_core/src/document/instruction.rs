@@ -186,7 +186,7 @@ pub(super) enum Instruction<'a> {
     /// The payload has anonymous Auto metadata and stores the candidates once.
     CompactGroup(&'a CompactGroup<'a>),
     /// Prettier `group` with independent `contents`, `expandedStates`, `break`, and `id`.
-    /// Raw fields remain independent; Prettier export puts `contents` first in executable states.
+    /// SWCD retains the original expanded states alongside the primary contents.
     SourceGroup(&'a SourceGroup<'a>),
     /// Raw Prettier `{ type: "line", hard: false, soft: true, literal: true }`.
     /// Empty in flat mode; preserves whitespace and restores the marked root when broken.

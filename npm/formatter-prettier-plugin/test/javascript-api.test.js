@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { printDocBufferSync } from "@swc-next/formatter";
 import * as javascript from "@swc-next/formatter-prettier-plugin/javascript";
+import { encodeDoc } from "@swc-next/protocol/document";
 import { encodeFormatterConfig } from "@swc-next/protocol/formatter";
 import * as prettier from "prettier";
+import { builders } from "prettier/doc";
 import { formatJsDocBufferSync } from "../dist/binding.js";
+import { decodeDoc } from "../src-js/decode.js";
 import { formatJsDoc } from "../src-js/javascript/format.js";
 
 const formatDocBufferSync = (source, parser, options) =>
@@ -69,6 +72,24 @@ test("older configuration buffers preserve their syntax options", () => {
   const legacy = encodeFormatterConfig(syntax).subarray(0, 22);
   const buffer = formatJsDocBufferSync(source, 0, legacy);
   assert.deepEqual(buffer, formatDocBufferSync(source, null, syntax));
+});
+
+test("round-trips a native Doc inside a Prettier group", () => {
+  const native = formatDocBufferSync("query(user).select().run();", script);
+  const contents = decodeDoc(native).doc;
+  const group = builders.group(contents, {
+    expandedStates: ["unused", contents, "fallback"],
+  });
+  const { doc } = decodeDoc(encodeDoc(group).buffer);
+  assert.deepEqual(doc.expandedStates, ["unused", doc.contents, "fallback"]);
+  assert.equal(doc.expandedStates[1], doc.contents);
+
+  const returned = encodeDoc(doc.contents).buffer;
+  const options = { lineWidth: 20 };
+  assert.equal(
+    printDocBufferSync(returned, options),
+    printDocBufferSync(native, options),
+  );
 });
 
 test("Prettier forwards JavaScript and TypeScript layout options", async () => {

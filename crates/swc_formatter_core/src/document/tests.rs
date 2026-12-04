@@ -4812,27 +4812,24 @@ fn document_label_data() {
         writer.label(LabelId(0), |writer| writer.text("back"));
     });
     let options = PrintOptions::default();
-    let legacy = Doc { ..document }.encode_for_prettier();
+    let layout = Doc { ..document }.encode();
     let empty: &[&[u8]] = &[];
-    let plain = Doc { ..document }.encode_for_prettier_with_label_data(empty);
-    assert_eq!(plain.unwrap(), legacy);
+    let plain = Doc { ..document }.encode_with_label_data(empty);
+    assert_eq!(plain.unwrap(), layout);
     assert_eq!(
-        Doc::decode(&allocator, &legacy).unwrap().print(options),
+        Doc::decode(&allocator, &layout).unwrap().print(options),
         "fallback"
     );
 
     let records: [&[u8]; 2] = [b"\xff\0", b""];
-    let encoded = document
-        .encode_for_prettier_with_label_data(&records)
-        .unwrap();
-    assert_eq!(&encoded[..legacy.len()], legacy);
+    let encoded = document.encode_with_label_data(&records).unwrap();
+    assert_eq!(&encoded[..layout.len()], layout);
     assert_eq!(
-        &encoded[legacy.len()..],
+        &encoded[layout.len()..],
         &[14, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0xff, 0, 0, 0, 0, 0],
     );
     let decoded = Doc::decode(&allocator, &encoded).unwrap();
     assert_eq!(Doc { ..decoded }.encode(), encoded);
-    assert_eq!(Doc { ..decoded }.encode_for_prettier(), encoded);
     assert_eq!(decoded.print(options), "fallback");
 }
 
@@ -4840,17 +4837,15 @@ fn document_label_data() {
 fn invalid_label_data() {
     let allocator = Allocator::new();
     let document = doc(&allocator, |writer| writer.label(LabelId(1), |_| {}));
-    let plain = Doc { ..document }.encode_for_prettier();
+    let plain = Doc { ..document }.encode();
     let start = plain.len();
-    let one_record = Doc { ..document }.encode_for_prettier_with_label_data(&[b""]);
+    let one_record = Doc { ..document }.encode_with_label_data(&[b""]);
     assert!(matches!(
         one_record,
         Err(super::DocumentBufferError::InvalidDocument)
     ));
 
-    let encoded = document
-        .encode_for_prettier_with_label_data(&[b"", b""])
-        .unwrap();
+    let encoded = document.encode_with_label_data(&[b"", b""]).unwrap();
     for end in start + 1..encoded.len() {
         assert!(Doc::decode(&allocator, &encoded[..end]).is_err());
     }
@@ -4947,7 +4942,7 @@ fn shared_states_layout(shared: bool) -> String {
 
 #[test]
 fn group_states_shared_propagation() {
-    assert_eq!(shared_states_layout(false), "a\nb");
+    assert_eq!(shared_states_layout(false), "a b");
     assert_eq!(shared_states_layout(true), "a\nb");
 }
 
@@ -4962,7 +4957,7 @@ fn group_layout_codec() {
     let mut writer = Writer::new(&allocator);
     let id = writer.next_group_id();
     let primary = record(&mut writer, |writer| writer.text("PRIMARY"));
-    let unused = record(&mut writer, |writer| writer.text("unused"));
+    let unused = record(&mut writer, |writer| writer.label(LabelId(1), |_| ()));
     let middle = record(&mut writer, |writer| writer.text("m"));
     let fallback = record(&mut writer, |writer| writer.text("z"));
     writer.write_group_with_states(
@@ -4974,26 +4969,31 @@ fn group_layout_codec() {
     );
     let document = writer.finish();
     let raw = Doc { ..document }.encode();
-    let exported = Doc { ..document }.encode_for_prettier();
-    assert_ne!(raw, exported);
-    assert_eq!(Doc { ..document }.encode(), raw);
+    let labeled = document.encode_with_label_data(&[b"", b""]).unwrap();
+    assert!(labeled.starts_with(&raw));
     let decoded = Doc::decode(&allocator, &raw).unwrap();
-    let projected = Doc::decode(&allocator, &exported).unwrap();
-    let reencoded = Doc { ..decoded }.encode();
-    let roundtrip = Doc::decode(&allocator, &reencoded).unwrap();
-    for document in [decoded, projected, roundtrip] {
-        let wide_output = Doc { ..document }.print(wide);
-        let narrow_output = document.print(narrow);
-        assert_eq!(wide_output, "PRIMARY");
-        assert_eq!(narrow_output, "m");
-    }
+    assert_eq!(Doc { ..decoded }.encode(), raw);
+    let incomplete = Doc { ..decoded }.encode_with_label_data(&[b""]);
+    assert!(matches!(
+        incomplete,
+        Err(super::DocumentBufferError::InvalidDocument)
+    ));
+    assert_eq!(Doc { ..decoded }.print(wide), "PRIMARY");
+    assert_eq!(decoded.print(narrow), "m");
 
     let mut writer = Writer::new(&allocator);
     let id = writer.next_group_id();
     writer.write_group_with_states(GroupRequest::Expanded, Some(id), primary, fallback, &[]);
-    let exported = writer.finish().encode_for_prettier();
-    let output = Doc::decode(&allocator, &exported).unwrap().print(narrow);
+    let encoded = writer.finish().encode();
+    let output = Doc::decode(&allocator, &encoded).unwrap().print(narrow);
     assert_eq!(output, "z");
+
+    let singleton = document_buffer(&[&[10, 1, 0, 0, 0, 1, 0, 0, 0], &[2, 0]], &[]);
+    let decoded = Doc::decode(&allocator, &singleton).unwrap().encode();
+    let mut writer = Writer::new(&allocator);
+    let state = record(&mut writer, Writer::line);
+    writer.write_group_with_states(GroupRequest::Auto, None, state, state, &[]);
+    assert_eq!(decoded, writer.finish().encode());
 
     let mut writer = Writer::new(&allocator);
     let original = record(&mut writer, |writer| {
@@ -5003,13 +5003,9 @@ fn group_layout_codec() {
     writer.write_alternatives(&[original], fallback);
     let stripped = writer.finish().strip_trailing_hardline();
     let raw = Doc { ..stripped }.encode();
-    let exported = Doc { ..stripped }.encode_for_prettier();
-    assert_ne!(raw, exported);
     assert!(!stripped.has_line_breaks());
     let native_output = Doc::decode(&allocator, &raw).unwrap().print(wide);
-    let projected_output = Doc::decode(&allocator, &exported).unwrap().print(wide);
     assert_eq!(native_output, "x");
-    assert_eq!(projected_output, "x");
 }
 
 #[test]
@@ -6271,10 +6267,8 @@ fn replace_end_of_line_and_group_identity() {
 #[test]
 fn replace_end_of_line_label_data() {
     fn assert_records(document: Doc<'_>, records: &[&[u8]]) {
-        let encoded = Doc { ..document }.encode_for_prettier();
-        let expected = document
-            .encode_for_prettier_with_label_data(records)
-            .unwrap();
+        let encoded = Doc { ..document }.encode();
+        let expected = document.encode_with_label_data(records).unwrap();
         assert_eq!(encoded, expected);
     }
 
@@ -6285,7 +6279,7 @@ fn replace_end_of_line_label_data() {
         doc(&allocator, |writer| {
             writer.label(LabelId(0), |w| w.text(text))
         })
-        .encode_for_prettier_with_label_data(records)
+        .encode_with_label_data(records)
         .unwrap()
     };
     let source = labeled("a\nb", source_records);
