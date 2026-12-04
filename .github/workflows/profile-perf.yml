@@ -1,8 +1,7 @@
 name: Profile Performance
 
-# Builds base and head once in an x86_64 job. A separate job then runs the built
-# Gungraun benchmarks and compares instruction counts. Wall time runs in the
-# CodSpeed workflow.
+# Builds base and head and runs the Gungraun benchmarks in one x86_64 job to
+# compare instruction counts. Wall time runs in the CodSpeed workflow.
 
 on:
   pull_request:
@@ -27,18 +26,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
-    name: Build base and head
+  gungraun:
+    name: Measure Gungraun instruction counts
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    outputs:
-      base-sha: ${{ steps.revisions.outputs.base-sha }}
-      head-sha: ${{ steps.revisions.outputs.head-sha }}
-      gungraun-built: ${{ steps.gungraun-base.outcome == 'success' && steps.gungraun-head.outcome == 'success' }}
-      rustc: ${{ steps.toolchain.outputs.rustc }}
-      cargo: ${{ steps.toolchain.outputs.cargo }}
     env:
       BENCHMARK_FILTER: ${{ inputs.filter }}
+      GUNGRAUN_ARTIFACT_NAME: gungraun-valgrind-${{ github.run_id }}-${{ github.run_attempt }}
+      # Keep the data layout of `cargo bench`, which sets this variable.
+      CARGO_PKG_NAME: benchmark
+      GUNGRAUN_COLOR: never
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
@@ -59,6 +56,10 @@ jobs:
             echo 'filter must be a benchmark pattern, not an option' >&2
             exit 1
           fi
+
+          # Preserve the measurement script from the workflow revision before
+          # checking out base and head.
+          cp .github/scripts/render-gungraun-summary.mjs "$RUNNER_TEMP/render-gungraun-summary.mjs"
 
           resolve_remote() {
             git fetch --no-tags -- origin "$1" || return $?
@@ -90,14 +91,15 @@ jobs:
               ;;
           esac
           {
-            echo "base-sha=$base_sha"
-            echo "head-sha=$head_sha"
-          } >> "$GITHUB_OUTPUT"
-          {
             echo "BASE_SHA=$base_sha"
             echo "HEAD_SHA=$head_sha"
             echo "GUNGRAUN_BIN=$RUNNER_TEMP/gungraun-bin"
+            echo "GUNGRAUN_RUNNER_CACHE=$RUNNER_TEMP/gungraun-runner-cache"
           } >> "$GITHUB_ENV"
+          {
+            echo "Base SHA: $base_sha"
+            echo "Compare SHA: $head_sha"
+          } > "$RUNNER_TEMP/gungraun-revisions.txt"
           echo "Base: $base_sha, head: $head_sha"
 
       - name: Setup rust toolchain and cache
@@ -107,27 +109,38 @@ jobs:
         id: toolchain
         run: |
           echo "RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | cut -d ' ' -f 1)" >> "$GITHUB_ENV"
+          runner_version="$(cargo metadata --locked --format-version=1 | jq -er '.packages[] | select(.name == "gungraun-runner") | .version')"
           {
             echo "rustc=$(rustc --version)"
             echo "cargo=$(cargo --version)"
+            echo "runner-version=$runner_version"
           } >> "$GITHUB_OUTPUT"
 
-      # The measurement job runs the uploaded executables and does not compile.
+      - name: Cache gungraun-runner
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gungraun-runner-cache
+          key: gungraun-runner-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.runner-version }}
+          restore-keys: |
+            gungraun-runner-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Check out base
         run: git checkout --detach "$BASE_SHA"
 
       - name: Build base Gungraun benchmark
         id: gungraun-base
-        # The Gungraun job reports a build failure.
-        continue-on-error: true
         run: |
           set -o pipefail
           bin="$GUNGRAUN_BIN/base"
           mkdir -p "$bin"
 
           runner_version="$(cargo metadata --locked --format-version=1 | jq -er '.packages[] | select(.name == "gungraun-runner") | .version')"
-          cargo install --locked --version "$runner_version" gungraun-runner
-          cp "$(command -v gungraun-runner)" "$bin/gungraun-runner"
+          runner_root="$GUNGRAUN_RUNNER_CACHE/$runner_version"
+          if [[ ! -x "$runner_root/bin/gungraun-runner" ]]
+          then
+            cargo install --locked --root "$runner_root" --version "$runner_version" gungraun-runner
+          fi
+          cp "$runner_root/bin/gungraun-runner" "$bin/gungraun-runner"
 
           executable="$(cargo bench --locked -p benchmark --bench gungraun --no-run --message-format=json |
             jq -er 'select(.executable != null and .target.name == "gungraun") | .executable')"
@@ -138,81 +151,29 @@ jobs:
 
       - name: Build head Gungraun benchmark
         id: gungraun-head
-        if: steps.gungraun-base.outcome == 'success'
-        continue-on-error: true
         run: |
           set -o pipefail
           bin="$GUNGRAUN_BIN/head"
           mkdir -p "$bin"
 
           runner_version="$(cargo metadata --locked --format-version=1 | jq -er '.packages[] | select(.name == "gungraun-runner") | .version')"
-          cargo install --locked --version "$runner_version" gungraun-runner
-          cp "$(command -v gungraun-runner)" "$bin/gungraun-runner"
+          runner_root="$GUNGRAUN_RUNNER_CACHE/$runner_version"
+          if [[ ! -x "$runner_root/bin/gungraun-runner" ]]
+          then
+            cargo install --locked --root "$runner_root" --version "$runner_version" gungraun-runner
+          fi
+          cp "$runner_root/bin/gungraun-runner" "$bin/gungraun-runner"
 
           executable="$(cargo bench --locked -p benchmark --bench gungraun --no-run --message-format=json |
             jq -er 'select(.executable != null and .target.name == "gungraun") | .executable')"
           cp "$executable" "$bin/gungraun"
 
-      # Artifacts do not keep the executable bit, so the binaries go in a tar file.
-      - name: Package Gungraun benchmarks
-        if: steps.gungraun-head.outcome == 'success'
-        run: tar -czf "$RUNNER_TEMP/gungraun-bin.tar.gz" -C "$RUNNER_TEMP" gungraun-bin
-
-      - name: Upload Gungraun benchmarks
-        if: steps.gungraun-head.outcome == 'success'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: profile-perf-gungraun-bin
-          path: ${{ runner.temp }}/gungraun-bin.tar.gz
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
-
-  gungraun:
-    name: Measure Gungraun instruction counts
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      BASE_SHA: ${{ needs.build.outputs.base-sha }}
-      HEAD_SHA: ${{ needs.build.outputs.head-sha }}
-      BENCHMARK_FILTER: ${{ inputs.filter }}
-      GUNGRAUN_ARTIFACT_NAME: gungraun-valgrind-${{ github.run_id }}-${{ github.run_attempt }}
-      # Keep the data layout of `cargo bench`, which sets this variable.
-      CARGO_PKG_NAME: benchmark
-      GUNGRAUN_COLOR: never
-    steps:
-      # The measurement scripts come from the workflow revision.
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-        with:
-          ref: ${{ github.sha }}
-          sparse-checkout: .github/scripts
-          persist-credentials: false
-
-      - name: Fail when the Gungraun build failed
-        if: needs.build.outputs.gungraun-built != 'true'
-        run: |
-          echo 'The Gungraun benchmark build failed. See the Gungraun steps of the build job.' >&2
-          exit 1
-
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: profile-perf-gungraun-bin
-          path: ${{ runner.temp }}
-
-      - name: Install Valgrind and unpack the benchmarks
+      - name: Install Valgrind
         id: prepare
         run: |
           sudo apt-get update
           sudo apt-get install --yes valgrind
           valgrind --version
-
-          tar -xzf "$RUNNER_TEMP/gungraun-bin.tar.gz" -C "$RUNNER_TEMP"
-          echo "GUNGRAUN_BIN=$RUNNER_TEMP/gungraun-bin" >> "$GITHUB_ENV"
-          {
-            echo "Base SHA: $BASE_SHA"
-            echo "Compare SHA: $HEAD_SHA"
-          } > "$RUNNER_TEMP/gungraun-revisions.txt"
 
       # Each revision runs with its own `gungraun-runner`. An explicit
       # workspace root keeps Gungraun from running `cargo metadata`.
@@ -251,7 +212,7 @@ jobs:
             --save-summary=json "${filter_args[@]}" 2>&1 | tee "$report"
           benchmark_status="${PIPESTATUS[0]}"
 
-          node .github/scripts/render-gungraun-summary.mjs \
+          node "$RUNNER_TEMP/render-gungraun-summary.mjs" \
             "$RUNNER_TEMP/gungraun" > "$summary"
           summary_status="$?"
           set -e
@@ -297,8 +258,8 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RUNNER_ARCH: ${{ runner.arch }}
           RUNNER_OS: ${{ runner.os }}
-          RUSTC_VERSION: ${{ needs.build.outputs.rustc }}
-          CARGO_VERSION: ${{ needs.build.outputs.cargo }}
+          RUSTC_VERSION: ${{ steps.toolchain.outputs.rustc }}
+          CARGO_VERSION: ${{ steps.toolchain.outputs.cargo }}
         run: |
           metadata="$RUNNER_TEMP/gungraun-metadata.json"
           generated_at="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
