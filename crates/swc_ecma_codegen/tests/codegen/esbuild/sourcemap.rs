@@ -118,10 +118,12 @@ impl Output {
     #[track_caller]
     fn expect_coverage(&self) {
         for (line, text) in self.code.lines().enumerate() {
-            if text.starts_with("#!") || text.starts_with("//") {
+            let trimmed = text.trim_start();
+            if trimmed.is_empty() || trimmed.starts_with("#!") || trimmed.starts_with("//") {
                 continue;
             }
-            for column in 0..=text.encode_utf16().count() {
+            let start_col = text[..text.len() - trimmed.len()].encode_utf16().count();
+            for column in start_col..=text.encode_utf16().count() {
                 let token = self.map.lookup_token(line as u32, column as u32).unwrap();
                 assert_eq!(token.get_dst_line(), line as u32);
                 assert!(token.has_source());

@@ -527,8 +527,6 @@ pub(crate) struct ChunkBuilder<'a> {
     prev_original_loc: Option<u32>,
     first_name_offset: Option<u32>,
     has_prev_state: bool,
-    line_starts_with_mapping: bool,
-    cover_lines_without_mappings: bool,
 }
 
 pub(crate) fn make_chunk_builder<'a>(
@@ -560,11 +558,6 @@ pub(crate) fn make_chunk_builder<'a>(
         prev_original_loc: None,
         first_name_offset: None,
         has_prev_state: false,
-
-        // There is no nested input source map in this reduced implementation,
-        // so repeat prior mappings to cover otherwise-unmapped generated lines.
-        line_starts_with_mapping: false,
-        cover_lines_without_mappings: true,
     }
 }
 
@@ -640,16 +633,6 @@ impl<'a> ChunkBuilder<'a> {
 
         self.update_generated_line_and_column(output);
 
-        if self.cover_lines_without_mappings
-            && !self.line_starts_with_mapping
-            && self.generated_column > 0
-            && self.has_prev_state
-        {
-            debug_assert_eq!(self.source_map.last(), Some(&b';'));
-            debug_assert_eq!(self.prev_state.generated_column, 0);
-            self.source_map.extend_from_slice(b"AAAA");
-        }
-
         let mut current_state = SourceMapState {
             generated_line: self.prev_state.generated_line,
             generated_column: self.generated_column,
@@ -670,7 +653,6 @@ impl<'a> ChunkBuilder<'a> {
             current_state.has_original_name = true;
         }
         self.append_mapping_without_remapping(current_state);
-        self.line_starts_with_mapping = true;
     }
 
     pub(crate) fn generate_chunk(mut self, output: &[u8]) -> Chunk<'a> {
@@ -732,20 +714,10 @@ impl<'a> ChunkBuilder<'a> {
 
             let b = output[index];
             if b == b'\n' {
-                if self.cover_lines_without_mappings
-                    && !self.line_starts_with_mapping
-                    && self.has_prev_state
-                {
-                    debug_assert_eq!(self.source_map.last(), Some(&b';'));
-                    debug_assert_eq!(self.prev_state.generated_column, 0);
-                    self.source_map.extend_from_slice(b"AAAA;");
-                } else {
-                    self.source_map.push(b';');
-                }
+                self.source_map.push(b';');
                 self.prev_state.generated_line += 1;
                 self.prev_state.generated_column = 0;
                 generated_column = 0;
-                self.line_starts_with_mapping = false;
                 index += 1;
             } else if b < 0x80 {
                 if b == b'\r' {
@@ -753,20 +725,10 @@ impl<'a> ChunkBuilder<'a> {
                         index += 1;
                         continue;
                     }
-                    if self.cover_lines_without_mappings
-                        && !self.line_starts_with_mapping
-                        && self.has_prev_state
-                    {
-                        debug_assert_eq!(self.source_map.last(), Some(&b';'));
-                        debug_assert_eq!(self.prev_state.generated_column, 0);
-                        self.source_map.extend_from_slice(b"AAAA;");
-                    } else {
-                        self.source_map.push(b';');
-                    }
+                    self.source_map.push(b';');
                     self.prev_state.generated_line += 1;
                     self.prev_state.generated_column = 0;
                     generated_column = 0;
-                    self.line_starts_with_mapping = false;
                 } else {
                     generated_column += 1;
                 }
@@ -775,20 +737,10 @@ impl<'a> ChunkBuilder<'a> {
                 let (code_point, width) = next_code_point(output, index);
                 match code_point {
                     0x2028 | 0x2029 => {
-                        if self.cover_lines_without_mappings
-                            && !self.line_starts_with_mapping
-                            && self.has_prev_state
-                        {
-                            debug_assert_eq!(self.source_map.last(), Some(&b';'));
-                            debug_assert_eq!(self.prev_state.generated_column, 0);
-                            self.source_map.extend_from_slice(b"AAAA;");
-                        } else {
-                            self.source_map.push(b';');
-                        }
+                        self.source_map.push(b';');
                         self.prev_state.generated_line += 1;
                         self.prev_state.generated_column = 0;
                         generated_column = 0;
-                        self.line_starts_with_mapping = false;
                     }
                     _ if code_point <= 0xffff => generated_column += 1,
                     _ => generated_column += 2,
