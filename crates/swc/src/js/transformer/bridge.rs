@@ -17,9 +17,9 @@ use swc_next_ecma_ast::ffi::ast::{diagnostics_buffer_size, serialize_diagnostics
 use super::{
     JsAmdModuleConfig, JsAssumptions, JsCommonJsModuleConfig, JsDecoratorConfig,
     JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule, JsModuleConfig, JsModuleInterop,
-    JsModuleType, JsPreserveModuleConfig, JsReactRefreshConfig, JsSystemJsModuleConfig, JsTarget,
-    JsTransformerConfig, JsTypeScriptConfig, JsUmdModuleConfig, JsxConfig, JsxRuntime,
-    transform_js_v1 as transform_js,
+    JsModuleType, JsPolyfillConfig, JsPolyfillMode, JsPreserveModuleConfig, JsReactRefreshConfig,
+    JsSystemJsModuleConfig, JsTarget, JsTransformerConfig, JsTypeScriptConfig, JsUmdModuleConfig,
+    JsxConfig, JsxRuntime, transform_js_v1 as transform_js,
 };
 
 use crate::{
@@ -150,28 +150,17 @@ fn decode_module_type(bits: u32) -> Option<Option<JsModuleType>> {
     }
 }
 
-fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
-    let flags = reader.read_u32()?;
-    if flags & !0x3fff != 0 {
-        return None;
-    }
-
-    let filename = if (flags & 0x1) != 0 {
-        Some(reader.read_string()?)
-    } else {
-        None
-    };
-
-    let target = match (flags >> 1) & 3 {
-        0 => None,
-        1 => Some(JsTarget::Query(reader.read_string()?)),
+fn decode_target(reader: &mut Reader<'_>, kind: u32) -> Option<Option<JsTarget>> {
+    match kind & 3 {
+        0 => Some(None),
+        1 => Some(Some(JsTarget::Query(reader.read_string()?))),
         2 => {
             let count = reader.read_u32()? as usize;
             let mut queries = Vec::with_capacity(count.min(64));
             for _ in 0..count {
                 queries.push(reader.read_string()?);
             }
-            Some(JsTarget::Queries(queries))
+            Some(Some(JsTarget::Queries(queries)))
         }
         3 => {
             let count = reader.read_u32()? as usize;
@@ -181,10 +170,25 @@ fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
                 let value = reader.read_string()?;
                 engines.insert(key, value);
             }
-            Some(JsTarget::Engines(engines))
+            Some(Some(JsTarget::Engines(engines)))
         }
         _ => unreachable!(),
+    }
+}
+
+fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
+    let flags = reader.read_u32()?;
+    if flags & !0xffff != 0 {
+        return None;
+    }
+
+    let filename = if (flags & 0x1) != 0 {
+        Some(reader.read_string()?)
+    } else {
+        None
     };
+
+    let target = decode_target(reader, flags >> 1)?;
 
     let typescript = match (flags >> 3) & 3 {
         0 => None,
@@ -419,6 +423,49 @@ fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
         None
     };
 
+    let polyfill = match (flags >> 14) & 3 {
+        0 => None,
+        1 => Some(BoolOr::Bool(false)),
+        2 => {
+            let pf_flags = u32::from(reader.read_u8()?);
+            if pf_flags & !0x3f != 0 {
+                return None;
+            }
+            let mode = match pf_flags & 1 {
+                0 => JsPolyfillMode::EntryGlobal,
+                1 => JsPolyfillMode::UsageGlobal,
+                _ => unreachable!(),
+            };
+            let proposals = decode_opt_bool(pf_flags >> 1)?;
+            let core_js = reader.read_string()?;
+            let target = decode_target(reader, pf_flags >> 3)?;
+            let modules = if (pf_flags & 0x20) != 0 {
+                let count = reader.read_u32()? as usize;
+                let mut map = BTreeMap::new();
+                for _ in 0..count {
+                    let key = reader.read_string()?;
+                    let value = match reader.read_u8()? {
+                        0 => false,
+                        1 => true,
+                        _ => return None,
+                    };
+                    map.insert(key, value);
+                }
+                Some(map)
+            } else {
+                None
+            };
+            Some(BoolOr::Options(JsPolyfillConfig {
+                mode,
+                core_js,
+                target,
+                proposals,
+                modules,
+            }))
+        }
+        _ => return None,
+    };
+
     Some(JsTransformerConfig {
         filename,
         target,
@@ -428,6 +475,7 @@ fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
         module,
         features,
         assumptions,
+        polyfill,
     })
 }
 

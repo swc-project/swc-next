@@ -12,6 +12,7 @@ const decoratorVersions = ["2023-11", "legacy"];
 const moduleTypes = ["preserve", "commonjs", "amd", "umd", "systemjs"];
 const moduleInterops = ["babel", "node", "none"];
 const dynamicImports = ["transform", "preserve"];
+const polyfillModes = ["entry-global", "usage-global"];
 
 const transformApiKeys = new Set([
   "filename",
@@ -38,7 +39,9 @@ const transformerKeys = new Set([
   "module",
   "features",
   "assumptions",
+  "polyfill",
 ]);
+const polyfillKeys = new Set(["mode", "coreJs", "target", "proposals", "modules"]);
 const typescriptKeys = new Set([
   "verbatimModuleSyntax",
   "jsxPragma",
@@ -247,6 +250,67 @@ function writeTransformerConfig(transformer) {
     assertKnownKeys(transformer.assumptions, assumptionKeys, "transformer.assumptions");
   }
 
+  let polyfillCode = 0;
+  let pfTargetKind = 0;
+  let pfTarget = null;
+  let pfTargetEntries = null;
+  let pfModuleEntries = null;
+  if (transformer.polyfill != null) {
+    if (transformer.polyfill === false) {
+      polyfillCode = 1;
+    } else if (typeof transformer.polyfill === "object" && !Array.isArray(transformer.polyfill)) {
+      const pf = transformer.polyfill;
+      assertKnownKeys(pf, polyfillKeys, "transformer.polyfill");
+      if (pf.mode == null) {
+        throw new TypeError("transformer.polyfill.mode is required");
+      }
+      if (typeof pf.coreJs !== "string") {
+        throw new TypeError("transformer.polyfill.coreJs must be a string");
+      }
+      if (pf.target != null) {
+        pfTarget = pf.target;
+        if (typeof pfTarget === "string") {
+          pfTargetKind = 1;
+        } else if (Array.isArray(pfTarget)) {
+          for (let i = 0; i < pfTarget.length; i++) {
+            if (typeof pfTarget[i] !== "string") {
+              throw new TypeError("transformer.polyfill.target entries must be strings");
+            }
+          }
+          pfTargetKind = 2;
+        } else if (typeof pfTarget === "object") {
+          pfTargetEntries = Object.entries(pfTarget);
+          for (let i = 0; i < pfTargetEntries.length; i++) {
+            if (typeof pfTargetEntries[i][1] !== "string") {
+              throw new TypeError(
+                `transformer.polyfill.target["${pfTargetEntries[i][0]}"] must be a string`,
+              );
+            }
+          }
+          pfTargetKind = 3;
+        } else {
+          throw new TypeError(
+            "transformer.polyfill.target must be a string, string array, or engine map",
+          );
+        }
+      }
+      if (pf.modules != null) {
+        assertObject(pf.modules, "transformer.polyfill.modules");
+        pfModuleEntries = Object.entries(pf.modules);
+        for (let i = 0; i < pfModuleEntries.length; i++) {
+          if (typeof pfModuleEntries[i][1] !== "boolean") {
+            throw new TypeError(
+              `transformer.polyfill.modules["${pfModuleEntries[i][0]}"] must be a boolean`,
+            );
+          }
+        }
+      }
+      polyfillCode = 2;
+    } else {
+      throw new TypeError("transformer.polyfill must be false or an object");
+    }
+  }
+
   const flags =
     (filename != null ? 0x1 : 0) |
     (targetKind << 1) |
@@ -255,7 +319,8 @@ function writeTransformerConfig(transformer) {
     (decMode << 7) |
     (moduleCode << 9) |
     (hasFeatures ? 0x1000 : 0) |
-    (hasAssumptions ? 0x2000 : 0);
+    (hasAssumptions ? 0x2000 : 0) |
+    (polyfillCode << 14);
   writeU32(flags);
 
   if (filename != null) writeString(filename);
@@ -365,6 +430,37 @@ function writeTransformerConfig(transformer) {
         (boolean(a.setPublicClassFields, "transformer.assumptions.setPublicClassFields") << 12) |
         (boolean(a.setSpreadProperties, "transformer.assumptions.setSpreadProperties") << 14),
     );
+  }
+
+  if (polyfillCode === 2) {
+    const pf = transformer.polyfill;
+    const modeCode = enumeration(pf.mode, polyfillModes, "transformer.polyfill.mode") - 1;
+    writeU8(
+      modeCode |
+        (boolean(pf.proposals, "transformer.polyfill.proposals") << 1) |
+        (pfTargetKind << 3) |
+        (pfModuleEntries != null ? 0x20 : 0),
+    );
+    writeString(pf.coreJs);
+    if (pfTargetKind === 1) {
+      writeString(pfTarget);
+    } else if (pfTargetKind === 2) {
+      writeU32(pfTarget.length);
+      for (let i = 0; i < pfTarget.length; i++) writeString(pfTarget[i]);
+    } else if (pfTargetKind === 3) {
+      writeU32(pfTargetEntries.length);
+      for (let i = 0; i < pfTargetEntries.length; i++) {
+        writeString(pfTargetEntries[i][0]);
+        writeString(pfTargetEntries[i][1]);
+      }
+    }
+    if (pfModuleEntries != null) {
+      writeU32(pfModuleEntries.length);
+      for (let i = 0; i < pfModuleEntries.length; i++) {
+        writeString(pfModuleEntries[i][0]);
+        writeU8(pfModuleEntries[i][1] ? 1 : 0);
+      }
+    }
   }
 }
 

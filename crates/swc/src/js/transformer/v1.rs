@@ -8,10 +8,11 @@ use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
 use swc_next_ecma_transformer_v1::{
     Transformer, TransformerOptions,
     decorators::{DecoratorOptions, DecoratorVersion},
-    env::{Engine, EnvConfig, EnvOptions, EsVersion, Target},
+    env::{Engine, EnvConfig, EnvOptions, EsVersion, Target, Version},
     es2022::ClassFieldsUseSetOptions,
     jsx::{JsxOptions, JsxRuntime as V1JsxRuntime, ReactRefreshOptions},
     module::{ImportInterop, ModuleOptions, ModuleType},
+    polyfill::{PolyfillConfig, PolyfillMode, PolyfillOptions},
     typescript::{JsxImportOptions, TsImportExportAssignConfig, TypeScriptOptions},
 };
 
@@ -22,8 +23,9 @@ use crate::{
 
 use super::{
     JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule,
-    JsModuleConfig, JsModuleInterop, JsModuleType, JsReactRefreshConfig, JsTarget,
-    JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime, enabled_options, has_errors,
+    JsModuleConfig, JsModuleInterop, JsModuleType, JsPolyfillConfig, JsPolyfillMode,
+    JsReactRefreshConfig, JsTarget, JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime,
+    enabled_options, has_errors,
 };
 
 fn target_diagnostic(error: swc_next_ecma_transformer_v1::env::TargetError) -> Diagnostic {
@@ -117,6 +119,49 @@ fn to_v1_target(target: &JsTarget) -> Result<Target, Diagnostic> {
     }
 }
 
+fn polyfill_diagnostic(error: swc_next_ecma_transformer_v1::env::TargetError) -> Diagnostic {
+    let mut diagnostic = Diagnostic::error("Invalid polyfill configuration", DUMMY_SP);
+    diagnostic.help = Some(error.to_string().into());
+    diagnostic
+}
+
+fn resolve_polyfill(
+    polyfill: Option<BoolOr<JsPolyfillConfig>>,
+    default_target: Option<&JsTarget>,
+) -> Result<Option<PolyfillOptions>, Diagnostic> {
+    let config = match polyfill {
+        None | Some(BoolOr::Bool(false)) => return Ok(None),
+        Some(BoolOr::Bool(true)) => {
+            let mut diagnostic = Diagnostic::error("Invalid polyfill configuration", DUMMY_SP);
+            diagnostic.help = Some(
+                "`polyfill` must be `false` or an object specifying `mode` and `coreJs`".into(),
+            );
+            return Err(diagnostic);
+        }
+        Some(BoolOr::Options(config)) => config,
+    };
+
+    let corejs: Version = config.core_js.parse().map_err(polyfill_diagnostic)?;
+    let target = config.target.as_ref().map(to_v1_target).transpose()?;
+    let default_target = default_target.map(to_v1_target).transpose()?;
+    let mode = match config.mode {
+        JsPolyfillMode::EntryGlobal => PolyfillMode::Entry,
+        JsPolyfillMode::UsageGlobal => PolyfillMode::Usage,
+    };
+
+    PolyfillConfig {
+        mode,
+        corejs,
+        target,
+        proposals: config.proposals.unwrap_or(false),
+        modules: config.modules.unwrap_or_default(),
+        import_source: None,
+    }
+    .to_polyfill_options(default_target.as_ref())
+    .map(Some)
+    .map_err(polyfill_diagnostic)
+}
+
 pub(super) fn to_options(
     config: JsTransformerConfig,
     filename: Option<String>,
@@ -153,6 +198,8 @@ pub(super) fn to_options(
         return Err(diagnostic);
     }
 
+    let polyfill = resolve_polyfill(config.polyfill, config.target.as_ref())?;
+
     Ok(TransformerOptions {
         filename: config.filename.or(filename),
         decorators,
@@ -160,7 +207,7 @@ pub(super) fn to_options(
         jsx,
         typescript,
         module,
-        polyfill: None,
+        polyfill,
     })
 }
 

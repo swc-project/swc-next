@@ -87,6 +87,11 @@ pub struct JsTransformerConfig {
     /// Babel-compatible assumptions.
     #[cfg_attr(feature = "bridge", bridge(ts_type = "Assumptions"))]
     pub assumptions: Option<JsAssumptions>,
+    /// `core-js@3` polyfill injection. `false` disables polyfill injection.
+    ///
+    /// @default false
+    #[cfg_attr(feature = "bridge", bridge(ts_type = "false | PolyfillConfig"))]
+    pub polyfill: Option<BoolOr<JsPolyfillConfig>>,
     // pub define: Option<BTreeMap<String, String>>, // Global expression replacements.
     // pub helpers: Option<JsHelpers>, // Defaults to inline helpers.
 }
@@ -102,6 +107,55 @@ pub enum JsTarget {
     Queries(Vec<String>),
     /// Minimum engine versions (e.g. `{ "chrome": "120", "node": "18" }`).
     Engines(BTreeMap<String, String>),
+}
+
+/// `core-js@3` polyfill injection options.
+#[cfg_attr(feature = "bridge", bridge(object, js_name = "PolyfillConfig"))]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(rename_all = "camelCase", deny_unknown_fields)
+)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct JsPolyfillConfig {
+    /// Polyfill injection strategy (Babel 8 naming).
+    #[cfg_attr(
+        feature = "bridge",
+        bridge(ts_type = "\"entry-global\" | \"usage-global\"")
+    )]
+    pub mode: JsPolyfillMode,
+    /// Installed `core-js` 3.x version (e.g. `"3.38"` or `"3.38.1"`).
+    pub core_js: String,
+    /// Optional target override (browserslist query/list or engine map).
+    /// Inherits the top-level `target` when omitted. ES edition targets are rejected.
+    #[cfg_attr(
+        feature = "bridge",
+        bridge(
+            ts_type = "string | Array<string> | Partial<Record<\"chrome\" | \"edge\" | \"firefox\" | \"safari\" | \"ios\" | \"opera\" | \"samsung\" | \"node\" | \"deno\" | \"electron\" | \"ie\" | \"android\" | \"opera_mobile\" | \"op_mini\" | \"bb\" | \"baidu\" | \"kaios\" | \"and_qq\" | \"and_uc\", string>>"
+        )
+    )]
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub target: Option<JsTarget>,
+    /// Enable shipped ES proposals (`esnext.*`) and `es.*` -> `esnext.*` version fallback.
+    ///
+    /// @default false
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub proposals: Option<bool>,
+    /// Per-module overrides: `true` force-includes a `core-js` module, `false` excludes it.
+    #[cfg_attr(feature = "bridge", bridge(ts_type = "Record<string, boolean>"))]
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub modules: Option<BTreeMap<String, bool>>,
+}
+
+/// Polyfill injection mode (Babel 8 naming).
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "kebab-case"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum JsPolyfillMode {
+    /// Expand manual `import "core-js/..."` statements for the target environment.
+    EntryGlobal,
+    /// Automatically inject `core-js` imports based on detected API usage.
+    UsageGlobal,
 }
 
 /// Decorator transform options.
