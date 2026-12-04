@@ -1,7 +1,7 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-use std::hint::black_box;
+use std::{collections::BTreeMap, hint::black_box};
 
 use gungraun::prelude::*;
 use gungraun::{Callgrind, EventKind};
@@ -27,12 +27,16 @@ use swc_next_ecma_transformer_v1::{
     Transformer as TransformerV1, TransformerOptions as TransformerV1Options,
     TransformerReturn as TransformerV1Return,
     decorators::DecoratorOptions as V1DecoratorOptions,
-    env::{EnvConfig as V1EnvConfig, EsVersion as V1EsVersion, Target as V1Target},
+    env::{
+        Engine as V1Engine, EnvConfig as V1EnvConfig, EsVersion as V1EsVersion, Target as V1Target,
+        Version as V1Version,
+    },
     jsx::{
         JsxOptions as V1JsxOptions, JsxRuntime as V1JsxRuntime,
         ReactRefreshOptions as V1ReactRefreshOptions,
     },
     module::{ModuleOptions as V1ModuleOptions, ModuleType as V1ModuleType},
+    polyfill::{PolyfillConfig as V1PolyfillConfig, PolyfillMode as V1PolyfillMode},
     typescript::TypeScriptOptions as V1TypeScriptOptions,
 };
 use swc_next_formatter::js::{FormatOptions, format_ast};
@@ -311,6 +315,18 @@ fn setup_transform_v1(source: &'static str, filename: &str) -> TransformV1Input 
     }
     .to_env_options()
     .unwrap();
+    let polyfill = V1PolyfillConfig {
+        mode: V1PolyfillMode::Usage,
+        corejs: V1Version(3, 38, 0),
+        target: Some(V1Target::Engines(BTreeMap::from([(
+            V1Engine::Chrome,
+            "71".to_owned(),
+        )]))),
+        proposals: false,
+        modules: BTreeMap::new(),
+    }
+    .to_polyfill_options(None)
+    .unwrap();
     let options = TransformerV1Options {
         filename: Some(filename.to_owned()),
         decorators: Some(V1DecoratorOptions::default()),
@@ -326,7 +342,7 @@ fn setup_transform_v1(source: &'static str, filename: &str) -> TransformV1Input 
             r#type: V1ModuleType::CommonJs,
             ..Default::default()
         },
-        polyfill: None,
+        polyfill: Some(polyfill),
     };
     (ast, options)
 }
