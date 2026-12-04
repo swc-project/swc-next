@@ -202,7 +202,9 @@ impl<'a> Formatter<'a, '_, '_> {
         }
         if self.blocks(
             &self.document.blocks,
-            blocks::Container::Document,
+            blocks::Container::Document {
+                keep_front_matter_open: false,
+            },
             &mut writer,
         )? {
             writer.literal_line();

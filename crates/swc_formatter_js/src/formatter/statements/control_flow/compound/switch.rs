@@ -11,7 +11,7 @@ use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lint_lines::{CommentDirective, LintLineDirective};
 use crate::formatter::statements::{
     CaseIncoming, EmptyBlock, IncomingStatement, StatementBodyLeading, StatementBoundary,
-    StatementItem, StatementSequenceKind,
+    StatementItem, StatementItems, StatementSequenceKind,
 };
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{FormatError, document::Writer};
@@ -981,12 +981,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.comment_gap(body_span.start, comment.span.start, writer);
             }
             let has_lint_lines = !statements.is_empty() && self.lint_line_intersects(body_span);
-            let items = statements
-                .iter()
-                .map(|id| StatementItem::Statement(ast.get_node_in_sub_range(id)))
-                .peekable();
             self.format_statement_sequence_with_lines(
-                items,
+                StatementItems::new(None, statements),
                 body_span,
                 StatementSequenceKind::Case {
                     leading: body_leading,
