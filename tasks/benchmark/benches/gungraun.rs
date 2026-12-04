@@ -326,6 +326,7 @@ fn setup_transform_v1(source: &'static str, filename: &str) -> TransformV1Input 
             r#type: V1ModuleType::CommonJs,
             ..Default::default()
         },
+        polyfill: None,
     };
     (ast, options)
 }
