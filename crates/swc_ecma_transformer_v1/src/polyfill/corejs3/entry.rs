@@ -13,7 +13,7 @@ use crate::{env::Version, polyfill::PolyfillTargets};
 pub(crate) struct Entry<'a> {
     targets: &'a PolyfillTargets,
     corejs_version: Version,
-    pub(crate) imports: IndexSet<&'static str, FxBuildHasher>,
+    pub(crate) imports: IndexSet<u16, FxBuildHasher>,
     pub(crate) removed_imports: Vec<usize>,
 }
 
@@ -35,20 +35,19 @@ impl<'a> Entry<'a> {
             return false;
         };
 
-        self.imports.extend(features.filter(|f| {
+        self.imports.extend(features.iter().copied().filter(|&id| {
             match self.targets {
                 PolyfillTargets::EsNext | PolyfillTargets::EmptyQuery => return false,
                 PolyfillTargets::Engines(engines) if !engines.is_empty() => {
-                    if let Some(feature) = data::compat_get(f)
-                        && !data::should_enable(engines, feature, true)
-                    {
+                    let feature = data::compat_entries(id);
+                    if !feature.is_empty() && !data::should_enable(engines, feature, true) {
                         return false;
                     }
                 }
                 PolyfillTargets::Any | PolyfillTargets::Engines(_) => {}
             }
 
-            if let Some(version) = data::modules_by_version(f) {
+            if let Some(version) = data::module_version(id) {
                 return version <= self.corejs_version;
             }
 
