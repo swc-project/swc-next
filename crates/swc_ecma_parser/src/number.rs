@@ -1,38 +1,100 @@
 //! Parsing JavaScript numeric literals into their ECMAScript `Number` value.
 
-use std::borrow::Cow;
+use crate::TokenTag;
 
-pub(crate) fn parse_decimal_literal(raw: &str) -> f64 {
-    const MAX_FAST_DECIMAL_LEN: usize = 19;
+mod uscale;
 
-    if let [byte] = raw.as_bytes() {
-        return f64::from(decimal_digit(*byte));
+/// Converts a Number token already validated by the lexer.
+#[inline]
+pub(crate) fn parse_number_literal(tag: TokenTag, raw: &str) -> f64 {
+    // A one-byte numeric literal is always a decimal digit.
+    if let [digit] = raw.as_bytes() {
+        return f64::from(decimal_digit(*digit));
     }
-
-    if raw.len() <= MAX_FAST_DECIMAL_LEN {
-        let mut value = 0_u64;
-        for byte in raw.bytes() {
-            match byte {
-                b'0'..=b'9' => {
-                    value *= 10;
-                    value += u64::from(decimal_digit(byte));
-                }
-                b'_' => {}
-                _ => return parse_float(raw, raw.as_bytes().contains(&b'_')),
-            }
-        }
-        return value as f64;
+    match tag {
+        TokenTag::NumericLiteral => parse_decimal_literal(raw),
+        TokenTag::HexLiteral => parse_hex_literal(raw),
+        TokenTag::OctalLiteral => parse_octal_literal(raw),
+        TokenTag::BinaryLiteral => parse_binary_literal(raw),
+        _ => unreachable!(),
     }
-
-    parse_float(raw, raw.as_bytes().contains(&b'_'))
 }
 
-pub(crate) fn parse_hex_literal(raw: &str) -> f64 {
+fn parse_decimal_literal(raw: &str) -> f64 {
+    // A spelling of at most 19 bytes has a complete significand that fits in u64.
+    let bytes = raw.as_bytes();
+    if bytes.len() > uscale::MAX_DIGITS {
+        return uscale::parse(bytes);
+    }
+    parse_short_decimal(bytes)
+}
+
+fn parse_short_decimal(mut digits: &[u8]) -> f64 {
+    let mut mantissa = 0;
+    loop {
+        let (next, suffix) = short_digits(mantissa, digits);
+        mantissa = next;
+        match suffix {
+            [] => return mantissa as f64,
+            [b'.', fraction @ ..] => return short_fraction(mantissa, fraction),
+            [b'_', rest @ ..] => digits = rest,
+            _ => return finish_exponent(mantissa, 0, suffix),
+        }
+    }
+}
+
+#[inline]
+fn short_digits(mut mantissa: u64, mut bytes: &[u8]) -> (u64, &[u8]) {
+    while let Some((chunk, rest)) = bytes.split_first_chunk::<2>()
+        && let Some(value) = digit_pair(chunk)
+    {
+        mantissa = mantissa * 100 + value;
+        bytes = rest;
+    }
+    // The first incomplete group can contain at most one more digit.
+    if let Some((&byte, rest)) = bytes.split_first()
+        && byte.is_ascii_digit()
+    {
+        mantissa = mantissa * 10 + u64::from(decimal_digit(byte));
+        bytes = rest;
+    }
+    (mantissa, bytes)
+}
+
+/// Only digits in a lexer-validated decimal literal have a high nibble of 3.
+#[inline]
+fn digit_pair(chunk: &[u8; 2]) -> Option<u64> {
+    let word = u16::from_le_bytes(*chunk);
+    let digits = word & 0x0f0f;
+    (word & 0xf0f0 == 0x3030).then_some(u64::from((digits & 15) * 10 + (digits >> 8)))
+}
+
+fn short_fraction(mut mantissa: u64, mut fraction: &[u8]) -> f64 {
+    let mut places = 0u32;
+    loop {
+        let (next, suffix) = short_digits(mantissa, fraction);
+        mantissa = next;
+        places += (fraction.len() - suffix.len()) as u32;
+        match suffix {
+            [] => return uscale::from_parts(mantissa, -i64::from(places)),
+            [b'_', rest @ ..] => fraction = rest,
+            _ => return finish_exponent(mantissa, places, suffix),
+        }
+    }
+}
+
+#[inline(never)]
+fn finish_exponent(mantissa: u64, places: u32, suffix: &[u8]) -> f64 {
+    let power = uscale::apply_exponent(-i64::from(places), suffix);
+    uscale::from_parts(mantissa, power)
+}
+
+fn parse_hex_literal(raw: &str) -> f64 {
     let has_separator = raw.as_bytes().contains(&b'_');
     parse_radix(&raw[2..], 16, 16, has_separator)
 }
 
-pub(crate) fn parse_octal_literal(raw: &str) -> f64 {
+fn parse_octal_literal(raw: &str) -> f64 {
     let bytes = raw.as_bytes();
     let digits = if matches!(bytes.get(1), Some(b'o' | b'O')) {
         &raw[2..]
@@ -43,16 +105,9 @@ pub(crate) fn parse_octal_literal(raw: &str) -> f64 {
     parse_radix(digits, 8, 21, has_separator)
 }
 
-pub(crate) fn parse_binary_literal(raw: &str) -> f64 {
+fn parse_binary_literal(raw: &str) -> f64 {
     let has_separator = raw.as_bytes().contains(&b'_');
     parse_radix(&raw[2..], 2, 64, has_separator)
-}
-
-fn parse_float(raw: &str, has_separator: bool) -> f64 {
-    let clean = without_separators(raw, has_separator);
-    clean
-        .parse::<f64>()
-        .expect("the lexer only produces valid decimal numeric literals")
 }
 
 fn parse_radix(raw: &str, radix: u8, max_fast_len: usize, has_separator: bool) -> f64 {
@@ -145,27 +200,6 @@ fn parse_radix_slow(raw: &str, radix: u8, has_separator: bool) -> f64 {
     f64::from_bits((exponent << (SIGNIFICAND_BITS - 1)) | (significand & fraction_mask))
 }
 
-fn without_separators(raw: &str, has_separator: bool) -> Cow<'_, str> {
-    if !has_separator {
-        return Cow::Borrowed(raw);
-    }
-    let mut clean = Vec::<u8>::with_capacity(raw.len());
-    let dst = clean.as_mut_ptr();
-    let mut len = 0;
-    for byte in raw.bytes() {
-        if byte != b'_' {
-            // SAFETY: Each input byte produces at most one write, so `len < raw.len()`.
-            // The buffer has at least that capacity and never reallocates in this loop.
-            unsafe { dst.add(len).write(byte) };
-            len += 1;
-        }
-    }
-    // SAFETY: The loop initialized exactly the first `len` bytes, within capacity.
-    unsafe { clean.set_len(len) };
-    // SAFETY: Removing ASCII `_` from valid UTF-8 preserves every multibyte character.
-    Cow::Owned(unsafe { String::from_utf8_unchecked(clean) })
-}
-
 #[inline]
 fn decimal_digit(byte: u8) -> u8 {
     debug_assert!(byte.is_ascii_digit());
@@ -184,32 +218,29 @@ fn radix_digit(byte: u8) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use std::borrow::Cow;
+    use super::{
+        parse_binary_literal, parse_decimal_literal, parse_hex_literal, parse_octal_literal,
+    };
 
-    use super::{parse_binary_literal, parse_hex_literal, parse_octal_literal, without_separators};
+    #[test]
+    fn decimal_fractions() {
+        assert_eq!(parse_decimal_literal("12_3.4_56"), 123.456);
+
+        assert_eq!(parse_decimal_literal(".000000000000000001"), 1e-18);
+
+        // Rounding the mantissa to f64 before division would produce 900719925474099.6.
+        assert_eq!(
+            parse_decimal_literal("900719925474099.5"),
+            900719925474099.5
+        );
+    }
 
     #[test]
     fn numeric_separators() {
-        let clean = without_separators("1_234.5_678e9_0", true);
-        assert_eq!(clean, "1234.5678e90");
+        assert_eq!(parse_decimal_literal("1_234.5_678e9_0"), 1.2345678e93);
 
-        let clean = without_separators("", true);
-        assert_eq!(clean, "");
-
-        let clean = without_separators("____", true);
-        assert_eq!(clean, "");
-
-        let clean = without_separators("1234", true);
-        assert_eq!(clean, "1234");
-
-        let clean = without_separators("_é_中_🦀_\0_", true);
-        assert_eq!(clean, "é中🦀\0");
-
-        let clean = without_separators("1_234", false);
-        assert!(matches!(clean, Cow::Borrowed("1_234")));
-
-        let clean = without_separators("", false);
-        assert!(matches!(clean, Cow::Borrowed("")));
+        let grouped = parse_decimal_literal("18_446_744_073_709_553_665");
+        assert_eq!(grouped.to_bits(), 0x43f0_0000_0000_0001);
     }
 
     #[test]

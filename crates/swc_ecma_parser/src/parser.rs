@@ -21,7 +21,7 @@ use crate::{
     lexer::{
         HandleTokenMode, Lexer, LexerState, LexicalError, lexical_error_help, lexical_error_message,
     },
-    number::{parse_binary_literal, parse_decimal_literal, parse_hex_literal, parse_octal_literal},
+    number::parse_number_literal,
     token::{Token, TokenTag, flag_mask},
     util::{decode_identifier_escapes, decode_string_escapes},
 };
@@ -10049,14 +10049,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_numeric_literal(&mut self) -> Option<Expr> {
         debug_assert!(self.current_token.tag().is_numeric_literal());
         let token = self.current_token;
+        self.advance_without_escape_check()?;
         if token.tag() == TokenTag::BigIntLiteral {
-            self.advance()?;
             // SAFETY: Removing the ASCII `n` suffix preserves the valid token boundaries.
             let raw =
                 unsafe { AstUtf8::from_source_range(self.source, token.start(), token.end() - 1) };
             return Some(self.ast.expr_big_int_literal(token.span(), raw));
         }
-        self.advance()?;
         // SAFETY: The lexer provides an in-bounds token range at UTF-8 boundaries.
         let raw = unsafe { AstUtf8::from_source_range(self.source, token.start(), token.end()) };
         // SAFETY: The lexer provided this same valid UTF-8 range for `raw`.
@@ -10064,13 +10063,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             self.source
                 .get_unchecked(token.start() as usize..token.end() as usize)
         };
-        let value = match token.tag() {
-            TokenTag::NumericLiteral => parse_decimal_literal(raw_text),
-            TokenTag::HexLiteral => parse_hex_literal(raw_text),
-            TokenTag::OctalLiteral => parse_octal_literal(raw_text),
-            TokenTag::BinaryLiteral => parse_binary_literal(raw_text),
-            _ => unreachable!(),
-        };
+        let value = parse_number_literal(token.tag(), raw_text);
         Some(
             self.ast
                 .expr_numeric_literal(token.span(), value, Some(raw)),
