@@ -30,7 +30,7 @@ Options encoding is not reentrant. Option getters and `Proxy` traps must not cal
 | [`sourceMap`](#sourcemap) | `boolean` | `false` | Emit a JSON source map string in `output.map`. |
 | [`comments`](#comments) | `"all" \| "none"` | `"all"` | Preserve or strip comments in the generated output. |
 | [`parser`](#parser) | [`ParserConfig`](/api/javascript/parser#parseapioptions) | `{}` | Override parser language, source type, comments, parentheses, or semantic checks. |
-| [`transformer`](#transformer) | [`TransformerConfig`](#transformerconfig) | `{}` | Configure syntax lowering, TypeScript, JSX, decorators, modules, features, and assumptions. |
+| [`transformer`](#transformer) | [`TransformerConfig`](#transformerconfig) | `{}` | Configure syntax lowering, TypeScript, JSX, decorators, modules, features, assumptions, and polyfills. |
 | [`generator`](#generator) | [`GeneratorConfig`](/api/javascript/generator#generateapioptions) | `{}` | Configure code generation formatting (`asciiOnly`, `inlineScript`, `minify`). |
 
 ### filename
@@ -110,6 +110,7 @@ Accepts `asciiOnly`, `inlineScript`, and `minify`.
 | [`module`](#module) | `ModuleConfig` | `"preserve"` | Convert ES modules to another module format or preserve them. |
 | [`features`](#features) | `Partial<Record<Feature, boolean>>` | `{}` | Enable or disable individual syntax transforms. |
 | [`assumptions`](#assumptions) | `Assumptions` | All `false` | Enable Babel-compatible assumptions for smaller or faster output. |
+| [`polyfill`](#polyfill) | `false \| PolyfillConfig` | `false` | Inject `core-js@3` polyfills for the target environment. |
 
 ### filename {#transformer-filename}
 
@@ -317,6 +318,64 @@ interface Assumptions {
   setPublicClassFields?: boolean;
   setSpreadProperties?: boolean;
 }
+```
+
+### polyfill
+
+Type: `false | PolyfillConfig`
+
+Default: `false`
+
+Injects `core-js@3` polyfills based on the target environment. Only `core-js@3` is supported (`core-js@2` and `regenerator-runtime` are not supported).
+
+```ts
+interface PolyfillConfig {
+  mode: "entry-global" | "usage-global";
+  coreJs: string;
+  target?: string | string[] | Partial<Record<Engine, string>>;
+  proposals?: boolean;
+  modules?: Record<string, boolean>;
+}
+```
+
+| Option | Type | Default | Behavior |
+| --- | --- | --- | --- |
+| `mode` | `"entry-global" \| "usage-global"` | Required | `"entry-global"` expands manual side-effect `import "core-js/..."` statements for the target environment; `"usage-global"` injects `core-js/modules/*.js` imports based on detected API usage. |
+| `coreJs` | `string` | Required | Installed `core-js` 3.x version (such as `"3.38"` or `"3.38.1"`). Passing a non-3.x or invalid version returns an error diagnostic. |
+| `target` | `string \| string[] \| Partial<Record<Engine, string>>` | Inherited from `transformer.target` | Browserslist query, query list, or engine version map. ES edition strings (such as `"es2020"`) are not supported for polyfills and return an error diagnostic; when no target is configured at either level, no automatic polyfills are injected (explicit `modules` overrides still apply). |
+| `proposals` | `boolean` | `false` | Include shipped ES proposals (`esnext.*`) and enable `es.*` to `esnext.*` version fallback in `"usage-global"` mode. |
+| `modules` | `Record<string, boolean>` | `{}` | Per-module overrides: `true` force-includes a `core-js` module and `false` excludes it. Unknown module names return an error diagnostic. |
+
+```js
+import { transformSync } from "@swc-next/core";
+
+const output = transformSync("Object.fromEntries([]);", {
+  transformer: {
+    target: { chrome: "71" },
+    polyfill: {
+      mode: "usage-global",
+      coreJs: "3.38",
+    },
+  },
+});
+```
+
+To lower syntax with an ES edition while selecting polyfills by browser versions, specify `polyfill.target` separately:
+
+```js
+import { transformSync } from "@swc-next/core";
+
+const output = transformSync("const x = a ?? Object.fromEntries([]);", {
+  transformer: {
+    target: "es2019",
+    polyfill: {
+      mode: "usage-global",
+      coreJs: "3.38",
+      target: ["chrome >= 71"],
+      modules: { "es.array.at": true },
+    },
+  },
+});
 ```
 
 ## JsOutput

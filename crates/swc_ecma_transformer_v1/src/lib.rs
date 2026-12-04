@@ -91,6 +91,7 @@ pub mod es2021;
 pub mod es2022;
 pub mod jsx;
 pub mod module;
+pub mod polyfill;
 pub mod regexp;
 pub mod typescript;
 
@@ -149,6 +150,8 @@ pub struct TransformerOptions {
     pub typescript: Option<typescript::TypeScriptOptions>,
     /// Module output format. Defaults to preserving ECMAScript modules.
     pub module: ModuleOptions,
+    /// Optional `core-js@3` polyfill injection pass.
+    pub polyfill: Option<polyfill::PolyfillOptions>,
 }
 
 /// Diagnostics produced while transforming an AST in place.
@@ -253,6 +256,9 @@ impl Transformer {
         es2017::transform(&mut context, options.env.es2017);
         es2016::transform(&mut context, options.env.es2016);
         regexp::transform(context.ast, context.state.resolver, options.env.regexp);
+        if let Some(polyfill) = &options.polyfill {
+            polyfill::transform(context.ast, context.state.resolver, polyfill);
+        }
         module::transform(
             context.ast,
             &mut context.state,

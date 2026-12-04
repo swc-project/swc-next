@@ -10,7 +10,7 @@ use swc_core::{
     ecma::{
         ast::EsVersion as SwcEsVersion,
         parser::Syntax,
-        preset_env::{Caniuse, EnvConfig, Feature, FeatureOrModule},
+        preset_env::{Caniuse, EnvConfig, Feature, FeatureOrModule, Mode},
         transforms::react::Runtime,
     },
 };
@@ -23,8 +23,8 @@ use swc_next::{
         transformer::{
             JsAmdModuleConfig, JsCommonJsModuleConfig, JsDecoratorConfig, JsDecoratorVersion,
             JsDynamicImport, JsFeature, JsModule, JsModuleConfig, JsModuleInterop, JsModuleType,
-            JsReactRefreshConfig, JsTarget, JsTransformerConfig, JsTypeScriptConfig,
-            JsUmdModuleConfig, JsxConfig, JsxRuntime,
+            JsPolyfillConfig, JsPolyfillMode, JsReactRefreshConfig, JsTarget, JsTransformerConfig,
+            JsTypeScriptConfig, JsUmdModuleConfig, JsxConfig, JsxRuntime,
         },
     },
 };
@@ -322,15 +322,15 @@ pub fn supports_options(case: &SwcCaseConfig) -> bool {
         return false;
     }
     if let Some(env) = &config.env {
+        let polyfill_supported = env.core_js.is_none_or(|version| version.major == 3);
         if jsc.target.is_some()
             || !env
                 .include
                 .iter()
                 .chain(&env.exclude)
                 .all(is_supported_feature)
-            || env.mode.is_some()
+            || !polyfill_supported
             || env.force_all_transforms
-            || env.core_js.is_some()
             || !env.skip.is_empty()
         {
             return false;
@@ -399,10 +399,41 @@ pub fn supports_options(case: &SwcCaseConfig) -> bool {
 }
 
 fn is_supported_feature(feature: &FeatureOrModule) -> bool {
-    matches!(
-        feature,
-        FeatureOrModule::Feature(Feature::ClassStaticBlock | Feature::OptionalCatchBinding)
-    )
+    match feature {
+        FeatureOrModule::Feature(Feature::ClassStaticBlock | Feature::OptionalCatchBinding) => true,
+        FeatureOrModule::CoreJsModule(module) => module != "regenerator-runtime/runtime.js",
+        _ => false,
+    }
+}
+
+fn polyfill_options(config: &Config) -> Option<BoolOr<JsPolyfillConfig>> {
+    let env = config.env.as_ref()?;
+    let mode = match env.mode? {
+        Mode::Entry => JsPolyfillMode::EntryGlobal,
+        Mode::Usage => JsPolyfillMode::UsageGlobal,
+    };
+    let core_js = match env.core_js {
+        Some(v) => format!("{}.{}.{}", v.major, v.minor, v.patch),
+        None => "3.0.0".into(),
+    };
+    let mut modules = BTreeMap::new();
+    for item in &env.include {
+        if let FeatureOrModule::CoreJsModule(module) = item {
+            modules.insert(module.clone(), true);
+        }
+    }
+    for item in &env.exclude {
+        if let FeatureOrModule::CoreJsModule(module) = item {
+            modules.insert(module.clone(), false);
+        }
+    }
+    Some(BoolOr::Options(JsPolyfillConfig {
+        mode,
+        core_js,
+        target: None,
+        proposals: Some(env.shipped_proposals),
+        modules: (!modules.is_empty()).then_some(modules),
+    }))
 }
 
 fn feature_overrides(config: &Config) -> Option<BTreeMap<JsFeature, bool>> {
@@ -508,6 +539,7 @@ pub fn options(case: &SwcCaseConfig, path: &Path) -> JsTransformApiOptions {
             module,
             assumptions: js_assumptions,
             features: feature_overrides(config),
+            polyfill: polyfill_options(config),
             ..Default::default()
         }),
         generator: Some(JsGeneratorConfig {

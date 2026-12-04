@@ -38,3 +38,12 @@
 - **Legacy SWC transformer:** Exposes an internal `flow_syntax` flag on `typescript::Config` to repurpose the TypeScript pass for Flow-parsed ASTs, adding Flow-specific behavior for empty exports, enum default values, component arrow functions, static `constructor` method/accessor keys, and module `await` binding renaming.
 - **v1 transformer:** Omits `flow_syntax` and all Flow-specific branches from the TypeScript transform.
 - **Rationale:** SWC Next does not support Flow syntax in its parser, and coupling Flow-specific workarounds into the core TypeScript pass adds unnecessary complexity and maintenance cost. If Flow support is needed in the future, we will consider a better way to implement it (for example, using plugins) rather than embedding Flow logic inside the TypeScript transform.
+
+## ADR-006: Modern `core-js@3`-only polyfill pass (`polyfill`)
+
+- **Legacy SWC transformer:** Bundles `core-js@2`, `core-js@3`, and `regenerator-runtime` inside `swc_ecma_preset_env`'s flat `env` config; defaults `coreJs` to `3.0.0` when omitted; mixes syntax transforms and `core-js` modules in a single untagged `env.include`/`env.exclude` array; exposes an unused `env.skip` field.
+- **v1 transformer:**
+  - Ports only `core-js@3` (`entry` and `usage` modes) into a dedicated `polyfill` module and drops `core-js@2` and `regenerator-runtime` support.
+  - Separates polyfill options (`PolyfillConfig` / `PolyfillOptions`) from syntax lowering (`EnvConfig`), replaces mixed `include`/`exclude` arrays with validated, deduplicated module overrides (`modules: BTreeMap<String, bool>`), and emits imports in deterministic sorted order across both debug and release builds.
+  - Rejects non-3.x `core-js` versions and `EsVersion` polyfill targets during config resolution; when no target is configured, defaults to modern `esnext` semantics (no automatic polyfills injected unless a target or explicit `modules` override is provided).
+- **Rationale:** Aligns with Babel 8 (which decouples polyfill injection from `@babel/preset-env`) and modern `core-js@3` ecosystems. Dropping obsolete `core-js@2` and `regenerator-runtime` avoids dead data tables and maintenance overhead, while explicit validation eliminates silent misconfigurations.
