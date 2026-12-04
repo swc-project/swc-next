@@ -17,7 +17,7 @@ let document = session.produce(
 let formatted = document.print(session.print_options());
 ```
 
-Use `ast_to_doc` with a parsed Markdown document. Configure layout through the formatting session and Markdown syntax through `SyntaxOptions`.
+Use `ast_to_writer` with a parsed Markdown document. Print with `Writer::with_doc` or call `Writer::finish` to retain a `Doc`. Configure layout through the formatting session and Markdown syntax through `SyntaxOptions`.
 
 `FormatSession::produce_range` and `ast_range_to_doc` accept a single UTF-8 byte range and return a replacement Doc with its actual block boundaries.
 

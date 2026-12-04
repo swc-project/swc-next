@@ -77,6 +77,24 @@ pub enum EmbeddedBlock {
 #[derive(Debug, Default)]
 pub struct MarkdownDocumentProducer;
 
+impl MarkdownDocumentProducer {
+    /// Parses source and builds its formatting instructions.
+    ///
+    /// See [`ast_to_writer`] for the writer's lifetime and consumption options.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if embedded formatting fails.
+    pub fn write<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        syntax: SyntaxOptions,
+    ) -> Result<Writer<'a>, EmbeddedError> {
+        ast_to_writer(&parse(source), context, syntax)
+    }
+}
+
 impl DocumentProducer for MarkdownDocumentProducer {
     type Options = SyntaxOptions;
     type Error = EmbeddedError;
@@ -87,17 +105,25 @@ impl DocumentProducer for MarkdownDocumentProducer {
         source: &'a str,
         options: &SyntaxOptions,
     ) -> Result<Doc<'a>, EmbeddedError> {
-        ast_to_doc(&parse(source), context, *options)
+        self.write(context, source, *options).map(Writer::finish)
     }
 }
 
-/// Formats a parsed Markdown document with the context's embedded dispatcher.
-pub fn ast_to_doc<'a>(
+/// Builds formatting instructions from a parsed Markdown document.
+///
+/// The writer borrows the source and session storage. The instructions omit a
+/// leading BOM. Use [`Writer::with_doc`] to consume the document immediately or
+/// [`Writer::finish`] to retain it.
+///
+/// # Errors
+///
+/// Returns an error if embedded formatting fails.
+pub fn ast_to_writer<'a>(
     document: &Document<'a>,
     context: FormatContext<'a, '_>,
     options: SyntaxOptions,
-) -> Result<Doc<'a>, EmbeddedError> {
-    Formatter::new(document, context, options, None).document()
+) -> Result<Writer<'a>, EmbeddedError> {
+    Formatter::new(document, context, options, None).document_writer()
 }
 
 /// Produces a fallback Doc and its replaceable blocks in source and label order.
@@ -180,6 +206,10 @@ impl BlankCodeIndent {
 
 impl<'a> Formatter<'a, '_, '_> {
     fn document(&mut self) -> Result<Doc<'a>, EmbeddedError> {
+        self.document_writer().map(Writer::finish)
+    }
+
+    fn document_writer(&mut self) -> Result<Writer<'a>, EmbeddedError> {
         let mut writer = Writer::new(self.context.allocator());
         if matches!(
             self.document.blocks.as_slice(),
@@ -198,7 +228,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 writer.literal_line_with_indent();
             }
             blocks::write_borrowed_lines(&mut writer, source);
-            return Ok(writer.finish());
+            return Ok(writer);
         }
         if self.blocks(
             &self.document.blocks,
@@ -209,7 +239,7 @@ impl<'a> Formatter<'a, '_, '_> {
         )? {
             writer.literal_line();
         }
-        Ok(writer.finish())
+        Ok(writer)
     }
 
     fn text(&self, span: Span) -> &'a str {
