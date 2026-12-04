@@ -81,6 +81,9 @@ fn test_pure_calls() {
     let output = pure_calls("const value = pure();", &minify);
     assert_eq!(output, "const value=/* #__PURE__ */ pure();");
 
+    let output = pure_calls("function f() { return 8 / pure(); }", &minify);
+    assert_eq!(output, "function f(){return 8/ /* #__PURE__ */ pure()}");
+
     let output = pure_calls("pure(pure());", &pretty);
     assert_eq!(output, "/* #__PURE__ */ pure(/* #__PURE__ */ pure());\n");
 

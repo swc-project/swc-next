@@ -2745,6 +2745,9 @@ impl<'a> Printer<'a> {
             self.print("(");
         }
         if print_pure {
+            if self.js.last() == Some(&b'/') {
+                self.print(" ");
+            }
             let start = self.js.len();
             self.print("/* #__PURE__ */ ");
             // An annotation does not change the callee's syntactic position.
