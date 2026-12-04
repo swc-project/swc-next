@@ -288,7 +288,7 @@ Supported feature names:
 | ES2020 | `"export-namespace-from"`, `"nullish-coalescing-operator"`, `"optional-chaining"` |
 | ES2021 | `"logical-assignment-operators"` |
 | ES2022 | `"class-static-block"`, `"class-properties"`, `"private-property-in-object"` |
-| RegExp | `"dotall-regex"`, `"has-indices-regex"`, `"lookbehind-assertion"`, `"sticky-regex"`, `"unicode-regex"`, `"unicode-sets-regex"` |
+| RegExp | `"dotall-regex"`, `"sticky-regex"`, `"unicode-regex"`, `"unicode-sets-regex"` |
 
 ```js
 import { transformSync } from "@swc-next/core";

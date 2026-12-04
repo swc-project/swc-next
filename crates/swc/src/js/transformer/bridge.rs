@@ -375,7 +375,7 @@ fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
         _ => return None,
     };
 
-    const FEATURES: [JsFeature; 18] = [
+    const FEATURES: [JsFeature; 16] = [
         JsFeature::ExponentiationOperator,
         JsFeature::AsyncToGenerator,
         JsFeature::AsyncGeneratorFunctions,
@@ -389,20 +389,16 @@ fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
         JsFeature::ClassProperties,
         JsFeature::PrivatePropertyInObject,
         JsFeature::DotallRegex,
-        JsFeature::HasIndicesRegex,
-        JsFeature::LookbehindAssertion,
         JsFeature::StickyRegex,
         JsFeature::UnicodeRegex,
         JsFeature::UnicodeSetsRegex,
     ];
 
     let features = if (flags & 0x1000) != 0 {
-        let lo = u64::from(reader.read_u32()?);
-        let hi = u64::from(reader.read_u32()?);
-        let feature_flags = lo | (hi << 32);
+        let feature_flags = reader.read_u32()?;
         let mut map = BTreeMap::new();
         for (index, feature) in FEATURES.into_iter().enumerate() {
-            if let Some(enabled) = decode_opt_bool((feature_flags >> (index * 2)) as u32)? {
+            if let Some(enabled) = decode_opt_bool(feature_flags >> (index * 2))? {
                 map.insert(feature, enabled);
             }
         }

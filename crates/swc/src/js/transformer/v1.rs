@@ -78,8 +78,6 @@ fn resolve_env(
                 }
                 JsFeature::PrivatePropertyInObject => env.es2022.private_in_object = enabled,
                 JsFeature::DotallRegex => env.regexp.dot_all_regex = enabled,
-                JsFeature::HasIndicesRegex => env.regexp.has_indices = enabled,
-                JsFeature::LookbehindAssertion => env.regexp.lookbehind_assertion = enabled,
                 JsFeature::StickyRegex => env.regexp.sticky_regex = enabled,
                 JsFeature::UnicodeRegex => env.regexp.unicode_regex = enabled,
                 JsFeature::UnicodeSetsRegex => env.regexp.unicode_sets_regex = enabled,

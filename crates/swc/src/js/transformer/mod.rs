@@ -80,7 +80,7 @@ pub struct JsTransformerConfig {
     #[cfg_attr(
         feature = "bridge",
         bridge(
-            ts_type = "Partial<Record<\"exponentiation-operator\" | \"async-to-generator\" | \"async-generator-functions\" | \"object-rest-spread\" | \"optional-catch-binding\" | \"export-namespace-from\" | \"nullish-coalescing-operator\" | \"optional-chaining\" | \"logical-assignment-operators\" | \"class-static-block\" | \"class-properties\" | \"private-property-in-object\" | \"dotall-regex\" | \"has-indices-regex\" | \"lookbehind-assertion\" | \"sticky-regex\" | \"unicode-regex\" | \"unicode-sets-regex\", boolean>>"
+            ts_type = "Partial<Record<\"exponentiation-operator\" | \"async-to-generator\" | \"async-generator-functions\" | \"object-rest-spread\" | \"optional-catch-binding\" | \"export-namespace-from\" | \"nullish-coalescing-operator\" | \"optional-chaining\" | \"logical-assignment-operators\" | \"class-static-block\" | \"class-properties\" | \"private-property-in-object\" | \"dotall-regex\" | \"sticky-regex\" | \"unicode-regex\" | \"unicode-sets-regex\", boolean>>"
         )
     )]
     pub features: Option<BTreeMap<JsFeature, bool>>,
@@ -488,10 +488,6 @@ pub enum JsFeature {
     PrivatePropertyInObject,
     /// Rewrite RegExp literals with the `s` flag (`dotall-regex`).
     DotallRegex,
-    /// Rewrite RegExp literals with the `d` flag (`has-indices-regex`).
-    HasIndicesRegex,
-    /// Rewrite RegExp literals containing lookbehind assertions (`lookbehind-assertion`).
-    LookbehindAssertion,
     // NamedCapturingGroupsRegex,
     // DuplicateNamedCapturingGroupsRegex,
     /// Rewrite RegExp literals with the `y` flag (`sticky-regex`).
