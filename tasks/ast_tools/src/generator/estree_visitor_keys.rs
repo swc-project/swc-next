@@ -242,7 +242,14 @@ pub fn estree_visitor_keys(schema: &Schema) -> Vec<RawOutput> {
         writeln!(children, "  if (node.type !== {name:?}) return walker.leaveChanged(node, parent, key, list, index);\n  return index;\n}}").unwrap();
     }
     for name in dispatch_types {
-        writeln!(children, "\nconst dispatch{name}: DispatchNode = function(node, walker, parent, key, list, index, walkers) {{\n  const type = node.type;\n  if (type !== {name:?}) {{\n    if (typeof type !== \"string\") throw new TypeError(`Unsupported AST node type: ${{type}}`);\n    const fallback = walkers[type];\n    if (fallback === undefined) throw new TypeError(`Unsupported AST node type: ${{type}}`);\n    return fallback === null ? index : fallback(node, walker, parent, key, list, index);\n  }}\n  const visit = walkers.{name};\n  return visit === null ? index : visit(node, walker, parent, key, list, index);\n}};\n").unwrap();
+        let dispatch_body = if keys[&name].is_empty() {
+            format!(
+                "  const visit = walkers.{name};\n  return visit === null ? index : visit(node, walker, parent, key, list, index);"
+            )
+        } else {
+            format!("  return walkers.{name}!(node, walker, parent, key, list, index);")
+        };
+        writeln!(children, "\nconst dispatch{name}: DispatchNode = function(node, walker, parent, key, list, index, walkers) {{\n  const type = node.type;\n  if (type !== {name:?}) {{\n    if (typeof type !== \"string\") throw new TypeError(`Unsupported AST node type: ${{type}}`);\n    const fallback = walkers[type];\n    if (fallback === undefined) throw new TypeError(`Unsupported AST node type: ${{type}}`);\n    return fallback === null ? index : fallback(node, walker, parent, key, list, index);\n  }}\n{dispatch_body}\n}};\n").unwrap();
     }
     // Partition large same-length groups by the most distinguishing character.
     // Full-name guards preserve rejection of unsupported names; each known type
@@ -257,13 +264,17 @@ pub fn estree_visitor_keys(schema: &Schema) -> Vec<RawOutput> {
     children.push_str("\nexport function dispatchNode(node: AstNode, walker: ChildWalker, parent: AstNode | null, key: string | null, list: NodeList | null, index: number, walkers: WalkerTable): number {\n  const type = node.type;\n");
     // Identifiers are common across JS and TS trees. Keep their existing full
     // walker, including annotation children, but avoid length partitioning.
-    if keys.contains_key("Identifier") {
-        children.push_str("  if (type === \"Identifier\") {\n    const visit = walkers.Identifier;\n    return visit === null ? index : visit(node, walker, parent, key, list, index);\n  }\n");
+    if let Some(fields) = keys.get("Identifier") {
+        if fields.is_empty() {
+            children.push_str("  if (type === \"Identifier\") {\n    const visit = walkers.Identifier;\n    return visit === null ? index : visit(node, walker, parent, key, list, index);\n  }\n");
+        } else {
+            children.push_str("  if (type === \"Identifier\") {\n    return walkers.Identifier!(node, walker, parent, key, list, index);\n  }\n");
+        }
     }
     children.push_str("  switch (typeof type === \"string\" ? type.length : -1) {\n");
     for (length, names) in by_length {
         writeln!(children, "    case {length}:").unwrap();
-        write_dispatch_group(&mut children, &names, "      ");
+        write_dispatch_group(&mut children, &names, &keys, "      ");
         children.push_str("      break;\n");
     }
     children.push_str("  }\n  throw new TypeError(`Unsupported AST node type: ${type}`);\n}\n");
@@ -279,11 +290,20 @@ pub fn estree_visitor_keys(schema: &Schema) -> Vec<RawOutput> {
     ]
 }
 
-fn write_dispatch_group(out: &mut String, names: &[&String], indent: &str) {
+fn write_dispatch_group(
+    out: &mut String,
+    names: &[&String],
+    keys: &BTreeMap<String, Vec<String>>,
+    indent: &str,
+) {
     if names.len() <= 16 {
         writeln!(out, "{indent}switch (type) {{").unwrap();
         for name in names {
-            writeln!(out, "{indent}  case {name:?}: {{\n{indent}    const visit = walkers.{name};\n{indent}    return visit === null ? index : visit(node, walker, parent, key, list, index);\n{indent}  }}").unwrap();
+            if keys[*name].is_empty() {
+                writeln!(out, "{indent}  case {name:?}: {{\n{indent}    const visit = walkers.{name};\n{indent}    return visit === null ? index : visit(node, walker, parent, key, list, index);\n{indent}  }}").unwrap();
+            } else {
+                writeln!(out, "{indent}  case {name:?}:\n{indent}    return walkers.{name}!(node, walker, parent, key, list, index);").unwrap();
+            }
         }
         writeln!(out, "{indent}}}").unwrap();
         return;
@@ -307,7 +327,7 @@ fn write_dispatch_group(out: &mut String, names: &[&String], indent: &str) {
     writeln!(out, "{indent}switch (type.charCodeAt({position})) {{").unwrap();
     for (code, group) in groups {
         writeln!(out, "{indent}  case {code}:").unwrap();
-        write_dispatch_group(out, &group, &format!("{indent}    "));
+        write_dispatch_group(out, &group, keys, &format!("{indent}    "));
         writeln!(out, "{indent}    break;").unwrap();
     }
     writeln!(out, "{indent}}}").unwrap();
