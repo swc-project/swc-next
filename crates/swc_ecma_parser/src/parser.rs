@@ -6518,44 +6518,38 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         // Share the reference/predicate prefix, retaining lookahead recovery
         // when the next token cannot be scanned.
         if token.tag() == TokenTag::Identifier && self.try_advance() {
-            if self.current_token.is_keyword(TokenTag::Is)
-                && !self.current_token.has_line_terminator_before()
-            {
-                let name = self.identifier_name(token);
-                let parameter_name = TsTypePredicateName::IdentifierName(
-                    self.ast.identifier_name(token.span(), name),
-                );
-                return self.finish_type_predicate(token.start(), parameter_name, false);
+            if !is_type_predicate_separator(self.current_token) {
+                return self.parse_type_from_identifier(token);
             }
-            return self.parse_type_from_identifier(token);
+        } else {
+            // `typeof is` queries a value named `is`. `this is` has its own predicate.
+            if matches!(token.tag(), TokenTag::This | TokenTag::Typeof)
+                || !token.tag().is_identifier_like()
+                || !self.next_token_may_start_with(|byte| byte == b'i')
+                || !self.advance_if_next_without_escape_check(is_type_predicate_separator)?
+            {
+                return self.parse_type();
+            }
+            self.validate_identifier(token, IdentifierRole::TypeScript);
         }
-        if !self.is_identifier_predicate_start()? {
-            return self.parse_type();
-        }
-        let parameter_name = TsTypePredicateName::IdentifierName(
-            self.parse_identifier_name_with_role(IdentifierRole::TypeScript)?,
-        );
-        self.finish_type_predicate(parameter_name.span(&self.ast).start, parameter_name, false)
+        let name = self.identifier_name(token);
+        let parameter_name =
+            TsTypePredicateName::IdentifierName(self.ast.identifier_name(token.span(), name));
+        self.finish_type_predicate(token.start(), parameter_name, false)
     }
 
     fn parse_this_type_or_predicate(&mut self) -> Option<TsType> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::This);
         let token = self.current_token;
         self.advance()?;
-        if self.current_token.tag() != TokenTag::Is
-            || self.current_token.is_escaped()
-            || self.current_token.has_line_terminator_before()
-        {
+        if !is_type_predicate_separator(self.current_token) {
             return Some(self.ast.ts_type_ts_this_type(token.span()));
         }
         let parameter_name = self.ast.ts_type_predicate_name_ts_this_type(token.span());
         self.finish_type_predicate(token.start(), parameter_name, false)
     }
 
-    fn parse_asserts_type_predicate(&mut self) -> Option<TsType> {
-        debug_assert_eq!(self.current_token.tag(), TokenTag::Asserts);
-        let start = self.current_token.start();
-        self.advance()?;
+    fn parse_asserts_type_predicate(&mut self, start: u32) -> Option<TsType> {
         let parameter_name = self.parse_predicate_parameter_name()?;
         self.finish_type_predicate(start, parameter_name, true)
     }
@@ -6592,32 +6586,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             type_annotation,
             asserts,
         )))
-    }
-
-    fn is_asserts_predicate_start(&mut self) -> Option<bool> {
-        if !self.current_token.is_keyword(TokenTag::Asserts) {
-            return Some(false);
-        }
-        let next = self.peek_ahead()?;
-        Some(
-            !next.has_line_terminator_before()
-                && (next.tag() == TokenTag::This || next.tag().is_identifier_like()),
-        )
-    }
-
-    fn is_identifier_predicate_start(&mut self) -> Option<bool> {
-        let current = self.current_token;
-        // `typeof` starts a type query, so `typeof is` queries a value named `is`.
-        if matches!(current.tag(), TokenTag::This | TokenTag::Typeof)
-            || !current.tag().is_identifier_like()
-        {
-            return Some(false);
-        }
-        if !self.next_token_may_start_with(|byte| byte == b'i') {
-            return Some(false);
-        }
-        let next = self.peek_ahead()?;
-        Some(next.is_keyword(TokenTag::Is) && !next.has_line_terminator_before())
     }
 
     fn parse_type(&mut self) -> Option<TsType> {
@@ -7020,8 +6988,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 return self.parse_this_type_or_predicate().map(from_type);
             }
             TokenTag::Asserts if !token.is_escaped() => {
-                if self.is_asserts_predicate_start()? {
-                    return self.parse_asserts_type_predicate().map(from_type);
+                if self.advance_if_next(|next| {
+                    !next.has_line_terminator_before() && next.tag().is_identifier_like()
+                })? {
+                    return self
+                        .parse_asserts_type_predicate(token.start())
+                        .map(from_type);
                 }
             }
             TokenTag::Keyof | TokenTag::Unique | TokenTag::Readonly if !token.is_escaped() => {
@@ -14895,6 +14867,11 @@ fn can_start_element_key(tag: TokenTag) -> bool {
                 | TokenTag::LeftBracket
                 | TokenTag::Star
         )
+}
+
+#[inline]
+fn is_type_predicate_separator(next: Token) -> bool {
+    next.is_keyword(TokenTag::Is) && !next.has_line_terminator_before()
 }
 
 #[inline]
