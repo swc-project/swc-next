@@ -1,20 +1,21 @@
 //! Direct instruction construction with stable borrowed and generated text.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, mem};
 
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 
 use super::{
     AlignText, BreakEffect, ConditionTarget, Doc, FlatFragment, FlatLineBounds, Fragment,
-    FragmentCapabilities, Group, GroupId, GroupRequest, IfBreak, IndentIfBreakOptions, Instruction,
-    LabelId, LineOptions, NeutralFragment, RecordedGroup, RichIndentKind, facts::Facts, query,
-    text::Text, transform,
+    FragmentCapabilities, FragmentSummary, Group, GroupId, GroupRequest, IfBreak,
+    IndentIfBreakOptions, Instruction, LabelId, LineOptions, NeutralFragment, RecordedGroup,
+    RichIndentKind, facts::Facts, query, text::Text, transform,
 };
 use crate::PrintOptions;
 
 pub struct Writer<'a> {
     allocator: &'a Allocator,
-    elements: ArenaVec<'a, Instruction<'a>>,
+    elements: Vec<Instruction<'a>>,
+    recording_buffer: Vec<Instruction<'a>>,
     facts: Facts,
     flattening: bool,
     group_count: u32,
@@ -63,13 +64,19 @@ impl<'a> Writer<'a> {
     pub fn new(allocator: &'a Allocator) -> Self {
         Self {
             allocator,
-            elements: ArenaVec::new_in(allocator),
+            elements: Vec::new(),
+            recording_buffer: Vec::new(),
             facts: Facts::default(),
             flattening: false,
             group_count: 0,
             indent_levels: 0,
             last_unmeasured_group_end: 0,
         }
+    }
+
+    /// Makes a best-effort reservation for upcoming instructions.
+    pub fn reserve_instructions(&mut self, additional: usize) {
+        let _ = self.elements.try_reserve(additional);
     }
 
     /// Appends one string whose complete source width participates in layout.
@@ -682,15 +689,26 @@ impl<'a> Writer<'a> {
         write: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<(Fragment<'a>, T), E> {
         let mut child = Self::new(self.allocator);
+        child.elements = mem::take(&mut self.recording_buffer);
         child.group_count = self.group_count;
         let value = write(&mut child)?;
         self.group_count = child.group_count;
-        Ok((child.finish_fragment(), value))
+        let summary = child.facts.finish(&child.elements);
+        let fragment = Self::seal_fragment(self.allocator, &child.elements, summary);
+        child.elements.clear();
+        self.recording_buffer = child.elements;
+        Ok((fragment, value))
     }
 
-    fn finish_fragment(self) -> Fragment<'a> {
-        let summary = self.facts.finish(&self.elements);
-        Fragment::new(self.elements.into_bump_slice(), summary)
+    fn seal_fragment(
+        allocator: &'a Allocator,
+        instructions: &[Instruction<'a>],
+        summary: FragmentSummary,
+    ) -> Fragment<'a> {
+        // Only the sealed instructions need to live in the formatting arena.
+        let mut elements = ArenaVec::with_capacity_in(instructions.len(), allocator);
+        elements.extend_from_slice_copy(instructions);
+        Fragment::new(elements.into_bump_slice(), summary)
     }
 
     pub fn record_group_with_value<T, E>(
@@ -908,11 +926,25 @@ impl<'a> Writer<'a> {
     }
 
     pub fn finish(self) -> Doc<'a> {
+        drop(self.recording_buffer);
+        let summary = self.facts.finish(&self.elements);
         Doc {
             allocator: self.allocator,
             group_count: self.group_count,
-            root: self.finish_fragment(),
+            root: Self::seal_fragment(self.allocator, &self.elements, summary),
             label_data: &[],
         }
+    }
+
+    /// Consumes a document while its root instructions are still in the writer's buffer.
+    pub fn with_doc<T>(self, consume: impl FnOnce(Doc<'_>) -> T) -> T {
+        drop(self.recording_buffer);
+        let root = Fragment::new(&self.elements, self.facts.finish(&self.elements));
+        consume(Doc {
+            allocator: self.allocator,
+            group_count: self.group_count,
+            root,
+            label_data: &[],
+        })
     }
 }

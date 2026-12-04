@@ -1,4 +1,4 @@
-//! JavaScript and TypeScript syntax rules meet at [`crate::ast_to_doc`] for both
+//! JavaScript and TypeScript syntax rules meet at [`crate::ast_to_writer`] for both
 //! source and AST input. [`expressions`] reports its emitted head to [`statements`]
 //! for ASI. Call argument layouts live in `expressions/arguments/layout.rs`,
 //! their separators in [`lists`], and sparse array commas in [`array_slots`].
