@@ -285,10 +285,6 @@ impl<'a> Visit<'a> for AnalyzerAndCollector<'_, 'a> {
         });
     }
 
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/analyzer_and_collector.rs#L135>.
-    fn visit_function_body(&mut self, node: FunctionBody) {
-        self.with_scope(false, |child| node.body(child.ast).visit_with(child));
-    }
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/analyzer_and_collector.rs#L135>.
     fn visit_block_statement(&mut self, node: BlockStatement) {
         self.with_scope(false, |child| node.body(child.ast).visit_with(child));
