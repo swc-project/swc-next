@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Lang, SourceType};
-use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
 use swc_next_ecma_transformer_v1::{
@@ -465,7 +465,7 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
         generator.comments = output_comments == CommentsOption::All;
         let generated = generate(&ast, generator);
         output.code = generated.code;
-        output.map = generated.map.map(Into::into);
+        output.map = generated.map.map(SourceMap::into_owned);
     }
 
     output

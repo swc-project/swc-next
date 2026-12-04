@@ -34,8 +34,8 @@ struct Output {
     map: DecodedSourceMap,
 }
 
-fn decode_map(map: &SourceMap<'_>) -> DecodedSourceMap {
-    DecodedSourceMap::from_slice(map.to_json_string().as_bytes()).unwrap()
+fn decode_map(map: &SourceMap<&str>, source: &str) -> DecodedSourceMap {
+    DecodedSourceMap::from_slice(map.to_json_string(Some(source)).as_bytes()).unwrap()
 }
 
 #[track_caller]
@@ -50,7 +50,7 @@ fn generate_output(source: &str, lang: Lang, config: &Config) -> Output {
     let parsed = Parser::init(&allocator, &source, parse_options, NoTokenParserConfig).parse();
     assert!(parsed.diagnostics.is_empty());
     let generated = generate(&parsed.ast, config.generator.clone());
-    let map = decode_map(generated.map.as_ref().unwrap());
+    let map = decode_map(generated.map.as_ref().unwrap(), &source);
     assert_eq!(map.get_source_count(), 1);
     assert_eq!(map.get_source(0), Some(SOURCE_PATH));
     assert_eq!(map.get_source_contents(0), Some(source.as_str()));

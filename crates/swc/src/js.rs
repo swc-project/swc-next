@@ -1,7 +1,5 @@
 //! JavaScript and TypeScript APIs.
 
-use swc_next_ecma_ast::Diagnostic;
-
 #[cfg(all(feature = "bridge", feature = "js_parser"))]
 use swc_next_bridge::bridge;
 
@@ -145,31 +143,20 @@ pub struct JsMinifyApiOptions {
 //     None,
 // }
 
-/// Raw source map data produced by JavaScript transform and minify APIs.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct JsSourceMap {
-    pub mappings: String,
-    pub names: Vec<String>,
-}
-
-#[cfg(any(feature = "js_transformer", feature = "js_minifier"))]
-impl From<swc_next_ecma_codegen::SourceMap<'_>> for JsSourceMap {
-    fn from(map: swc_next_ecma_codegen::SourceMap<'_>) -> Self {
-        let (mappings, names) = map.into_mappings_and_names();
-        Self { mappings, names }
-    }
-}
+#[cfg(feature = "js_generator")]
+pub use swc_next_ecma_codegen::SourceMap;
 
 /// Source processing output.
+#[cfg(feature = "js_generator")]
 #[derive(Debug, Default)]
 pub struct JsOutput {
     pub code: String,
-    /// Raw source map mappings and names. `None` when source maps are disabled.
-    pub map: Option<JsSourceMap>,
+    /// Source map data. `None` when source maps are disabled.
+    pub map: Option<SourceMap>,
     /// Legal comments when `comments.legal` is `"external"`.
     pub legal_comments: Option<Vec<String>>,
     /// Diagnostics.
-    pub diagnostics: Vec<Diagnostic>,
+    pub diagnostics: Vec<swc_next_ecma_ast::Diagnostic>,
 }
 
 #[cfg(all(feature = "bridge", feature = "js_parser"))]

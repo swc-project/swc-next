@@ -161,7 +161,26 @@ test("transform transports source maps and diagnostics", () => {
     assert.equal(invalid.diagnostics[0].start, 6);
     assert.equal(invalid.diagnostics[0].end, 7);
     assert.equal(typeof invalid.diagnostics[0].message, "string");
+
+    const jsxSource = "const value = <a:b />;";
+    const jsxFilename = "雪🌍.jsx";
+    const withDiag = transform(jsxSource, { sourceMap: true, filename: jsxFilename });
+    assert.ok(withDiag.code.length > 0);
+    assert.equal(withDiag.map.version, 3);
+    assert.deepEqual(withDiag.map.sources, [jsxFilename]);
+    assert.deepEqual(withDiag.map.sourcesContent, [jsxSource]);
+    assert.ok(withDiag.map.names.includes("value"));
+    assert.equal(typeof withDiag.map.mappings, "string");
+    assert.ok(withDiag.map.mappings.length > 0);
+    assert.equal(withDiag.diagnostics[0].severity, "error");
   }
+
+  const packed = transformNative(
+    encodeSource("const value = <a:b />;"),
+    "const value = <a:b />;".length,
+    encodeTransformApiOptions({ sourceMap: true, filename: "雪🌍.jsx" }),
+  );
+  assert.ok(packed instanceof Uint8Array);
 });
 
 test("transform validates configuration values", () => {

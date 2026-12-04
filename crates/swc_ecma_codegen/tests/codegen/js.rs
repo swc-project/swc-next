@@ -155,7 +155,7 @@ fn expect_token_boundary_mapping(source: &str, expected: &[u8]) {
         ..GeneratorOptions::default()
     };
     let generated = generate(&parsed.ast, generator_options);
-    assert_eq!(generated.map.unwrap().mappings(), expected);
+    assert_eq!(generated.map.unwrap().mappings.as_bytes(), expected);
 }
 
 #[test]
@@ -172,11 +172,17 @@ fn test_generate_result_ownership() {
         };
         let generated = generate(&parsed.ast, generator_options);
         let map = generated.map.unwrap();
-        assert_eq!(map.sources().len(), 1);
-        assert_eq!(map.sources()[0], "路径.js".as_bytes());
-        assert_eq!(map.sources_content().unwrap(), &[Some(source.as_bytes())]);
-        assert_eq!(map.names(), &[b"value".as_slice()]);
-        assert!(!map.mappings().is_empty());
+        assert_eq!(map.sources, ["路径.js"]);
+        assert_eq!(map.names, ["value"]);
+        assert!(!map.mappings.is_empty());
+        assert!(
+            map.to_json_string(Some(source))
+                .contains("\"sourcesContent\":[\"const value = 1;\"]")
+        );
+        assert!(!map.to_json_string(None).contains("\"sourcesContent\""));
+        let owned = map.into_owned();
+        assert_eq!(owned.sources, ["路径.js"]);
+        assert_eq!(owned.names, ["value"]);
         generated.code
     };
     assert_eq!(code, "const value = 1;\n");
@@ -1970,7 +1976,7 @@ fn jsx_source_map(source: &str, options: &GeneratorOptions) -> Vec<u8> {
     let parsed = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();
     assert!(parsed.diagnostics.is_empty());
     let output = generate(&parsed.ast, options.clone());
-    output.map.unwrap().mappings().to_vec()
+    output.map.unwrap().mappings.into_bytes()
 }
 
 #[test]

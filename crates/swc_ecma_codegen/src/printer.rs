@@ -56,7 +56,7 @@ impl Default for Options {
 pub struct GenerateResult<'a> {
     pub code: String,
     pub legal_comments: Vec<Comment>,
-    pub map: Option<SourceMap<'a>>,
+    pub map: Option<SourceMap<&'a str>>,
 }
 
 const INFINITY_LITERAL: &str = "1e999";
@@ -384,9 +384,12 @@ impl<'a> Printer<'a> {
             ..
         } = self;
         let map = if let Some(path) = options.source_map_path {
-            let path = path.into_os_string().into_encoded_bytes();
+            let path = path
+                .into_os_string()
+                .into_string()
+                .expect("source map path must be valid UTF-8");
             let chunk = builder.generate_chunk(js.as_slice());
-            Some(chunk.finalize(ast.source().as_bytes(), path))
+            Some(chunk.finalize(path))
         } else {
             None
         };

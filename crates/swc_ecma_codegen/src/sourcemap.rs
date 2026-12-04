@@ -1,4 +1,7 @@
-use std::hash::{Hash, Hasher};
+use std::{
+    hash::{Hash, Hasher},
+    str,
+};
 
 use memchr::memchr2;
 use rustc_hash::FxHashMap;
@@ -8,131 +11,44 @@ use crate::util::next_code_point;
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-pub struct SourceMap<'a> {
-    pub(crate) version: u8,
-    pub(crate) file: Option<&'a [u8]>,
-    pub(crate) source_root: Option<&'a [u8]>,
-    pub(crate) sources: Vec<Vec<u8>>,
-    pub(crate) sources_content: Option<Vec<Option<&'a [u8]>>>,
-    pub(crate) names: Vec<&'a [u8]>,
-    pub(crate) mappings: Vec<u8>,
+/// Source map v3 data produced by code generation and transform APIs.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct SourceMap<N = String> {
+    pub sources: Vec<String>,
+    pub names: Vec<N>,
+    pub mappings: String,
 }
 
-impl<'a> SourceMap<'a> {
-    pub fn version(&self) -> u8 {
-        self.version
-    }
-
-    pub fn file(&self) -> Option<&'a [u8]> {
-        self.file
-    }
-
-    pub fn source_root(&self) -> Option<&'a [u8]> {
-        self.source_root
-    }
-
-    pub fn sources(&self) -> &[Vec<u8>] {
-        &self.sources
-    }
-
-    pub fn sources_content(&self) -> Option<&[Option<&'a [u8]>]> {
-        self.sources_content.as_deref()
-    }
-
-    pub fn names(&self) -> &[&'a [u8]] {
-        &self.names
-    }
-
-    pub fn mappings(&self) -> &[u8] {
-        &self.mappings
-    }
-
-    pub fn into_mappings_and_names(self) -> (String, Vec<String>) {
-        debug_assert!(std::str::from_utf8(&self.mappings).is_ok());
-        // SAFETY: `mappings` contains only ASCII VLQ characters, `,`, and `;`.
-        let mappings = unsafe { String::from_utf8_unchecked(self.mappings) };
-        let names = self
-            .names
-            .into_iter()
-            .map(|name| {
-                debug_assert!(std::str::from_utf8(name).is_ok());
-                // SAFETY: `names` originate from `&str` inside this crate.
-                unsafe { std::str::from_utf8_unchecked(name) }.to_owned()
-            })
-            .collect();
-        (mappings, names)
-    }
-
-    pub fn to_json_string(&self) -> String {
+impl<N: AsRef<str>> SourceMap<N> {
+    /// Serialize as a Source Map v3 JSON string.
+    ///
+    /// Pass `Some(source)` to embed the original source in `sourcesContent`,
+    /// or `None` to omit `sourcesContent`.
+    pub fn to_json_string(&self, source: Option<&str>) -> String {
         let mut capacity = 128 + self.mappings.len();
-        for source in &self.sources {
-            capacity += source.len() + 4;
+        for s in &self.sources {
+            capacity += s.len() + 4;
         }
         for name in &self.names {
-            capacity += name.len() + 4;
+            capacity += name.as_ref().len() + 4;
         }
-        if let Some(file) = self.file {
-            capacity += file.len() + 12;
-        }
-        if let Some(root) = self.source_root {
-            capacity += root.len() + 18;
-        }
-        if let Some(contents) = &self.sources_content {
-            for content in contents {
-                if let Some(bytes) = content {
-                    capacity += bytes.len() + (bytes.len() >> 3) + 4;
-                } else {
-                    capacity += 5;
-                }
-            }
+        if let Some(source) = source {
+            capacity += source.len() + (source.len() >> 3) + 20;
         }
 
         let mut out = Vec::with_capacity(capacity);
-        out.extend_from_slice(b"{\"version\":");
-        push_u8_decimal(&mut out, self.version);
-
-        if let Some(file) = self.file {
-            assert!(
-                std::str::from_utf8(file).is_ok(),
-                "source map strings must be valid UTF-8"
-            );
-            out.extend_from_slice(b",\"file\":");
-            push_json_string(&mut out, file);
-        }
-        if let Some(root) = self.source_root {
-            assert!(
-                std::str::from_utf8(root).is_ok(),
-                "source map strings must be valid UTF-8"
-            );
-            out.extend_from_slice(b",\"sourceRoot\":");
-            push_json_string(&mut out, root);
-        }
-
-        out.extend_from_slice(b",\"sources\":[");
-        for (i, source) in self.sources.iter().enumerate() {
+        out.extend_from_slice(b"{\"version\":3,\"sources\":[");
+        for (i, s) in self.sources.iter().enumerate() {
             if i != 0 {
                 out.push(b',');
             }
-            assert!(
-                std::str::from_utf8(source).is_ok(),
-                "source map strings must be valid UTF-8"
-            );
-            push_json_string(&mut out, source);
+            push_json_string(&mut out, s.as_bytes());
         }
         out.push(b']');
 
-        if let Some(contents) = &self.sources_content {
+        if let Some(source) = source {
             out.extend_from_slice(b",\"sourcesContent\":[");
-            for (i, content) in contents.iter().enumerate() {
-                if i != 0 {
-                    out.push(b',');
-                }
-                if let Some(bytes) = content {
-                    push_json_string(&mut out, bytes);
-                } else {
-                    out.extend_from_slice(b"null");
-                }
-            }
+            push_json_string(&mut out, source.as_bytes());
             out.push(b']');
         }
 
@@ -141,32 +57,28 @@ impl<'a> SourceMap<'a> {
             if i != 0 {
                 out.push(b',');
             }
-            push_json_string(&mut out, name);
+            push_json_string(&mut out, name.as_ref().as_bytes());
         }
         out.push(b']');
 
-        out.extend_from_slice(b",\"mappings\":\"");
-        out.extend_from_slice(&self.mappings);
-        out.extend_from_slice(b"\"}");
+        out.extend_from_slice(b",\"mappings\":");
+        push_json_string(&mut out, self.mappings.as_bytes());
+        out.push(b'}');
 
-        debug_assert!(std::str::from_utf8(&out).is_ok());
-        // SAFETY: All non-ASCII fields (`sources_content`, `names`) originate from `&str`
-        // inside this crate, `file`/`source_root`/`sources` are validated above, and
-        // `mappings` contains only ASCII VLQ characters.
+        debug_assert!(str::from_utf8(&out).is_ok());
+        // SAFETY: All inputs are valid UTF-8 (`&str`) and `push_json_string` preserves UTF-8.
         unsafe { String::from_utf8_unchecked(out) }
     }
 }
 
-fn push_u8_decimal(out: &mut Vec<u8>, value: u8) {
-    if value < 10 {
-        out.push(b'0' + value);
-    } else if value < 100 {
-        out.push(b'0' + value / 10);
-        out.push(b'0' + value % 10);
-    } else {
-        out.push(b'0' + value / 100);
-        out.push(b'0' + (value / 10) % 10);
-        out.push(b'0' + value % 10);
+impl SourceMap<&str> {
+    /// Convert borrowed `names` into owned `String`s.
+    pub fn into_owned(self) -> SourceMap {
+        SourceMap {
+            sources: self.sources,
+            names: self.names.into_iter().map(str::to_owned).collect(),
+            mappings: self.mappings,
+        }
     }
 }
 
@@ -273,21 +185,25 @@ pub(crate) struct Chunk<'a> {
 }
 
 impl<'a> Chunk<'a> {
-    pub(crate) fn finalize(self, source: &'a [u8], source_path: Vec<u8>) -> SourceMap<'a> {
-        // Chunk joining and JSON assembly are intentionally outside sourcemap.rs:
-        // they adapt esbuild's chunk-oriented API to this crate's single-source
-        // public result type.
+    pub(crate) fn finalize(self, source_path: String) -> SourceMap<&'a str> {
         let Chunk {
             buffer: MappingsBuffer { data: mappings, .. },
             quoted_names: names,
             ..
         } = self;
+        let names = names
+            .into_iter()
+            .map(|name| {
+                debug_assert!(str::from_utf8(name).is_ok());
+                // SAFETY: `names` originate from `&str` inside this crate.
+                unsafe { str::from_utf8_unchecked(name) }
+            })
+            .collect();
+        debug_assert!(str::from_utf8(&mappings).is_ok());
+        // SAFETY: `mappings` contains only ASCII VLQ characters, `,`, and `;`.
+        let mappings = unsafe { String::from_utf8_unchecked(mappings) };
         SourceMap {
-            version: 3,
-            file: None,
-            source_root: None,
             sources: vec![source_path],
-            sources_content: Some(vec![Some(source)]),
             names,
             mappings,
         }
