@@ -5,9 +5,41 @@ use crate::{
     schema::{AstStruct, AstType, FieldLocation, Schema},
 };
 
-use crate::generator::estree::{ENUMS, estree_field_name, estree_type, is_ts_field, ts_extra_fields};
+use crate::generator::estree::{
+    ENUMS, estree_field_name, estree_type, is_ts_field, ts_extra_fields,
+};
 
 const OUTPUT_DIR: &str = "npm/core-ffi3/src-js/protocol";
+
+pub(crate) fn lazy_field_bits(
+    schema: &Schema,
+    is_ts: bool,
+) -> std::collections::HashMap<String, std::collections::HashMap<String, u32>> {
+    let mut result = std::collections::HashMap::new();
+    for ty in &schema.types {
+        let AstType::Struct(ast) = ty else { continue };
+        if !is_ts && ast.name.starts_with("Ts") {
+            continue;
+        }
+        if matches!(
+            ast.name.as_str(),
+            "FormalParameters"
+                | "FormalParameter"
+                | "TsIndexSignatureParameter"
+                | "TsModuleDeclaration"
+        ) {
+            continue;
+        }
+        let raw_fields = extract_raw_fields(ast, schema, is_ts);
+        let (_, _, _, lazy_fields) = build_lazy_spec(ast, &raw_fields, is_ts);
+        let mut map = std::collections::HashMap::with_capacity(lazy_fields.len());
+        for (idx, field) in lazy_fields.iter().enumerate() {
+            map.insert(field.name.clone(), 1u32 << (3 + idx));
+        }
+        result.insert(ast.name.clone(), map);
+    }
+    result
+}
 
 pub fn estree_decoder(schema: &Schema) -> Vec<RawOutput> {
     let mut outputs = Vec::new();
@@ -64,8 +96,12 @@ fn field_loc(ast: &AstStruct, field_index: usize) -> (String, bool, bool) {
         FieldLocation::Payload { offset, .. } => {
             (format!("payload + {offset}"), offset % 4 == 0, false)
         }
-        FieldLocation::Extra { index } => (format!("a.extra + (extraId + {index}) * 4"), true, true),
-        FieldLocation::Flags { .. } => unreachable!("flags field should be handled before field_loc"),
+        FieldLocation::Extra { index } => {
+            (format!("a.extra + (extraId + {index}) * 4"), true, true)
+        }
+        FieldLocation::Flags { .. } => {
+            unreachable!("flags field should be handled before field_loc")
+        }
     }
 }
 
@@ -312,20 +348,33 @@ fn write_node_class(
         "too many fields ({total_slots}) on {} for 31-bit bitmask",
         ast.name
     );
+    let static_type = type_expr.starts_with('"');
+    let uses_type_override = !static_type && type_expr.contains("s.typeOverride");
     writeln!(output, "class {class_name} extends LazyNodeBase {{").unwrap();
-    if !fields.is_empty() {
+    if !fields.is_empty() || !static_type {
         writeln!(output, "  constructor(ast, id, kind, typeOverride) {{").unwrap();
-        writeln!(output, "    super(ast, id, kind, typeOverride);").unwrap();
+        writeln!(output, "    super(ast, id, kind);").unwrap();
+        if uses_type_override {
+            writeln!(output, "    this._typeOverride = typeOverride;").unwrap();
+        }
+        if !static_type {
+            writeln!(output, "    this._f0 = undefined;").unwrap();
+        }
         for idx in 0..fields.len() {
             writeln!(output, "    this._f{} = undefined;", 3 + idx).unwrap();
         }
         writeln!(output, "  }}").unwrap();
     }
     // slot 0 (bit 1): type
-    if type_expr.starts_with('"') {
+    if static_type {
         writeln!(
             output,
-            "  get type() {{ return (this._loaded & 1) !== 0 ? this._f0 : {type_expr}; }}"
+            "  get type() {{ return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : {type_expr}; }}"
+        )
+        .unwrap();
+        writeln!(
+            output,
+            "  set type(v) {{ let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }}"
         )
         .unwrap();
     } else {
@@ -342,12 +391,12 @@ fn write_node_class(
             "  get type() {{ if ((this._loaded & 1) === 0) {{ const a = this._ast; const payload = a.payloads + this._id * 8;{extra_line} this._f0 = {expr}; this._loaded |= 1; }} return this._f0; }}"
         )
         .unwrap();
+        writeln!(
+            output,
+            "  set type(v) {{ this._f0 = v; this._loaded |= 1; markDirty(this, 1); }}"
+        )
+        .unwrap();
     }
-    writeln!(
-        output,
-        "  set type(v) {{ this._f0 = v; this._loaded |= 1; markDirty(this, 1); }}"
-    )
-    .unwrap();
 
     // slot 1 (bit 2): start (only override if custom)
     if let Some(expr) = start_custom {
@@ -427,7 +476,11 @@ fn write_node_class(
         .unwrap();
     }
     // toJSON for JSON.stringify compatibility
-    write!(output, "  toJSON() {{ return {{ type: this.type, start: this.start, end: this.end").unwrap();
+    write!(
+        output,
+        "  toJSON() {{ return {{ type: this.type, start: this.start, end: this.end"
+    )
+    .unwrap();
     for field in fields {
         write!(output, ", {k}: this.{k}", k = field.name).unwrap();
     }
@@ -477,8 +530,16 @@ fn decoder_source(schema: &Schema, is_ts: bool, fn_name: &str) -> String {
     enums.push_str("]);");
 
     let (_, fp_struct) = find_struct(schema, "FormalParameters");
-    let fp_items_idx = fp_struct.fields.iter().position(|f| f.name == "items").unwrap();
-    let fp_rest_idx = fp_struct.fields.iter().position(|f| f.name == "rest").unwrap();
+    let fp_items_idx = fp_struct
+        .fields
+        .iter()
+        .position(|f| f.name == "items")
+        .unwrap();
+    let fp_rest_idx = fp_struct
+        .fields
+        .iter()
+        .position(|f| f.name == "rest")
+        .unwrap();
     let (fp_items_loc, fp_items_aligned, fp_items_extra) = field_loc(fp_struct, fp_items_idx);
     let (fp_rest_loc, fp_rest_aligned, fp_rest_extra) = field_loc(fp_struct, fp_rest_idx);
     let fp_extra_line = if fp_items_extra || fp_rest_extra {
@@ -509,19 +570,68 @@ fn decoder_source(schema: &Schema, is_ts: bool, fn_name: &str) -> String {
             .replace("__FP_REST__", &fp_rest_expr),
     );
 
-    // Emit STATIC_TYPES table for O(1) numeric nodeType() lookup.
+    // Emit STATIC_TYPES table for O(1) numeric nodeType() lookup, plus DYNAMIC_TYPES for
+    // the few kinds whose ESTree type depends on flags/children so walker can still skip them.
     let mut static_types = String::from("const STATIC_TYPES = [\n");
-    for (_, ast) in &structs {
+    let mut dynamic_types_entries = Vec::new();
+    for &(kind, ast) in &structs {
         let st = match ast.name.as_str() {
-            "Function"
-            | "TsFunction"
-            | "Class"
-            | "MethodDefinition"
-            | "TsMethodDefinition"
-            | "PropertyDefinition"
-            | "FormalParameter"
-            | "FormalParameters"
-            | "TsIndexSignatureParameter" => "null".to_string(),
+            "Function" => {
+                dynamic_types_entries.push(format!(
+                    "{kind}: [\"FunctionDeclaration\", \"FunctionExpression\"]"
+                ));
+                "null".to_string()
+            }
+            "TsFunction" => {
+                dynamic_types_entries.push(format!(
+                    "{kind}: [\"TSDeclareFunction\", \"TSEmptyBodyFunctionExpression\"]"
+                ));
+                "null".to_string()
+            }
+            "Class" => {
+                dynamic_types_entries.push(format!(
+                    "{kind}: [\"ClassDeclaration\", \"ClassExpression\"]"
+                ));
+                "null".to_string()
+            }
+            "MethodDefinition" => {
+                if is_ts {
+                    dynamic_types_entries.push(format!(
+                        "{kind}: [\"MethodDefinition\", \"TSAbstractMethodDefinition\"]"
+                    ));
+                } else {
+                    dynamic_types_entries.push(format!("{kind}: [\"MethodDefinition\"]"));
+                }
+                "null".to_string()
+            }
+            "TsMethodDefinition" => {
+                dynamic_types_entries.push(format!(
+                    "{kind}: [\"MethodDefinition\", \"TSAbstractMethodDefinition\"]"
+                ));
+                "null".to_string()
+            }
+            "PropertyDefinition" => {
+                if is_ts {
+                    dynamic_types_entries.push(format!("{kind}: [\"PropertyDefinition\", \"AccessorProperty\", \"TSAbstractPropertyDefinition\", \"TSAbstractAccessorProperty\"]"));
+                } else {
+                    dynamic_types_entries.push(format!(
+                        "{kind}: [\"PropertyDefinition\", \"AccessorProperty\"]"
+                    ));
+                }
+                "null".to_string()
+            }
+            "FormalParameter" => {
+                dynamic_types_entries.push(format!("{kind}: [\"AssignmentPattern\", \"Identifier\", \"ArrayPattern\", \"ObjectPattern\"]"));
+                "null".to_string()
+            }
+            "FormalParameters" => {
+                dynamic_types_entries.push(format!("{kind}: []"));
+                "null".to_string()
+            }
+            "TsIndexSignatureParameter" => {
+                dynamic_types_entries.push(format!("{kind}: [\"Identifier\"]"));
+                "null".to_string()
+            }
             "FunctionBody" => "\"BlockStatement\"".into(),
             "TsModuleBlock" => "\"TSModuleBlock\"".into(),
             "Directive" => "\"ExpressionStatement\"".into(),
@@ -534,7 +644,13 @@ fn decoder_source(schema: &Schema, is_ts: bool, fn_name: &str) -> String {
         };
         writeln!(static_types, "  {st}, // {}", ast.name).unwrap();
     }
-    static_types.push_str("];\n\n");
+    static_types.push_str("];\n");
+    writeln!(
+        static_types,
+        "const DYNAMIC_TYPES = {{ {} }};\n",
+        dynamic_types_entries.join(", ")
+    )
+    .unwrap();
     output.push_str(&static_types);
 
     // Generate per-kind classes, KIND_CTORS table, and KIND_CHILDREN table.
@@ -598,7 +714,8 @@ fn decoder_source(schema: &Schema, is_ts: bool, fn_name: &str) -> String {
                                 "(() => {{ const _l = a.hydrate({pat_id_expr}); _l[LAZY_NODE].owner = s; return _l; }})()"
                             )
                         },
-                        needs_extra_id: pat.needs_extra_id || (is_ts && (ann.needs_extra_id || opt.needs_extra_id)),
+                        needs_extra_id: pat.needs_extra_id
+                            || (is_ts && (ann.needs_extra_id || opt.needs_extra_id)),
                         needs_span: false,
                     },
                     LazyField {
@@ -657,7 +774,8 @@ fn decoder_source(schema: &Schema, is_ts: bool, fn_name: &str) -> String {
                     writeln!(
                         hydrate_cases,
                         "        const _decs = {};",
-                        decs.read_expr.replace("readList(a, s,", "readList(a, fpState,")
+                        decs.read_expr
+                            .replace("readList(a, s,", "readList(a, fpState,")
                     )
                     .unwrap();
                     writeln!(hydrate_cases, "        beginInit();").unwrap();
@@ -671,7 +789,7 @@ fn decoder_source(schema: &Schema, is_ts: bool, fn_name: &str) -> String {
                     writeln!(hydrate_cases, "        pat.end = _end;").unwrap();
                     writeln!(hydrate_cases, "        endInit();").unwrap();
                 }
-                writeln!(hydrate_cases, "        a.cache[index] = pat;").unwrap();
+                writeln!(hydrate_cases, "        a.setCached(index, pat);").unwrap();
                 writeln!(hydrate_cases, "        a.hydratedCount++;").unwrap();
                 writeln!(hydrate_cases, "        return pat;").unwrap();
                 writeln!(hydrate_cases, "      }}").unwrap();
@@ -689,7 +807,11 @@ fn decoder_source(schema: &Schema, is_ts: bool, fn_name: &str) -> String {
                 if !extra_line.is_empty() {
                     writeln!(hydrate_cases, "        {extra_line}").unwrap();
                 }
-                writeln!(hydrate_cases, "        const n = a.hydrate({name_id_expr});").unwrap();
+                writeln!(
+                    hydrate_cases,
+                    "        const n = a.hydrate({name_id_expr});"
+                )
+                .unwrap();
                 writeln!(
                     hydrate_cases,
                     "        const pState = new LazyWrapperState(a, index, {kind}, n);"
@@ -707,7 +829,7 @@ fn decoder_source(schema: &Schema, is_ts: bool, fn_name: &str) -> String {
                 writeln!(hydrate_cases, "        n.end = a.i32[_sp + 1];").unwrap();
                 writeln!(hydrate_cases, "        n.typeAnnotation = _ta;").unwrap();
                 writeln!(hydrate_cases, "        endInit();").unwrap();
-                writeln!(hydrate_cases, "        a.cache[index] = n;").unwrap();
+                writeln!(hydrate_cases, "        a.setCached(index, n);").unwrap();
                 writeln!(hydrate_cases, "        a.hydratedCount++;").unwrap();
                 writeln!(hydrate_cases, "        return n;").unwrap();
                 writeln!(hydrate_cases, "      }}").unwrap();
@@ -865,6 +987,106 @@ fn decoder_source(schema: &Schema, is_ts: bool, fn_name: &str) -> String {
     )
     .unwrap();
 
+    // Emit KIND_CHILD_KINDS: direct child struct kind adjacency for static subtree pruning.
+    let mut struct_kind_by_type_id = std::collections::HashMap::new();
+    for (type_id, ty) in schema.types.iter_enumerated() {
+        if let AstType::Struct(ast) = ty {
+            let kind = structs
+                .iter()
+                .position(|(_, s)| s.name == ast.name)
+                .unwrap();
+            struct_kind_by_type_id.insert(type_id, kind);
+        }
+    }
+    fn collect_type_kinds(
+        type_id: crate::schema::TypeId,
+        schema: &Schema,
+        struct_kind_by_type_id: &std::collections::HashMap<crate::schema::TypeId, usize>,
+        out: &mut std::collections::BTreeSet<usize>,
+        seen_enums: &mut std::collections::HashSet<crate::schema::TypeId>,
+    ) {
+        match &schema.types[type_id] {
+            AstType::Struct(_) => {
+                if let Some(&k) = struct_kind_by_type_id.get(&type_id) {
+                    out.insert(k);
+                }
+            }
+            AstType::Option(opt) => {
+                collect_type_kinds(
+                    opt.inner_type_id,
+                    schema,
+                    struct_kind_by_type_id,
+                    out,
+                    seen_enums,
+                );
+            }
+            AstType::SubRange(sr) => {
+                collect_type_kinds(
+                    sr.inner_type_id,
+                    schema,
+                    struct_kind_by_type_id,
+                    out,
+                    seen_enums,
+                );
+            }
+            AstType::Enum(e) => {
+                if seen_enums.insert(type_id) {
+                    for v in &e.variants {
+                        if let Some(tid) = v.type_id {
+                            collect_type_kinds(
+                                tid,
+                                schema,
+                                struct_kind_by_type_id,
+                                out,
+                                seen_enums,
+                            );
+                        }
+                    }
+                }
+            }
+            AstType::Primitive(_) => {}
+        }
+    }
+    let mut kind_child_kinds = vec!["null".to_string(); structs.len()];
+    for &(kind, ast) in &structs {
+        if !is_ts && ast.name.starts_with("Ts") {
+            continue;
+        }
+        let mut child_kinds = std::collections::BTreeSet::new();
+        let mut seen_enums = std::collections::HashSet::new();
+        for field in &ast.fields {
+            if field.attrs.estree_skip {
+                continue;
+            }
+            if !is_ts && is_ts_field(&ast.name, &field.name) {
+                continue;
+            }
+            collect_type_kinds(
+                field.type_id,
+                schema,
+                &struct_kind_by_type_id,
+                &mut child_kinds,
+                &mut seen_enums,
+            );
+        }
+        if !child_kinds.is_empty() {
+            kind_child_kinds[kind] = format!(
+                "[{}]",
+                child_kinds
+                    .iter()
+                    .map(|k| k.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+    }
+    writeln!(
+        output,
+        "const KIND_CHILD_KINDS = [\n  {}\n];\n",
+        kind_child_kinds.join(",\n  ")
+    )
+    .unwrap();
+
     writeln!(
         output,
         "const KIND_CTORS = [\n  {}\n];\n",
@@ -874,7 +1096,7 @@ fn decoder_source(schema: &Schema, is_ts: bool, fn_name: &str) -> String {
 
     writeln!(
         output,
-        "function hydrateNode(a, index, typeOverride) {{\n  const cached = a.cache[index];\n  if (cached !== undefined) return cached;\n  const kind = a.bytes[a.kinds + index];\n  const Ctor = KIND_CTORS[kind];\n  if (Ctor !== null) {{\n    const obj = new Ctor(a, index, kind, typeOverride);\n    a.cache[index] = obj;\n    a.hydratedCount++;\n    return obj;\n  }}\n  const payload = a.payloads + index * 8;\n  switch (kind) {{\n{hydrate_cases}      default:\n        throw new RangeError(`Unknown AST node kind ${{kind}}`);\n  }}\n}}\n"
+        "function hydrateNode(a, index, typeOverride) {{\n  const ci = index >> 10;\n  let chunk = a.cache[ci];\n  if (chunk !== undefined) {{\n    const cached = chunk[index & 1023];\n    if (cached !== undefined) return cached;\n  }}\n  const kind = a.bytes[a.kinds + index];\n  const Ctor = KIND_CTORS[kind];\n  if (Ctor !== null) {{\n    const obj = new Ctor(a, index, kind, typeOverride);\n    if (chunk === undefined) {{\n      chunk = new Array(1024);\n      a.cache[ci] = chunk;\n    }}\n    chunk[index & 1023] = obj;\n    a.hydratedCount++;\n    return obj;\n  }}\n  const payload = a.payloads + index * 8;\n  switch (kind) {{\n{hydrate_cases}      default:\n        throw new RangeError(`Unknown AST node kind ${{kind}}`);\n  }}\n}}\n"
     )
     .unwrap();
 
@@ -887,7 +1109,7 @@ fn decoder_source(schema: &Schema, is_ts: bool, fn_name: &str) -> String {
     output.push_str(DECODE_ENTRY);
     writeln!(
         output,
-        "  const lazyAst = new LazyAst(\n    bytes, _dv, _i32,\n    nodeCount, extraCount, stringPoolLength, sourceLength,\n    programIndex, flags,\n    spans, kinds, nodeFlags, payloads, extra, strings,\n    source, sourceBytes, {},\n    hydrateNode,\n    nodeType,\n    KIND_CHILDREN,\n    STATIC_TYPES,\n    KIND_CHILD_MASK,\n    KIND_LIST_MASK,\n    KIND_FIELD_BITS,\n  );",
+        "  const lazyAst = new LazyAst(\n    bytes, _dv, _i32,\n    nodeCount, extraCount, stringPoolLength, sourceLength,\n    programIndex, flags,\n    spans, kinds, nodeFlags, payloads, extra, strings,\n    source, sourceBytes, {},\n    hydrateNode,\n    nodeType,\n    KIND_CHILDREN,\n    STATIC_TYPES,\n    KIND_CHILD_MASK,\n    KIND_LIST_MASK,\n    KIND_FIELD_BITS,\n    KIND_CHILD_KINDS,\n    DYNAMIC_TYPES,\n  );",
         if is_ts { "true" } else { "false" }
     )
     .unwrap();
@@ -1151,7 +1373,8 @@ fn build_lazy_spec(
             let fields = vec![
                 LazyField {
                     name: "value".into(),
-                    read_expr: "BigInt(a.source.slice(start, end - 1).replaceAll(\"_\", \"\"))".into(),
+                    read_expr: "BigInt(a.source.slice(start, end - 1).replaceAll(\"_\", \"\"))"
+                        .into(),
                     needs_extra_id: false,
                     needs_span: true,
                 },
@@ -1163,7 +1386,9 @@ fn build_lazy_spec(
                 },
                 LazyField {
                     name: "bigint".into(),
-                    read_expr: "BigInt(a.source.slice(start, end - 1).replaceAll(\"_\", \"\")).toString()".into(),
+                    read_expr:
+                        "BigInt(a.source.slice(start, end - 1).replaceAll(\"_\", \"\")).toString()"
+                            .into(),
                     needs_extra_id: false,
                     needs_span: true,
                 },
@@ -1240,12 +1465,19 @@ fn build_lazy_spec(
                         "makeTrackedPair(s, 8, \"raw\", {}, \"cooked\", ({}) ? null : ({}))",
                         raw_f.read_expr, undef_f.read_expr, cooked_f.read_expr
                     ),
-                    needs_extra_id: raw_f.needs_extra_id || cooked_f.needs_extra_id || undef_f.needs_extra_id,
+                    needs_extra_id: raw_f.needs_extra_id
+                        || cooked_f.needs_extra_id
+                        || undef_f.needs_extra_id,
                     needs_span: true,
                 },
                 lazy_field_from_raw(tail_f),
             ];
-            ("\"TemplateElement\"".into(), start_custom, end_custom, fields)
+            (
+                "\"TemplateElement\"".into(),
+                start_custom,
+                end_custom,
+                fields,
+            )
         }
         "Class" => {
             let ct = find_raw(raw_fields, "classType");
@@ -1257,7 +1489,10 @@ fn build_lazy_spec(
             ];
             if is_ts {
                 fields.push(lazy_field_from_raw(find_raw(raw_fields, "typeParameters")));
-                fields.push(lazy_field_from_raw(find_raw(raw_fields, "superTypeArguments")));
+                fields.push(lazy_field_from_raw(find_raw(
+                    raw_fields,
+                    "superTypeArguments",
+                )));
                 fields.push(lazy_field_from_raw(find_raw(raw_fields, "implements")));
                 fields.push(lazy_field_from_raw(find_raw(raw_fields, "abstract")));
                 fields.push(lazy_field_from_raw(find_raw(raw_fields, "declare")));
@@ -1460,7 +1695,10 @@ fn build_lazy_spec(
                 lazy_field_from_raw(find_raw(raw_fields, "typeAnnotation")),
                 LazyField {
                     name: "optional".into(),
-                    read_expr: format!("(() => {{ const _o = {}; return _o === null ? false : _o; }})()", opt.read_expr),
+                    read_expr: format!(
+                        "(() => {{ const _o = {}; return _o === null ? false : _o; }})()",
+                        opt.read_expr
+                    ),
                     needs_extra_id: opt.needs_extra_id,
                     needs_span: false,
                 },
@@ -1529,21 +1767,47 @@ fn write_dynamic_type_case(
     match ast.name.as_str() {
         "Function" => {
             let ft = find_raw(raw_fields, "functionType");
-            let ex = if ft.needs_extra_id { extra_offset_expr(ast) } else { String::new() };
-            writeln!(output, "    case {kind}: {{ {ex} return {}; }}", ft.read_expr).unwrap();
+            let ex = if ft.needs_extra_id {
+                extra_offset_expr(ast)
+            } else {
+                String::new()
+            };
+            writeln!(
+                output,
+                "    case {kind}: {{ {ex} return {}; }}",
+                ft.read_expr
+            )
+            .unwrap();
         }
         "TsFunction" => {
-            writeln!(output, "    case {kind}: return typeOverride ?? \"TSDeclareFunction\";").unwrap();
+            writeln!(
+                output,
+                "    case {kind}: return typeOverride ?? \"TSDeclareFunction\";"
+            )
+            .unwrap();
         }
         "Class" => {
             let ct = find_raw(raw_fields, "classType");
-            let ex = if ct.needs_extra_id { extra_offset_expr(ast) } else { String::new() };
-            writeln!(output, "    case {kind}: {{ {ex} return {}; }}", ct.read_expr).unwrap();
+            let ex = if ct.needs_extra_id {
+                extra_offset_expr(ast)
+            } else {
+                String::new()
+            };
+            writeln!(
+                output,
+                "    case {kind}: {{ {ex} return {}; }}",
+                ct.read_expr
+            )
+            .unwrap();
         }
         "MethodDefinition" | "TsMethodDefinition" => {
             if is_ts {
                 let abs = find_raw(raw_fields, "abstract");
-                let ex = if abs.needs_extra_id { extra_offset_expr(ast) } else { String::new() };
+                let ex = if abs.needs_extra_id {
+                    extra_offset_expr(ast)
+                } else {
+                    String::new()
+                };
                 writeln!(
                     output,
                     "    case {kind}: {{ {ex} return ({}) ? \"TSAbstractMethodDefinition\" : \"MethodDefinition\"; }}",
@@ -1556,7 +1820,9 @@ fn write_dynamic_type_case(
         }
         "PropertyDefinition" => {
             let acc = find_raw(raw_fields, "accessor");
-            let ex = if acc.needs_extra_id || (is_ts && find_raw(raw_fields, "abstract").needs_extra_id) {
+            let ex = if acc.needs_extra_id
+                || (is_ts && find_raw(raw_fields, "abstract").needs_extra_id)
+            {
                 extra_offset_expr(ast)
             } else {
                 String::new()
@@ -1596,9 +1862,17 @@ fn write_dynamic_type_case(
         }
         "TsIndexSignatureParameter" => {
             let n = find_raw(raw_fields, "name");
-            let ex = if n.needs_extra_id { extra_offset_expr(ast) } else { String::new() };
+            let ex = if n.needs_extra_id {
+                extra_offset_expr(ast)
+            } else {
+                String::new()
+            };
             let n_id = read_i32(&n.location, n.aligned_i32);
-            writeln!(output, "    case {kind}: {{ {ex} return nodeType(a, {n_id}); }}").unwrap();
+            writeln!(
+                output,
+                "    case {kind}: {{ {ex} return nodeType(a, {n_id}); }}"
+            )
+            .unwrap();
         }
         _ => {}
     }
@@ -1678,15 +1952,19 @@ fn write_kind_child_fn(
         "FormalParameters" | "TsIndexSignatureParameter" => {
             return "false".into();
         }
-        "StringLiteral" | "NumericLiteral" | "BigIntLiteral" | "BooleanLiteral"
-        | "NullLiteral" | "RegExpLiteral" | "TemplateElement" | "JsxText" => {
+        "StringLiteral" | "NumericLiteral" | "BigIntLiteral" | "BooleanLiteral" | "NullLiteral"
+        | "RegExpLiteral" | "TemplateElement" | "JsxText" => {
             return "null".into();
         }
         _ => {}
     }
 
     let mut body = String::new();
-    let emit_scalar = |out: &mut String, f: &RawField, key: &str, opt: bool, type_ov: Option<&str>| {
+    let emit_scalar = |out: &mut String,
+                       f: &RawField,
+                       key: &str,
+                       opt: bool,
+                       type_ov: Option<&str>| {
         let id_expr = read_i32(&f.location, f.aligned_i32);
         let ov_arg = match type_ov {
             Some(ov) => format!(", \"{ov}\""),
@@ -1695,17 +1973,31 @@ fn write_kind_child_fn(
         if opt {
             writeln!(out, "      {{ const _c = {id_expr}; if (_c !== NULL && ctx.visitNumScalar(_c, index, \"{key}\"{ov_arg})) return true; }}").unwrap();
         } else {
-            writeln!(out, "      if (ctx.visitNumScalar({id_expr}, index, \"{key}\"{ov_arg})) return true;").unwrap();
+            writeln!(
+                out,
+                "      if (ctx.visitNumScalar({id_expr}, index, \"{key}\"{ov_arg})) return true;"
+            )
+            .unwrap();
         }
     };
     let emit_list = |out: &mut String, f: &RawField, key: &str| {
         let (s, e) = f.range.as_ref().unwrap();
-        writeln!(out, "      if (ctx.visitNumRange({s}, {e}, index, \"{key}\")) return true;").unwrap();
+        writeln!(
+            out,
+            "      if (ctx.visitNumRange({s}, {e}, index, \"{key}\")) return true;"
+        )
+        .unwrap();
     };
 
     match name {
         "Program" => {
-            emit_scalar(&mut body, find_raw(raw_fields, "hashbang"), "hashbang", true, None);
+            emit_scalar(
+                &mut body,
+                find_raw(raw_fields, "hashbang"),
+                "hashbang",
+                true,
+                None,
+            );
             let dir = find_raw(raw_fields, "directives");
             let bd = find_raw(raw_fields, "body");
             let (ds, de) = dir.range.as_ref().unwrap();
@@ -1739,7 +2031,13 @@ fn write_kind_child_fn(
                 let ann_id = read_i32(&ann.location, ann.aligned_i32);
                 writeln!(body, "      {{ const _c = {param_expr}; if (_c !== NULL && ctx.visitNumProjected(_c, {ann_id}, index, \"param\")) return true; }}").unwrap();
             } else {
-                emit_scalar(&mut body, find_raw(raw_fields, "param"), "param", true, None);
+                emit_scalar(
+                    &mut body,
+                    find_raw(raw_fields, "param"),
+                    "param",
+                    true,
+                    None,
+                );
             }
             emit_scalar(&mut body, find_raw(raw_fields, "body"), "body", false, None);
         }
@@ -1748,7 +2046,13 @@ fn write_kind_child_fn(
                 emit_scalar(&mut body, find_raw(raw_fields, "id"), "id", true, None);
             }
             if is_ts {
-                emit_scalar(&mut body, find_raw(raw_fields, "typeParameters"), "typeParameters", true, None);
+                emit_scalar(
+                    &mut body,
+                    find_raw(raw_fields, "typeParameters"),
+                    "typeParameters",
+                    true,
+                    None,
+                );
             }
             let params_f = find_raw(raw_fields, "params");
             let params_id = read_i32(&params_f.location, params_f.aligned_i32);
@@ -1758,9 +2062,19 @@ fn write_kind_child_fn(
             } else {
                 "NULL".into()
             };
-            writeln!(body, "      if (visitNumParams(a, {params_id}, {this_id}, index, ctx)) return true;").unwrap();
+            writeln!(
+                body,
+                "      if (visitNumParams(a, {params_id}, {this_id}, index, ctx)) return true;"
+            )
+            .unwrap();
             if is_ts {
-                emit_scalar(&mut body, find_raw(raw_fields, "returnType"), "returnType", true, None);
+                emit_scalar(
+                    &mut body,
+                    find_raw(raw_fields, "returnType"),
+                    "returnType",
+                    true,
+                    None,
+                );
             }
             if name != "TsFunction" {
                 emit_scalar(&mut body, find_raw(raw_fields, "body"), "body", false, None);
@@ -1770,11 +2084,29 @@ fn write_kind_child_fn(
             emit_list(&mut body, find_raw(raw_fields, "decorators"), "decorators");
             emit_scalar(&mut body, find_raw(raw_fields, "id"), "id", true, None);
             if is_ts {
-                emit_scalar(&mut body, find_raw(raw_fields, "typeParameters"), "typeParameters", true, None);
+                emit_scalar(
+                    &mut body,
+                    find_raw(raw_fields, "typeParameters"),
+                    "typeParameters",
+                    true,
+                    None,
+                );
             }
-            emit_scalar(&mut body, find_raw(raw_fields, "superClass"), "superClass", true, None);
+            emit_scalar(
+                &mut body,
+                find_raw(raw_fields, "superClass"),
+                "superClass",
+                true,
+                None,
+            );
             if is_ts {
-                emit_scalar(&mut body, find_raw(raw_fields, "superTypeArguments"), "superTypeArguments", true, None);
+                emit_scalar(
+                    &mut body,
+                    find_raw(raw_fields, "superTypeArguments"),
+                    "superTypeArguments",
+                    true,
+                    None,
+                );
                 emit_list(&mut body, find_raw(raw_fields, "implements"), "implements");
             }
             emit_scalar(&mut body, find_raw(raw_fields, "body"), "body", false, None);
@@ -1798,27 +2130,69 @@ fn write_kind_child_fn(
             emit_list(&mut body, find_raw(raw_fields, "decorators"), "decorators");
             emit_scalar(&mut body, find_raw(raw_fields, "key"), "key", false, None);
             if is_ts {
-                emit_scalar(&mut body, find_raw(raw_fields, "typeAnnotation"), "typeAnnotation", true, None);
+                emit_scalar(
+                    &mut body,
+                    find_raw(raw_fields, "typeAnnotation"),
+                    "typeAnnotation",
+                    true,
+                    None,
+                );
             }
-            emit_scalar(&mut body, find_raw(raw_fields, "value"), "value", true, None);
+            emit_scalar(
+                &mut body,
+                find_raw(raw_fields, "value"),
+                "value",
+                true,
+                None,
+            );
         }
         "Directive" => {
-            emit_scalar(&mut body, find_raw(raw_fields, "expression"), "expression", false, None);
+            emit_scalar(
+                &mut body,
+                find_raw(raw_fields, "expression"),
+                "expression",
+                false,
+                None,
+            );
         }
         "UnaryExpression" => {
-            emit_scalar(&mut body, find_raw(raw_fields, "argument"), "argument", false, None);
+            emit_scalar(
+                &mut body,
+                find_raw(raw_fields, "argument"),
+                "argument",
+                false,
+                None,
+            );
         }
         "BindingProperty" => {
             emit_scalar(&mut body, find_raw(raw_fields, "key"), "key", false, None);
-            emit_scalar(&mut body, find_raw(raw_fields, "value"), "value", false, None);
+            emit_scalar(
+                &mut body,
+                find_raw(raw_fields, "value"),
+                "value",
+                false,
+                None,
+            );
         }
         "FormalParameterRest" => {
             if is_ts {
                 emit_list(&mut body, find_raw(raw_fields, "decorators"), "decorators");
             }
-            emit_scalar(&mut body, find_raw(raw_fields, "argument"), "argument", false, None);
+            emit_scalar(
+                &mut body,
+                find_raw(raw_fields, "argument"),
+                "argument",
+                false,
+                None,
+            );
             if is_ts {
-                emit_scalar(&mut body, find_raw(raw_fields, "typeAnnotation"), "typeAnnotation", true, None);
+                emit_scalar(
+                    &mut body,
+                    find_raw(raw_fields, "typeAnnotation"),
+                    "typeAnnotation",
+                    true,
+                    None,
+                );
             }
         }
         "ArrayPattern" => {
@@ -1843,7 +2217,13 @@ fn write_kind_child_fn(
             if name == "TsMethodSignature" {
                 emit_scalar(&mut body, find_raw(raw_fields, "key"), "key", false, None);
             }
-            emit_scalar(&mut body, find_raw(raw_fields, "typeParameters"), "typeParameters", true, None);
+            emit_scalar(
+                &mut body,
+                find_raw(raw_fields, "typeParameters"),
+                "typeParameters",
+                true,
+                None,
+            );
             let params_f = find_raw(raw_fields, "params");
             let params_id = read_i32(&params_f.location, params_f.aligned_i32);
             let this_id = if matches!(
@@ -1855,26 +2235,66 @@ fn write_kind_child_fn(
             } else {
                 "NULL".into()
             };
-            writeln!(body, "      if (visitNumParams(a, {params_id}, {this_id}, index, ctx)) return true;").unwrap();
-            emit_scalar(&mut body, find_raw(raw_fields, "returnType"), "returnType", true, None);
+            writeln!(
+                body,
+                "      if (visitNumParams(a, {params_id}, {this_id}, index, ctx)) return true;"
+            )
+            .unwrap();
+            emit_scalar(
+                &mut body,
+                find_raw(raw_fields, "returnType"),
+                "returnType",
+                true,
+                None,
+            );
         }
         "TsMappedType" => {
             emit_scalar(&mut body, find_raw(raw_fields, "key"), "key", false, None);
-            emit_scalar(&mut body, find_raw(raw_fields, "constraint"), "constraint", false, None);
-            emit_scalar(&mut body, find_raw(raw_fields, "nameType"), "nameType", true, None);
-            emit_scalar(&mut body, find_raw(raw_fields, "typeAnnotation"), "typeAnnotation", true, None);
+            emit_scalar(
+                &mut body,
+                find_raw(raw_fields, "constraint"),
+                "constraint",
+                false,
+                None,
+            );
+            emit_scalar(
+                &mut body,
+                find_raw(raw_fields, "nameType"),
+                "nameType",
+                true,
+                None,
+            );
+            emit_scalar(
+                &mut body,
+                find_raw(raw_fields, "typeAnnotation"),
+                "typeAnnotation",
+                true,
+                None,
+            );
         }
         "TsModuleDeclaration" => {
             emit_scalar(&mut body, find_raw(raw_fields, "id"), "id", false, None);
             emit_scalar(&mut body, find_raw(raw_fields, "body"), "body", true, None);
-            emit_scalar(&mut body, find_raw(raw_fields, "attributes"), "attributes", true, None);
+            emit_scalar(
+                &mut body,
+                find_raw(raw_fields, "attributes"),
+                "attributes",
+                true,
+                None,
+            );
         }
         "TsGlobalDeclaration" => {
             emit_scalar(&mut body, find_raw(raw_fields, "id"), "id", false, None);
             emit_scalar(&mut body, find_raw(raw_fields, "body"), "body", false, None);
         }
         "TsThisParameter" => {
-            emit_scalar(&mut body, find_raw(raw_fields, "typeAnnotation"), "typeAnnotation", true, None);
+            emit_scalar(
+                &mut body,
+                find_raw(raw_fields, "typeAnnotation"),
+                "typeAnnotation",
+                true,
+                None,
+            );
         }
         _ => {
             for f in raw_fields {
@@ -1883,7 +2303,9 @@ fn write_kind_child_fn(
                 }
                 match f.ty_kind {
                     RawFieldKind::Node => emit_scalar(&mut body, f, &f.estree_name, false, None),
-                    RawFieldKind::OptionalNode => emit_scalar(&mut body, f, &f.estree_name, true, None),
+                    RawFieldKind::OptionalNode => {
+                        emit_scalar(&mut body, f, &f.estree_name, true, None)
+                    }
                     RawFieldKind::List => emit_list(&mut body, f, &f.estree_name),
                     RawFieldKind::Other => {}
                 }
@@ -1896,7 +2318,11 @@ fn write_kind_child_fn(
     } else {
         let fn_name = format!("vc_{name}");
         if body.contains("parentId") {
-            writeln!(output, "function {fn_name}(a, index, ctx, parentId = index) {{").unwrap();
+            writeln!(
+                output,
+                "function {fn_name}(a, index, ctx, parentId = index) {{"
+            )
+            .unwrap();
         } else {
             writeln!(output, "function {fn_name}(a, index, ctx) {{").unwrap();
         }
@@ -2129,7 +2555,7 @@ function visitNumParams(a, paramsId, thisParamId, parentId, ctx) {
 
 function makeNode(Ctor, a, id, kind, typeOverride) {
   const obj = new Ctor(a, id, kind, typeOverride);
-  a.cache[id] = obj;
+  a.setCached(id, obj);
   a.hydratedCount++;
   return obj;
 }

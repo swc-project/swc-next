@@ -230,7 +230,7 @@ function visitNumParams(a, paramsId, thisParamId, parentId, ctx) {
 
 function makeNode(Ctor, a, id, kind, typeOverride) {
   const obj = new Ctor(a, id, kind, typeOverride);
-  a.cache[id] = obj;
+  a.setCached(id, obj);
   a.hydratedCount++;
   return obj;
 }
@@ -412,16 +412,17 @@ const STATIC_TYPES = [
   "JSXText", // JsxText
   "JSXSpreadChild", // JsxSpreadChild
 ];
+const DYNAMIC_TYPES = { 47: ["ClassDeclaration", "ClassExpression"], 49: ["MethodDefinition"], 50: ["PropertyDefinition", "AccessorProperty"], 52: ["FunctionDeclaration", "FunctionExpression"], 58: [], 59: ["AssignmentPattern", "Identifier", "ArrayPattern", "ObjectPattern"], 87: ["TSDeclareFunction", "TSEmptyBodyFunctionExpression"], 88: ["MethodDefinition", "TSAbstractMethodDefinition"], 160: ["Identifier"] };
 
 class Node_Program extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "Program"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "Program"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get sourceType() { if ((this._loaded & 8) === 0) { const a = this._ast; this._f3 = enumValue(1, a.flags & 3); this._loaded |= 8; } return this._f3; }
   set sourceType(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get hashbang() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = readOptNode(a, a.i32[(payload + 0) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -431,23 +432,23 @@ class Node_Program extends LazyNodeBase {
   toJSON() { return { type: this.type, start: this.start, end: this.end, sourceType: this.sourceType, hashbang: this.hashbang, body: this.body }; }
 }
 class Node_Super extends LazyNodeBase {
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "Super"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "Super"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   toJSON() { return { type: this.type, start: this.start, end: this.end }; }
 }
 class Node_ThisExpression extends LazyNodeBase {
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ThisExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ThisExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   toJSON() { return { type: this.type, start: this.start, end: this.end }; }
 }
 class Node_StringLiteral extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "Literal"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "Literal"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get value() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f3 = a.i32[(a.extra + (extraId + 0) * 4) >> 2] === a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2] ? "" : a.i32[(a.extra + (extraId + 0) * 4) >> 2] < a.sourceLength ? a.source.slice(start + 1, end - 1) : readStr(a, a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2]); this._loaded |= 8; } return this._f3; }
   set value(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get raw() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f4 = a.source.slice(start, end); this._loaded |= 16; } return this._f4; }
@@ -456,12 +457,12 @@ class Node_StringLiteral extends LazyNodeBase {
 }
 class Node_NumericLiteral extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "Literal"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "Literal"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get value() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f3 = a.dv.getFloat64(a.extra + (extraId + 0) * 4, true); this._loaded |= 8; } return this._f3; }
   set value(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get raw() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f4 = a.source.slice(start, end); this._loaded |= 16; } return this._f4; }
@@ -470,13 +471,13 @@ class Node_NumericLiteral extends LazyNodeBase {
 }
 class Node_BigIntLiteral extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "Literal"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "Literal"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get value() { if ((this._loaded & 8) === 0) { const a = this._ast; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f3 = BigInt(a.source.slice(start, end - 1).replaceAll("_", "")); this._loaded |= 8; } return this._f3; }
   set value(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get raw() { if ((this._loaded & 16) === 0) { const a = this._ast; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f4 = a.source.slice(start, end); this._loaded |= 16; } return this._f4; }
@@ -487,12 +488,12 @@ class Node_BigIntLiteral extends LazyNodeBase {
 }
 class Node_BooleanLiteral extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "Literal"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "Literal"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get value() { if ((this._loaded & 8) === 0) { const a = this._ast; this._f3 = (a.bytes[a.nodeFlags + this._id] & 1) !== 0; this._loaded |= 8; } return this._f3; }
   set value(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get raw() { if ((this._loaded & 16) === 0) { const a = this._ast; this._f4 = ((a.bytes[a.nodeFlags + this._id] & 1) !== 0) ? "true" : "false"; this._loaded |= 16; } return this._f4; }
@@ -501,12 +502,12 @@ class Node_BooleanLiteral extends LazyNodeBase {
 }
 class Node_NullLiteral extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "Literal"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "Literal"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get value() { if ((this._loaded & 8) === 0) { const a = this._ast; this._f3 = null; this._loaded |= 8; } return this._f3; }
   set value(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get raw() { if ((this._loaded & 16) === 0) { const a = this._ast; this._f4 = "null"; this._loaded |= 16; } return this._f4; }
@@ -515,13 +516,13 @@ class Node_NullLiteral extends LazyNodeBase {
 }
 class Node_RegExpLiteral extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "Literal"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "Literal"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get value() { if ((this._loaded & 8) === 0) { const a = this._ast; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f3 = (() => { const sep = a.source.lastIndexOf("/", end - 1); try { return new RegExp(a.source.slice(start + 1, sep), a.source.slice(sep + 1, end)); } catch { return null; } })(); this._loaded |= 8; } return this._f3; }
   set value(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get raw() { if ((this._loaded & 16) === 0) { const a = this._ast; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f4 = a.source.slice(start, end); this._loaded |= 16; } return this._f4; }
@@ -532,12 +533,12 @@ class Node_RegExpLiteral extends LazyNodeBase {
 }
 class Node_TemplateLiteral extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "TemplateLiteral"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "TemplateLiteral"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get quasis() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f3 = readList(a, this, a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2], false); this._loaded |= 8; } return this._f3; }
   set quasis(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get expressions() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = readList(a, this, a.i32[(a.extra + (extraId + 2) * 4) >> 2], a.i32[(a.extra + (extraId + 2) * 4 + 4) >> 2], false); this._loaded |= 16; } return this._f4; }
@@ -546,12 +547,12 @@ class Node_TemplateLiteral extends LazyNodeBase {
 }
 class Node_TemplateElement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "TemplateElement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "TemplateElement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get value() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f3 = makeTrackedPair(this, 8, "raw", a.source.slice(start, end).replace(/\r\n?/g, "\n"), "cooked", (((a.bytes[a.nodeFlags + this._id] >> 1) & 1) !== 0) ? null : (a.i32[(a.extra + (extraId + 0) * 4) >> 2] === a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2] ? "" : a.i32[(a.extra + (extraId + 0) * 4) >> 2] < a.sourceLength ? a.source.slice(start, end) : readStr(a, a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2]))); this._loaded |= 8; } return this._f3; }
   set value(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get tail() { if ((this._loaded & 16) === 0) { const a = this._ast; this._f4 = (a.bytes[a.nodeFlags + this._id] & 1) !== 0; this._loaded |= 16; } return this._f4; }
@@ -560,67 +561,67 @@ class Node_TemplateElement extends LazyNodeBase {
 }
 class Node_IdentifierReference extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "Identifier"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "Identifier"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get name() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f3 = a.i32[(payload + 0) >> 2] < a.sourceLength ? a.source.slice(start, end) : readStr(a, a.i32[(payload + 0) >> 2], a.i32[(payload + 0 + 4) >> 2]); this._loaded |= 8; } return this._f3; }
   set name(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, name: this.name }; }
 }
 class Node_PrivateIdentifier extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "PrivateIdentifier"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "PrivateIdentifier"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get name() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f3 = a.i32[(payload + 0) >> 2] < a.sourceLength ? a.source.slice(start + 1, end) : readStr(a, a.i32[(payload + 0) >> 2], a.i32[(payload + 0 + 4) >> 2]); this._loaded |= 8; } return this._f3; }
   set name(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, name: this.name }; }
 }
 class Node_BindingIdentifier extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "Identifier"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "Identifier"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get name() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f3 = a.i32[(payload + 0) >> 2] < a.sourceLength ? a.source.slice(start, end) : readStr(a, a.i32[(payload + 0) >> 2], a.i32[(payload + 0 + 4) >> 2]); this._loaded |= 8; } return this._f3; }
   set name(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, name: this.name }; }
 }
 class Node_IdentifierName extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "Identifier"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "Identifier"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get name() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f3 = a.i32[(payload + 0) >> 2] < a.sourceLength ? a.source.slice(start, end) : readStr(a, a.i32[(payload + 0) >> 2], a.i32[(payload + 0 + 4) >> 2]); this._loaded |= 8; } return this._f3; }
   set name(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, name: this.name }; }
 }
 class Node_LabelIdentifier extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "Identifier"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "Identifier"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get name() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f3 = a.i32[(payload + 0) >> 2] < a.sourceLength ? a.source.slice(start, end) : readStr(a, a.i32[(payload + 0) >> 2], a.i32[(payload + 0 + 4) >> 2]); this._loaded |= 8; } return this._f3; }
   set name(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, name: this.name }; }
 }
 class Node_AssignmentPattern extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "AssignmentPattern"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "AssignmentPattern"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get left() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set left(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get right() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -629,40 +630,40 @@ class Node_AssignmentPattern extends LazyNodeBase {
 }
 class Node_BindingRestElement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "RestElement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "RestElement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get argument() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set argument(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, argument: this.argument }; }
 }
 class Node_ArrayPattern extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ArrayPattern"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ArrayPattern"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get elements() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f3 = readListWithRest(a, this, a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2], true, a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set elements(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, elements: this.elements }; }
 }
 class Node_ObjectPattern extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ObjectPattern"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ObjectPattern"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get properties() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f3 = readListWithRest(a, this, a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2], false, a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set properties(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, properties: this.properties }; }
 }
 class Node_BindingProperty extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
@@ -670,8 +671,8 @@ class Node_BindingProperty extends LazyNodeBase {
     this._f7 = undefined;
     this._f8 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "Property"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "Property"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get kind() { if ((this._loaded & 8) === 0) { const a = this._ast; this._f3 = "init"; this._loaded |= 8; } return this._f3; }
   set kind(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get key() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -688,13 +689,13 @@ class Node_BindingProperty extends LazyNodeBase {
 }
 class Node_BinaryExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "BinaryExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "BinaryExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get left() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set left(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get right() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -705,13 +706,13 @@ class Node_BinaryExpression extends LazyNodeBase {
 }
 class Node_LogicalExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "LogicalExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "LogicalExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get left() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set left(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get right() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -722,13 +723,13 @@ class Node_LogicalExpression extends LazyNodeBase {
 }
 class Node_ConditionalExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ConditionalExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ConditionalExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get test() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set test(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get consequent() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = a.hydrate(a.i32[(a.extra + (extraId + 0) * 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -739,13 +740,13 @@ class Node_ConditionalExpression extends LazyNodeBase {
 }
 class Node_UnaryExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "UnaryExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "UnaryExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get operator() { if ((this._loaded & 8) === 0) { const a = this._ast; this._f3 = enumValue(6, (a.bytes[a.nodeFlags + this._id] & 7)); this._loaded |= 8; } return this._f3; }
   set operator(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get prefix() { if ((this._loaded & 16) === 0) { const a = this._ast; this._f4 = true; this._loaded |= 16; } return this._f4; }
@@ -756,13 +757,13 @@ class Node_UnaryExpression extends LazyNodeBase {
 }
 class Node_UpdateExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "UpdateExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "UpdateExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get argument() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set argument(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get operator() { if ((this._loaded & 16) === 0) { const a = this._ast; this._f4 = enumValue(7, (a.bytes[a.nodeFlags + this._id] & 1)); this._loaded |= 16; } return this._f4; }
@@ -773,13 +774,13 @@ class Node_UpdateExpression extends LazyNodeBase {
 }
 class Node_AssignmentExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "AssignmentExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "AssignmentExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get left() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set left(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get right() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -790,12 +791,12 @@ class Node_AssignmentExpression extends LazyNodeBase {
 }
 class Node_VariableDeclaration extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "VariableDeclaration"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "VariableDeclaration"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get kind() { if ((this._loaded & 8) === 0) { const a = this._ast; this._f3 = enumValue(9, (a.bytes[a.nodeFlags + this._id] & 7)); this._loaded |= 8; } return this._f3; }
   set kind(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get declarations() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = readList(a, this, a.i32[(payload + 0) >> 2], a.i32[(payload + 0 + 4) >> 2], false); this._loaded |= 16; } return this._f4; }
@@ -804,12 +805,12 @@ class Node_VariableDeclaration extends LazyNodeBase {
 }
 class Node_VariableDeclarator extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "VariableDeclarator"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "VariableDeclarator"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get id() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set id(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get init() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = readOptNode(a, a.i32[(a.extra + (extraId + 1) * 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -818,13 +819,13 @@ class Node_VariableDeclarator extends LazyNodeBase {
 }
 class Node_IfStatement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "IfStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "IfStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get test() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set test(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get consequent() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = a.hydrate(a.i32[(a.extra + (extraId + 0) * 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -835,12 +836,12 @@ class Node_IfStatement extends LazyNodeBase {
 }
 class Node_SwitchStatement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "SwitchStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "SwitchStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get discriminant() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set discriminant(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get cases() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = readList(a, this, a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2], false); this._loaded |= 16; } return this._f4; }
@@ -849,12 +850,12 @@ class Node_SwitchStatement extends LazyNodeBase {
 }
 class Node_SwitchCase extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "SwitchCase"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "SwitchCase"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get test() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = readOptNode(a, a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set test(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get consequent() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = readList(a, this, a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2], false); this._loaded |= 16; } return this._f4; }
@@ -863,14 +864,14 @@ class Node_SwitchCase extends LazyNodeBase {
 }
 class Node_ForStatement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
     this._f6 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ForStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ForStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get init() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = readOptNode(a, a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set init(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get test() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = readOptNode(a, a.i32[(a.extra + (extraId + 0) * 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -883,13 +884,13 @@ class Node_ForStatement extends LazyNodeBase {
 }
 class Node_ForInStatement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ForInStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ForInStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get left() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set left(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get right() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = a.hydrate(a.i32[(a.extra + (extraId + 0) * 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -900,14 +901,14 @@ class Node_ForInStatement extends LazyNodeBase {
 }
 class Node_ForOfStatement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
     this._f6 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ForOfStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ForOfStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get left() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set left(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get right() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = a.hydrate(a.i32[(a.extra + (extraId + 0) * 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -920,13 +921,13 @@ class Node_ForOfStatement extends LazyNodeBase {
 }
 class Node_TryStatement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "TryStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "TryStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get block() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set block(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get handler() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = readOptNode(a, a.i32[(a.extra + (extraId + 0) * 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -937,12 +938,12 @@ class Node_TryStatement extends LazyNodeBase {
 }
 class Node_CatchClause extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "CatchClause"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "CatchClause"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get param() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = readOptNode(a, a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set param(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get body() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = a.hydrate(a.i32[(a.extra + (extraId + 1) * 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -951,34 +952,34 @@ class Node_CatchClause extends LazyNodeBase {
 }
 class Node_BreakStatement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "BreakStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "BreakStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get label() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = readOptNode(a, a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set label(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, label: this.label }; }
 }
 class Node_ContinueStatement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ContinueStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ContinueStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get label() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = readOptNode(a, a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set label(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, label: this.label }; }
 }
 class Node_LabeledStatement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "LabeledStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "LabeledStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get label() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set label(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get body() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -987,55 +988,55 @@ class Node_LabeledStatement extends LazyNodeBase {
 }
 class Node_ExpressionStatement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ExpressionStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ExpressionStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get expression() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set expression(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, expression: this.expression }; }
 }
 class Node_ReturnStatement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ReturnStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ReturnStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get argument() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = readOptNode(a, a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set argument(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, argument: this.argument }; }
 }
 class Node_ThrowStatement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ThrowStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ThrowStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get argument() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set argument(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, argument: this.argument }; }
 }
 class Node_DebuggerStatement extends LazyNodeBase {
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "DebuggerStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "DebuggerStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   toJSON() { return { type: this.type, start: this.start, end: this.end }; }
 }
 class Node_EmptyStatement extends LazyNodeBase {
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "EmptyStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "EmptyStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   toJSON() { return { type: this.type, start: this.start, end: this.end }; }
 }
 class Node_Directive extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ExpressionStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ExpressionStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get expression() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = (() => { const _e = a.hydrate(a.i32[(payload + 0) >> 2]); _e[LAZY_NODE]._owner = this; return _e; })(); this._loaded |= 8; } return this._f3; }
   set expression(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get directive() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = (() => { const _eid = a.i32[(payload + 0) >> 2]; const _esp = (a.spans + _eid * 8) >> 2; const exprStart = a.i32[_esp]; const exprEnd = a.i32[_esp + 1]; return a.i32[(a.extra + (extraId + 0) * 4) >> 2] === a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2] ? "" : a.i32[(a.extra + (extraId + 0) * 4) >> 2] < a.sourceLength ? a.source.slice(exprStart + 1, exprEnd - 1) : readStr(a, a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2]); })(); this._loaded |= 16; } return this._f4; }
@@ -1044,18 +1045,19 @@ class Node_Directive extends LazyNodeBase {
 }
 class Node_Decorator extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "Decorator"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "Decorator"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get expression() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set expression(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, expression: this.expression }; }
 }
 class Node_Class extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
+    this._f0 = undefined;
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
@@ -1075,18 +1077,18 @@ class Node_Class extends LazyNodeBase {
 }
 class Node_ClassBody extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ClassBody"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ClassBody"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get body() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = readList(a, this, a.i32[(payload + 0) >> 2], a.i32[(payload + 0 + 4) >> 2], false); this._loaded |= 8; } return this._f3; }
   set body(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, body: this.body }; }
 }
 class Node_MethodDefinition extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
@@ -1094,8 +1096,8 @@ class Node_MethodDefinition extends LazyNodeBase {
     this._f7 = undefined;
     this._f8 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "MethodDefinition"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "MethodDefinition"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get decorators() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f3 = readList(a, this, a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2], false); this._loaded |= 8; } return this._f3; }
   set decorators(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get key() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = a.hydrate(a.i32[(a.extra + (extraId + 2) * 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -1112,7 +1114,8 @@ class Node_MethodDefinition extends LazyNodeBase {
 }
 class Node_PropertyDefinition extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
+    this._f0 = undefined;
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
@@ -1135,18 +1138,19 @@ class Node_PropertyDefinition extends LazyNodeBase {
 }
 class Node_StaticBlock extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "StaticBlock"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "StaticBlock"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get body() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = readList(a, this, a.i32[(payload + 0) >> 2], a.i32[(payload + 0 + 4) >> 2], false); this._loaded |= 8; } return this._f3; }
   set body(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, body: this.body }; }
 }
 class Node_Function extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
+    this._f0 = undefined;
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
@@ -1172,34 +1176,34 @@ class Node_Function extends LazyNodeBase {
 }
 class Node_FunctionBody extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "BlockStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "BlockStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get body() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f3 = readListPair(a, this, a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2], a.i32[(a.extra + (extraId + 2) * 4) >> 2], a.i32[(a.extra + (extraId + 2) * 4 + 4) >> 2]); this._loaded |= 8; } return this._f3; }
   set body(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, body: this.body }; }
 }
 class Node_BlockStatement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "BlockStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "BlockStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get body() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = readList(a, this, a.i32[(payload + 0) >> 2], a.i32[(payload + 0 + 4) >> 2], false); this._loaded |= 8; } return this._f3; }
   set body(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, body: this.body }; }
 }
 class Node_WhileStatement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "WhileStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "WhileStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get test() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set test(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get body() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -1208,12 +1212,12 @@ class Node_WhileStatement extends LazyNodeBase {
 }
 class Node_DoWhileStatement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "DoWhileStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "DoWhileStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get body() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set body(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get test() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -1222,12 +1226,12 @@ class Node_DoWhileStatement extends LazyNodeBase {
 }
 class Node_WithStatement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "WithStatement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "WithStatement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get object() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set object(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get body() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -1236,12 +1240,12 @@ class Node_WithStatement extends LazyNodeBase {
 }
 class Node_FormalParameterAssign extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "AssignmentPattern"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "AssignmentPattern"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get start() { if ((this._loaded & 2) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f1 = this.left.start; this._loaded |= 2; } return this._f1; }
   set start(v) { this._f1 = v; this._loaded |= 2; markDirty(this, 2); }
   get left() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = (() => { const _l = a.hydrate(a.i32[(payload + 0) >> 2]); _l[LAZY_NODE]._owner = this; return _l; })(); this._loaded |= 8; } return this._f3; }
@@ -1252,51 +1256,51 @@ class Node_FormalParameterAssign extends LazyNodeBase {
 }
 class Node_FormalParameterRest extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "RestElement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "RestElement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get argument() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set argument(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, argument: this.argument }; }
 }
 class Node_ArrayExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ArrayExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ArrayExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get elements() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = readList(a, this, a.i32[(payload + 0) >> 2], a.i32[(payload + 0 + 4) >> 2], true); this._loaded |= 8; } return this._f3; }
   set elements(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, elements: this.elements }; }
 }
 class Node_ObjectExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ObjectExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ObjectExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get properties() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = readList(a, this, a.i32[(payload + 0) >> 2], a.i32[(payload + 0 + 4) >> 2], false); this._loaded |= 8; } return this._f3; }
   set properties(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, properties: this.properties }; }
 }
 class Node_SpreadElement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "SpreadElement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "SpreadElement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get argument() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set argument(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, argument: this.argument }; }
 }
 class Node_ObjectProperty extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
@@ -1304,8 +1308,8 @@ class Node_ObjectProperty extends LazyNodeBase {
     this._f7 = undefined;
     this._f8 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "Property"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "Property"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get key() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = (() => { const _c = a.hydrate(a.i32[(payload + 0) >> 2]); if (_c !== null) _c[LAZY_NODE]._owner = this; return _c; })(); this._loaded |= 8; } return this._f3; }
   set key(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get value() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -1322,18 +1326,18 @@ class Node_ObjectProperty extends LazyNodeBase {
 }
 class Node_ParenthesizedExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ParenthesizedExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ParenthesizedExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get expression() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set expression(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, expression: this.expression }; }
 }
 class Node_ArrowFunctionExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
@@ -1341,8 +1345,8 @@ class Node_ArrowFunctionExpression extends LazyNodeBase {
     this._f7 = undefined;
     this._f8 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ArrowFunctionExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ArrowFunctionExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get id() { if ((this._loaded & 8) === 0) { const a = this._ast; this._f3 = null; this._loaded |= 8; } return this._f3; }
   set id(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get generator() { if ((this._loaded & 16) === 0) { const a = this._ast; this._f4 = false; this._loaded |= 16; } return this._f4; }
@@ -1359,25 +1363,25 @@ class Node_ArrowFunctionExpression extends LazyNodeBase {
 }
 class Node_SequenceExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "SequenceExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "SequenceExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get expressions() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = readList(a, this, a.i32[(payload + 0) >> 2], a.i32[(payload + 0 + 4) >> 2], false); this._loaded |= 8; } return this._f3; }
   set expressions(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, expressions: this.expressions }; }
 }
 class Node_MemberExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
     this._f6 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "MemberExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "MemberExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get object() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set object(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get property() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -1390,13 +1394,13 @@ class Node_MemberExpression extends LazyNodeBase {
 }
 class Node_CallExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "CallExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "CallExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get callee() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set callee(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get arguments() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = readList(a, this, a.i32[(a.extra + (extraId + 1) * 4) >> 2], a.i32[(a.extra + (extraId + 1) * 4 + 4) >> 2], false); this._loaded |= 16; } return this._f4; }
@@ -1407,23 +1411,23 @@ class Node_CallExpression extends LazyNodeBase {
 }
 class Node_ChainExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ChainExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ChainExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get expression() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set expression(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, expression: this.expression }; }
 }
 class Node_TaggedTemplateExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "TaggedTemplateExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "TaggedTemplateExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get tag() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set tag(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get quasi() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = a.hydrate(a.i32[(a.extra + (extraId + 1) * 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -1432,12 +1436,12 @@ class Node_TaggedTemplateExpression extends LazyNodeBase {
 }
 class Node_NewExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "NewExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "NewExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get callee() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set callee(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get arguments() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = readList(a, this, a.i32[(a.extra + (extraId + 1) * 4) >> 2], a.i32[(a.extra + (extraId + 1) * 4 + 4) >> 2], false); this._loaded |= 16; } return this._f4; }
@@ -1446,23 +1450,23 @@ class Node_NewExpression extends LazyNodeBase {
 }
 class Node_AwaitExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "AwaitExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "AwaitExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get argument() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set argument(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, argument: this.argument }; }
 }
 class Node_YieldExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "YieldExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "YieldExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get argument() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = readOptNode(a, a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set argument(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get delegate() { if ((this._loaded & 16) === 0) { const a = this._ast; this._f4 = (a.bytes[a.nodeFlags + this._id] & 1) !== 0; this._loaded |= 16; } return this._f4; }
@@ -1471,12 +1475,12 @@ class Node_YieldExpression extends LazyNodeBase {
 }
 class Node_MetaProperty extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "MetaProperty"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "MetaProperty"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get meta() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set meta(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get property() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -1485,13 +1489,13 @@ class Node_MetaProperty extends LazyNodeBase {
 }
 class Node_ImportExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ImportExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ImportExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get source() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set source(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get options() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = readOptNode(a, a.i32[(a.extra + (extraId + 0) * 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -1502,14 +1506,14 @@ class Node_ImportExpression extends LazyNodeBase {
 }
 class Node_ImportDeclaration extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
     this._f6 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ImportDeclaration"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ImportDeclaration"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get specifiers() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f3 = readList(a, this, a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2], false); this._loaded |= 8; } return this._f3; }
   set specifiers(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get source() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -1522,12 +1526,12 @@ class Node_ImportDeclaration extends LazyNodeBase {
 }
 class Node_ImportSpecifier extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ImportSpecifier"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ImportSpecifier"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get imported() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set imported(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get local() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -1536,34 +1540,34 @@ class Node_ImportSpecifier extends LazyNodeBase {
 }
 class Node_ImportDefaultSpecifier extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ImportDefaultSpecifier"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ImportDefaultSpecifier"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get local() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set local(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, local: this.local }; }
 }
 class Node_ImportNamespaceSpecifier extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ImportNamespaceSpecifier"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ImportNamespaceSpecifier"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get local() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set local(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, local: this.local }; }
 }
 class Node_ImportAttribute extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ImportAttribute"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ImportAttribute"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get key() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set key(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get value() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -1572,14 +1576,14 @@ class Node_ImportAttribute extends LazyNodeBase {
 }
 class Node_ExportNamedDeclaration extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
     this._f6 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ExportNamedDeclaration"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ExportNamedDeclaration"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get declaration() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = readOptNode(a, a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set declaration(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get specifiers() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = readList(a, this, a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2], false); this._loaded |= 16; } return this._f4; }
@@ -1592,24 +1596,24 @@ class Node_ExportNamedDeclaration extends LazyNodeBase {
 }
 class Node_ExportDefaultDeclaration extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ExportDefaultDeclaration"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ExportDefaultDeclaration"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get declaration() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set declaration(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, declaration: this.declaration }; }
 }
 class Node_ExportAllDeclaration extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ExportAllDeclaration"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ExportAllDeclaration"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get exported() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = readOptNode(a, a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set exported(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get source() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = a.hydrate(a.i32[(a.extra + (extraId + 0) * 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -1620,12 +1624,12 @@ class Node_ExportAllDeclaration extends LazyNodeBase {
 }
 class Node_ExportSpecifier extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "ExportSpecifier"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "ExportSpecifier"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get local() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set local(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get exported() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -1634,24 +1638,24 @@ class Node_ExportSpecifier extends LazyNodeBase {
 }
 class Node_Hashbang extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "Hashbang"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "Hashbang"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get value() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f3 = a.i32[(payload + 0) >> 2] === a.i32[(payload + 0 + 4) >> 2] ? "" : a.i32[(payload + 0) >> 2] < a.sourceLength ? a.source.slice(start + 2, end) : readStr(a, a.i32[(payload + 0) >> 2], a.i32[(payload + 0 + 4) >> 2]); this._loaded |= 8; } return this._f3; }
   set value(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, value: this.value }; }
 }
 class Node_JsxElement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "JSXElement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "JSXElement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get openingElement() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set openingElement(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get children() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = readList(a, this, a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2], false); this._loaded |= 16; } return this._f4; }
@@ -1662,13 +1666,13 @@ class Node_JsxElement extends LazyNodeBase {
 }
 class Node_JsxOpeningElement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "JSXOpeningElement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "JSXOpeningElement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get name() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set name(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get attributes() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = readList(a, this, a.i32[(a.extra + (extraId + 1) * 4) >> 2], a.i32[(a.extra + (extraId + 1) * 4 + 4) >> 2], false); this._loaded |= 16; } return this._f4; }
@@ -1679,24 +1683,24 @@ class Node_JsxOpeningElement extends LazyNodeBase {
 }
 class Node_JsxClosingElement extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "JSXClosingElement"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "JSXClosingElement"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get name() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set name(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, name: this.name }; }
 }
 class Node_JsxFragment extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
     this._f5 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "JSXFragment"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "JSXFragment"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get openingFragment() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set openingFragment(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get children() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const extraId = a.i32[(payload + 4) >> 2]; this._f4 = readList(a, this, a.i32[(a.extra + (extraId + 0) * 4) >> 2], a.i32[(a.extra + (extraId + 0) * 4 + 4) >> 2], false); this._loaded |= 16; } return this._f4; }
@@ -1706,34 +1710,34 @@ class Node_JsxFragment extends LazyNodeBase {
   toJSON() { return { type: this.type, start: this.start, end: this.end, openingFragment: this.openingFragment, children: this.children, closingFragment: this.closingFragment }; }
 }
 class Node_JsxOpeningFragment extends LazyNodeBase {
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "JSXOpeningFragment"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "JSXOpeningFragment"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   toJSON() { return { type: this.type, start: this.start, end: this.end }; }
 }
 class Node_JsxClosingFragment extends LazyNodeBase {
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "JSXClosingFragment"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "JSXClosingFragment"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   toJSON() { return { type: this.type, start: this.start, end: this.end }; }
 }
 class Node_JsxIdentifier extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "JSXIdentifier"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "JSXIdentifier"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get name() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f3 = a.i32[(payload + 0) >> 2] < a.sourceLength ? a.source.slice(start, end) : readStr(a, a.i32[(payload + 0) >> 2], a.i32[(payload + 0 + 4) >> 2]); this._loaded |= 8; } return this._f3; }
   set name(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, name: this.name }; }
 }
 class Node_JsxNamespacedName extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "JSXNamespacedName"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "JSXNamespacedName"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get namespace() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set namespace(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get name() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -1742,12 +1746,12 @@ class Node_JsxNamespacedName extends LazyNodeBase {
 }
 class Node_JsxMemberExpression extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "JSXMemberExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "JSXMemberExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get object() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set object(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get property() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = a.hydrate(a.i32[(payload + 4) >> 2]); this._loaded |= 16; } return this._f4; }
@@ -1756,12 +1760,12 @@ class Node_JsxMemberExpression extends LazyNodeBase {
 }
 class Node_JsxAttribute extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "JSXAttribute"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "JSXAttribute"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get name() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set name(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get value() { if ((this._loaded & 16) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f4 = (() => { const _c = readOptNode(a, a.i32[(payload + 4) >> 2]); if (_c !== null) _c[LAZY_NODE]._owner = this; return _c; })(); this._loaded |= 16; } return this._f4; }
@@ -1770,39 +1774,39 @@ class Node_JsxAttribute extends LazyNodeBase {
 }
 class Node_JsxSpreadAttribute extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "JSXSpreadAttribute"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "JSXSpreadAttribute"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get argument() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set argument(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, argument: this.argument }; }
 }
 class Node_JsxExpressionContainer extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "JSXExpressionContainer"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "JSXExpressionContainer"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get expression() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set expression(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, expression: this.expression }; }
 }
 class Node_JsxEmptyExpression extends LazyNodeBase {
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "JSXEmptyExpression"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "JSXEmptyExpression"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   toJSON() { return { type: this.type, start: this.start, end: this.end }; }
 }
 class Node_JsxText extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
     this._f4 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "JSXText"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "JSXText"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get value() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f3 = a.i32[(payload + 0) >> 2] === a.i32[(payload + 0 + 4) >> 2] ? "" : a.i32[(payload + 0) >> 2] < a.sourceLength ? a.source.slice(start, end) : readStr(a, a.i32[(payload + 0) >> 2], a.i32[(payload + 0 + 4) >> 2]); this._loaded |= 8; } return this._f3; }
   set value(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   get raw() { if ((this._loaded & 16) === 0) { const a = this._ast; const _sp = (a.spans + this._id * 8) >> 2; const start = a.i32[_sp]; const end = a.i32[_sp + 1]; this._f4 = a.source.slice(start, end); this._loaded |= 16; } return this._f4; }
@@ -1811,11 +1815,11 @@ class Node_JsxText extends LazyNodeBase {
 }
 class Node_JsxSpreadChild extends LazyNodeBase {
   constructor(ast, id, kind, typeOverride) {
-    super(ast, id, kind, typeOverride);
+    super(ast, id, kind);
     this._f3 = undefined;
   }
-  get type() { return (this._loaded & 1) !== 0 ? this._f0 : "JSXSpreadChild"; }
-  set type(v) { this._f0 = v; this._loaded |= 1; markDirty(this, 1); }
+  get type() { return (this._loaded & 1) !== 0 ? this._ast.typeOverrides.get(this) : "JSXSpreadChild"; }
+  set type(v) { let m = this._ast.typeOverrides; if (m === null) m = this._ast.typeOverrides = new Map(); m.set(this, v); this._loaded |= 1; markDirty(this, 1); }
   get expression() { if ((this._loaded & 8) === 0) { const a = this._ast; const payload = a.payloads + this._id * 8; this._f3 = a.hydrate(a.i32[(payload + 0) >> 2]); this._loaded |= 8; } return this._f3; }
   set expression(v) { this._f3 = v; this._loaded |= 8; markDirty(this, 8); }
   toJSON() { return { type: this.type, start: this.start, end: this.end, expression: this.expression }; }
@@ -2697,6 +2701,185 @@ const KIND_FIELD_BITS = [
   { expression: 8 }
 ];
 
+const KIND_CHILD_KINDS = [
+  [27, 29, 30, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 52, 54, 55, 56, 57, 77, 82, 83, 84, 86, 87, 138, 139, 143, 146, 148, 156, 157, 158],
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [11, 13, 16, 17, 18, 19, 68, 151, 152, 153, 154],
+  [11, 13, 16, 17, 18, 19, 68, 151, 152, 153, 154],
+  [17, 20],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [11, 68, 151, 152, 153, 154],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 18, 19, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [28],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 89, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 27, 29, 30, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 47, 52, 54, 55, 56, 57, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 82, 83, 84, 87, 138, 139, 143, 146, 148, 151, 152, 153, 154, 155, 156, 157, 158, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 31, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 27, 29, 30, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 47, 52, 54, 55, 56, 57, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 82, 83, 84, 87, 138, 139, 143, 146, 148, 151, 152, 153, 154, 155, 156, 157, 158, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 27, 29, 30, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 47, 52, 54, 55, 56, 57, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 82, 83, 84, 87, 138, 139, 143, 146, 148, 151, 152, 153, 154, 155, 156, 157, 158, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 18, 19, 21, 22, 23, 24, 25, 26, 27, 29, 30, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 47, 52, 54, 55, 56, 57, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 82, 83, 84, 87, 138, 139, 143, 146, 148, 151, 152, 153, 154, 155, 156, 157, 158, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 18, 19, 21, 22, 23, 24, 25, 26, 27, 29, 30, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 47, 52, 54, 55, 56, 57, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 82, 83, 84, 87, 138, 139, 143, 146, 148, 151, 152, 153, 154, 155, 156, 157, 158, 161, 164],
+  [36, 54],
+  [11, 13, 16, 17, 18, 19, 54, 68, 89, 151, 152, 153, 154],
+  [15],
+  [15],
+  [15, 27, 29, 30, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 47, 52, 54, 55, 56, 57, 77, 82, 83, 84, 87, 138, 139, 143, 146, 148, 156, 157, 158],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  null,
+  null,
+  [3],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 21, 22, 23, 24, 25, 26, 46, 47, 48, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 109, 110, 142, 151, 152, 153, 154, 155, 161, 164],
+  [49, 50, 51, 88, 137],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14, 21, 22, 23, 24, 25, 26, 46, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14, 21, 22, 23, 24, 25, 26, 46, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 89, 151, 152, 153, 154, 155, 161, 164],
+  [27, 29, 30, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 47, 52, 54, 55, 56, 57, 77, 82, 83, 84, 87, 138, 139, 143, 146, 148, 156, 157, 158],
+  [13, 53, 58, 89, 109, 150],
+  [27, 29, 30, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 52, 54, 55, 56, 57, 77, 82, 83, 84, 87, 138, 139, 143, 146, 148, 156, 157, 158],
+  [27, 29, 30, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 47, 52, 54, 55, 56, 57, 77, 82, 83, 84, 87, 138, 139, 143, 146, 148, 156, 157, 158],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 27, 29, 30, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 47, 52, 54, 55, 56, 57, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 82, 83, 84, 87, 138, 139, 143, 146, 148, 151, 152, 153, 154, 155, 156, 157, 158, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 27, 29, 30, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 47, 52, 54, 55, 56, 57, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 82, 83, 84, 87, 138, 139, 143, 146, 148, 151, 152, 153, 154, 155, 156, 157, 158, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 27, 29, 30, 32, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 47, 52, 54, 55, 56, 57, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 82, 83, 84, 87, 138, 139, 143, 146, 148, 151, 152, 153, 154, 155, 156, 157, 158, 161, 164],
+  [59, 60, 149],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 18, 19, 21, 22, 23, 24, 25, 26, 46, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 89, 151, 152, 153, 154, 155, 161, 164],
+  [13, 18, 19, 46, 89],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 63, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [63, 64],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 53, 58, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 89, 109, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 63, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 110, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 110, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 63, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 110, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [14],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [3, 78, 79, 80, 81],
+  [3, 13, 14],
+  [13],
+  [13],
+  [3, 14],
+  [3, 27, 47, 52, 81, 85, 87, 138, 139, 143, 146, 148, 158],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 87, 139, 151, 152, 153, 154, 155, 161, 164],
+  [3, 14, 81],
+  [3, 14],
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  [161, 162, 163, 164, 172, 174, 175],
+  [110, 167, 168, 169, 170, 171],
+  [167, 168, 169],
+  [161, 164, 165, 166, 172, 174, 175],
+  null,
+  null,
+  null,
+  [167],
+  [167, 169],
+  [3, 161, 164, 167, 168, 172],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164, 173],
+  null,
+  null,
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 21, 22, 23, 24, 25, 26, 47, 52, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 151, 152, 153, 154, 155, 161, 164]
+];
+
 const KIND_CTORS = [
   Node_Program,
   Node_Super,
@@ -2877,13 +3060,21 @@ const KIND_CTORS = [
 ];
 
 function hydrateNode(a, index, typeOverride) {
-  const cached = a.cache[index];
-  if (cached !== undefined) return cached;
+  const ci = index >> 10;
+  let chunk = a.cache[ci];
+  if (chunk !== undefined) {
+    const cached = chunk[index & 1023];
+    if (cached !== undefined) return cached;
+  }
   const kind = a.bytes[a.kinds + index];
   const Ctor = KIND_CTORS[kind];
   if (Ctor !== null) {
     const obj = new Ctor(a, index, kind, typeOverride);
-    a.cache[index] = obj;
+    if (chunk === undefined) {
+      chunk = new Array(1024);
+      a.cache[ci] = chunk;
+    }
+    chunk[index & 1023] = obj;
     a.hydratedCount++;
     return obj;
   }
@@ -2902,7 +3093,7 @@ function hydrateNode(a, index, typeOverride) {
         beginInit();
         pat.end = _end;
         endInit();
-        a.cache[index] = pat;
+        a.setCached(index, pat);
         a.hydratedCount++;
         return pat;
       }
@@ -3007,6 +3198,8 @@ export function decodeJs(buffer, source, sourceBytes) {
     KIND_CHILD_MASK,
     KIND_LIST_MASK,
     KIND_FIELD_BITS,
+    KIND_CHILD_KINDS,
+    DYNAMIC_TYPES,
   );
   const decodeProgram = () => lazyAst.hydrate(programIndex);
   return createDecodeResult({

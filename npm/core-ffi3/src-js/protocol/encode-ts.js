@@ -3925,9 +3925,2309 @@ function detectBufferTs(kBuf, fBuf, pView, eView, count) {
   return 0;
 }
 
+function patchIdentifierReference(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(11, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.name;
+    encStr(v_0, payload, (index - nodeBase) * 8 + 0);
+  }
+  return index;
+}
+
+function patchPrivateIdentifier(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(12, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.name;
+    encStr(v_0, payload, (index - nodeBase) * 8 + 0);
+  }
+  return index;
+}
+
+function patchBindingIdentifier(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(13, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.name;
+    encStr(v_0, payload, (index - nodeBase) * 8 + 0);
+  }
+  return index;
+}
+
+function patchIdentifierName(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(14, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.name;
+    encStr(v_0, payload, (index - nodeBase) * 8 + 0);
+  }
+  return index;
+}
+
+function patchLabelIdentifier(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(15, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.name;
+    encStr(v_0, payload, (index - nodeBase) * 8 + 0);
+  }
+  return index;
+}
+
+function patchAssignmentPattern(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(16, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encBindingPattern(n.left);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encExpr(n.right);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchBindingRestElement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(17, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encBindingPattern(n.argument);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchBindingProperty(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(20, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 16) !== 0) {
+    const v_0 = n.computed ? encExpr(n.key) : encPropertyKey(propertyKeyNode(n.key));
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 32) !== 0) {
+    const v_1 = encBindingPattern(n.value);
+    setPayloadU32(index, 4, v_1);
+  }
+  if ((dirty & 128) !== 0) {
+    const v_2 = n.shorthand ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_2) & 1;
+  }
+  if ((dirty & 256) !== 0) {
+    const v_3 = n.computed ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~2;
+    nodeFlags[index - nodeBase] |= ((v_3) & 1) << 1;
+  }
+  return index;
+}
+
+function patchBinaryExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(21, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.left);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encExpr(n.right);
+    setPayloadU32(index, 4, v_1);
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = enumValue(4, n.operator);
+    nodeFlags[index - nodeBase] &= ~31;
+    nodeFlags[index - nodeBase] |= (v_2) & 31;
+  }
+  return index;
+}
+
+function patchLogicalExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(22, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.left);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encExpr(n.right);
+    setPayloadU32(index, 4, v_1);
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = enumValue(5, n.operator);
+    nodeFlags[index - nodeBase] &= ~3;
+    nodeFlags[index - nodeBase] |= (v_2) & 3;
+  }
+  return index;
+}
+
+function patchConditionalExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(23, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.test);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchUnaryExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(24, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 32) !== 0) {
+    const v_0 = encExpr(n.argument);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 8) !== 0) {
+    const v_1 = enumValue(6, n.operator);
+    nodeFlags[index - nodeBase] &= ~7;
+    nodeFlags[index - nodeBase] |= (v_1) & 7;
+  }
+  return index;
+}
+
+function patchUpdateExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(25, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encSimpleAssignmentTarget(n.argument);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = enumValue(7, n.operator);
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_1) & 1;
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = n.prefix ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~2;
+    nodeFlags[index - nodeBase] |= ((v_2) & 1) << 1;
+  }
+  return index;
+}
+
+function patchAssignmentExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(26, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encAssignmentTarget(n.left);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encExpr(n.right);
+    setPayloadU32(index, 4, v_1);
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = enumValue(8, n.operator);
+    nodeFlags[index - nodeBase] &= ~15;
+    nodeFlags[index - nodeBase] |= (v_2) & 15;
+  }
+  return index;
+}
+
+function patchVariableDeclaration(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(27, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = enumValue(9, n.kind);
+    nodeFlags[index - nodeBase] &= ~7;
+    nodeFlags[index - nodeBase] |= (v_0) & 7;
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = n.declare ? 1 : 0;
+    isTs |= v_2;
+    nodeFlags[index - nodeBase] &= ~8;
+    nodeFlags[index - nodeBase] |= ((v_2) & 1) << 3;
+  }
+  return index;
+}
+
+function patchVariableDeclarator(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(28, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 32) !== 0) {
+    const v_3 = n.definite ? 1 : 0;
+    isTs |= v_3;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_3) & 1;
+  }
+  return index;
+}
+
+function patchIfStatement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(29, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.test);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchSwitchStatement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(30, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.discriminant);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchSwitchCase(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(31, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.test == null ? NULL : encExpr(n.test);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchForStatement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(32, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.init == null ? NULL : encForStatementInit(n.init);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchForInStatement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(33, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encForStatementLeft(n.left);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchForOfStatement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(34, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encForStatementLeft(n.left);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 64) !== 0) {
+    const v_3 = n.await ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_3) & 1;
+  }
+  return index;
+}
+
+function patchTryStatement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(35, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encBlockStatement(n.block);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchBreakStatement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(37, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.label == null ? NULL : encLabelIdentifier(n.label);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchContinueStatement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(38, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.label == null ? NULL : encLabelIdentifier(n.label);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchLabeledStatement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(39, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encLabelIdentifier(n.label);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encStmt(n.body);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchReturnStatement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(41, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.argument == null ? NULL : encExpr(n.argument);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchThrowStatement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(42, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.argument);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchDecorator(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(46, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.expression);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchClass(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(47, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 16) !== 0) {
+    const v_2 = n.id == null ? NULL : encBindingIdentifier(n.id);
+    setPayloadU32(index, 0, v_2);
+  }
+  if ((dirty & 1024) !== 0) {
+    const v_8 = n.abstract ? 1 : 0;
+    isTs |= v_8;
+    nodeFlags[index - nodeBase] &= ~2;
+    nodeFlags[index - nodeBase] |= ((v_8) & 1) << 1;
+  }
+  if ((dirty & 2048) !== 0) {
+    const v_9 = n.declare ? 1 : 0;
+    isTs |= v_9;
+    nodeFlags[index - nodeBase] &= ~4;
+    nodeFlags[index - nodeBase] |= ((v_9) & 1) << 2;
+  }
+  return index;
+}
+
+function patchMethodDefinition(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(49, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 64) !== 0) {
+    const v_3 = enumValue(2, n.kind);
+    nodeFlags[index - nodeBase] &= ~3;
+    nodeFlags[index - nodeBase] |= (v_3) & 3;
+  }
+  if ((dirty & 128) !== 0) {
+    const v_4 = n.computed ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~4;
+    nodeFlags[index - nodeBase] |= ((v_4) & 1) << 2;
+  }
+  if ((dirty & 256) !== 0) {
+    const v_5 = n.static ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~8;
+    nodeFlags[index - nodeBase] |= ((v_5) & 1) << 3;
+  }
+  if ((dirty & 512) !== 0) {
+    const v_6 = n.override ? 1 : 0;
+    isTs |= v_6;
+    nodeFlags[index - nodeBase] &= ~16;
+    nodeFlags[index - nodeBase] |= ((v_6) & 1) << 4;
+  }
+  if ((dirty & 1024) !== 0) {
+    const v_7 = n.optional ? 1 : 0;
+    isTs |= v_7;
+    nodeFlags[index - nodeBase] &= ~32;
+    nodeFlags[index - nodeBase] |= ((v_7) & 1) << 5;
+  }
+  if ((dirty & 2048) !== 0) {
+    const v_9 = enumValue(14, n.accessibility);
+    isTs |= v_9;
+    setPayloadU8(index, 0, v_9);
+  }
+  return index;
+}
+
+function patchWhileStatement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(55, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.test);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encStmt(n.body);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchDoWhileStatement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(56, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encStmt(n.body);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encExpr(n.test);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchWithStatement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(57, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.object);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encStmt(n.body);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchFormalParameterRest(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(60, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_1 = encFormalParameterPattern(n.argument);
+    setPayloadU32(index, 0, v_1);
+  }
+  return index;
+}
+
+function patchSpreadElement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(63, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.argument);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchObjectProperty(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(64, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.computed ? encExpr(n.key) : encPropertyKey(propertyKeyNode(n.key));
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = n.value.type === "FunctionExpression" && (n.method || n.kind === "get" || n.kind === "set") ? encFunction(n.value, "unique") : encExpr(n.value);
+    setPayloadU32(index, 4, v_1);
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = enumValue(12, n.kind);
+    nodeFlags[index - nodeBase] &= ~3;
+    nodeFlags[index - nodeBase] |= (v_2) & 3;
+  }
+  if ((dirty & 64) !== 0) {
+    const v_3 = n.method ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~4;
+    nodeFlags[index - nodeBase] |= ((v_3) & 1) << 2;
+  }
+  if ((dirty & 128) !== 0) {
+    const v_4 = n.shorthand ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~8;
+    nodeFlags[index - nodeBase] |= ((v_4) & 1) << 3;
+  }
+  if ((dirty & 256) !== 0) {
+    const v_5 = n.computed ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~16;
+    nodeFlags[index - nodeBase] |= ((v_5) & 1) << 4;
+  }
+  return index;
+}
+
+function patchParenthesizedExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(65, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.expression);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchArrowFunctionExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(66, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 256) !== 0) {
+    const v_0 = n.expression ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_0) & 1;
+  }
+  if ((dirty & 32) !== 0) {
+    const v_1 = n.async ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~2;
+    nodeFlags[index - nodeBase] |= ((v_1) & 1) << 1;
+  }
+  if ((dirty & 512) !== 0) {
+    const v_2 = n.typeParameters == null ? NULL : encTsTypeParameterDeclaration(n.typeParameters);
+    setPayloadU32(index, 0, v_2);
+  }
+  return index;
+}
+
+function patchMemberExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(68, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.object);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = n.computed ? encExpr(n.property) : encPropertyKey(n.property);
+    setPayloadU32(index, 4, v_1);
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = n.computed ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_2) & 1;
+  }
+  if ((dirty & 64) !== 0) {
+    const v_3 = n.optional ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~2;
+    nodeFlags[index - nodeBase] |= ((v_3) & 1) << 1;
+  }
+  return index;
+}
+
+function patchCallExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(69, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.callee);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 64) !== 0) {
+    const v_3 = n.optional ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_3) & 1;
+  }
+  return index;
+}
+
+function patchChainExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(70, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.expression);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchTaggedTemplateExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(71, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.tag);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchNewExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(72, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.callee);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchAwaitExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(73, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.argument);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchYieldExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(74, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.argument == null ? NULL : encExpr(n.argument);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = n.delegate ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_1) & 1;
+  }
+  return index;
+}
+
+function patchMetaProperty(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(75, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encIdentifierName(n.meta);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encIdentifierName(n.property);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchImportExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(76, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.source);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchImportDeclaration(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(77, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 16) !== 0) {
+    const v_1 = encStringLiteral(n.source);
+    setPayloadU32(index, 0, v_1);
+  }
+  if ((dirty & 128) !== 0) {
+    const v_4 = enumValue(15, n.importKind);
+    isTs |= v_4;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_4) & 1;
+  }
+  return index;
+}
+
+function patchImportSpecifier(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(78, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encModuleExportName(n.imported);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encBindingIdentifier(n.local);
+    setPayloadU32(index, 4, v_1);
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = enumValue(15, n.importKind);
+    isTs |= v_2;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_2) & 1;
+  }
+  return index;
+}
+
+function patchImportDefaultSpecifier(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(79, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encBindingIdentifier(n.local);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchImportNamespaceSpecifier(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(80, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encBindingIdentifier(n.local);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchImportAttribute(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(81, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encModuleExportName(n.key);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encStringLiteral(n.value);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchExportNamedDeclaration(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(82, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.declaration == null ? NULL : encDecl(n.declaration);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 128) !== 0) {
+    const v_4 = enumValue(15, n.exportKind);
+    isTs |= v_4;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_4) & 1;
+  }
+  return index;
+}
+
+function patchExportDefaultDeclaration(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(83, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExportDefaultDeclarationKind(n.declaration);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchExportAllDeclaration(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(84, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.exported == null ? NULL : encModuleExportName(n.exported);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 64) !== 0) {
+    const v_3 = enumValue(15, n.exportKind);
+    isTs |= v_3;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_3) & 1;
+  }
+  return index;
+}
+
+function patchExportSpecifier(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(85, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encModuleExportName(n.local);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encModuleExportName(n.exported);
+    setPayloadU32(index, 4, v_1);
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = enumValue(15, n.exportKind);
+    isTs |= v_2;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_2) & 1;
+  }
+  return index;
+}
+
+function patchHashbang(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(86, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.value;
+    encStr(v_0, payload, (index - nodeBase) * 8 + 0);
+  }
+  return index;
+}
+
+function patchTsMethodDefinition(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(88, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 64) !== 0) {
+    const v_3 = enumValue(2, n.kind);
+    nodeFlags[index - nodeBase] &= ~3;
+    nodeFlags[index - nodeBase] |= (v_3) & 3;
+  }
+  if ((dirty & 128) !== 0) {
+    const v_4 = n.computed ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~4;
+    nodeFlags[index - nodeBase] |= ((v_4) & 1) << 2;
+  }
+  if ((dirty & 256) !== 0) {
+    const v_5 = n.static ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~8;
+    nodeFlags[index - nodeBase] |= ((v_5) & 1) << 3;
+  }
+  if ((dirty & 512) !== 0) {
+    const v_6 = n.override ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~16;
+    nodeFlags[index - nodeBase] |= ((v_6) & 1) << 4;
+  }
+  if ((dirty & 1024) !== 0) {
+    const v_7 = n.optional ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~32;
+    nodeFlags[index - nodeBase] |= ((v_7) & 1) << 5;
+  }
+  if ((dirty & 2048) !== 0) {
+    const v_9 = enumValue(14, n.accessibility);
+    setPayloadU8(index, 0, v_9);
+  }
+  return index;
+}
+
+function patchTsTypeAnnotation(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(89, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsType(n.typeAnnotation);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchTsTypeReference(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(104, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsTypeName(n.typeName);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = n.typeArguments == null ? NULL : encTsTypeParameterInstantiation(n.typeArguments);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchTsQualifiedName(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(105, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsQualifiedNameLeft(n.left);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encIdentifierName(n.right);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchTsTypeQuery(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(106, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsTypeQueryExprName(n.exprName);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = n.typeArguments == null ? NULL : encTsTypeParameterInstantiation(n.typeArguments);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchTsImportType(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(107, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encStringLiteral(n.source);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchTsTypeParameter(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(108, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encBindingIdentifier(n.name);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 64) !== 0) {
+    const v_3 = n.in ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_3) & 1;
+  }
+  if ((dirty & 128) !== 0) {
+    const v_4 = n.out ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~2;
+    nodeFlags[index - nodeBase] |= ((v_4) & 1) << 1;
+  }
+  return index;
+}
+
+function patchTsLiteralType(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(111, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsLiteral(n.literal);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchTsArrayType(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(113, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsType(n.elementType);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchTsIndexedAccessType(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(114, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsType(n.objectType);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encTsType(n.indexType);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchTsNamedTupleMember(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(116, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encIdentifierName(n.label);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encTsType(n.elementType);
+    setPayloadU32(index, 4, v_1);
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = n.optional ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_2) & 1;
+  }
+  return index;
+}
+
+function patchTsOptionalType(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(117, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsType(n.typeAnnotation);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchTsRestType(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(118, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsTupleElement(n.typeAnnotation);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchTsJsDocNullableType(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(119, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsType(n.typeAnnotation);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = n.postfix ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_1) & 1;
+  }
+  return index;
+}
+
+function patchTsJsDocNonNullableType(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(120, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsType(n.typeAnnotation);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = n.postfix ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_1) & 1;
+  }
+  return index;
+}
+
+function patchTsConditionalType(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(124, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsType(n.checkType);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchTsInferType(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(125, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsTypeParameter(n.typeParameter);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchTsTypeOperator(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(126, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = enumValue(16, n.operator);
+    nodeFlags[index - nodeBase] &= ~3;
+    nodeFlags[index - nodeBase] |= (v_0) & 3;
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encTsType(n.typeAnnotation);
+    setPayloadU32(index, 0, v_1);
+  }
+  return index;
+}
+
+function patchTsParenthesizedType(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(127, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsType(n.typeAnnotation);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchTsConstructorType(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(129, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 16) !== 0) {
+    const v_0 = n.typeParameters == null ? NULL : encTsTypeParameterDeclaration(n.typeParameters);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 8) !== 0) {
+    const v_3 = n.abstract ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_3) & 1;
+  }
+  return index;
+}
+
+function patchTsTypePredicate(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(130, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsTypePredicateName(n.parameterName);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = n.typeAnnotation == null ? NULL : encTsTypeAnnotation(n.typeAnnotation);
+    setPayloadU32(index, 4, v_1);
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = n.asserts ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_2) & 1;
+  }
+  return index;
+}
+
+function patchTsMappedType(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(132, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encBindingIdentifier(n.key);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 256) !== 0) {
+    const v_5 = enumValue(19, n.readonly);
+    nodeFlags[index - nodeBase] &= ~12;
+    nodeFlags[index - nodeBase] |= ((v_5) & 3) << 2;
+  }
+  return index;
+}
+
+function patchTsPropertySignature(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(133, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.computed ? encExpr(n.key) : encPropertyKey(propertyKeyNode(n.key));
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = n.typeAnnotation == null ? NULL : encTsTypeAnnotation(n.typeAnnotation);
+    setPayloadU32(index, 4, v_1);
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = n.computed ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_2) & 1;
+  }
+  if ((dirty & 64) !== 0) {
+    const v_3 = n.optional ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~2;
+    nodeFlags[index - nodeBase] |= ((v_3) & 1) << 1;
+  }
+  if ((dirty & 128) !== 0) {
+    const v_4 = n.readonly ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~4;
+    nodeFlags[index - nodeBase] |= ((v_4) & 1) << 2;
+  }
+  return index;
+}
+
+function patchTsConstructSignatureDeclaration(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(136, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.typeParameters == null ? NULL : encTsTypeParameterDeclaration(n.typeParameters);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchTsIndexSignature(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(137, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 16) !== 0) {
+    const v_1 = encTsTypeAnnotation(n.typeAnnotation);
+    setPayloadU32(index, 0, v_1);
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = n.readonly ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_2) & 1;
+  }
+  if ((dirty & 64) !== 0) {
+    const v_3 = n.static ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~2;
+    nodeFlags[index - nodeBase] |= ((v_3) & 1) << 1;
+  }
+  return index;
+}
+
+function patchTsTypeAliasDeclaration(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(138, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encBindingIdentifier(n.id);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 64) !== 0) {
+    const v_3 = n.declare ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_3) & 1;
+  }
+  return index;
+}
+
+function patchTsInterfaceDeclaration(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(139, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encBindingIdentifier(n.id);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 128) !== 0) {
+    const v_4 = n.declare ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_4) & 1;
+  }
+  return index;
+}
+
+function patchTsInterfaceHeritage(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(141, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.expression);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = n.typeArguments == null ? NULL : encTsTypeParameterInstantiation(n.typeArguments);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchTsClassImplements(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(142, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.expression);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = n.typeArguments == null ? NULL : encTsTypeParameterInstantiation(n.typeArguments);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchTsEnumDeclaration(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(143, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encBindingIdentifier(n.id);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encTsEnumBody(n.body);
+    setPayloadU32(index, 4, v_1);
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = n.const ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_2) & 1;
+  }
+  if ((dirty & 64) !== 0) {
+    const v_3 = n.declare ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~2;
+    nodeFlags[index - nodeBase] |= ((v_3) & 1) << 1;
+  }
+  return index;
+}
+
+function patchTsEnumMember(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(145, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsEnumMemberName(n.id);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = n.initializer == null ? NULL : encExpr(n.initializer);
+    setPayloadU32(index, 4, v_1);
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = n.computed ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_2) & 1;
+  }
+  return index;
+}
+
+function patchTsGlobalDeclaration(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(148, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encIdentifierName(n.id);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encTsModuleBlock(n.body);
+    setPayloadU32(index, 4, v_1);
+  }
+  if ((dirty & 64) !== 0) {
+    const v_2 = n.declare ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_2) & 1;
+  }
+  return index;
+}
+
+function patchTsParameterProperty(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(149, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 16) !== 0) {
+    const v_1 = encFormalParameter(n.parameter);
+    setPayloadU32(index, 0, v_1);
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = n.override ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_2) & 1;
+  }
+  if ((dirty & 64) !== 0) {
+    const v_3 = n.readonly ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~2;
+    nodeFlags[index - nodeBase] |= ((v_3) & 1) << 1;
+  }
+  if ((dirty & 128) !== 0) {
+    const v_4 = enumValue(14, n.accessibility);
+    nodeFlags[index - nodeBase] &= ~12;
+    nodeFlags[index - nodeBase] |= ((v_4) & 3) << 2;
+  }
+  return index;
+}
+
+function patchTsThisParameter(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(150, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 64) !== 0) {
+    const v_0 = n.typeAnnotation == null ? NULL : encTsTypeAnnotation(n.typeAnnotation);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchTsAsExpression(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(151, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.expression);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encTsType(n.typeAnnotation);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchTsSatisfiesExpression(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(152, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.expression);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encTsType(n.typeAnnotation);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchTsTypeAssertion(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(153, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encTsType(n.typeAnnotation);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encExpr(n.expression);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchTsNonNullExpression(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(154, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.expression);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchTsInstantiationExpression(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(155, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.expression);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encTsTypeParameterInstantiation(n.typeArguments);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchTsExportAssignment(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(156, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.expression);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchTsNamespaceExportDeclaration(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(157, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encIdentifierName(n.id);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchTsImportEqualsDeclaration(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(158, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encBindingIdentifier(n.id);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encTsModuleReference(n.moduleReference);
+    setPayloadU32(index, 4, v_1);
+  }
+  if ((dirty & 32) !== 0) {
+    const v_2 = enumValue(15, n.importKind);
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_2) & 1;
+  }
+  return index;
+}
+
+function patchTsExternalModuleReference(n, origId, dirty) {
+  isTs = 1;
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(159, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encStringLiteral(n.expression);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchJsxElement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(161, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encJsxOpeningElement(n.openingElement);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchJsxOpeningElement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(162, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encJsxElementName(n.name);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 64) !== 0) {
+    const v_3 = n.selfClosing ? 1 : 0;
+    nodeFlags[index - nodeBase] &= ~1;
+    nodeFlags[index - nodeBase] |= (v_3) & 1;
+  }
+  return index;
+}
+
+function patchJsxClosingElement(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(163, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encJsxElementName(n.name);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchJsxFragment(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(164, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encJsxOpeningFragment(n.openingFragment);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchJsxIdentifier(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(167, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = n.name;
+    encStr(v_0, payload, (index - nodeBase) * 8 + 0);
+  }
+  return index;
+}
+
+function patchJsxNamespacedName(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(168, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encJsxIdentifier(n.namespace);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encJsxIdentifier(n.name);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchJsxMemberExpression(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(169, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encJsxMemberExpressionObject(n.object);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = encJsxIdentifier(n.property);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchJsxAttribute(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(170, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encJsxAttributeName(n.name);
+    setPayloadU32(index, 0, v_0);
+  }
+  if ((dirty & 16) !== 0) {
+    const v_1 = n.value == null ? NULL : encJsxAttributeValue(n.value);
+    setPayloadU32(index, 4, v_1);
+  }
+  return index;
+}
+
+function patchJsxSpreadAttribute(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(171, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.argument);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchJsxExpressionContainer(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(172, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encJsxExpression(n.expression);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
+function patchJsxSpreadChild(n, origId, dirty) {
+  const a = activeLazyAst;
+  const sp = (a.spans + origId * 8) >> 2;
+  const index = allocNode(175, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);
+  const pBase = (a.payloads + origId * 8) >> 2;
+  const pOff = (index - nodeBase) * 8;
+  nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];
+  payload.setInt32(pOff, a.i32[pBase], true);
+  payload.setInt32(pOff + 4, a.i32[pBase + 1], true);
+  if ((dirty & 8) !== 0) {
+    const v_0 = encExpr(n.expression);
+    setPayloadU32(index, 0, v_0);
+  }
+  return index;
+}
+
 function encodeDirtyNode(s) {
   const origId = s._id;
   const node = s._node;
+  const dirty = s._dirty;
   patchSelfId = origId;
   let tmpId;
   switch (s._kind) {
@@ -3942,84 +6242,84 @@ function encodeDirtyNode(s) {
     case 8: tmpId = encLiteralNode(node); break;
     case 9: tmpId = encTemplateLiteral(node); break;
     case 10: tmpId = encTemplateElement(node, activeLazyAst.isTs); break;
-    case 11: tmpId = encIdentifierReference(node); break;
-    case 12: tmpId = encPrivateIdentifier(node); break;
-    case 13: tmpId = encBindingIdentifier(node); break;
-    case 14: tmpId = encIdentifierName(node); break;
-    case 15: tmpId = encLabelIdentifier(node); break;
-    case 16: tmpId = encAssignmentPattern(node); break;
-    case 17: tmpId = encBindingRestElement(node); break;
+    case 11: tmpId = (dirty & ~14) === 0 ? patchIdentifierReference(node, origId, dirty) : encIdentifierReference(node); break;
+    case 12: tmpId = (dirty & ~14) === 0 ? patchPrivateIdentifier(node, origId, dirty) : encPrivateIdentifier(node); break;
+    case 13: tmpId = (dirty & ~14) === 0 ? patchBindingIdentifier(node, origId, dirty) : encBindingIdentifier(node); break;
+    case 14: tmpId = (dirty & ~14) === 0 ? patchIdentifierName(node, origId, dirty) : encIdentifierName(node); break;
+    case 15: tmpId = (dirty & ~14) === 0 ? patchLabelIdentifier(node, origId, dirty) : encLabelIdentifier(node); break;
+    case 16: tmpId = (dirty & ~30) === 0 ? patchAssignmentPattern(node, origId, dirty) : encAssignmentPattern(node); break;
+    case 17: tmpId = (dirty & ~14) === 0 ? patchBindingRestElement(node, origId, dirty) : encBindingRestElement(node); break;
     case 18: tmpId = encArrayPattern(node); break;
     case 19: tmpId = encObjectPattern(node); break;
-    case 20: tmpId = encBindingProperty(node); break;
-    case 21: tmpId = encBinaryExpression(node); break;
-    case 22: tmpId = encLogicalExpression(node); break;
-    case 23: tmpId = encConditionalExpression(node); break;
-    case 24: tmpId = encUnaryExpression(node); break;
-    case 25: tmpId = encUpdateExpression(node); break;
-    case 26: tmpId = encAssignmentExpression(node); break;
-    case 27: tmpId = encVariableDeclaration(node); break;
-    case 28: tmpId = encVariableDeclarator(node); break;
-    case 29: tmpId = encIfStatement(node); break;
-    case 30: tmpId = encSwitchStatement(node); break;
-    case 31: tmpId = encSwitchCase(node); break;
-    case 32: tmpId = encForStatement(node); break;
-    case 33: tmpId = encForInStatement(node); break;
-    case 34: tmpId = encForOfStatement(node); break;
-    case 35: tmpId = encTryStatement(node); break;
+    case 20: tmpId = (dirty & ~438) === 0 ? patchBindingProperty(node, origId, dirty) : encBindingProperty(node); break;
+    case 21: tmpId = (dirty & ~62) === 0 ? patchBinaryExpression(node, origId, dirty) : encBinaryExpression(node); break;
+    case 22: tmpId = (dirty & ~62) === 0 ? patchLogicalExpression(node, origId, dirty) : encLogicalExpression(node); break;
+    case 23: tmpId = (dirty & ~14) === 0 ? patchConditionalExpression(node, origId, dirty) : encConditionalExpression(node); break;
+    case 24: tmpId = (dirty & ~46) === 0 ? patchUnaryExpression(node, origId, dirty) : encUnaryExpression(node); break;
+    case 25: tmpId = (dirty & ~62) === 0 ? patchUpdateExpression(node, origId, dirty) : encUpdateExpression(node); break;
+    case 26: tmpId = (dirty & ~62) === 0 ? patchAssignmentExpression(node, origId, dirty) : encAssignmentExpression(node); break;
+    case 27: tmpId = (dirty & ~46) === 0 ? patchVariableDeclaration(node, origId, dirty) : encVariableDeclaration(node); break;
+    case 28: tmpId = (dirty & ~38) === 0 ? patchVariableDeclarator(node, origId, dirty) : encVariableDeclarator(node); break;
+    case 29: tmpId = (dirty & ~14) === 0 ? patchIfStatement(node, origId, dirty) : encIfStatement(node); break;
+    case 30: tmpId = (dirty & ~14) === 0 ? patchSwitchStatement(node, origId, dirty) : encSwitchStatement(node); break;
+    case 31: tmpId = (dirty & ~14) === 0 ? patchSwitchCase(node, origId, dirty) : encSwitchCase(node); break;
+    case 32: tmpId = (dirty & ~14) === 0 ? patchForStatement(node, origId, dirty) : encForStatement(node); break;
+    case 33: tmpId = (dirty & ~14) === 0 ? patchForInStatement(node, origId, dirty) : encForInStatement(node); break;
+    case 34: tmpId = (dirty & ~78) === 0 ? patchForOfStatement(node, origId, dirty) : encForOfStatement(node); break;
+    case 35: tmpId = (dirty & ~14) === 0 ? patchTryStatement(node, origId, dirty) : encTryStatement(node); break;
     case 36: tmpId = encCatchClause(node); break;
-    case 37: tmpId = encBreakStatement(node); break;
-    case 38: tmpId = encContinueStatement(node); break;
-    case 39: tmpId = encLabeledStatement(node); break;
+    case 37: tmpId = (dirty & ~14) === 0 ? patchBreakStatement(node, origId, dirty) : encBreakStatement(node); break;
+    case 38: tmpId = (dirty & ~14) === 0 ? patchContinueStatement(node, origId, dirty) : encContinueStatement(node); break;
+    case 39: tmpId = (dirty & ~30) === 0 ? patchLabeledStatement(node, origId, dirty) : encLabeledStatement(node); break;
     case 40: tmpId = node.directive != null && node.expression?.type === "Literal" && typeof node.expression.value === "string" ? encDirective(node) : encExpressionStatement(node); break;
-    case 41: tmpId = encReturnStatement(node); break;
-    case 42: tmpId = encThrowStatement(node); break;
+    case 41: tmpId = (dirty & ~14) === 0 ? patchReturnStatement(node, origId, dirty) : encReturnStatement(node); break;
+    case 42: tmpId = (dirty & ~14) === 0 ? patchThrowStatement(node, origId, dirty) : encThrowStatement(node); break;
     case 43: tmpId = encDebuggerStatement(node); break;
     case 44: tmpId = encEmptyStatement(node); break;
     case 45: tmpId = node.directive != null && node.expression?.type === "Literal" && typeof node.expression.value === "string" ? encDirective(node) : encExpressionStatement(node); break;
-    case 46: tmpId = encDecorator(node); break;
-    case 47: tmpId = encClass(node); break;
+    case 46: tmpId = (dirty & ~14) === 0 ? patchDecorator(node, origId, dirty) : encDecorator(node); break;
+    case 47: tmpId = (dirty & ~3094) === 0 ? patchClass(node, origId, dirty) : encClass(node); break;
     case 48: tmpId = encClassBody(node); break;
-    case 49: tmpId = encMethodDefinition(node); break;
+    case 49: tmpId = (dirty & ~4038) === 0 ? patchMethodDefinition(node, origId, dirty) : encMethodDefinition(node); break;
     case 50: tmpId = encPropertyDefinition(node); break;
     case 51: tmpId = encStaticBlock(node); break;
     case 52: tmpId = encFunction(node); break;
     case 53: tmpId = encFunctionBody(node); break;
     case 54: tmpId = encBlockStatement(node); break;
-    case 55: tmpId = encWhileStatement(node); break;
-    case 56: tmpId = encDoWhileStatement(node); break;
-    case 57: tmpId = encWithStatement(node); break;
+    case 55: tmpId = (dirty & ~30) === 0 ? patchWhileStatement(node, origId, dirty) : encWhileStatement(node); break;
+    case 56: tmpId = (dirty & ~30) === 0 ? patchDoWhileStatement(node, origId, dirty) : encDoWhileStatement(node); break;
+    case 57: tmpId = (dirty & ~30) === 0 ? patchWithStatement(node, origId, dirty) : encWithStatement(node); break;
     case 59: tmpId = encFormalParameter(node); break;
-    case 60: tmpId = encFormalParameterRest(node); break;
+    case 60: tmpId = (dirty & ~14) === 0 ? patchFormalParameterRest(node, origId, dirty) : encFormalParameterRest(node); break;
     case 61: tmpId = encArrayExpression(node); break;
     case 62: tmpId = encObjectExpression(node); break;
-    case 63: tmpId = encSpreadElement(node); break;
-    case 64: tmpId = encObjectProperty(node); break;
-    case 65: tmpId = encParenthesizedExpression(node); break;
-    case 66: tmpId = encArrowFunctionExpression(node); break;
+    case 63: tmpId = (dirty & ~14) === 0 ? patchSpreadElement(node, origId, dirty) : encSpreadElement(node); break;
+    case 64: tmpId = (dirty & ~510) === 0 ? patchObjectProperty(node, origId, dirty) : encObjectProperty(node); break;
+    case 65: tmpId = (dirty & ~14) === 0 ? patchParenthesizedExpression(node, origId, dirty) : encParenthesizedExpression(node); break;
+    case 66: tmpId = (dirty & ~806) === 0 ? patchArrowFunctionExpression(node, origId, dirty) : encArrowFunctionExpression(node); break;
     case 67: tmpId = encSequenceExpression(node); break;
-    case 68: tmpId = encMemberExpression(node); break;
-    case 69: tmpId = encCallExpression(node); break;
-    case 70: tmpId = encChainExpression(node); break;
-    case 71: tmpId = encTaggedTemplateExpression(node); break;
-    case 72: tmpId = encNewExpression(node); break;
-    case 73: tmpId = encAwaitExpression(node); break;
-    case 74: tmpId = encYieldExpression(node); break;
-    case 75: tmpId = encMetaProperty(node); break;
-    case 76: tmpId = encImportExpression(node); break;
-    case 77: tmpId = encImportDeclaration(node); break;
-    case 78: tmpId = encImportSpecifier(node); break;
-    case 79: tmpId = encImportDefaultSpecifier(node); break;
-    case 80: tmpId = encImportNamespaceSpecifier(node); break;
-    case 81: tmpId = encImportAttribute(node); break;
-    case 82: tmpId = encExportNamedDeclaration(node); break;
-    case 83: tmpId = encExportDefaultDeclaration(node); break;
-    case 84: tmpId = encExportAllDeclaration(node); break;
-    case 85: tmpId = encExportSpecifier(node); break;
-    case 86: tmpId = encHashbang(node); break;
+    case 68: tmpId = (dirty & ~126) === 0 ? patchMemberExpression(node, origId, dirty) : encMemberExpression(node); break;
+    case 69: tmpId = (dirty & ~78) === 0 ? patchCallExpression(node, origId, dirty) : encCallExpression(node); break;
+    case 70: tmpId = (dirty & ~14) === 0 ? patchChainExpression(node, origId, dirty) : encChainExpression(node); break;
+    case 71: tmpId = (dirty & ~14) === 0 ? patchTaggedTemplateExpression(node, origId, dirty) : encTaggedTemplateExpression(node); break;
+    case 72: tmpId = (dirty & ~14) === 0 ? patchNewExpression(node, origId, dirty) : encNewExpression(node); break;
+    case 73: tmpId = (dirty & ~14) === 0 ? patchAwaitExpression(node, origId, dirty) : encAwaitExpression(node); break;
+    case 74: tmpId = (dirty & ~30) === 0 ? patchYieldExpression(node, origId, dirty) : encYieldExpression(node); break;
+    case 75: tmpId = (dirty & ~30) === 0 ? patchMetaProperty(node, origId, dirty) : encMetaProperty(node); break;
+    case 76: tmpId = (dirty & ~14) === 0 ? patchImportExpression(node, origId, dirty) : encImportExpression(node); break;
+    case 77: tmpId = (dirty & ~150) === 0 ? patchImportDeclaration(node, origId, dirty) : encImportDeclaration(node); break;
+    case 78: tmpId = (dirty & ~62) === 0 ? patchImportSpecifier(node, origId, dirty) : encImportSpecifier(node); break;
+    case 79: tmpId = (dirty & ~14) === 0 ? patchImportDefaultSpecifier(node, origId, dirty) : encImportDefaultSpecifier(node); break;
+    case 80: tmpId = (dirty & ~14) === 0 ? patchImportNamespaceSpecifier(node, origId, dirty) : encImportNamespaceSpecifier(node); break;
+    case 81: tmpId = (dirty & ~30) === 0 ? patchImportAttribute(node, origId, dirty) : encImportAttribute(node); break;
+    case 82: tmpId = (dirty & ~142) === 0 ? patchExportNamedDeclaration(node, origId, dirty) : encExportNamedDeclaration(node); break;
+    case 83: tmpId = (dirty & ~14) === 0 ? patchExportDefaultDeclaration(node, origId, dirty) : encExportDefaultDeclaration(node); break;
+    case 84: tmpId = (dirty & ~78) === 0 ? patchExportAllDeclaration(node, origId, dirty) : encExportAllDeclaration(node); break;
+    case 85: tmpId = (dirty & ~62) === 0 ? patchExportSpecifier(node, origId, dirty) : encExportSpecifier(node); break;
+    case 86: tmpId = (dirty & ~14) === 0 ? patchHashbang(node, origId, dirty) : encHashbang(node); break;
     case 87: tmpId = encTsFunction(node); break;
-    case 88: tmpId = encTsMethodDefinition(node); break;
-    case 89: tmpId = encTsTypeAnnotation(node); break;
+    case 88: tmpId = (dirty & ~4038) === 0 ? patchTsMethodDefinition(node, origId, dirty) : encTsMethodDefinition(node); break;
+    case 89: tmpId = (dirty & ~14) === 0 ? patchTsTypeAnnotation(node, origId, dirty) : encTsTypeAnnotation(node); break;
     case 90: tmpId = encTsAnyKeyword(node); break;
     case 91: tmpId = encTsUnknownKeyword(node); break;
     case 92: tmpId = encTsNeverKeyword(node); break;
@@ -4034,78 +6334,78 @@ function encodeDirtyNode(s) {
     case 101: tmpId = encTsObjectKeyword(node); break;
     case 102: tmpId = encTsIntrinsicKeyword(node); break;
     case 103: tmpId = encTsThisType(node); break;
-    case 104: tmpId = encTsTypeReference(node); break;
-    case 105: tmpId = encTsQualifiedName(node); break;
-    case 106: tmpId = encTsTypeQuery(node); break;
-    case 107: tmpId = encTsImportType(node); break;
-    case 108: tmpId = encTsTypeParameter(node); break;
+    case 104: tmpId = (dirty & ~30) === 0 ? patchTsTypeReference(node, origId, dirty) : encTsTypeReference(node); break;
+    case 105: tmpId = (dirty & ~30) === 0 ? patchTsQualifiedName(node, origId, dirty) : encTsQualifiedName(node); break;
+    case 106: tmpId = (dirty & ~30) === 0 ? patchTsTypeQuery(node, origId, dirty) : encTsTypeQuery(node); break;
+    case 107: tmpId = (dirty & ~14) === 0 ? patchTsImportType(node, origId, dirty) : encTsImportType(node); break;
+    case 108: tmpId = (dirty & ~206) === 0 ? patchTsTypeParameter(node, origId, dirty) : encTsTypeParameter(node); break;
     case 109: tmpId = encTsTypeParameterDeclaration(node); break;
     case 110: tmpId = encTsTypeParameterInstantiation(node); break;
-    case 111: tmpId = encTsLiteralType(node); break;
+    case 111: tmpId = (dirty & ~14) === 0 ? patchTsLiteralType(node, origId, dirty) : encTsLiteralType(node); break;
     case 112: tmpId = encTsTemplateLiteralType(node); break;
-    case 113: tmpId = encTsArrayType(node); break;
-    case 114: tmpId = encTsIndexedAccessType(node); break;
+    case 113: tmpId = (dirty & ~14) === 0 ? patchTsArrayType(node, origId, dirty) : encTsArrayType(node); break;
+    case 114: tmpId = (dirty & ~30) === 0 ? patchTsIndexedAccessType(node, origId, dirty) : encTsIndexedAccessType(node); break;
     case 115: tmpId = encTsTupleType(node); break;
-    case 116: tmpId = encTsNamedTupleMember(node); break;
-    case 117: tmpId = encTsOptionalType(node); break;
-    case 118: tmpId = encTsRestType(node); break;
-    case 119: tmpId = encTsJsDocNullableType(node); break;
-    case 120: tmpId = encTsJsDocNonNullableType(node); break;
+    case 116: tmpId = (dirty & ~62) === 0 ? patchTsNamedTupleMember(node, origId, dirty) : encTsNamedTupleMember(node); break;
+    case 117: tmpId = (dirty & ~14) === 0 ? patchTsOptionalType(node, origId, dirty) : encTsOptionalType(node); break;
+    case 118: tmpId = (dirty & ~14) === 0 ? patchTsRestType(node, origId, dirty) : encTsRestType(node); break;
+    case 119: tmpId = (dirty & ~30) === 0 ? patchTsJsDocNullableType(node, origId, dirty) : encTsJsDocNullableType(node); break;
+    case 120: tmpId = (dirty & ~30) === 0 ? patchTsJsDocNonNullableType(node, origId, dirty) : encTsJsDocNonNullableType(node); break;
     case 121: tmpId = encTsJsDocUnknownType(node); break;
     case 122: tmpId = encTsUnionType(node); break;
     case 123: tmpId = encTsIntersectionType(node); break;
-    case 124: tmpId = encTsConditionalType(node); break;
-    case 125: tmpId = encTsInferType(node); break;
-    case 126: tmpId = encTsTypeOperator(node); break;
-    case 127: tmpId = encTsParenthesizedType(node); break;
+    case 124: tmpId = (dirty & ~14) === 0 ? patchTsConditionalType(node, origId, dirty) : encTsConditionalType(node); break;
+    case 125: tmpId = (dirty & ~14) === 0 ? patchTsInferType(node, origId, dirty) : encTsInferType(node); break;
+    case 126: tmpId = (dirty & ~30) === 0 ? patchTsTypeOperator(node, origId, dirty) : encTsTypeOperator(node); break;
+    case 127: tmpId = (dirty & ~14) === 0 ? patchTsParenthesizedType(node, origId, dirty) : encTsParenthesizedType(node); break;
     case 128: tmpId = encTsFunctionType(node); break;
-    case 129: tmpId = encTsConstructorType(node); break;
-    case 130: tmpId = encTsTypePredicate(node); break;
+    case 129: tmpId = (dirty & ~30) === 0 ? patchTsConstructorType(node, origId, dirty) : encTsConstructorType(node); break;
+    case 130: tmpId = (dirty & ~62) === 0 ? patchTsTypePredicate(node, origId, dirty) : encTsTypePredicate(node); break;
     case 131: tmpId = encTsTypeLiteral(node); break;
-    case 132: tmpId = encTsMappedType(node); break;
-    case 133: tmpId = encTsPropertySignature(node); break;
+    case 132: tmpId = (dirty & ~270) === 0 ? patchTsMappedType(node, origId, dirty) : encTsMappedType(node); break;
+    case 133: tmpId = (dirty & ~254) === 0 ? patchTsPropertySignature(node, origId, dirty) : encTsPropertySignature(node); break;
     case 134: tmpId = encTsMethodSignature(node); break;
     case 135: tmpId = encTsCallSignatureDeclaration(node); break;
-    case 136: tmpId = encTsConstructSignatureDeclaration(node); break;
-    case 137: tmpId = encTsIndexSignature(node); break;
-    case 138: tmpId = encTsTypeAliasDeclaration(node); break;
-    case 139: tmpId = encTsInterfaceDeclaration(node); break;
+    case 136: tmpId = (dirty & ~14) === 0 ? patchTsConstructSignatureDeclaration(node, origId, dirty) : encTsConstructSignatureDeclaration(node); break;
+    case 137: tmpId = (dirty & ~118) === 0 ? patchTsIndexSignature(node, origId, dirty) : encTsIndexSignature(node); break;
+    case 138: tmpId = (dirty & ~78) === 0 ? patchTsTypeAliasDeclaration(node, origId, dirty) : encTsTypeAliasDeclaration(node); break;
+    case 139: tmpId = (dirty & ~142) === 0 ? patchTsInterfaceDeclaration(node, origId, dirty) : encTsInterfaceDeclaration(node); break;
     case 140: tmpId = encTsInterfaceBody(node); break;
-    case 141: tmpId = encTsInterfaceHeritage(node); break;
-    case 142: tmpId = encTsClassImplements(node); break;
-    case 143: tmpId = encTsEnumDeclaration(node); break;
+    case 141: tmpId = (dirty & ~30) === 0 ? patchTsInterfaceHeritage(node, origId, dirty) : encTsInterfaceHeritage(node); break;
+    case 142: tmpId = (dirty & ~30) === 0 ? patchTsClassImplements(node, origId, dirty) : encTsClassImplements(node); break;
+    case 143: tmpId = (dirty & ~126) === 0 ? patchTsEnumDeclaration(node, origId, dirty) : encTsEnumDeclaration(node); break;
     case 144: tmpId = encTsEnumBody(node); break;
-    case 145: tmpId = encTsEnumMember(node); break;
+    case 145: tmpId = (dirty & ~62) === 0 ? patchTsEnumMember(node, origId, dirty) : encTsEnumMember(node); break;
     case 146: tmpId = encTsModuleDeclaration(node); break;
     case 147: tmpId = encTsModuleBlock(node); break;
-    case 148: tmpId = encTsGlobalDeclaration(node); break;
-    case 149: tmpId = encTsParameterProperty(node); break;
-    case 150: tmpId = encTsThisParameter(node); break;
-    case 151: tmpId = encTsAsExpression(node); break;
-    case 152: tmpId = encTsSatisfiesExpression(node); break;
-    case 153: tmpId = encTsTypeAssertion(node); break;
-    case 154: tmpId = encTsNonNullExpression(node); break;
-    case 155: tmpId = encTsInstantiationExpression(node); break;
-    case 156: tmpId = encTsExportAssignment(node); break;
-    case 157: tmpId = encTsNamespaceExportDeclaration(node); break;
-    case 158: tmpId = encTsImportEqualsDeclaration(node); break;
-    case 159: tmpId = encTsExternalModuleReference(node); break;
+    case 148: tmpId = (dirty & ~94) === 0 ? patchTsGlobalDeclaration(node, origId, dirty) : encTsGlobalDeclaration(node); break;
+    case 149: tmpId = (dirty & ~246) === 0 ? patchTsParameterProperty(node, origId, dirty) : encTsParameterProperty(node); break;
+    case 150: tmpId = (dirty & ~70) === 0 ? patchTsThisParameter(node, origId, dirty) : encTsThisParameter(node); break;
+    case 151: tmpId = (dirty & ~30) === 0 ? patchTsAsExpression(node, origId, dirty) : encTsAsExpression(node); break;
+    case 152: tmpId = (dirty & ~30) === 0 ? patchTsSatisfiesExpression(node, origId, dirty) : encTsSatisfiesExpression(node); break;
+    case 153: tmpId = (dirty & ~30) === 0 ? patchTsTypeAssertion(node, origId, dirty) : encTsTypeAssertion(node); break;
+    case 154: tmpId = (dirty & ~14) === 0 ? patchTsNonNullExpression(node, origId, dirty) : encTsNonNullExpression(node); break;
+    case 155: tmpId = (dirty & ~30) === 0 ? patchTsInstantiationExpression(node, origId, dirty) : encTsInstantiationExpression(node); break;
+    case 156: tmpId = (dirty & ~14) === 0 ? patchTsExportAssignment(node, origId, dirty) : encTsExportAssignment(node); break;
+    case 157: tmpId = (dirty & ~14) === 0 ? patchTsNamespaceExportDeclaration(node, origId, dirty) : encTsNamespaceExportDeclaration(node); break;
+    case 158: tmpId = (dirty & ~62) === 0 ? patchTsImportEqualsDeclaration(node, origId, dirty) : encTsImportEqualsDeclaration(node); break;
+    case 159: tmpId = (dirty & ~14) === 0 ? patchTsExternalModuleReference(node, origId, dirty) : encTsExternalModuleReference(node); break;
     case 160: tmpId = encTsIndexSignatureParameter(node); break;
-    case 161: tmpId = encJsxElement(node); break;
-    case 162: tmpId = encJsxOpeningElement(node); break;
-    case 163: tmpId = encJsxClosingElement(node); break;
-    case 164: tmpId = encJsxFragment(node); break;
+    case 161: tmpId = (dirty & ~14) === 0 ? patchJsxElement(node, origId, dirty) : encJsxElement(node); break;
+    case 162: tmpId = (dirty & ~78) === 0 ? patchJsxOpeningElement(node, origId, dirty) : encJsxOpeningElement(node); break;
+    case 163: tmpId = (dirty & ~14) === 0 ? patchJsxClosingElement(node, origId, dirty) : encJsxClosingElement(node); break;
+    case 164: tmpId = (dirty & ~14) === 0 ? patchJsxFragment(node, origId, dirty) : encJsxFragment(node); break;
     case 165: tmpId = encJsxOpeningFragment(node); break;
     case 166: tmpId = encJsxClosingFragment(node); break;
-    case 167: tmpId = encJsxIdentifier(node); break;
-    case 168: tmpId = encJsxNamespacedName(node); break;
-    case 169: tmpId = encJsxMemberExpression(node); break;
-    case 170: tmpId = encJsxAttribute(node); break;
-    case 171: tmpId = encJsxSpreadAttribute(node); break;
-    case 172: tmpId = encJsxExpressionContainer(node); break;
+    case 167: tmpId = (dirty & ~14) === 0 ? patchJsxIdentifier(node, origId, dirty) : encJsxIdentifier(node); break;
+    case 168: tmpId = (dirty & ~30) === 0 ? patchJsxNamespacedName(node, origId, dirty) : encJsxNamespacedName(node); break;
+    case 169: tmpId = (dirty & ~30) === 0 ? patchJsxMemberExpression(node, origId, dirty) : encJsxMemberExpression(node); break;
+    case 170: tmpId = (dirty & ~30) === 0 ? patchJsxAttribute(node, origId, dirty) : encJsxAttribute(node); break;
+    case 171: tmpId = (dirty & ~14) === 0 ? patchJsxSpreadAttribute(node, origId, dirty) : encJsxSpreadAttribute(node); break;
+    case 172: tmpId = (dirty & ~14) === 0 ? patchJsxExpressionContainer(node, origId, dirty) : encJsxExpressionContainer(node); break;
     case 173: tmpId = encJsxEmptyExpression(node); break;
     case 174: tmpId = encJsxText(node); break;
-    case 175: tmpId = encJsxSpreadChild(node); break;
+    case 175: tmpId = (dirty & ~14) === 0 ? patchJsxSpreadChild(node, origId, dirty) : encJsxSpreadChild(node); break;
     default: throw new TypeError(`Unsupported dirty AST node kind ${s._kind}`);
   }
   patchSelfId = -1;
@@ -4314,9 +6614,7 @@ function _encodeLazyDelta(program) {
     return [ast.bytes, sourceBytes, deltaHeaderBytes];
   }
 
-  const dirtyList = ast.dirtyNodes.length > 1
-    ? ast.dirtyNodes.slice().sort((a, b) => a._id - b._id)
-    : ast.dirtyNodes;
+  const dirtyList = ast.dirtyNodes;
   const buffers = reusableBuffers ?? createBuffers(128);
   reusableBuffers = undefined;
   ({

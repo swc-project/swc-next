@@ -23,12 +23,16 @@ interface LazyAst {
   extra: number;
   kinds: number;
   dirtyBits: Uint8Array | null;
+  dirtyCount: number;
   cache: (AstNode | undefined)[];
   staticTypes: readonly (string | null)[];
   kindChildren: readonly KindChildVisitor[];
   kindChildMask: Uint32Array;
   kindListMask: Uint32Array;
   kindFieldBits: readonly (FieldBits | null)[];
+  kindChildKinds: readonly (readonly number[] | null)[];
+  dynamicTypes?: Record<number, readonly string[]>;
+  getCached(id: number): AstNode | undefined;
   hydrate(id: number, typeOverride?: string): AstNode;
   nodeType(id: number, typeOverride?: string): string;
 }
@@ -237,12 +241,17 @@ export interface CompiledWalker<State = unknown> {
 
 type Handlers = WalkHandler | readonly WalkHandler[];
 type DispatchEntry = { children: ChildVisitor | null; enter: Handlers | null; leave: Handlers | null };
+type KindPlan = {
+  dispatch: KindDispatchEntry[];
+  skip: Uint8Array;
+  leafSkip: Uint8Array;
+};
 type CompiledHooks = {
   dispatch: Record<string, DispatchEntry>;
   walkers: WalkerTable;
   globalEnter: Handlers | null;
   globalLeave: Handlers | null;
-  kindDispatchCache: WeakMap<readonly (string | null)[], KindDispatchEntry[]>;
+  kindDispatchCache: WeakMap<readonly (string | null)[], KindPlan>;
 };
 type Frame = {
   node: AstNode | null;
@@ -408,31 +417,80 @@ function compile(hooks: unknown): CompiledHooks {
   };
 }
 
-function getKindDispatch(
-  compiled: CompiledHooks,
-  staticTypes: readonly (string | null)[],
-): KindDispatchEntry[] {
-  let table = compiled.kindDispatchCache.get(staticTypes);
-  if (table !== undefined) return table;
+function getKindPlan(compiled: CompiledHooks, ast: LazyAst): KindPlan {
+  const staticTypes = ast.staticTypes;
+  let plan = compiled.kindDispatchCache.get(staticTypes);
+  if (plan !== undefined) return plan;
   const len = staticTypes.length;
-  table = new Array<KindDispatchEntry>(len);
+  const table = new Array<KindDispatchEntry>(len);
   const dispatch = compiled.dispatch;
   const hasGlobal = compiled.globalEnter !== null || compiled.globalLeave !== null;
+  const canReach = new Uint8Array(len);
+  const leafSkip = new Uint8Array(len);
+  const kindChildren = ast.kindChildren;
+  const dynamicTypes = ast.dynamicTypes;
   for (let kind = 0; kind < len; kind++) {
     const type = staticTypes[kind];
     if (type === null) {
+      const dyn = dynamicTypes !== undefined ? dynamicTypes[kind] : undefined;
+      if (!hasGlobal && dyn !== undefined) {
+        let anyHook = false;
+        for (let i = 0; i < dyn.length; i++) {
+          const entry = dispatch[dyn[i]];
+          if (entry === undefined || entry.enter !== null || entry.leave !== null) {
+            anyHook = true;
+            break;
+          }
+        }
+        if (!anyHook) {
+          table[kind] = 0;
+          if (kindChildren[kind] === null) leafSkip[kind] = 1;
+          continue;
+        }
+      }
       table[kind] = undefined;
+      canReach[kind] = 1;
     } else {
       const entry = dispatch[type];
       if (!hasGlobal && entry !== undefined && entry.enter === null && entry.leave === null) {
         table[kind] = 0;
+        if (kindChildren[kind] === null) leafSkip[kind] = 1;
       } else {
         table[kind] = entry;
+        canReach[kind] = 1;
       }
     }
   }
-  compiled.kindDispatchCache.set(staticTypes, table);
-  return table;
+  const childKinds = ast.kindChildKinds;
+  if (childKinds !== undefined) {
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (let k = 0; k < len; k++) {
+        if (canReach[k] !== 0) continue;
+        const children = childKinds[k];
+        if (children === null) continue;
+        for (let j = 0; j < children.length; j++) {
+          if (canReach[children[j]] !== 0) {
+            canReach[k] = 1;
+            changed = true;
+            break;
+          }
+        }
+      }
+    }
+  } else {
+    for (let k = 0; k < len; k++) {
+      if (leafSkip[k] === 0) canReach[k] = 1;
+    }
+  }
+  const skip = new Uint8Array(len);
+  for (let k = 0; k < len; k++) {
+    if (table[k] === 0 && canReach[k] === 0) skip[k] = 1;
+  }
+  plan = { dispatch: table, skip, leafSkip };
+  compiled.kindDispatchCache.set(staticTypes, plan);
+  return plan;
 }
 
 /**
@@ -508,6 +566,7 @@ class WalkerContext implements WalkContext, ChildWalker {
   #globalLeave: CompiledHooks["globalLeave"] | undefined;
   #ast: LazyAst | null = null;
   #kindDispatch: KindDispatchEntry[] | null = null;
+  #kindSkip: Uint8Array | null = null;
   #kindChildren: readonly KindChildVisitor[] | null = null;
   #bytes: Uint8Array | null = null;
   #kinds = 0;
@@ -534,7 +593,9 @@ class WalkerContext implements WalkContext, ChildWalker {
     this.#globalLeave = compiled.globalLeave;
     if (ast !== null) {
       this.#ast = ast;
-      this.#kindDispatch = getKindDispatch(compiled, ast.staticTypes);
+      const plan = getKindPlan(compiled, ast);
+      this.#kindDispatch = plan.dispatch;
+      this.#kindSkip = ast.dirtyCount === 0 ? plan.skip : plan.leafSkip;
       this.#kindChildren = ast.kindChildren;
       this.#bytes = ast.bytes;
       this.#kinds = ast.kinds;
@@ -686,6 +747,7 @@ class WalkerContext implements WalkContext, ChildWalker {
     this.#depth = 0;
     this.#ast = null;
     this.#kindDispatch = null;
+    this.#kindSkip = null;
     this.#kindChildren = null;
     this.#bytes = null;
     this.#kinds = 0;
@@ -733,11 +795,19 @@ class WalkerContext implements WalkContext, ChildWalker {
   }
 
   visitNumScalar(childId: number, parentId: number, key: string, typeOverride?: string) {
+    const ast = this.#ast!;
     const kind = this.#bytes![this.#kinds + childId];
-    if (this.#kindDispatch![kind] === 0 && this.#kindChildren![kind] === null) {
-      const bits = this.#ast!.dirtyBits;
-      if (bits === null || (bits[childId >> 3] & (1 << (childId & 7))) === 0) {
-        return false;
+    const bits = ast.dirtyBits;
+    if (bits === null || (bits[childId >> 3] & (1 << (childId & 7))) === 0) {
+      if (this.#kindSkip![kind] !== 0) return false;
+      if (this.#kindDispatch![kind] === 0) {
+        const fn = this.#kindChildren![kind];
+        if (fn !== null && fn !== false) {
+          this.#ancestors[this.#depth++] = parentId;
+          const ok = fn(ast, childId, this);
+          this.#depth--;
+          if (ok) return this.stopped;
+        }
       }
     }
     this.#ancestors[this.#depth++] = parentId;
@@ -795,15 +865,24 @@ class WalkerContext implements WalkContext, ChildWalker {
     const bytes = this.#bytes!;
     const kinds = this.#kinds;
     const kindDispatch = this.#kindDispatch!;
+    const kindSkip = this.#kindSkip!;
     const kindChildren = this.#kindChildren!;
     for (let i = start, listIdx = 0; i < end; i++, listIdx++) {
       const childId = i32[extraI32 + i];
       if (childId !== -1) {
         const k = bytes[kinds + childId];
-        if (kindDispatch[k] === 0 && kindChildren[k] === null) {
-          const bits = ast.dirtyBits;
-          if (bits === null || (bits[childId >> 3] & (1 << (childId & 7))) === 0) {
-            continue;
+        const bits = ast.dirtyBits;
+        if (bits === null || (bits[childId >> 3] & (1 << (childId & 7))) === 0) {
+          if (kindSkip[k] !== 0) continue;
+          if (kindDispatch[k] === 0) {
+            const fn = kindChildren[k];
+            if (fn !== null && fn !== false && fn(ast, childId, this)) {
+              if (this.stopped) {
+                this.#depth--;
+                return true;
+              }
+              continue;
+            }
           }
         }
         this.#switchedList = null;
@@ -828,12 +907,33 @@ class WalkerContext implements WalkContext, ChildWalker {
   visitNumRangePair(s1: number, e1: number, s2: number, e2: number, parentId: number, key: string) {
     if (s1 === e1 && s2 === e2) return false;
     this.#ancestors[this.#depth++] = parentId;
-    const i32 = this.#ast!.i32;
-    const extraI32 = this.#ast!.extra >> 2;
+    const ast = this.#ast!;
+    const i32 = ast.i32;
+    const extraI32 = ast.extra >> 2;
+    const bytes = this.#bytes!;
+    const kinds = this.#kinds;
+    const kindDispatch = this.#kindDispatch!;
+    const kindSkip = this.#kindSkip!;
+    const kindChildren = this.#kindChildren!;
     let listIdx = 0;
     for (let i = s1; i < e1; i++, listIdx++) {
       const childId = i32[extraI32 + i];
       if (childId !== -1) {
+        const k = bytes[kinds + childId];
+        const bits = ast.dirtyBits;
+        if (bits === null || (bits[childId >> 3] & (1 << (childId & 7))) === 0) {
+          if (kindSkip[k] !== 0) continue;
+          if (kindDispatch[k] === 0) {
+            const fn = kindChildren[k];
+            if (fn !== null && fn !== false && fn(ast, childId, this)) {
+              if (this.stopped) {
+                this.#depth--;
+                return true;
+              }
+              continue;
+            }
+          }
+        }
         this.#switchedList = null;
         listIdx = this.visitNum(childId, parentId, key, true, listIdx, undefined);
         if (this.stopped) {
@@ -852,6 +952,21 @@ class WalkerContext implements WalkContext, ChildWalker {
     for (let i = s2; i < e2; i++, listIdx++) {
       const childId = i32[extraI32 + i];
       if (childId !== -1) {
+        const k = bytes[kinds + childId];
+        const bits = ast.dirtyBits;
+        if (bits === null || (bits[childId >> 3] & (1 << (childId & 7))) === 0) {
+          if (kindSkip[k] !== 0) continue;
+          if (kindDispatch[k] === 0) {
+            const fn = kindChildren[k];
+            if (fn !== null && fn !== false && fn(ast, childId, this)) {
+              if (this.stopped) {
+                this.#depth--;
+                return true;
+              }
+              continue;
+            }
+          }
+        }
         this.#switchedList = null;
         listIdx = this.visitNum(childId, parentId, key, true, listIdx, undefined);
         if (this.stopped) {
@@ -874,12 +989,33 @@ class WalkerContext implements WalkContext, ChildWalker {
   visitNumRangeWithRest(start: number, end: number, restId: number, parentId: number, key: string) {
     if (start === end && restId === -1) return false;
     this.#ancestors[this.#depth++] = parentId;
-    const i32 = this.#ast!.i32;
-    const extraI32 = this.#ast!.extra >> 2;
+    const ast = this.#ast!;
+    const i32 = ast.i32;
+    const extraI32 = ast.extra >> 2;
+    const bytes = this.#bytes!;
+    const kinds = this.#kinds;
+    const kindDispatch = this.#kindDispatch!;
+    const kindSkip = this.#kindSkip!;
+    const kindChildren = this.#kindChildren!;
     let listIdx = 0;
     for (let i = start; i < end; i++, listIdx++) {
       const childId = i32[extraI32 + i];
       if (childId !== -1) {
+        const k = bytes[kinds + childId];
+        const bits = ast.dirtyBits;
+        if (bits === null || (bits[childId >> 3] & (1 << (childId & 7))) === 0) {
+          if (kindSkip[k] !== 0) continue;
+          if (kindDispatch[k] === 0) {
+            const fn = kindChildren[k];
+            if (fn !== null && fn !== false && fn(ast, childId, this)) {
+              if (this.stopped) {
+                this.#depth--;
+                return true;
+              }
+              continue;
+            }
+          }
+        }
         this.#switchedList = null;
         listIdx = this.visitNum(childId, parentId, key, true, listIdx, undefined);
         if (this.stopped) {
@@ -924,8 +1060,14 @@ class WalkerContext implements WalkContext, ChildWalker {
   ) {
     if (thisParamId === -1 && start === end && restId === -1) return false;
     this.#ancestors[this.#depth++] = parentId;
-    const i32 = this.#ast!.i32;
-    const extraI32 = this.#ast!.extra >> 2;
+    const ast = this.#ast!;
+    const i32 = ast.i32;
+    const extraI32 = ast.extra >> 2;
+    const bytes = this.#bytes!;
+    const kinds = this.#kinds;
+    const kindDispatch = this.#kindDispatch!;
+    const kindSkip = this.#kindSkip!;
+    const kindChildren = this.#kindChildren!;
     let listIdx = 0;
     if (thisParamId !== -1) {
       this.#switchedList = null;
@@ -946,6 +1088,21 @@ class WalkerContext implements WalkContext, ChildWalker {
     for (let i = start; i < end; i++, listIdx++) {
       const childId = i32[extraI32 + i];
       if (childId !== -1) {
+        const k = bytes[kinds + childId];
+        const bits = ast.dirtyBits;
+        if (bits === null || (bits[childId >> 3] & (1 << (childId & 7))) === 0) {
+          if (kindSkip[k] !== 0) continue;
+          if (kindDispatch[k] === 0) {
+            const fn = kindChildren[k];
+            if (fn !== null && fn !== false && fn(ast, childId, this)) {
+              if (this.stopped) {
+                this.#depth--;
+                return true;
+              }
+              continue;
+            }
+          }
+        }
         this.#switchedList = null;
         listIdx = this.visitNum(childId, parentId, key, true, listIdx, undefined);
         if (this.stopped) {
@@ -991,7 +1148,7 @@ class WalkerContext implements WalkContext, ChildWalker {
     const ast = this.#ast!;
     const bits = ast.dirtyBits;
     if (bits !== null && (bits[id >> 3] & (1 << (id & 7))) !== 0) {
-      const cached = ast.cache[id];
+      const cached = ast.getCached(id);
       if (cached !== undefined && cached._dirty !== 0) {
         const parent = parentId === -1 ? null : ast.hydrate(parentId);
         const list = isList ? parent![key!] : null;
@@ -1006,7 +1163,7 @@ class WalkerContext implements WalkContext, ChildWalker {
       if (fn !== null) {
         if (fn === false || !fn(ast, id, this)) {
           const node = ast.hydrate(id, typeOverride);
-          const ch = this.#dispatch![ast.staticTypes[kind]!].children;
+          const ch = this.#dispatch![ast.staticTypes[kind] ?? node.type].children;
           if (ch !== null) ch(node, this);
         }
       }
@@ -1036,6 +1193,40 @@ class WalkerContext implements WalkContext, ChildWalker {
         }
       }
       this.#switchedList = null;
+      return index;
+    }
+    if (enter === null) {
+      const fn = this.#kindChildren![kind];
+      if (fn !== null) {
+        if (fn === false || !fn(ast, id, this)) {
+          const fallbackNode = ast.hydrate(id, typeOverride);
+          if (handlers.children !== null) {
+            handlers.children(fallbackNode, this);
+            if (this.stopped) {
+              this.#switchedList = null;
+              return index;
+            }
+          }
+        } else if (this.stopped) {
+          this.#switchedList = null;
+          return index;
+        }
+      }
+      const node = ast.hydrate(id, typeOverride);
+      if (node.type !== type) {
+        handlers = this.#dispatch![node.type];
+        if (handlers === undefined) assertNode(node);
+      }
+      const finalLeave = handlers.leave ?? (this.#globalLeave as Handlers | null);
+      let list: NodeList | null = null;
+      if (finalLeave !== null) {
+        const frame = this.#storage;
+        this.#prepare(node, null, key, null, index, 0, parentId, isList);
+        this.invoke(finalLeave, frame, "leave");
+        index = frame.index;
+        list = frame.list;
+      }
+      this.#switchedList = list;
       return index;
     }
     let node = ast.hydrate(id, typeOverride);
@@ -1152,25 +1343,27 @@ class WalkerContext implements WalkContext, ChildWalker {
         }
       }
     }
-    if (node.type !== type) {
-      handlers = this.#dispatch![node.type];
-      if (handlers === undefined) assertNode(node);
-    }
-    const finalLeave = handlers.leave ?? (this.#globalLeave as Handlers | null);
-    if (finalLeave !== null) {
-      this.#prepare(
-        node,
-        parent,
-        key,
-        list,
-        index,
-        after,
-        parentId,
-        isList,
-      );
-      this.invoke(finalLeave, frame, "leave");
-      index = frame.index;
-      list = frame.list;
+    if (mutated || replaced || leave !== null) {
+      if ((mutated || replaced) && node.type !== type) {
+        handlers = this.#dispatch![node.type];
+        if (handlers === undefined) assertNode(node);
+      }
+      const finalLeave = handlers.leave ?? (this.#globalLeave as Handlers | null);
+      if (finalLeave !== null) {
+        this.#prepare(
+          node,
+          parent,
+          key,
+          list,
+          index,
+          after,
+          parentId,
+          isList,
+        );
+        this.invoke(finalLeave, frame, "leave");
+        index = frame.index;
+        list = frame.list;
+      }
     }
     this.#switchedList = list;
     return index;

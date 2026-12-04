@@ -82,15 +82,13 @@ export function markDirty(state, bit) {
  * in fast-mode without Object.defineProperties or secondary state objects.
  */
 export class LazyNodeBase {
-  constructor(ast, id, kind, typeOverride) {
+  constructor(ast, id, kind) {
     this._ast = ast;
     this._id = id;
     this._kind = kind;
     this._loaded = 0;
     this._dirty = 0;
     this._owner = null;
-    this._typeOverride = typeOverride;
-    this._f0 = undefined;
     this._f1 = 0;
     this._f2 = 0;
   }
@@ -204,6 +202,8 @@ export class LazyAst {
     kindChildMask,
     kindListMask,
     kindFieldBits,
+    kindChildKinds,
+    dynamicTypes,
   ) {
     this.bytes = bytes;
     this.dv = dv;
@@ -230,13 +230,31 @@ export class LazyAst {
     this.kindChildMask = kindChildMask;
     this.kindListMask = kindListMask;
     this.kindFieldBits = kindFieldBits;
+    this.kindChildKinds = kindChildKinds;
+    this.dynamicTypes = dynamicTypes;
 
-    this.cache = new Array(nodeCount);
+    this.cache = new Array((nodeCount + 1023) >> 10);
     this.hydratedCount = 0;
     this.dirtyNodes = [];
     this.dirtyCount = 0;
     this.dirtyBits = null;
+    this.typeOverrides = null;
     this.materializedLists = [];
+  }
+
+  getCached(index) {
+    const chunk = this.cache[index >> 10];
+    return chunk === undefined ? undefined : chunk[index & 1023];
+  }
+
+  setCached(index, obj) {
+    const ci = index >> 10;
+    let chunk = this.cache[ci];
+    if (chunk === undefined) {
+      chunk = new Array(1024);
+      this.cache[ci] = chunk;
+    }
+    chunk[index & 1023] = obj;
   }
 
   hydrate(index, typeOverride) {

@@ -203,7 +203,7 @@ fn encoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         write_struct_encoder(&mut helpers, kind, ast, schema, &dispatch);
     }
     write_enum_encoders(&mut helpers, &dispatch);
-    write_lazy_patch_helpers(&mut helpers, schema, is_ts);
+    write_lazy_patch_helpers(&mut helpers, schema, is_ts, &dispatch);
     for line in helpers.lines() {
         writeln!(output, "{}", line.strip_prefix("  ").unwrap_or(line)).unwrap();
     }
@@ -1082,7 +1082,7 @@ fn write_enum_encoders(output: &mut String, dispatch: &EncoderDispatch) {
     }
 }
 
-fn write_lazy_patch_helpers(output: &mut String, schema: &Schema, is_ts: bool) {
+fn write_lazy_patch_helpers(output: &mut String, schema: &Schema, is_ts: bool, dispatch: &EncoderDispatch) {
     let structs: Vec<(usize, &AstStruct)> = schema
         .types
         .iter()
@@ -1166,10 +1166,170 @@ fn write_lazy_patch_helpers(output: &mut String, schema: &Schema, is_ts: bool) {
         writeln!(output, "      }}\n    }}\n    return 0;\n  }}\n").unwrap();
     }
 
-    // 2. encodeDirtyNode & patchDirtyState: re-encodes a single dirty LazyNodeState.
+    // 2. Per-kind inline dirty patchers: when only inline payload/flag/span fields are dirty,
+    //    copy the untouched base node slot and re-encode only the dirty fields without hydrating
+    //    or re-encoding untouched children or extra-data lists.
+    let field_bits_by_struct = super::estree_decoder::lazy_field_bits(schema, is_ts);
+    let mut inline_patch_masks: std::collections::HashMap<usize, u32> =
+        std::collections::HashMap::new();
+    for &(kind, ast) in &structs {
+        if !is_ts && ast.name.starts_with("Ts") {
+            continue;
+        }
+        let name = ast.name.as_str();
+        if matches!(
+            name,
+            "Program"
+                | "FunctionBody"
+                | "TsModuleBlock"
+                | "Directive"
+                | "ExpressionStatement"
+                | "BigIntLiteral"
+                | "StringLiteral"
+                | "NumericLiteral"
+                | "BooleanLiteral"
+                | "NullLiteral"
+                | "RegExpLiteral"
+                | "TemplateElement"
+                | "FormalParameter"
+                | "FormalParameters"
+                | "Function"
+                | "TsFunction"
+                | "TsFunctionType"
+                | "TsMethodSignature"
+                | "TsCallSignatureDeclaration"
+                | "ArrayPattern"
+                | "ObjectPattern"
+                | "PropertyDefinition"
+                | "TsIndexSignatureParameter"
+                | "TsModuleDeclaration"
+        ) {
+            continue;
+        }
+        let Some(bits_map) = field_bits_by_struct.get(name) else {
+            continue;
+        };
+
+        // Any ESTree property referenced by an Extra field or SubRange cannot be patched inline.
+        let mut blocked_props = std::collections::HashSet::new();
+        for (fi, field) in ast.fields.iter().enumerate() {
+            if field.attrs.estree_skip {
+                continue;
+            }
+            let ty = &schema.types[field.type_id];
+            let ts_field = is_ts_field(name, &field.name, ty, schema);
+            if !is_ts && ts_field {
+                continue;
+            }
+            let is_inline_loc = matches!(
+                ast.layout.fields[fi],
+                FieldLocation::Payload { .. } | FieldLocation::Flags { .. }
+            );
+            if !is_inline_loc || matches!(ty, AstType::SubRange(_)) {
+                let src = field_source(name, &field.name);
+                for prop in bits_map.keys() {
+                    if src.contains(&format!("n.{prop}")) {
+                        blocked_props.insert(prop.clone());
+                    }
+                }
+            }
+        }
+
+        let mut inline_fields = Vec::new();
+        let mut inline_mask = 2u32 | 4u32; // start | end
+        for (fi, field) in ast.fields.iter().enumerate() {
+            if field.attrs.estree_skip {
+                continue;
+            }
+            let ty = &schema.types[field.type_id];
+            let ts_field = is_ts_field(name, &field.name, ty, schema);
+            if !is_ts && ts_field {
+                continue;
+            }
+            if matches!(ty, AstType::SubRange(_)) {
+                continue;
+            }
+            let location = ast.layout.fields[fi];
+            if !matches!(
+                location,
+                FieldLocation::Payload { .. } | FieldLocation::Flags { .. }
+            ) {
+                continue;
+            }
+            let source = field_source(name, &field.name);
+            let Some(prop) = source.strip_prefix("n.") else {
+                continue;
+            };
+            if !prop
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+            {
+                continue;
+            }
+            if blocked_props.contains(prop) {
+                continue;
+            }
+            let Some(&bit) = bits_map.get(prop) else {
+                continue;
+            };
+            inline_mask |= bit;
+            inline_fields.push((fi, field, ty, source, location, bit, ts_field));
+        }
+
+        if inline_fields.is_empty() {
+            continue;
+        }
+        inline_patch_masks.insert(kind, inline_mask);
+
+        writeln!(output, "  function patch{name}(n, origId, dirty) {{").unwrap();
+        if name.starts_with("Ts") {
+            writeln!(output, "    isTs = 1;").unwrap();
+        }
+        writeln!(output, "    const a = activeLazyAst;").unwrap();
+        writeln!(output, "    const sp = (a.spans + origId * 8) >> 2;").unwrap();
+        writeln!(
+            output,
+            "    const index = allocNode({kind}, (dirty & 2) !== 0 ? n.start : a.i32[sp], (dirty & 4) !== 0 ? n.end : a.i32[sp + 1]);"
+        )
+        .unwrap();
+        writeln!(output, "    const pBase = (a.payloads + origId * 8) >> 2;").unwrap();
+        writeln!(output, "    const pOff = (index - nodeBase) * 8;").unwrap();
+        writeln!(output, "    nodeFlags[index - nodeBase] = a.bytes[a.nodeFlags + origId];").unwrap();
+        writeln!(output, "    payload.setInt32(pOff, a.i32[pBase], true);").unwrap();
+        writeln!(output, "    payload.setInt32(pOff + 4, a.i32[pBase + 1], true);").unwrap();
+
+        for (fi, field, ty, source, location, bit, ts_field) in inline_fields {
+            let value = encode_expression(name, &field.name, ty, schema, dispatch, &source);
+            let local = format!("v_{fi}");
+            writeln!(output, "    if ((dirty & {bit}) !== 0) {{").unwrap();
+            writeln!(output, "      const {local} = {value};").unwrap();
+            if is_ts && !name.starts_with("Ts") && ts_field && matches!(ty, AstType::Primitive(_)) {
+                writeln!(output, "      isTs |= {local};").unwrap();
+            }
+            if let FieldLocation::Flags { shift, mask } = location {
+                let clear_mask = (mask as u32) << shift;
+                writeln!(
+                    output,
+                    "      nodeFlags[index - nodeBase] &= ~{clear_mask};"
+                )
+                .unwrap();
+            }
+            let mut field_out = String::new();
+            write_value(&mut field_out, ty, schema, &local, &source, None, location);
+            for line in field_out.lines() {
+                writeln!(output, "  {line}").unwrap();
+            }
+            writeln!(output, "    }}").unwrap();
+        }
+        writeln!(output, "    return index;").unwrap();
+        writeln!(output, "  }}\n").unwrap();
+    }
+
+    // 3. encodeDirtyNode & patchDirtyState: re-encodes a single dirty LazyNodeState.
     writeln!(output, "  function encodeDirtyNode(s) {{").unwrap();
     writeln!(output, "    const origId = s._id;").unwrap();
     writeln!(output, "    const node = s._node;").unwrap();
+    writeln!(output, "    const dirty = s._dirty;").unwrap();
     writeln!(output, "    patchSelfId = origId;").unwrap();
     writeln!(output, "    let tmpId;").unwrap();
     writeln!(output, "    switch (s._kind) {{").unwrap();
@@ -1191,7 +1351,15 @@ fn write_lazy_patch_helpers(output: &mut String, schema: &Schema, is_ts: bool) {
             "TemplateElement" => "encTemplateElement(node, activeLazyAst.isTs)".to_string(),
             _ => format!("enc{name}(node)"),
         };
-        writeln!(output, "      case {kind}: tmpId = {call}; break;").unwrap();
+        if let Some(&mask) = inline_patch_masks.get(&kind) {
+            writeln!(
+                output,
+                "      case {kind}: tmpId = (dirty & ~{mask}) === 0 ? patch{name}(node, origId, dirty) : {call}; break;"
+            )
+            .unwrap();
+        } else {
+            writeln!(output, "      case {kind}: tmpId = {call}; break;").unwrap();
+        }
     }
     writeln!(
         output,
@@ -1418,9 +1586,7 @@ fn write_lazy_patch_helpers(output: &mut String, schema: &Schema, is_ts: bool) {
       return [ast.bytes, sourceBytes, deltaHeaderBytes];
     }}
 
-    const dirtyList = ast.dirtyNodes.length > 1
-      ? ast.dirtyNodes.slice().sort((a, b) => a._id - b._id)
-      : ast.dirtyNodes;
+    const dirtyList = ast.dirtyNodes;
     const buffers = reusableBuffers ?? createBuffers(128);
     reusableBuffers = undefined;
     ({{
