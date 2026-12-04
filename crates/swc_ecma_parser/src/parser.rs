@@ -855,6 +855,11 @@ struct AsyncCover {
     escaped: bool,
 }
 
+enum IndexSignatureHead {
+    Named(Token),
+    Empty,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum DeclaratorCtx {
     Normal,
@@ -3660,9 +3665,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             && modifiers.kind == MethodDefinitionKind::Method
             && self.lang.is_typescript()
             && self.current_token.tag() == TokenTag::LeftBracket
-            && self.is_index_signature_start()?
+            && let Some(head) = self.take_index_signature_head()
         {
-            return self.parse_index_signature_element(element_start, decorators, modifiers);
+            return self.parse_index_signature_element(element_start, decorators, modifiers, head);
         }
 
         if key.is_none() {
@@ -3773,11 +3778,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         start: u32,
         _decorators: SubRange<Decorator>,
         modifiers: ClassElementModifiers,
+        head: IndexSignatureHead,
     ) -> Option<ClassElement> {
         let element = self.parse_index_signature(
             start,
             modifiers.flags.contains(ClassModifierFlags::READONLY),
             modifiers.flags.contains(ClassModifierFlags::STATIC),
+            head,
         )?;
         let TsTypeElementData::TsIndexSignature(signature) = self.ast.ts_type_element_data(element)
         else {
@@ -7044,15 +7051,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             | TokenTag::Minus => self.parse_literal_type(),
             TokenTag::LeftParen => self.parse_parenthesized_type(),
             TokenTag::LeftBracket => self.parse_tuple_type(),
-            TokenTag::LeftBrace => {
-                self.advance()?;
-                if self.is_start_of_mapped_type() {
-                    self.parse_mapped_type(token.start())
-                } else {
-                    self.parse_type_literal(token.start())
-                        .map(TsType::TsTypeLiteral)
-                }
-            }
+            TokenTag::LeftBrace => self.parse_object_type(),
             TokenTag::TemplateHead => self.parse_template_literal_type(),
             TokenTag::Question if !token.is_escaped() => {
                 self.parse_jsdoc_nullable_or_unknown_type()
@@ -7885,62 +7884,61 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         result
     }
 
-    fn is_start_of_mapped_type(&mut self) -> bool {
-        let mut token = self.current_token;
-        if !matches!(
-            token.tag(),
-            TokenTag::LeftBracket | TokenTag::Readonly | TokenTag::Plus | TokenTag::Minus
-        ) {
-            return false;
-        }
-        let mut peek = self.begin_peek();
-        if matches!(token.tag(), TokenTag::Plus | TokenTag::Minus) {
-            let Some(next) = peek.next() else {
-                return false;
-            };
-            token = next;
-            if token.tag() != TokenTag::Readonly {
-                return false;
-            }
-        }
-        if token.tag() == TokenTag::Readonly {
-            let Some(next) = peek.next() else {
-                return false;
-            };
-            token = next;
-        }
-        if token.tag() != TokenTag::LeftBracket {
-            return false;
-        }
-        let Some(name) = peek.next() else {
-            return false;
+    fn parse_object_type(&mut self) -> Option<TsType> {
+        let start = self.current_token.start();
+        self.advance()?;
+        let readonly = match self.current_token.tag() {
+            TokenTag::LeftBracket => Some(TsMappedTypeModifier::None),
+            TokenTag::Readonly => Some(TsMappedTypeModifier::True),
+            TokenTag::Plus => Some(TsMappedTypeModifier::Plus),
+            TokenTag::Minus => Some(TsMappedTypeModifier::Minus),
+            _ => None,
         };
-        if !name.tag().is_identifier_like() {
-            return false;
+        if let Some(readonly) = readonly
+            && let Some(key) = self.take_mapped_type_head(readonly)
+        {
+            return self.parse_mapped_type(start, readonly, key);
         }
-        let Some(operator) = peek.next() else {
-            return false;
-        };
-        operator.tag() == TokenTag::In
+        self.parse_type_literal(start).map(TsType::TsTypeLiteral)
     }
 
-    fn parse_mapped_type(&mut self, start: u32) -> Option<TsType> {
-        let readonly = self.parse_mapped_modifier(TokenTag::Readonly)?;
-        if !self.expect(
-            TokenTag::LeftBracket,
-            "Expected '[' in a mapped type",
-            Some("A mapped type is written '{ [K in T]: V }'"),
-        ) {
+    fn take_mapped_type_head(&mut self, readonly: TsMappedTypeModifier) -> Option<Token> {
+        let first = self.current_token;
+        let mut peek = self.begin_peek();
+        let modifier = match readonly {
+            TsMappedTypeModifier::None => None,
+            TsMappedTypeModifier::True => Some(first),
+            _ => {
+                let token = peek.next()?;
+                if token.tag() != TokenTag::Readonly {
+                    return None;
+                }
+                Some(token)
+            }
+        };
+        if modifier.is_some() && peek.next()?.tag() != TokenTag::LeftBracket {
             return None;
         }
-        let key = self.parse_type_binding_identifier()?;
-        if !self.expect(
-            TokenTag::In,
-            "Expected 'in' after the mapped type parameter name",
-            Some("A mapped type iterates its key with '[K in ConstraintType]'"),
-        ) {
+        let key = peek.next()?;
+        if !key.tag().is_identifier_like() || peek.next()?.tag() != TokenTag::In {
             return None;
         }
+        self.current_token = peek.commit();
+        if let Some(modifier) = modifier {
+            self.check_escaped_keyword(modifier);
+        }
+        Some(key)
+    }
+
+    fn parse_mapped_type(
+        &mut self,
+        start: u32,
+        readonly: TsMappedTypeModifier,
+        key: Token,
+    ) -> Option<TsType> {
+        let key = self.binding_identifier_from_token(key, IdentifierRole::TypeBinding);
+        debug_assert_eq!(self.current_token.tag(), TokenTag::In);
+        self.advance()?;
         let constraint = self.parse_type()?;
         let name_type = if self.eat(TokenTag::As)? {
             Some(self.parse_type()?)
@@ -7954,7 +7952,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ) {
             return None;
         }
-        let optional = self.parse_mapped_modifier(TokenTag::Question)?;
+        let optional = self.parse_mapped_optional_modifier()?;
         let type_annotation = if self.eat(TokenTag::Colon)? {
             Some(self.parse_type()?)
         } else {
@@ -7985,9 +7983,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )))
     }
 
-    fn parse_mapped_modifier(&mut self, terminator: TokenTag) -> Option<TsMappedTypeModifier> {
-        if self.current_token.tag() == terminator {
-            self.advance()?;
+    fn parse_mapped_optional_modifier(&mut self) -> Option<TsMappedTypeModifier> {
+        if self.eat(TokenTag::Question)? {
             return Some(TsMappedTypeModifier::True);
         }
         let modifier = match self.current_token.tag() {
@@ -7996,14 +7993,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             _ => return Some(TsMappedTypeModifier::None),
         };
         self.advance()?;
-        let message = if terminator == TokenTag::Readonly {
-            "Expected 'readonly' after '+' or '-' in a mapped type"
-        } else {
-            "Expected '?' after '+' or '-' in a mapped type"
-        };
         if !self.expect(
-            terminator,
-            message,
+            TokenTag::Question,
+            "Expected '?' after '+' or '-' in a mapped type",
             Some("Mapped type '+' and '-' modifiers can only decorate 'readonly' or '?'"),
         ) {
             return None;
@@ -8097,8 +8089,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             && self.advance_if_next(|next| {
                 !next.has_line_terminator_before() && can_follow_readonly_modifier(next.tag())
             })?;
-        if self.current_token.tag() == TokenTag::LeftBracket && self.is_index_signature_start()? {
-            return self.parse_index_signature(start, readonly, false);
+        if self.current_token.tag() == TokenTag::LeftBracket
+            && let Some(head) = self.take_index_signature_head()
+        {
+            return self.parse_index_signature(start, readonly, false, head);
         }
         self.parse_property_or_method_signature(context, start, readonly)
     }
@@ -8148,25 +8142,25 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         })
     }
 
-    fn is_index_signature_start(&mut self) -> Option<bool> {
+    fn take_index_signature_head(&mut self) -> Option<IndexSignatureHead> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBracket);
         let mut peek = self.begin_peek();
-        let Some(name) = peek.next() else {
-            return Some(false);
+        let name = peek.next()?;
+        let head = if name.tag() == TokenTag::RightBracket {
+            if peek.peek_next()?.tag() != TokenTag::Colon {
+                return None;
+            }
+            IndexSignatureHead::Empty
+        } else {
+            if !name.tag().is_identifier_like()
+                || !matches!(peek.next()?.tag(), TokenTag::Colon | TokenTag::Comma)
+            {
+                return None;
+            }
+            IndexSignatureHead::Named(name)
         };
-        if name.tag() == TokenTag::RightBracket {
-            return Some(
-                peek.next()
-                    .is_some_and(|token| token.tag() == TokenTag::Colon),
-            );
-        }
-        if !name.tag().is_identifier_like() {
-            return Some(false);
-        }
-        let Some(second) = peek.next() else {
-            return Some(false);
-        };
-        Some(matches!(second.tag(), TokenTag::Colon | TokenTag::Comma))
+        self.current_token = peek.commit();
+        Some(head)
     }
 
     fn parse_index_signature(
@@ -8174,10 +8168,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         start: u32,
         readonly: bool,
         r#static: bool,
+        head: IndexSignatureHead,
     ) -> Option<TsTypeElement> {
-        debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBracket);
-        self.advance()?;
-        let parameters = self.parse_index_signature_parameters()?;
+        let parameters = self.parse_index_signature_parameters(head)?;
         if !self.expect(
             TokenTag::RightBracket,
             "Expected ']' to close an index signature parameter list",
@@ -8209,16 +8202,21 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ))
     }
 
-    fn parse_index_signature_parameters(&mut self) -> Option<SubRange<TsIndexSignatureParameter>> {
-        if self.current_token.tag() == TokenTag::RightBracket {
+    fn parse_index_signature_parameters(
+        &mut self,
+        head: IndexSignatureHead,
+    ) -> Option<SubRange<TsIndexSignatureParameter>> {
+        let IndexSignatureHead::Named(name) = head else {
+            debug_assert_eq!(self.current_token.tag(), TokenTag::RightBracket);
             self.report(
                 self.current_token.span(),
                 "An index signature must have exactly one parameter",
                 ReportOptions::default(),
             );
             return Some(SubRange::empty());
-        }
-        let first = self.parse_index_signature_parameter()?;
+        };
+        let name = self.binding_identifier_from_token(name, IdentifierRole::TypeBinding);
+        let first = self.parse_index_signature_parameter(name)?;
         if self.current_token.tag() != TokenTag::Comma {
             return Some(self.ast.add_sub_range([first]));
         }
@@ -8234,7 +8232,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 if self.current_token.tag() == TokenTag::RightBracket {
                     break;
                 }
-                let parameter = self.parse_index_signature_parameter()?;
+                let name = self.parse_type_binding_identifier()?;
+                let parameter = self.parse_index_signature_parameter(name)?;
                 self.scratch_a.append(parameter);
             }
             Some(self.add_extra_from_scratch_a(checkpoint))
@@ -8243,8 +8242,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         result
     }
 
-    fn parse_index_signature_parameter(&mut self) -> Option<TsIndexSignatureParameter> {
-        let name = self.parse_type_binding_identifier()?;
+    fn parse_index_signature_parameter(
+        &mut self,
+        name: BindingIdentifier,
+    ) -> Option<TsIndexSignatureParameter> {
         if self.current_token.tag() != TokenTag::Colon {
             self.report_expected(
                 self.current_token.span(),
@@ -15735,6 +15736,14 @@ mod tests {
         assert_eq!(body, "{ /* key */ readonly [K in T]?: U }");
         assert_eq!(tokens, "type T = { readonly [ K in T ] ? : U } ;");
         assert_eq!(comments, ["/* key */"]);
+
+        let (body, tokens, comments) = parse("type T = { [k /*k*/: K]: V; [Symbol.iterator]: V };");
+        assert_eq!(body, "{ [k /*k*/: K]: V; [Symbol.iterator]: V }");
+        assert_eq!(
+            tokens,
+            "type T = { [ k : K ] : V ; [ Symbol . iterator ] : V } ;"
+        );
+        assert_eq!(comments, ["/*k*/"]);
 
         let (body, tokens, comments) = parse("interface I { /* member */ [key: string]: T }");
         assert_eq!(body, "{ /* member */ [key: string]: T }");
