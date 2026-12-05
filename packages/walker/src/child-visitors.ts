@@ -2494,8 +2494,7 @@ const dispatchDecorator: DispatchNode = function(node, walker, parent, key, list
     if (fallback === undefined) throw new TypeError(`Unsupported AST node type: ${type}`);
     return fallback === null ? index : fallback(node, walker, parent, key, list, index);
   }
-  const visit = walkers.Decorator;
-  return visit === null ? index : visit(node, walker, parent, key, list, index);
+  return walkers.Decorator!(node, walker, parent, key, list, index);
 };
 
 
@@ -2507,8 +2506,7 @@ const dispatchExportSpecifier: DispatchNode = function(node, walker, parent, key
     if (fallback === undefined) throw new TypeError(`Unsupported AST node type: ${type}`);
     return fallback === null ? index : fallback(node, walker, parent, key, list, index);
   }
-  const visit = walkers.ExportSpecifier;
-  return visit === null ? index : visit(node, walker, parent, key, list, index);
+  return walkers.ExportSpecifier!(node, walker, parent, key, list, index);
 };
 
 
@@ -2520,8 +2518,7 @@ const dispatchImportAttribute: DispatchNode = function(node, walker, parent, key
     if (fallback === undefined) throw new TypeError(`Unsupported AST node type: ${type}`);
     return fallback === null ? index : fallback(node, walker, parent, key, list, index);
   }
-  const visit = walkers.ImportAttribute;
-  return visit === null ? index : visit(node, walker, parent, key, list, index);
+  return walkers.ImportAttribute!(node, walker, parent, key, list, index);
 };
 
 
@@ -2533,8 +2530,7 @@ const dispatchSwitchCase: DispatchNode = function(node, walker, parent, key, lis
     if (fallback === undefined) throw new TypeError(`Unsupported AST node type: ${type}`);
     return fallback === null ? index : fallback(node, walker, parent, key, list, index);
   }
-  const visit = walkers.SwitchCase;
-  return visit === null ? index : visit(node, walker, parent, key, list, index);
+  return walkers.SwitchCase!(node, walker, parent, key, list, index);
 };
 
 
@@ -2546,8 +2542,7 @@ const dispatchTSEnumMember: DispatchNode = function(node, walker, parent, key, l
     if (fallback === undefined) throw new TypeError(`Unsupported AST node type: ${type}`);
     return fallback === null ? index : fallback(node, walker, parent, key, list, index);
   }
-  const visit = walkers.TSEnumMember;
-  return visit === null ? index : visit(node, walker, parent, key, list, index);
+  return walkers.TSEnumMember!(node, walker, parent, key, list, index);
 };
 
 
@@ -2559,8 +2554,7 @@ const dispatchTSInterfaceHeritage: DispatchNode = function(node, walker, parent,
     if (fallback === undefined) throw new TypeError(`Unsupported AST node type: ${type}`);
     return fallback === null ? index : fallback(node, walker, parent, key, list, index);
   }
-  const visit = walkers.TSInterfaceHeritage;
-  return visit === null ? index : visit(node, walker, parent, key, list, index);
+  return walkers.TSInterfaceHeritage!(node, walker, parent, key, list, index);
 };
 
 
@@ -2572,8 +2566,7 @@ const dispatchTSTypeParameter: DispatchNode = function(node, walker, parent, key
     if (fallback === undefined) throw new TypeError(`Unsupported AST node type: ${type}`);
     return fallback === null ? index : fallback(node, walker, parent, key, list, index);
   }
-  const visit = walkers.TSTypeParameter;
-  return visit === null ? index : visit(node, walker, parent, key, list, index);
+  return walkers.TSTypeParameter!(node, walker, parent, key, list, index);
 };
 
 
@@ -2598,16 +2591,14 @@ const dispatchVariableDeclarator: DispatchNode = function(node, walker, parent, 
     if (fallback === undefined) throw new TypeError(`Unsupported AST node type: ${type}`);
     return fallback === null ? index : fallback(node, walker, parent, key, list, index);
   }
-  const visit = walkers.VariableDeclarator;
-  return visit === null ? index : visit(node, walker, parent, key, list, index);
+  return walkers.VariableDeclarator!(node, walker, parent, key, list, index);
 };
 
 
 export function dispatchNode(node: AstNode, walker: ChildWalker, parent: AstNode | null, key: string | null, list: NodeList | null, index: number, walkers: WalkerTable): number {
   const type = node.type;
   if (type === "Identifier") {
-    const visit = walkers.Identifier;
-    return visit === null ? index : visit(node, walker, parent, key, list, index);
+    return walkers.Identifier!(node, walker, parent, key, list, index);
   }
   switch (typeof type === "string" ? type.length : -1) {
     case 5:
@@ -2628,10 +2619,8 @@ export function dispatchNode(node: AstNode, walker: ChildWalker, parent: AstNode
           const visit = walkers.Literal;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
         }
-        case "Program": {
-          const visit = walkers.Program;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "Program":
+          return walkers.Program!(node, walker, parent, key, list, index);
       }
       break;
     case 8:
@@ -2640,42 +2629,28 @@ export function dispatchNode(node: AstNode, walker: ChildWalker, parent: AstNode
           const visit = walkers.Hashbang;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
         }
-        case "Property": {
-          const visit = walkers.Property;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "Property":
+          return walkers.Property!(node, walker, parent, key, list, index);
       }
       break;
     case 9:
       switch (type) {
-        case "ClassBody": {
-          const visit = walkers.ClassBody;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "Decorator": {
-          const visit = walkers.Decorator;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "ClassBody":
+          return walkers.ClassBody!(node, walker, parent, key, list, index);
+        case "Decorator":
+          return walkers.Decorator!(node, walker, parent, key, list, index);
       }
       break;
     case 10:
       switch (type) {
-        case "JSXElement": {
-          const visit = walkers.JSXElement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "SwitchCase": {
-          const visit = walkers.SwitchCase;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSEnumBody": {
-          const visit = walkers.TSEnumBody;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSRestType": {
-          const visit = walkers.TSRestType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "JSXElement":
+          return walkers.JSXElement!(node, walker, parent, key, list, index);
+        case "SwitchCase":
+          return walkers.SwitchCase!(node, walker, parent, key, list, index);
+        case "TSEnumBody":
+          return walkers.TSEnumBody!(node, walker, parent, key, list, index);
+        case "TSRestType":
+          return walkers.TSRestType!(node, walker, parent, key, list, index);
         case "TSThisType": {
           const visit = walkers.TSThisType;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
@@ -2684,86 +2659,50 @@ export function dispatchNode(node: AstNode, walker: ChildWalker, parent: AstNode
       break;
     case 11:
       switch (type) {
-        case "CatchClause": {
-          const visit = walkers.CatchClause;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "IfStatement": {
-          const visit = walkers.IfStatement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "JSXFragment": {
-          const visit = walkers.JSXFragment;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "RestElement": {
-          const visit = walkers.RestElement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "StaticBlock": {
-          const visit = walkers.StaticBlock;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSArrayType": {
-          const visit = walkers.TSArrayType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSInferType": {
-          const visit = walkers.TSInferType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSTupleType": {
-          const visit = walkers.TSTupleType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSTypeQuery": {
-          const visit = walkers.TSTypeQuery;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSUnionType": {
-          const visit = walkers.TSUnionType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "CatchClause":
+          return walkers.CatchClause!(node, walker, parent, key, list, index);
+        case "IfStatement":
+          return walkers.IfStatement!(node, walker, parent, key, list, index);
+        case "JSXFragment":
+          return walkers.JSXFragment!(node, walker, parent, key, list, index);
+        case "RestElement":
+          return walkers.RestElement!(node, walker, parent, key, list, index);
+        case "StaticBlock":
+          return walkers.StaticBlock!(node, walker, parent, key, list, index);
+        case "TSArrayType":
+          return walkers.TSArrayType!(node, walker, parent, key, list, index);
+        case "TSInferType":
+          return walkers.TSInferType!(node, walker, parent, key, list, index);
+        case "TSTupleType":
+          return walkers.TSTupleType!(node, walker, parent, key, list, index);
+        case "TSTypeQuery":
+          return walkers.TSTypeQuery!(node, walker, parent, key, list, index);
+        case "TSUnionType":
+          return walkers.TSUnionType!(node, walker, parent, key, list, index);
       }
       break;
     case 12:
       switch (type) {
-        case "ArrayPattern": {
-          const visit = walkers.ArrayPattern;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "ForStatement": {
-          const visit = walkers.ForStatement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "JSXAttribute": {
-          const visit = walkers.JSXAttribute;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "MetaProperty": {
-          const visit = walkers.MetaProperty;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "ArrayPattern":
+          return walkers.ArrayPattern!(node, walker, parent, key, list, index);
+        case "ForStatement":
+          return walkers.ForStatement!(node, walker, parent, key, list, index);
+        case "JSXAttribute":
+          return walkers.JSXAttribute!(node, walker, parent, key, list, index);
+        case "MetaProperty":
+          return walkers.MetaProperty!(node, walker, parent, key, list, index);
         case "TSAnyKeyword": {
           const visit = walkers.TSAnyKeyword;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
         }
-        case "TSEnumMember": {
-          const visit = walkers.TSEnumMember;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSImportType": {
-          const visit = walkers.TSImportType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSMappedType": {
-          const visit = walkers.TSMappedType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TryStatement": {
-          const visit = walkers.TryStatement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "TSEnumMember":
+          return walkers.TSEnumMember!(node, walker, parent, key, list, index);
+        case "TSImportType":
+          return walkers.TSImportType!(node, walker, parent, key, list, index);
+        case "TSMappedType":
+          return walkers.TSMappedType!(node, walker, parent, key, list, index);
+        case "TryStatement":
+          return walkers.TryStatement!(node, walker, parent, key, list, index);
       }
       break;
     case 13:
@@ -2772,106 +2711,68 @@ export function dispatchNode(node: AstNode, walker: ChildWalker, parent: AstNode
           const visit = walkers.JSXIdentifier;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
         }
-        case "NewExpression": {
-          const visit = walkers.NewExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "ObjectPattern": {
-          const visit = walkers.ObjectPattern;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "SpreadElement": {
-          const visit = walkers.SpreadElement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSLiteralType": {
-          const visit = walkers.TSLiteralType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSModuleBlock": {
-          const visit = walkers.TSModuleBlock;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "NewExpression":
+          return walkers.NewExpression!(node, walker, parent, key, list, index);
+        case "ObjectPattern":
+          return walkers.ObjectPattern!(node, walker, parent, key, list, index);
+        case "SpreadElement":
+          return walkers.SpreadElement!(node, walker, parent, key, list, index);
+        case "TSLiteralType":
+          return walkers.TSLiteralType!(node, walker, parent, key, list, index);
+        case "TSModuleBlock":
+          return walkers.TSModuleBlock!(node, walker, parent, key, list, index);
         case "TSNullKeyword": {
           const visit = walkers.TSNullKeyword;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
         }
-        case "TSTypeLiteral": {
-          const visit = walkers.TSTypeLiteral;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "TSTypeLiteral":
+          return walkers.TSTypeLiteral!(node, walker, parent, key, list, index);
         case "TSVoidKeyword": {
           const visit = walkers.TSVoidKeyword;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
         }
-        case "WithStatement": {
-          const visit = walkers.WithStatement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "WithStatement":
+          return walkers.WithStatement!(node, walker, parent, key, list, index);
       }
       break;
     case 14:
       switch (type) {
-        case "BlockStatement": {
-          const visit = walkers.BlockStatement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "BreakStatement": {
-          const visit = walkers.BreakStatement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "CallExpression": {
-          const visit = walkers.CallExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "BlockStatement":
+          return walkers.BlockStatement!(node, walker, parent, key, list, index);
+        case "BreakStatement":
+          return walkers.BreakStatement!(node, walker, parent, key, list, index);
+        case "CallExpression":
+          return walkers.CallExpression!(node, walker, parent, key, list, index);
         case "EmptyStatement": {
           const visit = walkers.EmptyStatement;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
         }
-        case "ForInStatement": {
-          const visit = walkers.ForInStatement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "ForOfStatement": {
-          const visit = walkers.ForOfStatement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "JSXSpreadChild": {
-          const visit = walkers.JSXSpreadChild;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSAsExpression": {
-          const visit = walkers.TSAsExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSFunctionType": {
-          const visit = walkers.TSFunctionType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "ForInStatement":
+          return walkers.ForInStatement!(node, walker, parent, key, list, index);
+        case "ForOfStatement":
+          return walkers.ForOfStatement!(node, walker, parent, key, list, index);
+        case "JSXSpreadChild":
+          return walkers.JSXSpreadChild!(node, walker, parent, key, list, index);
+        case "TSAsExpression":
+          return walkers.TSAsExpression!(node, walker, parent, key, list, index);
+        case "TSFunctionType":
+          return walkers.TSFunctionType!(node, walker, parent, key, list, index);
         case "TSNeverKeyword": {
           const visit = walkers.TSNeverKeyword;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
         }
-        case "TSOptionalType": {
-          const visit = walkers.TSOptionalType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSTypeOperator": {
-          const visit = walkers.TSTypeOperator;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "TSOptionalType":
+          return walkers.TSOptionalType!(node, walker, parent, key, list, index);
+        case "TSTypeOperator":
+          return walkers.TSTypeOperator!(node, walker, parent, key, list, index);
         case "ThisExpression": {
           const visit = walkers.ThisExpression;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
         }
-        case "ThrowStatement": {
-          const visit = walkers.ThrowStatement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "WhileStatement": {
-          const visit = walkers.WhileStatement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "ThrowStatement":
+          return walkers.ThrowStatement!(node, walker, parent, key, list, index);
+        case "WhileStatement":
+          return walkers.WhileStatement!(node, walker, parent, key, list, index);
       }
       break;
     case 15:
@@ -2886,10 +2787,8 @@ export function dispatchNode(node: AstNode, walker: ChildWalker, parent: AstNode
           break;
         case 73:
           switch (type) {
-            case "TSInterfaceBody": {
-              const visit = walkers.TSInterfaceBody;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
+            case "TSInterfaceBody":
+              return walkers.TSInterfaceBody!(node, walker, parent, key, list, index);
           }
           break;
         case 78:
@@ -2910,10 +2809,8 @@ export function dispatchNode(node: AstNode, walker: ChildWalker, parent: AstNode
           break;
         case 81:
           switch (type) {
-            case "TSQualifiedName": {
-              const visit = walkers.TSQualifiedName;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
+            case "TSQualifiedName":
+              return walkers.TSQualifiedName!(node, walker, parent, key, list, index);
           }
           break;
         case 83:
@@ -2930,58 +2827,38 @@ export function dispatchNode(node: AstNode, walker: ChildWalker, parent: AstNode
           break;
         case 84:
           switch (type) {
-            case "TSTypeAssertion": {
-              const visit = walkers.TSTypeAssertion;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
-            case "TSTypeParameter": {
-              const visit = walkers.TSTypeParameter;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
-            case "TSTypePredicate": {
-              const visit = walkers.TSTypePredicate;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
-            case "TSTypeReference": {
-              const visit = walkers.TSTypeReference;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
+            case "TSTypeAssertion":
+              return walkers.TSTypeAssertion!(node, walker, parent, key, list, index);
+            case "TSTypeParameter":
+              return walkers.TSTypeParameter!(node, walker, parent, key, list, index);
+            case "TSTypePredicate":
+              return walkers.TSTypePredicate!(node, walker, parent, key, list, index);
+            case "TSTypeReference":
+              return walkers.TSTypeReference!(node, walker, parent, key, list, index);
           }
           break;
         case 97:
           switch (type) {
-            case "AwaitExpression": {
-              const visit = walkers.AwaitExpression;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
-            case "ChainExpression": {
-              const visit = walkers.ChainExpression;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
-            case "ClassExpression": {
-              const visit = walkers.ClassExpression;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
-            case "UnaryExpression": {
-              const visit = walkers.UnaryExpression;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
+            case "AwaitExpression":
+              return walkers.AwaitExpression!(node, walker, parent, key, list, index);
+            case "ChainExpression":
+              return walkers.ChainExpression!(node, walker, parent, key, list, index);
+            case "ClassExpression":
+              return walkers.ClassExpression!(node, walker, parent, key, list, index);
+            case "UnaryExpression":
+              return walkers.UnaryExpression!(node, walker, parent, key, list, index);
           }
           break;
         case 101:
           switch (type) {
-            case "YieldExpression": {
-              const visit = walkers.YieldExpression;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
+            case "YieldExpression":
+              return walkers.YieldExpression!(node, walker, parent, key, list, index);
           }
           break;
         case 105:
           switch (type) {
-            case "SwitchStatement": {
-              const visit = walkers.SwitchStatement;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
+            case "SwitchStatement":
+              return walkers.SwitchStatement!(node, walker, parent, key, list, index);
           }
           break;
         case 109:
@@ -2990,176 +2867,112 @@ export function dispatchNode(node: AstNode, walker: ChildWalker, parent: AstNode
               const visit = walkers.TemplateElement;
               return visit === null ? index : visit(node, walker, parent, key, list, index);
             }
-            case "TemplateLiteral": {
-              const visit = walkers.TemplateLiteral;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
+            case "TemplateLiteral":
+              return walkers.TemplateLiteral!(node, walker, parent, key, list, index);
           }
           break;
         case 112:
           switch (type) {
-            case "ExportSpecifier": {
-              const visit = walkers.ExportSpecifier;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
-            case "ImportAttribute": {
-              const visit = walkers.ImportAttribute;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
-            case "ImportSpecifier": {
-              const visit = walkers.ImportSpecifier;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
+            case "ExportSpecifier":
+              return walkers.ExportSpecifier!(node, walker, parent, key, list, index);
+            case "ImportAttribute":
+              return walkers.ImportAttribute!(node, walker, parent, key, list, index);
+            case "ImportSpecifier":
+              return walkers.ImportSpecifier!(node, walker, parent, key, list, index);
           }
           break;
         case 114:
           switch (type) {
-            case "ArrayExpression": {
-              const visit = walkers.ArrayExpression;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
+            case "ArrayExpression":
+              return walkers.ArrayExpression!(node, walker, parent, key, list, index);
           }
           break;
         case 116:
           switch (type) {
-            case "ReturnStatement": {
-              const visit = walkers.ReturnStatement;
-              return visit === null ? index : visit(node, walker, parent, key, list, index);
-            }
+            case "ReturnStatement":
+              return walkers.ReturnStatement!(node, walker, parent, key, list, index);
           }
           break;
       }
       break;
     case 16:
       switch (type) {
-        case "AccessorProperty": {
-          const visit = walkers.AccessorProperty;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "BinaryExpression": {
-          const visit = walkers.BinaryExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "ClassDeclaration": {
-          const visit = walkers.ClassDeclaration;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "DoWhileStatement": {
-          const visit = walkers.DoWhileStatement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "ImportExpression": {
-          const visit = walkers.ImportExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "LabeledStatement": {
-          const visit = walkers.LabeledStatement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "MemberExpression": {
-          const visit = walkers.MemberExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "MethodDefinition": {
-          const visit = walkers.MethodDefinition;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "ObjectExpression": {
-          const visit = walkers.ObjectExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "AccessorProperty":
+          return walkers.AccessorProperty!(node, walker, parent, key, list, index);
+        case "BinaryExpression":
+          return walkers.BinaryExpression!(node, walker, parent, key, list, index);
+        case "ClassDeclaration":
+          return walkers.ClassDeclaration!(node, walker, parent, key, list, index);
+        case "DoWhileStatement":
+          return walkers.DoWhileStatement!(node, walker, parent, key, list, index);
+        case "ImportExpression":
+          return walkers.ImportExpression!(node, walker, parent, key, list, index);
+        case "LabeledStatement":
+          return walkers.LabeledStatement!(node, walker, parent, key, list, index);
+        case "MemberExpression":
+          return walkers.MemberExpression!(node, walker, parent, key, list, index);
+        case "MethodDefinition":
+          return walkers.MethodDefinition!(node, walker, parent, key, list, index);
+        case "ObjectExpression":
+          return walkers.ObjectExpression!(node, walker, parent, key, list, index);
         case "TSBooleanKeyword": {
           const visit = walkers.TSBooleanKeyword;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
         }
-        case "TSIndexSignature": {
-          const visit = walkers.TSIndexSignature;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSTypeAnnotation": {
-          const visit = walkers.TSTypeAnnotation;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "TSIndexSignature":
+          return walkers.TSIndexSignature!(node, walker, parent, key, list, index);
+        case "TSTypeAnnotation":
+          return walkers.TSTypeAnnotation!(node, walker, parent, key, list, index);
         case "TSUnknownKeyword": {
           const visit = walkers.TSUnknownKeyword;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
         }
-        case "UpdateExpression": {
-          const visit = walkers.UpdateExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "UpdateExpression":
+          return walkers.UpdateExpression!(node, walker, parent, key, list, index);
       }
       break;
     case 17:
       switch (type) {
-        case "AssignmentPattern": {
-          const visit = walkers.AssignmentPattern;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "ContinueStatement": {
-          const visit = walkers.ContinueStatement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "AssignmentPattern":
+          return walkers.AssignmentPattern!(node, walker, parent, key, list, index);
+        case "ContinueStatement":
+          return walkers.ContinueStatement!(node, walker, parent, key, list, index);
         case "DebuggerStatement": {
           const visit = walkers.DebuggerStatement;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
         }
-        case "ImportDeclaration": {
-          const visit = walkers.ImportDeclaration;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "JSXClosingElement": {
-          const visit = walkers.JSXClosingElement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "JSXNamespacedName": {
-          const visit = walkers.JSXNamespacedName;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "JSXOpeningElement": {
-          const visit = walkers.JSXOpeningElement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "LogicalExpression": {
-          const visit = walkers.LogicalExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "ImportDeclaration":
+          return walkers.ImportDeclaration!(node, walker, parent, key, list, index);
+        case "JSXClosingElement":
+          return walkers.JSXClosingElement!(node, walker, parent, key, list, index);
+        case "JSXNamespacedName":
+          return walkers.JSXNamespacedName!(node, walker, parent, key, list, index);
+        case "JSXOpeningElement":
+          return walkers.JSXOpeningElement!(node, walker, parent, key, list, index);
+        case "LogicalExpression":
+          return walkers.LogicalExpression!(node, walker, parent, key, list, index);
         case "PrivateIdentifier": {
           const visit = walkers.PrivateIdentifier;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
         }
-        case "TSClassImplements": {
-          const visit = walkers.TSClassImplements;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSConditionalType": {
-          const visit = walkers.TSConditionalType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSConstructorType": {
-          const visit = walkers.TSConstructorType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSDeclareFunction": {
-          const visit = walkers.TSDeclareFunction;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSEnumDeclaration": {
-          const visit = walkers.TSEnumDeclaration;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSMethodSignature": {
-          const visit = walkers.TSMethodSignature;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "TSClassImplements":
+          return walkers.TSClassImplements!(node, walker, parent, key, list, index);
+        case "TSConditionalType":
+          return walkers.TSConditionalType!(node, walker, parent, key, list, index);
+        case "TSConstructorType":
+          return walkers.TSConstructorType!(node, walker, parent, key, list, index);
+        case "TSDeclareFunction":
+          return walkers.TSDeclareFunction!(node, walker, parent, key, list, index);
+        case "TSEnumDeclaration":
+          return walkers.TSEnumDeclaration!(node, walker, parent, key, list, index);
+        case "TSMethodSignature":
+          return walkers.TSMethodSignature!(node, walker, parent, key, list, index);
       }
       break;
     case 18:
       switch (type) {
-        case "FunctionExpression": {
-          const visit = walkers.FunctionExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "FunctionExpression":
+          return walkers.FunctionExpression!(node, walker, parent, key, list, index);
         case "JSXClosingFragment": {
           const visit = walkers.JSXClosingFragment;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
@@ -3172,26 +2985,16 @@ export function dispatchNode(node: AstNode, walker: ChildWalker, parent: AstNode
           const visit = walkers.JSXOpeningFragment;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
         }
-        case "JSXSpreadAttribute": {
-          const visit = walkers.JSXSpreadAttribute;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "PropertyDefinition": {
-          const visit = walkers.PropertyDefinition;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "SequenceExpression": {
-          const visit = walkers.SequenceExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSExportAssignment": {
-          const visit = walkers.TSExportAssignment;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSIntersectionType": {
-          const visit = walkers.TSIntersectionType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "JSXSpreadAttribute":
+          return walkers.JSXSpreadAttribute!(node, walker, parent, key, list, index);
+        case "PropertyDefinition":
+          return walkers.PropertyDefinition!(node, walker, parent, key, list, index);
+        case "SequenceExpression":
+          return walkers.SequenceExpression!(node, walker, parent, key, list, index);
+        case "TSExportAssignment":
+          return walkers.TSExportAssignment!(node, walker, parent, key, list, index);
+        case "TSIntersectionType":
+          return walkers.TSIntersectionType!(node, walker, parent, key, list, index);
         case "TSIntrinsicKeyword": {
           const visit = walkers.TSIntrinsicKeyword;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
@@ -3200,222 +3003,138 @@ export function dispatchNode(node: AstNode, walker: ChildWalker, parent: AstNode
           const visit = walkers.TSJSDocUnknownType;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
         }
-        case "TSNamedTupleMember": {
-          const visit = walkers.TSNamedTupleMember;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "TSNamedTupleMember":
+          return walkers.TSNamedTupleMember!(node, walker, parent, key, list, index);
         case "TSUndefinedKeyword": {
           const visit = walkers.TSUndefinedKeyword;
           return visit === null ? index : visit(node, walker, parent, key, list, index);
         }
-        case "VariableDeclarator": {
-          const visit = walkers.VariableDeclarator;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "VariableDeclarator":
+          return walkers.VariableDeclarator!(node, walker, parent, key, list, index);
       }
       break;
     case 19:
       switch (type) {
-        case "ExpressionStatement": {
-          const visit = walkers.ExpressionStatement;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "FunctionDeclaration": {
-          const visit = walkers.FunctionDeclaration;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "JSXMemberExpression": {
-          const visit = walkers.JSXMemberExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSIndexedAccessType": {
-          const visit = walkers.TSIndexedAccessType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSInterfaceHeritage": {
-          const visit = walkers.TSInterfaceHeritage;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSJSDocNullableType": {
-          const visit = walkers.TSJSDocNullableType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSModuleDeclaration": {
-          const visit = walkers.TSModuleDeclaration;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSNonNullExpression": {
-          const visit = walkers.TSNonNullExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSParameterProperty": {
-          const visit = walkers.TSParameterProperty;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSParenthesizedType": {
-          const visit = walkers.TSParenthesizedType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSPropertySignature": {
-          const visit = walkers.TSPropertySignature;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "VariableDeclaration": {
-          const visit = walkers.VariableDeclaration;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "ExpressionStatement":
+          return walkers.ExpressionStatement!(node, walker, parent, key, list, index);
+        case "FunctionDeclaration":
+          return walkers.FunctionDeclaration!(node, walker, parent, key, list, index);
+        case "JSXMemberExpression":
+          return walkers.JSXMemberExpression!(node, walker, parent, key, list, index);
+        case "TSIndexedAccessType":
+          return walkers.TSIndexedAccessType!(node, walker, parent, key, list, index);
+        case "TSInterfaceHeritage":
+          return walkers.TSInterfaceHeritage!(node, walker, parent, key, list, index);
+        case "TSJSDocNullableType":
+          return walkers.TSJSDocNullableType!(node, walker, parent, key, list, index);
+        case "TSModuleDeclaration":
+          return walkers.TSModuleDeclaration!(node, walker, parent, key, list, index);
+        case "TSNonNullExpression":
+          return walkers.TSNonNullExpression!(node, walker, parent, key, list, index);
+        case "TSParameterProperty":
+          return walkers.TSParameterProperty!(node, walker, parent, key, list, index);
+        case "TSParenthesizedType":
+          return walkers.TSParenthesizedType!(node, walker, parent, key, list, index);
+        case "TSPropertySignature":
+          return walkers.TSPropertySignature!(node, walker, parent, key, list, index);
+        case "VariableDeclaration":
+          return walkers.VariableDeclaration!(node, walker, parent, key, list, index);
       }
       break;
     case 20:
       switch (type) {
-        case "AssignmentExpression": {
-          const visit = walkers.AssignmentExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "ExportAllDeclaration": {
-          const visit = walkers.ExportAllDeclaration;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "AssignmentExpression":
+          return walkers.AssignmentExpression!(node, walker, parent, key, list, index);
+        case "ExportAllDeclaration":
+          return walkers.ExportAllDeclaration!(node, walker, parent, key, list, index);
       }
       break;
     case 21:
       switch (type) {
-        case "ConditionalExpression": {
-          const visit = walkers.ConditionalExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSSatisfiesExpression": {
-          const visit = walkers.TSSatisfiesExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSTemplateLiteralType": {
-          const visit = walkers.TSTemplateLiteralType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "ConditionalExpression":
+          return walkers.ConditionalExpression!(node, walker, parent, key, list, index);
+        case "TSSatisfiesExpression":
+          return walkers.TSSatisfiesExpression!(node, walker, parent, key, list, index);
+        case "TSTemplateLiteralType":
+          return walkers.TSTemplateLiteralType!(node, walker, parent, key, list, index);
       }
       break;
     case 22:
       switch (type) {
-        case "ExportNamedDeclaration": {
-          const visit = walkers.ExportNamedDeclaration;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "ImportDefaultSpecifier": {
-          const visit = walkers.ImportDefaultSpecifier;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "JSXExpressionContainer": {
-          const visit = walkers.JSXExpressionContainer;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSInterfaceDeclaration": {
-          const visit = walkers.TSInterfaceDeclaration;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSJSDocNonNullableType": {
-          const visit = walkers.TSJSDocNonNullableType;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSTypeAliasDeclaration": {
-          const visit = walkers.TSTypeAliasDeclaration;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "ExportNamedDeclaration":
+          return walkers.ExportNamedDeclaration!(node, walker, parent, key, list, index);
+        case "ImportDefaultSpecifier":
+          return walkers.ImportDefaultSpecifier!(node, walker, parent, key, list, index);
+        case "JSXExpressionContainer":
+          return walkers.JSXExpressionContainer!(node, walker, parent, key, list, index);
+        case "TSInterfaceDeclaration":
+          return walkers.TSInterfaceDeclaration!(node, walker, parent, key, list, index);
+        case "TSJSDocNonNullableType":
+          return walkers.TSJSDocNonNullableType!(node, walker, parent, key, list, index);
+        case "TSTypeAliasDeclaration":
+          return walkers.TSTypeAliasDeclaration!(node, walker, parent, key, list, index);
       }
       break;
     case 23:
       switch (type) {
-        case "ArrowFunctionExpression": {
-          const visit = walkers.ArrowFunctionExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "ParenthesizedExpression": {
-          const visit = walkers.ParenthesizedExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "ArrowFunctionExpression":
+          return walkers.ArrowFunctionExpression!(node, walker, parent, key, list, index);
+        case "ParenthesizedExpression":
+          return walkers.ParenthesizedExpression!(node, walker, parent, key, list, index);
       }
       break;
     case 24:
       switch (type) {
-        case "ExportDefaultDeclaration": {
-          const visit = walkers.ExportDefaultDeclaration;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "ImportNamespaceSpecifier": {
-          const visit = walkers.ImportNamespaceSpecifier;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TaggedTemplateExpression": {
-          const visit = walkers.TaggedTemplateExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "ExportDefaultDeclaration":
+          return walkers.ExportDefaultDeclaration!(node, walker, parent, key, list, index);
+        case "ImportNamespaceSpecifier":
+          return walkers.ImportNamespaceSpecifier!(node, walker, parent, key, list, index);
+        case "TaggedTemplateExpression":
+          return walkers.TaggedTemplateExpression!(node, walker, parent, key, list, index);
       }
       break;
     case 25:
       switch (type) {
-        case "TSExternalModuleReference": {
-          const visit = walkers.TSExternalModuleReference;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSImportEqualsDeclaration": {
-          const visit = walkers.TSImportEqualsDeclaration;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSInstantiationExpression": {
-          const visit = walkers.TSInstantiationExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "TSExternalModuleReference":
+          return walkers.TSExternalModuleReference!(node, walker, parent, key, list, index);
+        case "TSImportEqualsDeclaration":
+          return walkers.TSImportEqualsDeclaration!(node, walker, parent, key, list, index);
+        case "TSInstantiationExpression":
+          return walkers.TSInstantiationExpression!(node, walker, parent, key, list, index);
       }
       break;
     case 26:
       switch (type) {
-        case "TSAbstractAccessorProperty": {
-          const visit = walkers.TSAbstractAccessorProperty;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSAbstractMethodDefinition": {
-          const visit = walkers.TSAbstractMethodDefinition;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSCallSignatureDeclaration": {
-          const visit = walkers.TSCallSignatureDeclaration;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSTypeParameterDeclaration": {
-          const visit = walkers.TSTypeParameterDeclaration;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "TSAbstractAccessorProperty":
+          return walkers.TSAbstractAccessorProperty!(node, walker, parent, key, list, index);
+        case "TSAbstractMethodDefinition":
+          return walkers.TSAbstractMethodDefinition!(node, walker, parent, key, list, index);
+        case "TSCallSignatureDeclaration":
+          return walkers.TSCallSignatureDeclaration!(node, walker, parent, key, list, index);
+        case "TSTypeParameterDeclaration":
+          return walkers.TSTypeParameterDeclaration!(node, walker, parent, key, list, index);
       }
       break;
     case 28:
       switch (type) {
-        case "TSAbstractPropertyDefinition": {
-          const visit = walkers.TSAbstractPropertyDefinition;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSNamespaceExportDeclaration": {
-          const visit = walkers.TSNamespaceExportDeclaration;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
-        case "TSTypeParameterInstantiation": {
-          const visit = walkers.TSTypeParameterInstantiation;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "TSAbstractPropertyDefinition":
+          return walkers.TSAbstractPropertyDefinition!(node, walker, parent, key, list, index);
+        case "TSNamespaceExportDeclaration":
+          return walkers.TSNamespaceExportDeclaration!(node, walker, parent, key, list, index);
+        case "TSTypeParameterInstantiation":
+          return walkers.TSTypeParameterInstantiation!(node, walker, parent, key, list, index);
       }
       break;
     case 29:
       switch (type) {
-        case "TSEmptyBodyFunctionExpression": {
-          const visit = walkers.TSEmptyBodyFunctionExpression;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "TSEmptyBodyFunctionExpression":
+          return walkers.TSEmptyBodyFunctionExpression!(node, walker, parent, key, list, index);
       }
       break;
     case 31:
       switch (type) {
-        case "TSConstructSignatureDeclaration": {
-          const visit = walkers.TSConstructSignatureDeclaration;
-          return visit === null ? index : visit(node, walker, parent, key, list, index);
-        }
+        case "TSConstructSignatureDeclaration":
+          return walkers.TSConstructSignatureDeclaration!(node, walker, parent, key, list, index);
       }
       break;
   }
