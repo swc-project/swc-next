@@ -56,8 +56,9 @@ pub(super) fn property_name<'a>(ast: &Ast<'a>, member: MemberExpression) -> Opti
 }
 
 /// Whether `call` calls a method of the global `console` or its `call` or
-/// `apply` method, as in `console.log(a)` and `console.log.call(console, a)`.
-/// These calls return `undefined`.
+/// `apply` method, as in `console.log(a)`, `console[a](b)`, and
+/// `console.log.call(console, a)`. These calls return `undefined`. A
+/// computed method name is not evaluated either, as in terser.
 ///
 /// A call with an optional link, as in `console?.log(a)`, is only removed
 /// with the chain that holds it, so `in_chain` is set for the expression of
@@ -68,12 +69,22 @@ fn is_console_call(
     call: CallExpression,
     in_chain: bool,
 ) -> bool {
-    let Some(path) = member_path(ast, call.callee(ast)) else {
+    let ExprData::MemberExpression(mut method) =
+        ast.expr_data(skip_parentheses(ast, call.callee(ast)))
+    else {
         return false;
     };
-    (in_chain || !(path.optional || call.optional(ast)))
-        && console.contains(path.root.node_id())
-        && matches!(path.names[..], [_] | [_, "call" | "apply"])
+    let mut optional = call.optional(ast) || method.optional(ast);
+    if matches!(property_name(ast, method), Some("call" | "apply"))
+        && let ExprData::MemberExpression(inner) =
+            ast.expr_data(skip_parentheses(ast, method.object(ast)))
+    {
+        method = inner;
+        optional |= method.optional(ast);
+    }
+    (in_chain || !optional)
+        && matches!(ast.expr_data(skip_parentheses(ast, method.object(ast))),
+            ExprData::IdentifierReference(root) if console.contains(root.node_id()))
 }
 
 /// Finds the `console` calls, and the chains that hold one, whose roots are

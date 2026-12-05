@@ -158,9 +158,9 @@ pub struct CompressOptions {
     /// takes precedence over `global_defs`. Empty by default.
     pub defines: BTreeMap<String, DefineValue>,
     /// Replace calls of the unshadowed global `console`'s methods, such as
-    /// `console.log(a)` and `console.log.call(console, a)`, with `void 0`.
-    /// The arguments are not evaluated, as in terser and swc. Disabled by
-    /// default.
+    /// `console.log(a)`, `console[a](b)`, and `console.log.call(console, a)`,
+    /// with `void 0`. The arguments and computed method names are not
+    /// evaluated, as in terser and swc. Disabled by default.
     pub drop_console: bool,
     /// Remove `debugger` statements. Enabled by default.
     pub drop_debugger: bool,
