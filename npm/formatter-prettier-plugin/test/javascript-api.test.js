@@ -124,6 +124,30 @@ test("reflows tuple indentation after a Prettier Doc round trip", () => {
   assert.equal(printAt(30)[2], "\tRef<A, B> | AB extends null");
 });
 
+test("reflows a shared tuple blank in a composed Prettier Doc", () => {
+  const buffer = formatDocBufferSync(
+    "type X = [A,\n\n  | A | B extends C ? D : E];",
+    { lang: "ts" },
+  );
+  const { doc } = decodeDoc(buffer);
+  assert.equal(utils.willBreak(utils.stripTrailingHardline(doc)), false);
+  const pair = encodeDoc([doc, doc]).buffer;
+  function printAt(printWidth) {
+    const options = { lineWidth: printWidth, indentWidth: 2 };
+    const output = printDocBufferSync(buffer, options);
+    const repeated = printer.printDocToString([doc, doc], {
+      printWidth,
+      tabWidth: 2,
+    }).formatted;
+    assert.equal(repeated, output + output);
+    assert.equal(printDocBufferSync(pair, options), repeated);
+    return output;
+  }
+  assert.match(printAt(14), /A,\n\n    \| A\n    \| B/);
+  assert.match(printAt(22), /A,\n\n  A \| B extends C/);
+  assert.equal(printAt(80), "type X = [A, A | B extends C ? D : E];\n");
+});
+
 test("Prettier forwards JavaScript and TypeScript layout options", async () => {
   async function check(source, options) {
     const config = { printWidth: 30, ...options };

@@ -1167,13 +1167,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         } else {
                             None
                         };
-                        separator.write(
-                            self,
-                            member_span.start,
-                            member_span.start,
-                            source_line,
-                            writer,
-                        )?;
+                        separator.write(self, member_span.start, source_line, writer)?;
                     }
                     let next = members.peek().map(|member| member.span(ast));
                     let selected_child = matches!(&prepared, PreparedGenericMember::Type(node) if node.source_owner.is_some_and(|owner| owner != node.node));
@@ -1192,12 +1186,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         None => {
                             let (item, comments) =
                                 sequence.prepare_item(self, member_span, next, tail, mode);
-                            self.write_delimited_item_comments(
-                                &item,
-                                member_span.start,
-                                comments,
-                                writer,
-                            )?;
+                            self.write_delimited_item_comments(&item, comments, writer)?;
                             item
                         }
                     };

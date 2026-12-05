@@ -62,38 +62,62 @@ impl SequenceSeparator<'_> {
         ))
     }
 
+    fn line_constraint(
+        &self,
+        formatter: &Formatter<'_, '_>,
+        start: u32,
+        source_line: Option<LineConstraint>,
+    ) -> Result<LineConstraint, FormatError> {
+        if let Some(constraint) = source_line {
+            return Ok(constraint);
+        }
+        let position = &self.sequence.position;
+        if position.transition.is_some()
+            || self.sequence.may_have_diagnostic_constraint(position.end)
+        {
+            return Ok(position.separator_constraint(formatter, start)?.1);
+        }
+        Ok(LineConstraint::Unconstrained)
+    }
+
     pub(in crate::formatter) fn write<'ast>(
         self,
         formatter: &Formatter<'ast, '_>,
         start: u32,
-        spacing_start: u32,
         source_line: Option<LineConstraint>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let position = &self.sequence.position;
-        let gap = Span::new(position.end, start);
-        let constraint = if let Some(constraint) = source_line {
-            constraint
-        } else if position.transition.is_some()
-            || self.sequence.may_have_diagnostic_constraint(gap.start)
-        {
-            position.separator_constraint(formatter, start)?.1
-        } else {
-            LineConstraint::Unconstrained
-        };
-        let separator = if matches!(self.separator, Separator::EmptyLine)
-            && spacing_start < start
-            && !formatter.previous_line_is_empty(position.end, spacing_start)
-            && formatter.comments.first_between(gap)?.is_none()
-        {
-            // The last newline belongs to the member. Keep an independent blank
-            // before a leading comment or earlier in the separator.
+        let constraint = self.line_constraint(formatter, start, source_line)?;
+        ListLayout::Lines.separator(self.separator, constraint, writer);
+        Ok(())
+    }
+
+    /// An independent source blank remains with the list. Only the last newline
+    /// before a leading bar can take the place of the member's opening.
+    pub(in crate::formatter) fn write_before_member_line<'ast>(
+        self,
+        formatter: &Formatter<'ast, '_>,
+        start: u32,
+        before_line: u32,
+        source_line: Option<LineConstraint>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<bool, FormatError> {
+        let constraint = self.line_constraint(formatter, start, source_line)?;
+        let end = self.sequence.position.end;
+        let shared_blank = matches!(self.separator, Separator::EmptyLine)
+            && constraint == LineConstraint::Unconstrained
+            && !formatter.previous_line_is_empty(end, before_line)
+            && formatter
+                .comments
+                .first_between(Span::new(end, start))?
+                .is_none();
+        let separator = if shared_blank {
             Separator::Line
         } else {
             self.separator
         };
         ListLayout::Lines.separator(separator, constraint, writer);
-        Ok(())
+        Ok(shared_blank)
     }
 }
 

@@ -1,17 +1,23 @@
 //! Tuple slots reuse the borrowed item/comma protocol and keep label/type owners separate.
 
+mod opening;
+
+use opening::TupleMemberLine;
 use swc_next_ecma_ast::{
     CommentKind, GetSpan, Span, TsNamedTupleMember, TsOptionalType, TsRestType, TsTupleElementData,
     TsTupleType, TsTypeData,
 };
 
-use super::conditional::PreparedConditionalType;
 use super::context::TypeContext;
 use super::{Formatter, PreparedType, TypeBoundaryLayout, TypeLayout, TypeOutput};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::{DelimitedSequence, SequenceHead, TrailingCommaPolicy};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
-use crate::{FormatError, TrailingCommas, document::Writer};
+use crate::{
+    FormatError, TrailingCommas,
+    document::{GroupRequest, Writer},
+};
+pub(super) use opening::TupleUnionOpening;
 
 enum PreparedTupleElement {
     Type(PreparedType),
@@ -49,7 +55,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
-        writer.group(false, |writer| {
+        let tuple = writer.begin_group(GroupRequest::Auto, None);
+        let result = (|| {
             writer.text("[");
             let closing = writer.indent(|writer| {
                 if empty_dangling.is_some() {
@@ -80,24 +87,55 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let next = elements.peek().map(|element| element.span(ast));
                     let (item, comments) =
                         sequence.prepare_item(self, span, next, trailing_comma, mode);
-                    let opening = self.tuple_member_opening(&member, span, item.mode)?;
-                    let spacing_start = opening.as_ref().map_or(span.start, |(start, _)| *start);
-                    if let Some(separator) = sequence.separator() {
-                        separator.write(self, span.start, spacing_start, source_line, writer)?;
+                    let mut opening = self.tuple_member_opening(&member, &item)?;
+                    let shared = opening.as_mut().and_then(|(line, check)| {
+                        check.tuple_check_union().map(|union| (*line, union))
+                    });
+                    let blank = match (sequence.separator(), shared.as_ref()) {
+                        (Some(separator), Some((TupleMemberLine::BeforeBar(start), _))) => {
+                            separator.write_before_member_line(
+                                self,
+                                span.start,
+                                *start,
+                                source_line,
+                                writer,
+                            )?
+                        }
+                        (Some(separator), _) => {
+                            separator.write(self, span.start, source_line, writer)?;
+                            false
+                        }
+                        (None, _) => {
+                            source_line
+                                .unwrap_or_else(|| self.opening_line_constraint(content))
+                                .write_breakable(writer, FlatSeparator::Empty);
+                            false
+                        }
+                    };
+                    if let Some((line, union)) = shared {
+                        if let Some(prefix) = self.prepare_tuple_union_opening(
+                            &item, comments, line, blank, &tuple, writer,
+                        )? {
+                            union.set_tuple_opening(self.allocator.alloc(prefix));
+                        }
                     } else {
-                        source_line
-                            .unwrap_or_else(|| self.opening_line_constraint(content))
-                            .write_breakable(writer, FlatSeparator::Empty);
+                        self.write_delimited_item_comments(&item, comments, writer)?;
                     }
-                    self.write_delimited_item_comments(&item, spacing_start, comments, writer)?;
                     let output = if let Some((_, conditional)) = opening {
                         let _scope = self.recursion_scope(conditional.node())?;
-                        self.format_prepared_conditional_type_body(
-                            *conditional,
-                            TypeContext::Root,
-                            layout,
-                            writer,
-                        )?
+                        let print = |writer: &mut Writer<'ast>| {
+                            self.format_prepared_conditional_type_body(
+                                *conditional,
+                                TypeContext::Root,
+                                layout,
+                                writer,
+                            )
+                        };
+                        if blank {
+                            opening::write_after_tuple_blank(writer, print)?
+                        } else {
+                            print(writer)?
+                        }
                     } else {
                         self.format_tuple_element_body(member, item.mode, layout, writer)?
                     };
@@ -108,46 +146,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             closing.write_breakable(writer, FlatSeparator::Empty);
             writer.text("]");
             Ok(TypeOutput::closed())
-        })
-    }
-
-    /// A broken conditional check prints a newline inside the union's indent.
-    /// On the next pass its leading bar marks that newline as part of the member.
-    /// Only the preceding whitespace belongs to the separator or leading comment.
-    fn tuple_member_opening(
-        &self,
-        member: &PreparedTupleElement,
-        span: Span,
-        mode: ContentMode,
-    ) -> Result<Option<(u32, Box<PreparedConditionalType<'ast>>)>, FormatError> {
-        let start = span.start;
-        let PreparedTupleElement::Type(node) = member else {
-            return Ok(None);
-        };
-        let TsTypeData::TsConditionalType(conditional) = node.data else {
-            return Ok(None);
-        };
-        let source = self.ast.source();
-        if source.as_bytes()[start as usize] != b'|'
-            || mode == ContentMode::Verbatim
-            || node.source_owner.is_some()
-        {
-            return Ok(None);
-        }
-        let prefix = source[..start as usize].trim_end_matches([' ', '\t']);
-        let Some(before_line) = prefix
-            .strip_suffix("\r\n")
-            .or_else(|| prefix.strip_suffix(['\r', '\n']))
-        else {
-            return Ok(None);
-        };
-        let (conditional, owns_line) = self.prepare_conditional_union_opening(conditional)?;
-        let spacing_start = if owns_line {
-            before_line.len() as u32
-        } else {
-            start
-        };
-        Ok(Some((spacing_start, Box::new(conditional))))
+        })();
+        writer.end_group(tuple);
+        result
     }
 
     #[cold]

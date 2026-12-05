@@ -4,7 +4,7 @@ use swc_next_ecma_ast::{
     Comment, CommentKind, GetSpan, Span, TsConditionalType, TsTypeData, TsTypeNameData,
 };
 
-use super::compound::{PendingTypeHead, PreparedTypeContent};
+use super::compound::{PendingTypeHead, PreparedTypeContent, PreparedUnion};
 use super::context::{TypeContext, type_without_parentheses};
 use super::{
     Formatter, PreparedPrecedingTypePacket, PreparedType, RhsLayout, SuppressedTypeHead,
@@ -72,7 +72,18 @@ pub(super) struct PreparedConditionalType<'ast> {
     body: ConditionalBody<'ast>,
 }
 
-impl PreparedConditionalType<'_> {
+impl<'ast> PreparedConditionalType<'ast> {
+    pub(super) fn tuple_check_union(&mut self) -> Option<&mut PreparedUnion<'ast>> {
+        if let ConditionalCheck::Prepared(content, TypeLayout::Root) = &mut self.check
+            && let PreparedTypeContent::Union(union) = content.as_mut()
+            && union.has_indented_opening()
+        {
+            Some(union)
+        } else {
+            None
+        }
+    }
+
     pub(super) fn node(&self) -> TsConditionalType {
         self.body.node
     }
@@ -185,14 +196,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(PreparedConditionalType { check, body })
     }
 
-    /// Prepare an explicitly barred check once, so its actual union layout also
-    /// determines whether the preceding source newline belongs to the member.
+    /// Prepare the check once so its own layout can account for a preceding
+    /// source line or an inline block comment.
     pub(super) fn prepare_conditional_union_opening(
         &self,
         node: TsConditionalType,
-    ) -> Result<(PreparedConditionalType<'ast>, bool), FormatError> {
+    ) -> Result<PreparedConditionalType<'ast>, FormatError> {
         let (check, body) = self.prepare_conditional_type(node)?;
-        let (check, owns_line) = match check.data {
+        let check = self.tuple_opening_type(check, TypeContext::ConditionalCheck)?;
+        let check = match check.data {
             TsTypeData::TsUnionType(union)
                 if check.source_owner.is_none()
                     && check.source_head.is_none()
@@ -201,15 +213,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let layout =
                     self.continuation_type_layout(check.node.span(self.ast), TypeLayout::Root);
                 let union = self.prepare_union(check, union.types(self.ast))?;
-                let owns_line = layout == TypeLayout::Root && union.has_indented_opening();
-                (
-                    ConditionalCheck::Prepared(Box::new(PreparedTypeContent::Union(union)), layout),
-                    owns_line,
-                )
+                ConditionalCheck::Prepared(Box::new(PreparedTypeContent::Union(union)), layout)
             }
-            _ => (ConditionalCheck::Type(check), false),
+            _ => ConditionalCheck::Type(check),
         };
-        Ok((PreparedConditionalType { check, body }, owns_line))
+        Ok(PreparedConditionalType { check, body })
     }
 
     pub(super) fn format_conditional_type_body(

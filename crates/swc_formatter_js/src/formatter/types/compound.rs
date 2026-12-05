@@ -44,6 +44,12 @@ struct CompoundHead<'ast> {
     single: bool,
 }
 
+#[derive(Clone, Copy)]
+enum UnionOpening<'ast> {
+    Line(LineConstraint),
+    Tuple(&'ast super::tuple::TupleUnionOpening<'ast>),
+}
+
 pub(in crate::formatter) struct PreparedUnion<'ast> {
     data: TsTypeData,
     /// The original target only while its raw content and attachment head allow transfer.
@@ -53,7 +59,7 @@ pub(in crate::formatter) struct PreparedUnion<'ast> {
     last: PreparedType,
     trailing: Option<CommentBoundary<'ast>>,
     first_start: u32,
-    opening: LineConstraint,
+    opening: UnionOpening<'ast>,
     hug: bool,
     preserve_lines: bool,
 }
@@ -221,7 +227,18 @@ impl UnionHug {
 
 impl<'ast> PreparedUnion<'ast> {
     pub(super) fn has_indented_opening(&self) -> bool {
-        !self.hug && !self.preserve_lines
+        !self.hug
+            && matches!(
+                self.opening,
+                UnionOpening::Line(LineConstraint::Unconstrained)
+            )
+    }
+
+    pub(super) fn set_tuple_opening(
+        &mut self,
+        opening: &'ast super::tuple::TupleUnionOpening<'ast>,
+    ) {
+        self.opening = UnionOpening::Tuple(opening);
     }
 
     pub(super) fn hug_head_start(&self) -> Option<u32> {
@@ -1575,7 +1592,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             last: current,
             trailing: None,
             first_start,
-            opening: self.line_constraint(span.start, span.start),
+            opening: UnionOpening::Line(self.line_constraint(span.start, span.start)),
             hug,
             preserve_lines,
         })
@@ -1692,7 +1709,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     Ok(output)
                 }
             };
-            let output = if hug || tuple_element {
+            let output = if hug || tuple_element || matches!(opening, UnionOpening::Tuple(_)) {
                 content(writer)?
             } else {
                 writer.group(false, content)?
@@ -1704,6 +1721,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 Ok(output)
             }
+        };
+        let opening = match opening {
+            UnionOpening::Line(line) => line,
+            UnionOpening::Tuple(tuple) => return tuple.write(writer, content),
         };
         if hug {
             return content(writer);

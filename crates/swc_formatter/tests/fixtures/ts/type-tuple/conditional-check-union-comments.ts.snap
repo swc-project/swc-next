@@ -7,6 +7,13 @@ type Trailing = [A, // separator
   V1 | V2 extends null ? Map<K, V> : undefined
 ];
 type Constraint = [Flag, A | B extends T /* constraint */ ? Yes : No];
+
+type Diagnostic = [
+  0,
+  // @ts-expect-error
+  /* note */
+  | Missing | 1 extends 2 ? 3 : 4,
+];
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
@@ -16,6 +23,13 @@ type Trailing = [
   V1 | V2 extends null ? Map<K, V> : undefined,
 ];
 type Constraint = [Flag, A | B extends T /* constraint */ ? Yes : No];
+
+type Diagnostic = [
+  0,
+  // @ts-expect-error
+  /* note */
+  Missing | 1 extends 2 ? 3 : 4,
+];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -43,6 +57,16 @@ type Constraint = [
     | B extends T /* constraint */
     ? Yes
     : No,
+];
+
+type Diagnostic = [
+  0,
+  // @ts-expect-error
+  /* note */
+    | Missing
+    | 1 extends 2
+    ? 3
+    : 4,
 ];
 
 ---------- Options ----------
@@ -82,6 +106,17 @@ type Constraint =
       : No,
   ]
 
+type Diagnostic =
+  [
+    0,
+    // @ts-expect-error
+    /* note */
+      | Missing
+      | 1 extends 2
+      ? 3
+      : 4,
+  ]
+
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20,"trailingCommas":"none"}
 ---------- Output ----------
@@ -108,4 +143,14 @@ type Constraint = [
 		| B extends T /* constraint */
 		? Yes
 		: No
+];
+
+type Diagnostic = [
+	0,
+	// @ts-expect-error
+	/* note */
+		| Missing
+		| 1 extends 2
+		? 3
+		: 4
 ];

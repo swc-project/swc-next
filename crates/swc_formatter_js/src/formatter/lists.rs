@@ -482,7 +482,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             mode,
             opening.layout,
         );
-        self.write_delimited_item_comments(&item, item_span.start, opening, writer)?;
+        self.write_delimited_item_comments(&item, opening, writer)?;
         Ok(item)
     }
 
@@ -510,28 +510,32 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    pub(super) fn delimited_item_comment_packet(
+        &self,
+        item: &PreparedItem,
+        comments: &'ast [Comment],
+        opening: &ItemOpening,
+    ) -> Option<SourceSeparatorPacket<'ast>> {
+        if item.suppression.is_some()
+            || self.source_content_mode(item.leading_gap()) == ContentMode::Verbatim
+        {
+            return None;
+        }
+        self.source_separator_packet(comments, item.item_span, opening.separator_transition)
+    }
+
     pub(super) fn write_delimited_item_comments(
         &mut self,
         item: &PreparedItem,
-        spacing_start: u32,
         opening: ItemOpening,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let gap = item.leading_gap();
         let leading = self.comments.claim_between(gap)?;
         if !leading.is_empty() {
-            let packet = (item.suppression.is_none()
-                && self.source_content_mode(gap) == ContentMode::Formatted)
-                .then(|| {
-                    self.source_separator_packet(
-                        leading,
-                        item.item_span,
-                        opening.separator_transition,
-                    )
-                })
-                .flatten();
+            let packet = self.delimited_item_comment_packet(item, leading, &opening);
             self.format_list_item_opening(
-                Span::new(gap.start, spacing_start),
+                gap,
                 item.item_span,
                 leading,
                 packet.as_ref(),
@@ -561,7 +565,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let source_head = source_marker
             || opening.head.is_source()
             || !matches!(
-                self.comment_binding(leading, Span::new(spacing.start, item.start), Some(item)),
+                self.comment_binding(leading, spacing, Some(item)),
                 CommentBinding::Unbound
             );
         let layout = if source_head {
@@ -579,11 +583,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     |_| {},
                 );
             } else {
-                let end = if spacing.end != end && self.comment_roles(*last).is_empty() {
-                    spacing.end
-                } else {
-                    end
-                };
                 self.comment_gap_after_with_packet(*last, end, packet, writer);
             }
         }

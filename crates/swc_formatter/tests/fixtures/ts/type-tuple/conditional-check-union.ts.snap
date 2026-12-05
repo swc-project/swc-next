@@ -14,6 +14,10 @@ type AuthoredBlank = [
 
 type FlatCheck = [VeryLongFirstThatMustBreakThisTuple, A | B extends C ? D : E];
 
+type FlatCheckBlank = [VeryLongFirstThatMustBreakThisTuple,
+
+  | A | B extends C ? D : E];
+
 type ObjectCheck = [A,
 
   | { a: A } | null extends Target ? Yes : No];
@@ -34,6 +38,12 @@ type Long = [
 type AuthoredBlank = [A, V1 | V2 extends null ? Map<K, V> : undefined];
 
 type FlatCheck = [VeryLongFirstThatMustBreakThisTuple, A | B extends C ? D : E];
+
+type FlatCheckBlank = [
+  VeryLongFirstThatMustBreakThisTuple,
+
+  A | B extends C ? D : E,
+];
 
 type ObjectCheck = [A, { a: A } | null extends Target ? Yes : No];
 
@@ -84,6 +94,15 @@ type FlatCheck = [
     ? D
     : E,
 ];
+
+type FlatCheckBlank =
+  [
+    VeryLongFirstThatMustBreakThisTuple,
+
+    A | B extends C
+      ? D
+      : E,
+  ];
 
 type ObjectCheck = [
   A,
@@ -160,6 +179,16 @@ type FlatCheck =
       : E,
   ]
 
+type FlatCheckBlank =
+  [
+    VeryLongFirstThatMustBreakThisTuple,
+
+      | A
+      | B extends C
+      ? D
+      : E,
+  ]
+
 type ObjectCheck =
   [
     A,
@@ -218,6 +247,15 @@ type FlatCheck = [
 		? D
 		: E
 ];
+
+type FlatCheckBlank =
+	[
+		VeryLongFirstThatMustBreakThisTuple,
+
+		A | B extends C
+			? D
+			: E
+	];
 
 type ObjectCheck = [
 	A,
