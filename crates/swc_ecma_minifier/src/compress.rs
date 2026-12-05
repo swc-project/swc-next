@@ -1968,10 +1968,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: MemberExpression,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<MemberExpression> {
+        // Renaming first lets `a["my-key"]` become `a.g`.
+        self.rename_property(ctx.ast, node.property(ctx.ast));
         if self.options.properties {
             properties::member(ctx.ast, node);
         }
-        self.rename_property(ctx.ast, node.property(ctx.ast));
         TraverseAction::Continue
     }
 
