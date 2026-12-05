@@ -72,6 +72,8 @@ pub struct JsCompressConfig {
     pub join_vars: Option<bool>,
     /// Negate immediately invoked function expressions in statement position.
     pub negate_iife: Option<bool>,
+    /// Shorten property names, such as `a["b"]` to `a.b`.
+    pub properties: Option<bool>,
     /// Inline safe local constants when the replacement is shorter.
     pub reduce_vars: Option<bool>,
     /// Join expression statements with comma operators.
@@ -98,6 +100,7 @@ impl From<JsCompressConfig> for CompressOptions {
             if_return: options.if_return.unwrap_or(defaults.if_return),
             join_vars: options.join_vars.unwrap_or(defaults.join_vars),
             negate_iife: options.negate_iife.unwrap_or(defaults.negate_iife),
+            properties: options.properties.unwrap_or(defaults.properties),
             reduce_vars: options.reduce_vars.unwrap_or(defaults.reduce_vars),
             sequences: options.sequences.unwrap_or(defaults.sequences),
             side_effects: options.side_effects.unwrap_or(defaults.side_effects),
