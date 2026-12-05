@@ -1,6 +1,6 @@
-const object = { first: 1, "second": 2, method() { return this.first; } };
-object.first = object["second"] + object.method();
-const { first, second: alias } = object;
+const object = { firstItem: 1, "secondItem": 2, method() { return this.firstItem; } };
+object.firstItem = object["secondItem"] + object.method();
+const { firstItem, secondItem: alias } = object;
 class Widget { field = 1; get value() { return this.field; } }
-Object.defineProperty(object, "third", { value: "first" in object });
-export { first, alias, Widget };
+Object.defineProperty(object, "third", { value: "firstItem" in object });
+export { firstItem, alias, Widget };
