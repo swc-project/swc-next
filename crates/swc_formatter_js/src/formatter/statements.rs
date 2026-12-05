@@ -928,6 +928,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         outer_writer: &mut Writer<'ast>,
     ) -> Result<StatementSequence, FormatError> {
         let ast = self.ast;
+        if !RANGE {
+            // Estimate the sequence's share of the program's nodes using its source span.
+            // Each node can add instructions for text, delimiters, and layout.
+            let bytes = u64::from(span.end.saturating_sub(span.start));
+            let nodes = (ast.node_count() as u64 * bytes)
+                .checked_div(ast.source().len() as u64)
+                .unwrap_or_default() as usize;
+            outer_writer.reserve_instructions(nodes.saturating_mul(4));
+        }
         let mut range = if RANGE {
             self.range
                 .as_mut()

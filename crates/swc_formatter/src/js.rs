@@ -31,12 +31,8 @@ pub fn format(
 ) -> Result<String, FormatError> {
     let session = FormatSession::new(options.into());
     let producer = EcmaDocumentProducer::new(parser_options);
-    let document = session.produce(&producer, source, &options.into())?;
-    Ok(print_source_document(
-        source,
-        document,
-        session.print_options(),
-    ))
+    let writer = producer.write(session.context(), source, options.into())?;
+    Ok(writer.with_doc(|doc| print_source_document(source, doc, session.print_options())))
 }
 
 /// Format an already parsed program AST.
@@ -57,12 +53,8 @@ pub fn format(
 /// Panics if the AST has no root or its root is not a program.
 pub fn format_ast(ast: &AstCtx<'_>, options: FormatOptions) -> Result<String, FormatError> {
     let session = FormatSession::new(options.into());
-    let document = formatter::ast_to_doc(ast, session.context(), options.into())?;
-    Ok(print_source_document(
-        ast.source(),
-        document,
-        session.print_options(),
-    ))
+    let writer = formatter::ast_to_writer(ast, session.context(), options.into())?;
+    Ok(writer.with_doc(|doc| print_source_document(ast.source(), doc, session.print_options())))
 }
 
 /// JavaScript and TypeScript formatting options.

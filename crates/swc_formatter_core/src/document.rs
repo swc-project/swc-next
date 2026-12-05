@@ -1,7 +1,8 @@
 //! Flat instruction streams with borrowed text and explicit layout scopes.
 //!
-//! Construction owns a growable instruction buffer in the formatting arena.
-//! Finishing seals an immutable slice; source text remains borrowed from its owner.
+//! Construction grows a temporary instruction buffer.
+//! Finishing stores an immutable slice in the formatting arena; source text
+//! remains borrowed from its owner.
 //! Compact instructions retain immutable borrows with checked lengths.
 //! Line suffixes retain complete Docs and their insertion mode and indentation.
 //! Syntax-specific whitespace and break requests belong to the caller's Doc.
@@ -613,7 +614,12 @@ impl<'a> Doc<'a> {
     }
 
     pub fn print(self, options: PrintOptions) -> String {
-        printer::print(self, options, false)
+        self.print_with_capacity(options, 0)
+    }
+
+    /// Prints with a best-effort initial capacity for the output string.
+    pub fn print_with_capacity(self, options: PrintOptions, capacity: usize) -> String {
+        printer::print(self, options, false, capacity)
             .expect("cursor collection is disabled")
             .text
     }
@@ -652,7 +658,7 @@ impl<'a> Doc<'a> {
             writer.align_text(indent, |writer| writer.write_doc(&self));
         }
         writer.line_suffix(|writer| writer.cursor());
-        let mut printed = writer.finish().print_with_cursor(options)?;
+        let mut printed = writer.with_doc(|doc| doc.print_with_cursor(options))?;
         let range = printed.cursor_range.ok_or(CursorError)?;
         printed.text.truncate(range.end);
         printed.text.drain(..range.start);
@@ -662,6 +668,6 @@ impl<'a> Doc<'a> {
     /// Prints the Doc and returns the UTF-8 byte range between two emitted cursors.
     /// Zero or one cursor produces no range. More than two produces an error.
     pub fn print_with_cursor(self, options: PrintOptions) -> Result<PrintResult, CursorError> {
-        printer::print(self, options, true)
+        printer::print(self, options, true, 0)
     }
 }

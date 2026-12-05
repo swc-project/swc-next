@@ -4,7 +4,7 @@ use swc_next_ecma_ast::{AstCtx, Span};
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{FormatContext, RangeDocument, RangeDocumentProducer};
 
-use super::{EcmaDocumentProducer, ast_to_doc};
+use super::{EcmaDocumentProducer, ast_to_writer};
 use crate::{FormatError, FormatOptions, SyntaxOptions, formatter::Formatter};
 
 /// An invalid source selection or a failure to format its program.
@@ -68,7 +68,7 @@ impl RangeDocumentProducer for EcmaDocumentProducer {
 }
 
 /// Build an unprinted range document in an existing program. The AST must
-/// retain the source, parentheses, and comments described by [`ast_to_doc`].
+/// retain the source, parentheses, and comments described by [`ast_to_writer`].
 pub fn ast_range_to_doc<'a>(
     ast: &'a AstCtx<'_>,
     requested: Range<usize>,
@@ -99,7 +99,7 @@ fn selected_document<'a>(
 ) -> Result<Option<RangeDocument<'a>>, FormatError> {
     let source = ast.source();
     if span.start == 0 && span.end as usize == source.len() {
-        let mut doc = ast_to_doc(ast, context, syntax)?;
+        let mut doc = ast_to_writer(ast, context, syntax)?.finish();
         if source.starts_with('\u{feff}') {
             let mut writer = Writer::new(context.allocator());
             writer.text("\u{feff}");
