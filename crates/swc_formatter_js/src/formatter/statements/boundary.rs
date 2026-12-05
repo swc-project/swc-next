@@ -100,6 +100,71 @@ fn expression_opens_with(
     Ok(actual == expected)
 }
 
+impl StatementPunctuation {
+    /// The successor's source head cannot receive the formatter's usual leading guard.
+    pub(super) fn before_unformatted(
+        self,
+        formatter: &Formatter<'_, '_>,
+        item: StatementItem,
+        next: Option<&PreparedStatement<'_>>,
+        kind: StatementSequenceKind<'_>,
+    ) -> Result<Self, FormatError> {
+        let current = item.span(formatter.ast);
+        if matches!(self, Self::Canonical(_))
+            && let Some(terminator) = formatter.statement_source_terminator(current)
+            && let StatementContent::Semicolon(end) = formatter.statement_content(item)
+            && end < terminator.start
+            && !formatter
+                .comments
+                .in_range(Span::new(end, terminator.start))
+                .is_empty()
+        {
+            // The edit consumes the source separator. Emit the comments before
+            // it here, since an untouched successor cannot print them.
+            return Ok(Self::Source(terminator));
+        }
+        if !matches!(self, Self::Canonical(Semicolons::AsNeeded)) {
+            return Ok(self);
+        }
+        let ast = formatter.ast;
+        let Some(token) =
+            TokenReader::new(ast.allocator(), ast.source(), ast.source_type()).read(current.end)
+        else {
+            return Ok(self);
+        };
+        if token.tag() == TokenTag::RightBrace {
+            return Ok(self);
+        }
+        if token.tag() == TokenTag::Semicolon {
+            // An untouched empty statement can close a directive prologue.
+            // It must not become the selected statement's terminator.
+            return Ok(formatter
+                .statement_source_terminator(current)
+                .map_or(self, Self::Source));
+        }
+        // This also covers the next case/default keyword outside a switch case's list.
+        if !token.has_line_terminator_before() {
+            return Ok(Self::Canonical(Semicolons::Always));
+        }
+        let continues = if let Some(expression) = next.and_then(|next| next.item.expression(ast)) {
+            expression_opens_with(
+                formatter,
+                expression,
+                kind.string_statement(),
+                ContentMode::Verbatim,
+                ExpressionOpening::AsiContinuation,
+            )?
+        } else {
+            false
+        };
+        Ok(if continues {
+            Self::Canonical(Semicolons::Always)
+        } else {
+            self
+        })
+    }
+}
+
 impl PreparedStatement<'_> {
     pub(super) fn preserve_contextual_opening(
         &mut self,

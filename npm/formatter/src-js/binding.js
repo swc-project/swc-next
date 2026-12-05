@@ -577,5 +577,5 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { printDocBufferSync, printDocBufferWithCursorSync } = nativeBinding
-export { printDocBufferSync, printDocBufferWithCursorSync, wasmBinding }
+const { printDocBufferSync, printDocBufferWithCursorSync, printRangeDocBufferSync } = nativeBinding
+export { printDocBufferSync, printDocBufferWithCursorSync, printRangeDocBufferSync, wasmBinding }

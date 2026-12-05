@@ -13,7 +13,11 @@ use super::{
     KNOWN_DIVERGENCES, OptionSet, PRETTIER_COMPATIBILITY_VERSION, PRETTIER_FIXTURE_REVISION,
     SNAPSHOT_DIR_NAME, SNAPSHOT_FILE_NAME, collect_test_dirs_recursive,
     options::{format_options, unsupported_option_names},
-    print_text_diff, validate_fixture_version,
+    print_text_diff,
+    range::{
+        FixtureRange, bound_literal, extract_markers, format_selection, strip_snapshot_gutter,
+    },
+    validate_fixture_version,
 };
 use crate::util::crate_root;
 use prettier::Collector;
@@ -48,7 +52,9 @@ impl<'a> Snapshot<'a> {
                     options.insert(key.into(), width.into());
                 }
                 _ => {
-                    options.insert(key.into(), serde_json::from_str(value).ok()?);
+                    let value =
+                        bound_literal(key, value).or_else(|| serde_json::from_str(value).ok())?;
+                    options.insert(key.into(), value);
                 }
             }
         }
@@ -133,6 +139,7 @@ struct Counts {
     passed: usize,
     matched: usize,
     unstable: usize,
+    idempotence_checks: usize,
     unsupported: usize,
     misaligned: usize,
 }
@@ -171,7 +178,8 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
         let contents = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut counts = Counts::default();
         for entry in contents.split("\nexports[`").skip(1) {
-            let case = Snapshot::read(entry)
+            let entry = strip_snapshot_gutter(entry);
+            let mut case = Snapshot::read(&entry)
                 .ok_or_else(|| format!("invalid snapshot in {}", path.display()))?;
             let id = format!("markdown/{group}/{}", case.name);
             if filter.as_ref().is_some_and(|filter| !id.contains(filter)) {
@@ -182,10 +190,18 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
             } else {
                 let (name, _) = snapshot_key(case.name);
                 let filepath = dir.join(name);
-                let source = fs::read_to_string(&filepath).map_err(|e| format!("{id}: {e}"))?;
+                let mut source = fs::read_to_string(&filepath).map_err(|e| format!("{id}: {e}"))?;
+                // Physical inputs still contain the markers recorded as offsets in the snapshot.
+                extract_markers(&mut source);
                 (source, filepath)
             };
-            let layout = match case.format_options(&source) {
+            let request = FixtureRange::take(&mut case.options).and_then(|requested| {
+                Ok((
+                    case.format_options(&source)?,
+                    requested.byte_range(&source)?,
+                ))
+            });
+            let (layout, range) = match request {
                 Ok(options) => options,
                 Err(reason) => {
                     unsupported.push(format!("- {id}: {reason}"));
@@ -199,7 +215,19 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
                     &case.options,
                     &filepath,
                     layout.syntax,
-                    |dispatcher| markdown::format_with_dispatcher(&source, layout, dispatcher),
+                    range.is_some(),
+                    |dispatcher| {
+                        format_selection(
+                            &source,
+                            range.clone(),
+                            || markdown::format_with_dispatcher(&source, layout, dispatcher),
+                            |range| {
+                                markdown::format_range_with_dispatcher(
+                                    &source, range, layout, dispatcher,
+                                )
+                            },
+                        )
+                    },
                 )
                 .map_err(|e| format!("{id}: {e}"))?;
             let ast = parse(&source);
@@ -209,28 +237,50 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
                     &case.options,
                     &filepath,
                     layout.syntax,
-                    |dispatcher| markdown::format_ast_with_dispatcher(&ast, layout, dispatcher),
+                    range.is_some(),
+                    |dispatcher| {
+                        format_selection(
+                            &source,
+                            range.clone(),
+                            || markdown::format_ast_with_dispatcher(&ast, layout, dispatcher),
+                            |range| {
+                                markdown::format_ast_range_with_dispatcher(
+                                    &ast, range, layout, dispatcher,
+                                )
+                            },
+                        )
+                    },
                 )
                 .map_err(|e| format!("{id}, AST: {e}"))?;
             if actual.text != from_ast.text || actual.alignment != from_ast.alignment {
                 return Err(format!("{id}: source and AST entry points differ"));
             }
             let expected = unescape_template(case.output);
-            let replay = collector
-                .format(
-                    &actual.text,
-                    &case.options,
-                    &filepath,
-                    layout.syntax,
-                    |dispatcher| markdown::format_with_dispatcher(&actual.text, layout, dispatcher),
+            let replay = if range.is_none() {
+                Some(
+                    collector
+                        .format(
+                            &actual.text,
+                            &case.options,
+                            &filepath,
+                            layout.syntax,
+                            false,
+                            |dispatcher| {
+                                markdown::format_with_dispatcher(&actual.text, layout, dispatcher)
+                            },
+                        )
+                        .map_err(|e| format!("{id}, second pass: {e}"))?,
                 )
-                .map_err(|e| format!("{id}, second pass: {e}"))?;
+            } else {
+                None
+            };
             counts.tested += 1;
-            if actual.alignment.is_some() || replay.alignment.is_some() {
+            let replay_alignment = replay.as_ref().and_then(|result| result.alignment.as_ref());
+            if actual.alignment.is_some() || replay_alignment.is_some() {
                 counts.misaligned += 1;
                 for (pass, difference) in [
-                    ("first pass", actual.alignment),
-                    ("second pass", replay.alignment),
+                    ("first pass", actual.alignment.as_ref()),
+                    ("second pass", replay_alignment),
                 ] {
                     if let Some(difference) = difference {
                         let line = format!("- {id} ({pass}): {difference}");
@@ -243,22 +293,23 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
                 continue;
             }
             let actual = actual.text;
-            let replay = replay.text;
-            counts.passed += usize::from(actual == expected && actual == replay);
+            let unstable = replay.as_ref().is_some_and(|replay| replay.text != actual);
+            counts.idempotence_checks += usize::from(replay.is_some());
+            counts.passed += usize::from(actual == expected && !unstable);
             counts.matched += usize::from(actual == expected);
-            counts.unstable += usize::from(actual != replay);
-            if actual != expected || actual != replay {
+            counts.unstable += usize::from(unstable);
+            if actual != expected || unstable {
                 let (path, options) = snapshot_key(&id);
-                let reason = if actual == replay {
+                let reason = if !unstable {
                     KNOWN_DIVERGENCES.reason_for_fixture(path, options, Some(&actual))
                 } else {
                     None
                 };
                 if reason.is_none() {
-                    let replay_note = if actual == replay {
-                        ""
-                    } else {
+                    let replay_note = if unstable {
                         " (second pass differs)"
+                    } else {
+                        ""
                     };
                     writeln!(failures, "- {id}{replay_note}").unwrap();
                 }
@@ -268,8 +319,8 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
                         println!("Known divergence: {reason}");
                     }
                     print_text_diff(&expected, &actual);
-                    if actual != replay {
-                        println!("--- Second pass\n{replay}");
+                    if let Some(replay) = replay.filter(|_| unstable) {
+                        println!("--- Second pass\n{}", replay.text);
                     }
                 }
                 if actual != expected {
@@ -281,6 +332,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
         total.passed += counts.passed;
         total.matched += counts.matched;
         total.unstable += counts.unstable;
+        total.idempotence_checks += counts.idempotence_checks;
         total.unsupported += counts.unsupported;
         total.misaligned += counts.misaligned;
         write!(
@@ -320,6 +372,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
         passed,
         matched,
         unstable,
+        idempotence_checks,
         unsupported: skipped,
         misaligned,
     } = total;
@@ -347,7 +400,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
         mismatches.len() - known
     )
     .unwrap();
-    writeln!(report, "Not idempotent: {unstable}/{compared}").unwrap();
+    writeln!(report, "Not idempotent: {unstable}/{idempotence_checks}").unwrap();
     writeln!(
         report,
         "Cases compared after fence alignment: {compared}/{tested}"

@@ -30,8 +30,10 @@ cargo run --locked -p testsuite --bin formatter --profile conformance
 ```
 
 The runner compares JavaScript, TypeScript, and Markdown output against the
-pinned Prettier snapshots. It checks parsing, comment retention, source and AST
-output parity, and idempotency. Verified differences are tracked in the
+pinned Prettier snapshots. Range fixtures exercise the source and AST range
+APIs and compare the complete file after applying the edit. The runner checks
+source and AST output parity, JS/TS parsing and comment retention, and whole-file
+idempotency. Verified differences are tracked in the
 [divergence list](src/formatter/divergences.rs).
 
 Append `-- --markdown` to run only Markdown. Set `PRETTIER_FILTER` to a fixture

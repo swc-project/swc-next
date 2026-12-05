@@ -1,9 +1,10 @@
 import { builders, printer, utils } from "prettier/doc";
+import { requestedRange } from "../range.js";
 import { resolveEmbeddedLanguage } from "./embedded-language.js";
 
 const noRun = { prefix: 0, suffix: 0, longest: 0, whole: 0, deferred: 0 };
 
-export function embedBlock(block, options) {
+export async function embedBlock(block, options, textToDoc) {
   const depth = options.__swcMarkdownEmbedDepth ?? 0;
   const frontMatter = "opening" in block;
   if (frontMatter && !block.body) return printFrontMatter(block, "");
@@ -13,42 +14,42 @@ export function embedBlock(block, options) {
       : resolveEmbeddedLanguage(block.language, options.plugins);
   if (!child) return;
 
-  return async (textToDoc) => {
-    try {
-      const doc = await textToDoc(block.body, {
-        ...child,
-        __swcMarkdownEmbedDepth: depth + 1,
+  try {
+    const doc = await textToDoc(block.body, {
+      ...child,
+      // The guest formats its own source, independently of the Markdown selection.
+      [requestedRange]: undefined,
+      __swcMarkdownEmbedDepth: depth + 1,
+    });
+    if (frontMatter) {
+      // A guest can return either a fragment or a complete document with a
+      // significant final newline, as in a YAML keep-chomped block scalar.
+      const { formatted } = printer.printDocToString(doc, {
+        ...options,
+        endOfLine: "lf",
       });
-      if (frontMatter) {
-        // A guest can return either a fragment or a complete document with a
-        // significant final newline, as in a YAML keep-chomped block scalar.
-        const { formatted } = printer.printDocToString(doc, {
-          ...options,
-          endOfLine: "lf",
-        });
-        return printFrontMatter(block, formatted);
-      }
-      const guest = utils.replaceEndOfLine(doc);
-      const info =
-        block.sourceInfo ??
-        (block.meta ? `${block.language} ${block.meta}` : block.language);
-      const marker = info.includes("`") ? "~" : "`";
-      const { longest, deferred } = describeFenceRuns(guest, marker);
-      const delimiter = marker.repeat(Math.max(3, longest + deferred + 1));
-      return builders.markAsRoot([
-        delimiter,
-        info.startsWith(marker) ? " " : "",
-        info,
-        builders.hardline,
-        guest,
-        builders.hardline,
-        delimiter,
-      ]);
-    } catch {
-      // The parent label already contains the logical source fallback.
-      return undefined;
+      return printFrontMatter(block, formatted);
     }
-  };
+    const guest = utils.replaceEndOfLine(doc);
+    const info =
+      block.sourceInfo ??
+      (block.meta ? `${block.language} ${block.meta}` : block.language);
+    const marker = info.includes("`") ? "~" : "`";
+    const { longest, deferred } = describeFenceRuns(guest, marker);
+    const delimiter = marker.repeat(Math.max(3, longest + deferred + 1));
+    return builders.markAsRoot([
+      delimiter,
+      info.startsWith(marker) ? " " : "",
+      info,
+      builders.hardline,
+      guest,
+      builders.hardline,
+      delimiter,
+    ]);
+  } catch {
+    // The parent label already contains the logical source fallback.
+    return undefined;
+  }
 }
 
 function printFrontMatter(block, body) {

@@ -23,7 +23,7 @@ swc_next_ecma_codegen     = { workspace = true }
 swc_next_ecma_minifier    = { workspace = true }
 swc_next_ecma_parser      = { workspace = true }
 swc_next_ecma_semantic    = { workspace = true }
-swc_next_formatter        = { workspace = true, features = ["serde"] }
+swc_next_formatter        = { workspace = true, features = ["bridge", "serde"] }
 swc_next_formatter_core   = { workspace = true }
 swc_next_formatter_host   = { workspace = true }
 swc_next_formatter_js     = { workspace = true }

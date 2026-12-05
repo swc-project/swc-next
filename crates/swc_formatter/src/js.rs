@@ -7,6 +7,10 @@
 //! use the Rust formatter's defaults, including tabs and a 120-column line width.
 //! The `bridge` feature enables the internal binary transport helpers.
 
+mod range;
+
+pub use range::{FormatEdit, FormatRangeError, format_ast_range, format_range};
+
 use swc_next_ecma_ast::AstCtx;
 use swc_next_ecma_parser::Options as ParserOptions;
 use swc_next_formatter_host::FormatSession;
@@ -142,59 +146,62 @@ impl TryFrom<JsFormatterConfig> for FormatOptions {
     type Error = InvalidIndentWidth;
 
     fn try_from(options: JsFormatterConfig) -> Result<Self, Self::Error> {
-        let defaults = Self::default();
+        options.resolve(Self::default())
+    }
+}
+
+impl JsFormatterConfig {
+    fn resolve(self, defaults: FormatOptions) -> Result<FormatOptions, InvalidIndentWidth> {
         let layout = PrintConfig {
-            line_width: options.line_width,
-            indent_style: options.indent_style,
-            indent_width: options.indent_width,
-            line_ending: options.line_ending,
+            line_width: self.line_width,
+            indent_style: self.indent_style,
+            indent_width: self.indent_width,
+            line_ending: self.line_ending,
         }
         .resolve(defaults.into())?;
         let syntax = formatter::SyntaxOptions {
-            semicolons: options
+            semicolons: self
                 .semicolons
                 .map(Into::into)
                 .unwrap_or(defaults.semicolons),
-            quote_style: options
+            quote_style: self
                 .quote_style
                 .map(Into::into)
                 .unwrap_or(defaults.quote_style),
-            jsx_quote_style: options
+            jsx_quote_style: self
                 .jsx_quote_style
                 .map(Into::into)
                 .unwrap_or(defaults.jsx_quote_style),
-            quote_properties: options
+            quote_properties: self
                 .quote_properties
                 .map(Into::into)
                 .unwrap_or(defaults.quote_properties),
-            trailing_commas: options
+            trailing_commas: self
                 .trailing_commas
                 .map(Into::into)
                 .unwrap_or(defaults.trailing_commas),
-            arrow_parentheses: options
+            arrow_parentheses: self
                 .arrow_parentheses
                 .map(Into::into)
                 .unwrap_or(defaults.arrow_parentheses),
-            bracket_spacing: options.bracket_spacing.unwrap_or(defaults.bracket_spacing),
-            bracket_same_line: options
-                .bracket_same_line
-                .unwrap_or(defaults.bracket_same_line),
-            single_attribute_per_line: options
+            bracket_spacing: self.bracket_spacing.unwrap_or(defaults.bracket_spacing),
+            bracket_same_line: self.bracket_same_line.unwrap_or(defaults.bracket_same_line),
+            single_attribute_per_line: self
                 .single_attribute_per_line
                 .unwrap_or(defaults.single_attribute_per_line),
-            object_wrap: options
+            object_wrap: self
                 .object_wrap
                 .map(Into::into)
                 .unwrap_or(defaults.object_wrap),
-            experimental_operator_position: options
+            experimental_operator_position: self
                 .experimental_operator_position
                 .map(Into::into)
                 .unwrap_or(defaults.experimental_operator_position),
-            experimental_ternaries: options
+            experimental_ternaries: self
                 .experimental_ternaries
                 .unwrap_or(defaults.experimental_ternaries),
         };
-        Ok(Self::from_parts(layout, syntax))
+        Ok(FormatOptions::from_parts(layout, syntax))
     }
 }
 
@@ -323,16 +330,22 @@ impl From<JsOperatorPosition> for formatter::OperatorPosition {
 
 #[cfg(feature = "bridge")]
 pub mod bridge {
+    use std::ops::Range;
+
     use swc_next_bridge::{BridgeDecodeOptional, BridgeEncode, bridge};
     use swc_next_ecma_ast::Severity;
     use swc_next_ecma_parser::Options as ParserOptions;
-    use swc_next_formatter_js::{DOCUMENT_FORMAT_VERSION, FormatError, FormatOptions};
+    use swc_next_formatter_core::Writer;
+    use swc_next_formatter_host::FormatSession;
+    use swc_next_formatter_js::{
+        DOCUMENT_FORMAT_VERSION, EcmaDocumentProducer, FormatError, FormatOptions, FormatRangeError,
+    };
 
     use super::{
         JsArrowParentheses, JsFormatterConfig, JsObjectWrap, JsOperatorPosition, JsQuoteProperties,
         JsQuoteStyle, JsSemicolons, JsTrailingCommas,
     };
-    use crate::bridge::{decode_layout, field};
+    use crate::bridge::{decode_layout, field, utf8_range, utf16_range_record};
 
     /// Internal document result. Syntax failures are transported separately from documents.
     pub enum FormatDocOutput {
@@ -381,23 +394,62 @@ pub mod bridge {
             options,
         ) {
             Ok(document) => Ok(FormatDocOutput::Document(document)),
-            Err(error) => {
-                let (span, message) = match &error {
-                    FormatError::Parse(diagnostics) => {
-                        let diagnostic = diagnostics
-                            .iter()
-                            .find(|d| d.severity == Severity::Error)
-                            .ok_or("formatter returned parse failure without error diagnostic")?;
-                        (diagnostic.span, diagnostic.message.to_string())
-                    }
-                    FormatError::Unsupported { span, .. } => (*span, error.to_string()),
-                };
-                Ok(FormatDocOutput::Error {
-                    start: span.start,
-                    end: span.end,
-                    message,
-                })
+            Err(error) => FormatDocOutput::from_error(error),
+        }
+    }
+
+    /// Build a range Doc for a JavaScript host. Its single metadata record holds
+    /// the actual UTF-16 source range as two little-endian u32s. A record-free
+    /// document means the producer found no editable syntax.
+    pub fn format_range_doc(
+        source: String,
+        parser: Option<ParserOptions>,
+        options: Option<JsFormatterConfig>,
+        requested: Range<u32>,
+        defaults: FormatOptions,
+    ) -> Result<FormatDocOutput, String> {
+        let options = options
+            .unwrap_or_default()
+            .resolve(defaults)
+            .map_err(|error| error.to_string())?;
+        let session = FormatSession::new(options.into());
+        let bytes = utf8_range(&source, requested)?;
+        let producer = EcmaDocumentProducer::new(parser.unwrap_or_default());
+        let selected = match session.produce_range(&producer, &source, bytes, &options.into()) {
+            Ok(Some(doc)) => doc,
+            Ok(None) => {
+                return Ok(FormatDocOutput::Document(
+                    Writer::new(session.allocator()).finish().encode(),
+                ));
             }
+            Err(FormatRangeError::Format(error)) => return FormatDocOutput::from_error(error),
+            Err(error) => return Err(error.to_string()),
+        };
+        let record = utf16_range_record(&source, selected.source_range());
+        let buffer = selected
+            .into_document()
+            .encode_with_label_data(&[record])
+            .map_err(|error| error.to_string())?;
+        Ok(FormatDocOutput::Document(buffer))
+    }
+
+    impl FormatDocOutput {
+        fn from_error(error: FormatError) -> Result<Self, String> {
+            let (span, message) = match &error {
+                FormatError::Parse(diagnostics) => {
+                    let diagnostic = diagnostics
+                        .iter()
+                        .find(|d| d.severity == Severity::Error)
+                        .ok_or("formatter returned parse failure without error diagnostic")?;
+                    (diagnostic.span, diagnostic.message.to_string())
+                }
+                FormatError::Unsupported { span, .. } => (*span, error.to_string()),
+            };
+            Ok(FormatDocOutput::Error {
+                start: span.start,
+                end: span.end,
+                message,
+            })
         }
     }
 

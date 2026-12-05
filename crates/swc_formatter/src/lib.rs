@@ -10,13 +10,32 @@
 //! Enable `serde` for camelCase configuration deserialization.
 //! The `bridge` feature enables the internal binary transport helpers.
 
+use std::ops::Range;
+
 use swc_next_formatter_core::{Doc, InvalidIndentWidth, PrintOptions};
+use swc_next_formatter_host::RangeDocument;
 
 mod builtins;
 pub mod js;
 pub mod markdown;
 
 pub use builtins::BuiltinFormatters;
+
+/// One replacement in the original source. Offsets are half-open UTF-8 byte offsets.
+#[derive(Debug, PartialEq, Eq)]
+pub struct FormatEdit {
+    pub source_range: Range<usize>,
+    pub replacement: String,
+}
+
+fn printed_edit(source: &str, doc: RangeDocument<'_>, options: PrintOptions) -> Option<FormatEdit> {
+    let source_range = doc.source_range();
+    let replacement = doc.print(options);
+    (source[source_range.clone()] != replacement).then_some(FormatEdit {
+        source_range,
+        replacement,
+    })
+}
 
 fn print_source_document(source: &str, document: Doc<'_>, options: PrintOptions) -> String {
     let mut output = document.print(options);
@@ -119,11 +138,46 @@ impl From<LineEnding> for swc_next_formatter_core::LineEnding {
 
 #[cfg(feature = "bridge")]
 pub mod bridge {
+    use std::ops::Range;
     use swc_next_bridge::{BridgeDecodeOptional, bridge};
     use swc_next_formatter_core::{Doc, PrintOptions};
     use swc_next_formatter_host::FormatSession;
 
     use super::{IndentStyle, LineEnding, PrintConfig};
+
+    /// Convert a JavaScript selection to UTF-8, including any touched surrogate pair.
+    pub fn utf8_range(source: &str, range: Range<u32>) -> Result<Range<usize>, String> {
+        if range.start > range.end {
+            return Err("range start exceeds range end".into());
+        }
+        let mut units = 0;
+        let mut start = 0;
+        // A nonempty UTF-16 selection touching either surrogate selects the scalar.
+        for (byte, width) in source
+            .char_indices()
+            .map(|(byte, ch)| (byte, ch.len_utf16()))
+            .chain(std::iter::once((source.len(), 0)))
+        {
+            if units <= range.start as usize {
+                start = byte;
+            }
+            if units >= range.end as usize {
+                return Ok(start..if range.is_empty() { start } else { byte });
+            }
+            units += width;
+        }
+        Err("range end exceeds UTF-16 source length".into())
+    }
+
+    /// Encode the actual replacement bounds for a JavaScript range document.
+    pub fn utf16_range_record(source: &str, range: Range<usize>) -> [u8; 8] {
+        let start = source[..range.start].encode_utf16().count() as u32;
+        let end = start + source[range].encode_utf16().count() as u32;
+        let mut record = [0; 8];
+        record[..4].copy_from_slice(&start.to_le_bytes());
+        record[4..].copy_from_slice(&end.to_le_bytes());
+        record
+    }
 
     /// Print a versioned document using language-independent layout options.
     pub fn print_doc(bytes: &[u8], options: Option<PrintConfig>) -> Result<String, String> {
@@ -132,6 +186,20 @@ pub mod bridge {
             options,
             |document, layout| Ok(document.print(layout)),
         )
+    }
+
+    /// Print a decoded replacement at its original column and indentation.
+    pub fn print_range_doc(
+        bytes: &[u8],
+        line_prefix: &str,
+        indent: &str,
+        options: Option<PrintConfig>,
+    ) -> Result<String, String> {
+        with_decoded_doc(bytes, options, |document, layout| {
+            document
+                .print_with_line_prefix(line_prefix, indent, layout)
+                .map_err(|error| error.to_string())
+        })
     }
 
     /// Print a versioned document and encode its emitted cursor markers.

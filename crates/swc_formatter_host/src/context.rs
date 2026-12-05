@@ -1,11 +1,12 @@
-use std::{borrow::Cow, fmt};
+use std::{borrow::Cow, fmt, ops::Range};
 
 use swc_next_allocator::Allocator;
 use swc_next_formatter_core::{Doc, PrintOptions};
 
 use crate::{
     DocumentProducer, EmbeddedDispatcher, EmbeddedError, EmbeddedOptions, EmbeddedOutcome,
-    EmbeddedRequest, FormatSession, InputKind, PreserveReason,
+    EmbeddedRequest, FormatSession, InputKind, PreserveReason, RangeDocument,
+    RangeDocumentProducer,
 };
 
 /// Per-input view of a formatting session and its embedded-language services.
@@ -81,6 +82,17 @@ impl<'a, 'services> FormatContext<'a, 'services> {
         options: &P::Options,
     ) -> Result<Doc<'a>, P::Error> {
         producer.produce(self, source, options)
+    }
+
+    /// Produces a range in this input's existing session and embedding context.
+    pub fn produce_range<P: RangeDocumentProducer + ?Sized>(
+        self,
+        producer: &P,
+        source: &'a str,
+        requested: Range<usize>,
+        options: &P::Options,
+    ) -> Result<Option<RangeDocument<'a>>, P::RangeError> {
+        producer.produce_range(self, source, requested, options)
     }
 
     /// Dispatches one embedded input on a derived child context.

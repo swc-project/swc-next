@@ -14,6 +14,10 @@ let output = swc_next_formatter::js::format(
 )?;
 ```
 
+`js::format_range` and `js::format_ast_range` format a single selection given
+as UTF-8 byte offsets. They return an optional edit containing the source range
+to replace and its replacement text.
+
 Convert `PrintConfig` into `swc_next_formatter_core::PrintOptions`, or convert `js::JsFormatterConfig` into `swc_next_formatter_js::FormatOptions`. Enable `serde` for configuration deserialization and `bridge` for internal binary document transport. See the [crate API](src/lib.rs) for options and defaults.
 
 Use `markdown::format` for Markdown source and `markdown::format_ast` for a
@@ -24,6 +28,10 @@ languages and incomplete code examples retain their contents.
 Use `markdown::format_with_dispatcher` or `markdown::format_ast_with_dispatcher`
 to supply a host for code fences. `BuiltinFormatters` accepts syntax options
 for each built-in language. A custom `EmbeddedDispatcher` can supply others.
+
+`markdown::format_range` and `markdown::format_ast_range` return one optional
+text edit in UTF-8 byte offsets. Selections expand to complete top-level blocks
+and only selected fences or front matter are dispatched.
 
 ```rust
 let output = swc_next_formatter::markdown::format(

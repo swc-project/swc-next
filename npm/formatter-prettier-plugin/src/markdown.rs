@@ -4,10 +4,15 @@
 //! change without notice.
 
 use swc_next_bridge::bridge;
-use swc_next_formatter_core::{IndentStyle, IndentWidth, LineEnding, PrintOptions};
+use swc_next_formatter::{
+    BuiltinFormatters,
+    bridge::{utf8_range, utf16_range_record},
+};
+use swc_next_formatter_core::{IndentStyle, IndentWidth, LineEnding, PrintOptions, Writer};
 use swc_next_formatter_host::FormatSession;
 use swc_next_formatter_markdown::{
-    EmbeddedBlock, MarkdownDocumentProducer, ProseWrap, SyntaxOptions, plugin_document,
+    EmbeddedBlock, MarkdownDocumentProducer, ProseWrap, SyntaxOptions, ast_range_to_doc,
+    plugin_document, plugin_range_document,
 };
 
 #[bridge(
@@ -29,6 +34,104 @@ pub fn format_markdown_doc_buffer_sync(
     line_ending: u32,
     include_embeds: bool,
 ) -> Result<Vec<u8>, String> {
+    let (layout, options) = markdown_options(
+        prose_wrap,
+        single_quote,
+        line_width,
+        indent_width,
+        use_tabs,
+        line_ending,
+    )?;
+    let session = FormatSession::new(layout);
+    let context = session.context();
+    if !include_embeds {
+        let doc = context
+            .produce(&MarkdownDocumentProducer, &source, &options)
+            .map_err(|error| error.to_string())?;
+        return Ok(doc.encode());
+    }
+    let (doc, blocks) =
+        plugin_document(&swc_next_markdown_parser::parse(&source), context, options)
+            .map_err(|error| error.to_string())?;
+    let records = blocks
+        .into_iter()
+        .map(encode_block)
+        .collect::<Result<Vec<_>, _>>()?;
+    doc.encode_with_label_data(&records)
+        .map_err(|error| error.to_string())
+}
+
+#[bridge(
+    ts_args_type = "source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean, start: number, end: number, deferEmbeds: boolean",
+    ts_return_type = "Uint8Array"
+)]
+/// Produces a selected Markdown Doc with any deferred block records followed by its actual UTF-16 bounds.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "The binding passes scalar options across the native and Wasm ABIs."
+)]
+pub fn format_markdown_range_doc_buffer_sync(
+    source: String,
+    prose_wrap: u32,
+    single_quote: bool,
+    line_width: u32,
+    indent_width: u32,
+    use_tabs: bool,
+    line_ending: u32,
+    include_embeds: bool,
+    start: u32,
+    end: u32,
+    defer_embeds: bool,
+) -> Result<Vec<u8>, String> {
+    let (layout, options) = markdown_options(
+        prose_wrap,
+        single_quote,
+        line_width,
+        indent_width,
+        use_tabs,
+        line_ending,
+    )?;
+    let session = FormatSession::new(layout);
+    let requested = utf8_range(&source, start..end)?;
+    let ast = swc_next_markdown_parser::parse(&source);
+    let builtin = BuiltinFormatters {
+        markdown: options,
+        ..Default::default()
+    };
+    let selected = if include_embeds && defer_embeds {
+        plugin_range_document(&ast, requested, session.context(), options)
+    } else {
+        let context = if include_embeds {
+            session.context_with_embedded(&builtin, Default::default())
+        } else {
+            session.context()
+        };
+        ast_range_to_doc(&ast, requested, context, options)
+            .map(|selected| selected.map(|doc| (doc, Vec::new())))
+    }
+    .map_err(|error| error.to_string())?;
+    let Some((selected, blocks)) = selected else {
+        return Ok(Writer::new(session.allocator()).finish().encode());
+    };
+    let mut records = blocks
+        .into_iter()
+        .map(encode_block)
+        .collect::<Result<Vec<_>, _>>()?;
+    records.push(utf16_range_record(&source, selected.source_range()).to_vec());
+    selected
+        .into_document()
+        .encode_with_label_data(&records)
+        .map_err(|error| error.to_string())
+}
+
+fn markdown_options(
+    prose_wrap: u32,
+    single_quote: bool,
+    line_width: u32,
+    indent_width: u32,
+    use_tabs: bool,
+    line_ending: u32,
+) -> Result<(PrintOptions, SyntaxOptions), String> {
     let prose_wrap = match prose_wrap {
         0 => ProseWrap::Preserve,
         1 => ProseWrap::Always,
@@ -46,7 +149,7 @@ pub fn format_markdown_doc_buffer_sync(
         _ => return Err("invalid Markdown line ending".into()),
     };
     let indent_width = u8::try_from(indent_width).map_err(|_| "invalid Markdown indent width")?;
-    let session = FormatSession::new(PrintOptions {
+    let layout = PrintOptions {
         line_width: u16::try_from(line_width).map_err(|_| "invalid Markdown line width")?,
         indent_width: IndentWidth::try_from(indent_width).map_err(|error| error.to_string())?,
         indent_style: if use_tabs {
@@ -55,23 +158,8 @@ pub fn format_markdown_doc_buffer_sync(
             IndentStyle::Space
         },
         line_ending,
-    });
-    let context = session.context();
-    if !include_embeds {
-        let doc = context
-            .produce(&MarkdownDocumentProducer, &source, &options)
-            .map_err(|error| error.to_string())?;
-        return Ok(doc.encode());
-    }
-    let (doc, blocks) =
-        plugin_document(&swc_next_markdown_parser::parse(&source), context, options)
-            .map_err(|error| error.to_string())?;
-    let records = blocks
-        .into_iter()
-        .map(encode_block)
-        .collect::<Result<Vec<_>, _>>()?;
-    doc.encode_with_label_data(&records)
-        .map_err(|error| error.to_string())
+    };
+    Ok((layout, options))
 }
 
 fn encode_block(block: EmbeddedBlock) -> Result<Vec<u8>, String> {

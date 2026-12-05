@@ -15,8 +15,9 @@
 
 mod context;
 mod embedded;
+mod range;
 
-use std::fmt;
+use std::{fmt, ops::Range};
 
 use swc_next_allocator::Allocator;
 use swc_next_formatter_core::{Doc, DocumentBufferError, PrintOptions};
@@ -26,6 +27,7 @@ pub use embedded::{
     EmbeddedDispatcher, EmbeddedError, EmbeddedErrorKind, EmbeddedOptions, EmbeddedOutcome,
     EmbeddedRequest, InputKind, PreserveReason,
 };
+pub use range::{RangeDocument, RangeDocumentProducer};
 
 /// A language-specific source-to-document implementation.
 ///
@@ -114,6 +116,18 @@ impl FormatSession {
         options: &P::Options,
     ) -> Result<Doc<'a>, P::Error> {
         self.context().produce(producer, source, options)
+    }
+
+    /// Produces the document and source boundaries for one range-capable language.
+    pub fn produce_range<'a, P: RangeDocumentProducer + ?Sized>(
+        &'a self,
+        producer: &P,
+        source: &'a str,
+        requested: Range<usize>,
+        options: &P::Options,
+    ) -> Result<Option<RangeDocument<'a>>, P::RangeError> {
+        self.context()
+            .produce_range(producer, source, requested, options)
     }
 
     /// Decodes a document, borrowing text from the supplied buffer.

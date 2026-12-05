@@ -6,7 +6,7 @@ JavaScript, TypeScript, and Markdown formatting for Prettier, powered by SWC Nex
 
 ## Usage
 
-Install `@swc-next/formatter-prettier-plugin` alongside Prettier. Import the plugin for the language you want to format.
+For the Prettier host, install `@swc-next/formatter-prettier-plugin` alongside Prettier and import the plugin for the language you want to format.
 
 ### JavaScript and TypeScript
 
@@ -21,6 +21,23 @@ const code = await prettier.format("const answer:number=42", {
 ```
 
 Use `swc` for JavaScript and JSX, `swc-ts` for TypeScript, and `swc-tsx` for TSX. Set `filepath` instead of `parser` to infer the language, including declaration files and CommonJS extensions.
+
+Range formatting requires a Prettier host with the proposed `printer.getRangeNodes` hook. Prettier 3.10.1 supports whole-file formatting with this plugin. [Prettier proposal](https://github.com/prettier/prettier/pull/20264)
+
+On a host with the hook, pass `rangeStart` and `rangeEnd` as UTF-16 offsets in the original string, with an exclusive end. SWC expands the selection to complete statements and uses the surrounding program to place semicolons. Selecting a block delimiter or only whitespace between statements in a block selects the whole block. Partial range edits preserve trailing whitespace at the end of the file. Prettier handles cursor relocation, the BOM, and the configured line endings.
+
+```js
+const code = await prettier.format("const first=1;\nconst second=2;", {
+  plugins: [swc],
+  parser: "swc",
+  rangeEnd: 14,
+});
+// "const first = 1;\nconst second=2;"
+```
+
+### Native range formatting
+
+For the native or Wasm host, import `formatRange` from `@swc-next/formatter-prettier-plugin/javascript/native`. This entry runs independently of Prettier. It takes the complete source, a single `{ start, end }` selection in UTF-16 code units, and optional SWC parser and formatter settings such as `lang: "ts"` or `semicolons: "as-needed"`. Pass its result to `printRange` in `@swc-next/formatter`. See the [native host example](../formatter/README.md#range-formatting).
 
 ### Markdown
 
@@ -38,14 +55,20 @@ const text = await prettier.format("# Hello\n\nSome Markdown.", {
 
 Markdown uses the available Prettier plugins for fenced code blocks and YAML or TOML front matter. It preserves source when embedding is disabled, the language is unknown, or the guest formatter fails. Ignore directives preserve the affected Markdown.
 
+On a Prettier host with `printer.getRangeNodes`, use `rangeStart` and `rangeEnd` to format the top-level blocks intersecting a selection. Tables, lists, quotes, front matter and fenced code blocks are selected as units. Adjacent lists of the same kind share a range so their markers keep the lists separate.
+
+For native or Wasm formatting, import `formatRange` from `@swc-next/formatter-prettier-plugin/markdown/native` and pass its result to `printRange` from `@swc-next/formatter`. Both use UTF-16 offsets. Selected code fences use the native embedded formatters by default. Pass `{ includeEmbeds: false }` to preserve their contents.
+
 ## Limitations
 
-Whole-file formatting is supported in Node.js through native or WebAssembly bindings. Browser standalone is not packaged.
+Formatting runs in Node.js through native or WebAssembly bindings. Browser standalone is not packaged.
 
-Range formatting and pragma options are unsupported.
+Both Prettier entries reject pragma options.
 
 ## Testing
 
 Build the native or Wasm bindings for both `@swc-next/formatter` and `@swc-next/formatter-prettier-plugin`. Then run `test` or `test:wasm` with the `@swc-next/formatter-prettier-plugin` filter.
+
+To run the range integration tests against a preview build, set `SWC_PRETTIER_RANGE_HOST` to the absolute path to its standalone ESM entry. The range binding and plugin hook tests also run with the workspace version of Prettier.
 
 Both commands generate the [conformance report](test/prettier-plugin-conformance.json), comparing SWC and Prettier printers and the SWC plugin with Prettier's built-in formatters.

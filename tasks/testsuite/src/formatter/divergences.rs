@@ -157,6 +157,23 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         ],
     },
     Divergence {
+        reason: "Convert line endings only within the formatted range",
+        fixtures: &[fixture(
+            "js/eol/range-1.js",
+            &[
+                r#"endOfLine: "cr", rangeEnd: 26, rangeStart: 10"#,
+                r#"endOfLine: "crlf", rangeEnd: 26, rangeStart: 10"#,
+            ],
+        )],
+    },
+    Divergence {
+        reason: "Preserve class members when only their leading whitespace is selected",
+        fixtures: &[fixture(
+            "js/range/issue-3789-2.js",
+            &["rangeEnd: 18, rangeStart: 17"],
+        )],
+    },
+    Divergence {
         reason: "Preserve whitespace in unformatted Markdown code blocks",
         fixtures: &[
             markdown_fixture(
@@ -320,6 +337,7 @@ mod tests {
         CaseResult {
             path: PATH.to_string(),
             options: options.to_string(),
+            is_range: false,
             status,
             debug_diff: None,
             ast_debug_diff: None,
