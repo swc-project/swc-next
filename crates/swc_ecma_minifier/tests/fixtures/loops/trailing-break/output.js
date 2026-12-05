@@ -1,0 +1,1 @@
+do{var a=f()}while(!a)do{var a=f()}while(g()||!a)do{for(var a=f();;)g()}while(!a)for(;x;){var a=f();if(a)break}for(;;){let r=f();if(r)break;g(()=>r)}for(;;){let r=f();if(g(()=>r),a)break}for(;;){let r=f();if(g(()=>r),r)break}
