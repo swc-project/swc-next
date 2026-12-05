@@ -1,0 +1,422 @@
+//! Template languages selected by JS tags, magic comments, or enclosing syntax.
+
+use std::collections::{HashMap, HashSet};
+
+use swc_next_ecma_ast::{
+    ArgumentData, Ast, Expr, ExprData, GetSpan, JsxAttribute, JsxAttributeItemData,
+    JsxAttributeNameData, JsxAttributeValueData, JsxChildData, JsxElement, JsxElementNameData,
+    JsxExpressionContainer, JsxExpressionData, MemberExpression, NodeId, NodeKind, NodeKindData,
+    ObjectExpression, ObjectPropertyKindData, PropertyKeyData, TemplateLiteral, TsTypeData,
+    TsTypeNameData,
+};
+
+use crate::formatter::{Formatter, source::is_source_whitespace};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+pub(in crate::formatter) enum TemplateLanguage {
+    Css,
+    Graphql,
+    Html,
+    Angular,
+    Markdown,
+}
+
+impl TemplateLanguage {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Css => "css",
+            Self::Graphql => "graphql",
+            Self::Html => "html",
+            Self::Angular => "angular",
+            Self::Markdown => "markdown",
+        }
+    }
+
+    pub(super) fn uses_cooked(self) -> bool {
+        matches!(self, Self::Graphql | Self::Html | Self::Angular)
+    }
+}
+
+impl<'a> Formatter<'a, '_> {
+    fn is_css_tag(&self, tag: Expr) -> bool {
+        let ast = self.ast;
+        let styled = |expr| match self.expression_data(expr) {
+            ExprData::MemberExpression(member) => {
+                let object = identifier(ast, member.object(ast));
+                object == Some("styled")
+                    || object.is_some_and(|name| name.starts_with(|c: char| c.is_ascii_uppercase()))
+                        && member_identifier(ast, member) == Some("extend")
+            }
+            ExprData::CallExpression(call) => identifier(ast, call.callee(ast)) == Some("styled"),
+            _ => false,
+        };
+        if styled(tag) {
+            return true;
+        }
+        match self.expression_data(tag) {
+            ExprData::IdentifierReference(id) => ast.get_utf8(id.name(ast)) == "css",
+            ExprData::MemberExpression(member) => {
+                !member.computed(ast)
+                    && !member.optional(ast)
+                    && identifier(ast, member.object(ast)) == Some("css")
+                    && matches!(member_identifier(ast, member), Some("global" | "resolve"))
+            }
+            ExprData::CallExpression(call) => {
+                matches!(self.expression_data(call.callee(ast)), ExprData::MemberExpression(member) if styled(member.object(ast)))
+            }
+            _ => false,
+        }
+    }
+
+    pub(in crate::formatter) fn tagged_template_language(
+        &self,
+        tag: Expr,
+        template: TemplateLiteral,
+    ) -> Option<TemplateLanguage> {
+        let ast = self.ast;
+        let tag = unparenthesized(ast, tag);
+        if self.is_css_tag(tag) {
+            return Some(TemplateLanguage::Css);
+        }
+        let tag = ast.expr_data(tag);
+        let name = match tag {
+            ExprData::IdentifierReference(id) => ast.get_utf8(id.name(ast)),
+            ExprData::MemberExpression(member)
+                if identifier(ast, member.object(ast)) == Some("graphql")
+                    && member_identifier(ast, member) == Some("experimental") =>
+            {
+                "graphql"
+            }
+            _ => "",
+        };
+        let tagged = match name {
+            "graphql" | "gql" => return Some(TemplateLanguage::Graphql),
+            "html" => Some(TemplateLanguage::Html),
+            "md" | "markdown" if template.expressions(ast).is_empty() => {
+                Some(TemplateLanguage::Markdown)
+            }
+            _ => None,
+        };
+        let comment = if ast.comments().is_empty() {
+            None
+        } else {
+            self.plain_template_language(template)
+        };
+        tagged.into_iter().chain(comment).min()
+    }
+
+    pub(in crate::formatter) fn plain_template_language(
+        &self,
+        template: TemplateLiteral,
+    ) -> Option<TemplateLanguage> {
+        self.embedded_templates
+            .as_deref()?
+            .contextual
+            .get_or_init(|| contextual_templates(self.ast))
+            .get(&template.span(self.ast).start)
+            .copied()
+    }
+
+    pub(in crate::formatter) fn embedded_operand(&self, expr: Expr) -> Option<TemplateLiteral> {
+        let ast = self.ast;
+        match ast.expr_data(expr) {
+            ExprData::TemplateLiteral(t) => self.plain_template_language(t).map(|_| t),
+            ExprData::TaggedTemplateExpression(t) => self
+                .tagged_template_language(t.tag(ast), t.quasi(ast))
+                .map(|_| t.quasi(ast)),
+            _ => None,
+        }
+    }
+
+    pub(in crate::formatter) fn can_embed_template(
+        &self,
+        template: TemplateLiteral,
+        language: TemplateLanguage,
+    ) -> bool {
+        let ast = self.ast;
+        let span = template.span(ast);
+        !self.diagnostic_range_is_sensitive(span)
+            && !self.lint_line_intersects(span)
+            && self.coverage_lines.ranges(span).is_empty()
+            && template.quasis(ast).iter().all(|id| {
+                let q = ast.get_node_in_sub_range(id);
+                !q.is_cooked_undefined(ast)
+                    && (!language.uses_cooked() || ast.get_wtf8(q.cooked(ast)).as_str().is_some())
+            })
+    }
+}
+
+fn unparenthesized(ast: &Ast<'_>, mut expr: Expr) -> Expr {
+    while let ExprData::ParenthesizedExpression(pair) = ast.expr_data(expr) {
+        expr = pair.expression(ast);
+    }
+    expr
+}
+
+fn identifier<'a>(ast: &Ast<'a>, expr: Expr) -> Option<&'a str> {
+    match ast.expr_data(unparenthesized(ast, expr)) {
+        ExprData::IdentifierReference(id) => Some(ast.get_utf8(id.name(ast))),
+        _ => None,
+    }
+}
+
+fn member_identifier<'a>(ast: &Ast<'a>, member: MemberExpression) -> Option<&'a str> {
+    match ast.property_key_data(member.property(ast)) {
+        PropertyKeyData::IdentifierName(id) => Some(ast.get_utf8(id.name(ast))),
+        PropertyKeyData::Expr(expr) => identifier(ast, expr),
+    }
+}
+
+fn jsx_name<'a>(ast: &Ast<'a>, attr: JsxAttribute) -> Option<&'a str> {
+    match ast.jsx_attribute_name_data(attr.name(ast)) {
+        JsxAttributeNameData::JsxIdentifier(id) => Some(ast.get_utf8(id.name(ast))),
+        _ => None,
+    }
+}
+
+fn jsx_expression(ast: &Ast<'_>, container: JsxExpressionContainer) -> Option<Expr> {
+    match ast.jsx_expression_data(container.expression(ast)) {
+        JsxExpressionData::Expr(expr) => Some(expr),
+        _ => None,
+    }
+}
+
+fn is_styled_jsx(ast: &Ast<'_>, element: JsxElement) -> bool {
+    let opening = element.opening_element(ast);
+    let JsxElementNameData::JsxIdentifier(tag) = ast.jsx_element_name_data(opening.name(ast))
+    else {
+        return false;
+    };
+    ast.get_utf8(tag.name(ast)) == "style"
+        && opening.attributes(ast).iter().any(|id| {
+            match ast.jsx_attribute_item_data(ast.get_node_in_sub_range(id)) {
+                JsxAttributeItemData::JsxAttribute(attr) => jsx_name(ast, attr) == Some("jsx"),
+                _ => false,
+            }
+        })
+}
+
+struct LanguageComment {
+    language: TemplateLanguage,
+    owner: Option<NodeId>,
+    preceding: Option<u32>,
+}
+
+// A leading marker belongs to the outer expression starting at the next token.
+// For example, a marker on a member access does not annotate its receiver.
+fn language_comments(ast: &Ast<'_>) -> HashMap<u32, LanguageComment> {
+    let source = ast.source();
+    let mut heads = HashMap::new();
+    let adjacent = |left: &swc_next_ecma_ast::Comment, right: &swc_next_ecma_ast::Comment| {
+        source[left.span.end as usize..right.span.start as usize]
+            .chars()
+            .all(is_source_whitespace)
+    };
+    for run in ast.comments().chunk_by(adjacent) {
+        let Some(language) = run
+            .iter()
+            .filter_map(
+                |c| match &source[c.span.start as usize..c.span.end as usize] {
+                    "/* HTML */" => Some(TemplateLanguage::Html),
+                    "/* GraphQL */" => Some(TemplateLanguage::Graphql),
+                    _ => None,
+                },
+            )
+            .min()
+        else {
+            continue;
+        };
+        let end = run.last().expect("nonempty comment run").span.end as usize;
+        let next = source[end..].trim_start_matches(is_source_whitespace);
+        if !next.starts_with(['(', '`']) {
+            continue;
+        }
+        let start = source.len() - next.len();
+        // An end-of-line marker can trail the previous statement or list item.
+        // Its owning node ends at the previous token, before any list comma.
+        let breaks = ['\n', '\r', '\u{2028}', '\u{2029}'];
+        let before = &source[..run[0].span.start as usize];
+        let prefix = before.trim_end_matches(is_source_whitespace);
+        let preceding = (source[end..start].contains(breaks)
+            && !prefix.is_empty()
+            && !before[prefix.len()..].contains(breaks))
+        .then(|| {
+            prefix
+                .strip_suffix(',')
+                .unwrap_or(prefix)
+                .trim_end_matches(is_source_whitespace)
+                .len() as u32
+        });
+        heads.insert(
+            start as u32,
+            LanguageComment {
+                language,
+                owner: None,
+                preceding,
+            },
+        );
+    }
+    heads
+}
+
+fn annotated_template(ast: &Ast<'_>, owner: NodeId) -> Option<TemplateLiteral> {
+    let owner = match ast.kind_data(owner) {
+        NodeKindData::ExpressionStatement(statement) => {
+            return unparenthesized(ast, statement.expression(ast)).as_template_literal(ast);
+        }
+        NodeKindData::ParenthesizedExpression(pair) => {
+            unparenthesized(ast, pair.expression(ast)).node_id()
+        }
+        _ => owner,
+    };
+    match ast.kind_data(owner) {
+        NodeKindData::TemplateLiteral(template) => Some(template),
+        NodeKindData::TsAsExpression(cast) => {
+            let TsTypeData::TsTypeReference(ty) = ast.ts_type_data(cast.type_annotation(ast))
+            else {
+                return None;
+            };
+            let TsTypeNameData::IdentifierReference(id) = ast.ts_type_name_data(ty.type_name(ast))
+            else {
+                return None;
+            };
+            if ast.get_utf8(id.name(ast)) != "const" || ty.type_arguments(ast).is_some() {
+                return None;
+            }
+            unparenthesized(ast, cast.expression(ast)).as_template_literal(ast)
+        }
+        _ => None,
+    }
+}
+
+// Only the surrounding syntax knows that these untagged literals are guests.
+// Index its direct children once, independently of speculative printer layouts.
+fn contextual_templates(ast: &Ast<'_>) -> HashMap<u32, TemplateLanguage> {
+    let mut sites = HashMap::<u32, TemplateLanguage>::new();
+    let mut add = |expr, lang| {
+        if let ExprData::TemplateLiteral(t) = ast.expr_data(unparenthesized(ast, expr)) {
+            let entry = sites.entry(t.span(ast).start).or_insert(lang);
+            *entry = (*entry).min(lang);
+        }
+    };
+    let mut comments = language_comments(ast);
+    let mut possible_trailing: HashSet<_> = comments
+        .values()
+        .filter_map(|head| head.preceding)
+        .collect();
+    for index in 0..ast.node_count() {
+        let id = NodeId::from_usize(index);
+        if !comments.is_empty() {
+            let kind = ast.node_kind(id);
+            let span = ast.span(id);
+            if kind.is_expr() || kind.is_stmt() {
+                possible_trailing.remove(&span.end);
+            }
+            if (kind.is_expr() || kind == NodeKind::ExpressionStatement)
+                && let Some(head) = comments.get_mut(&span.start)
+                && head.owner.is_none_or(|previous| {
+                    let end = ast.span(previous).end;
+                    end < span.end || end == span.end && kind == NodeKind::ExpressionStatement
+                })
+            {
+                head.owner = Some(id);
+            }
+        }
+        match ast.kind_data(id) {
+            NodeKindData::CallExpression(call)
+                if identifier(ast, call.callee(ast)) == Some("graphql") =>
+            {
+                for id in call.arguments(ast).iter() {
+                    if let ArgumentData::Expr(expr) =
+                        ast.argument_data(ast.get_node_in_sub_range(id))
+                    {
+                        add(expr, TemplateLanguage::Graphql);
+                    }
+                }
+            }
+            NodeKindData::JsxAttribute(attr) if jsx_name(ast, attr) == Some("css") => {
+                if let Some(value) = attr.value(ast)
+                    && let JsxAttributeValueData::JsxExpressionContainer(c) =
+                        ast.jsx_attribute_value_data(value)
+                    && let Some(expr) = jsx_expression(ast, c)
+                {
+                    add(expr, TemplateLanguage::Css);
+                }
+            }
+            NodeKindData::JsxElement(element) if is_styled_jsx(ast, element) => {
+                for id in element.children(ast).iter() {
+                    if let JsxChildData::JsxExpressionContainer(container) =
+                        ast.jsx_child_data(ast.get_node_in_sub_range(id))
+                        && let Some(expr) = jsx_expression(ast, container)
+                    {
+                        add(expr, TemplateLanguage::Css);
+                    }
+                }
+            }
+            NodeKindData::Decorator(decorator) => {
+                if let ExprData::CallExpression(call) = ast.expr_data(decorator.expression(ast))
+                    && identifier(ast, call.callee(ast)) == Some("Component")
+                {
+                    for id in call.arguments(ast).iter() {
+                        if let ArgumentData::Expr(arg) =
+                            ast.argument_data(ast.get_node_in_sub_range(id))
+                            && let ExprData::ObjectExpression(obj) = ast.expr_data(arg)
+                        {
+                            angular_properties(ast, obj, &mut add);
+                        }
+                    }
+                }
+            }
+            _ => (),
+        }
+    }
+    for head in comments.into_values() {
+        if head
+            .preceding
+            .is_none_or(|end| possible_trailing.contains(&end))
+            && let Some(template) = head.owner.and_then(|id| annotated_template(ast, id))
+        {
+            add(Expr::TemplateLiteral(template), head.language);
+        }
+    }
+    sites
+}
+
+fn angular_properties(
+    ast: &Ast<'_>,
+    object: ObjectExpression,
+    add: &mut impl FnMut(Expr, TemplateLanguage),
+) {
+    for id in object.properties(ast).iter() {
+        let ObjectPropertyKindData::ObjectProperty(p) =
+            ast.object_property_kind_data(ast.get_node_in_sub_range(id))
+        else {
+            continue;
+        };
+        let PropertyKeyData::IdentifierName(key) = ast.property_key_data(p.key(ast)) else {
+            continue;
+        };
+        if p.computed(ast) {
+            continue;
+        }
+        let value = p.value(ast);
+        match ast.get_utf8(key.name(ast)) {
+            "template" => add(value, TemplateLanguage::Angular),
+            "styles" => {
+                if let ExprData::ArrayExpression(array) = ast.expr_data(value) {
+                    for id in array.elements(ast).iter() {
+                        if let Some(arg) = ast.get_node_in_sub_range(id)
+                            && let ArgumentData::Expr(expr) = ast.argument_data(arg)
+                        {
+                            add(expr, TemplateLanguage::Css);
+                        }
+                    }
+                } else {
+                    add(value, TemplateLanguage::Css);
+                }
+            }
+            _ => (),
+        }
+    }
+}

@@ -4,16 +4,48 @@ use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::RangeDocument;
 
 use super::{
-    Formatter,
+    EmbeddedTemplates, Formatter,
     source::{is_source_horizontal_whitespace, is_source_whitespace},
 };
 use crate::FormatError;
 
+type Templates<'a> = Option<Box<EmbeddedTemplates<'a>>>;
+
+// A selected writer owns both the group IDs and the template labels in its Doc.
+pub(super) struct RangeCapture<'a> {
+    pub(super) writer: Writer<'a>,
+    outside: Templates<'a>,
+}
+
+impl<'a> RangeCapture<'a> {
+    pub(super) fn begin(
+        allocator: &'a Allocator,
+        active: &mut Templates<'a>,
+        collect: bool,
+    ) -> Self {
+        Self {
+            writer: Writer::new(allocator),
+            outside: std::mem::replace(active, collect.then(Box::default)),
+        }
+    }
+
+    fn finish(
+        self,
+        outer: &mut Writer<'a>,
+        active: &mut Templates<'a>,
+    ) -> (Doc<'a>, Templates<'a>) {
+        let doc = self.writer.finish();
+        outer.write_doc(&doc);
+        (doc, std::mem::replace(active, self.outside))
+    }
+}
+
 pub(super) struct RangeFormatting<'a> {
+    pub(super) collect_templates: bool,
     requested: Span,
     whitespace_only: bool,
     innermost_list: Option<Span>,
-    selected: Option<(Span, Doc<'a>)>,
+    selected: Option<(Span, Doc<'a>, Templates<'a>)>,
     preserved: bool,
 }
 
@@ -41,6 +73,7 @@ impl<'ast> RangeFormatting<'ast> {
             requested: self.requested,
             select_statements: !self.whitespace_only,
             capture: None,
+            collect_templates: self.collect_templates,
         })
     }
 
@@ -72,12 +105,12 @@ impl<'ast> RangeFormatting<'ast> {
     pub(super) fn finish_block(
         &mut self,
         span: Span,
-        block: Writer<'ast>,
+        block: RangeCapture<'ast>,
         outer: &mut Writer<'ast>,
+        active: &mut Templates<'ast>,
     ) {
-        let doc = block.finish();
-        outer.write_doc(&doc);
-        self.selected = Some((span, doc));
+        let (doc, templates) = block.finish(outer, active);
+        self.selected = Some((span, doc, templates));
     }
 }
 
@@ -85,7 +118,8 @@ pub(super) struct StatementRange<'a> {
     sequence: Span,
     requested: Span,
     select_statements: bool,
-    capture: Option<Box<(u32, Writer<'a>)>>,
+    collect_templates: bool,
+    capture: Option<Box<(u32, RangeCapture<'a>)>>,
 }
 
 impl<'ast> StatementRange<'ast> {
@@ -110,8 +144,16 @@ impl<'ast> StatementRange<'ast> {
 
     /// A window can cross several iterations of the statement list. Its writer
     /// owns a separate group namespace until the finished Doc is imported back.
-    pub(super) fn begin(&mut self, start: u32, allocator: &'ast Allocator) {
-        self.capture = Some(Box::new((start, Writer::new(allocator))));
+    pub(super) fn begin(
+        &mut self,
+        start: u32,
+        allocator: &'ast Allocator,
+        active: &mut Templates<'ast>,
+    ) {
+        self.capture = Some(Box::new((
+            start,
+            RangeCapture::begin(allocator, active, self.collect_templates),
+        )));
     }
 
     pub(super) fn writer<'w>(
@@ -120,7 +162,7 @@ impl<'ast> StatementRange<'ast> {
     ) -> &'w mut Writer<'ast> {
         range
             .and_then(|range| range.capture.as_deref_mut())
-            .map_or(outer, |(_, writer)| writer)
+            .map_or(outer, |(_, capture)| &mut capture.writer)
     }
 
     pub(super) fn finish(
@@ -128,12 +170,12 @@ impl<'ast> StatementRange<'ast> {
         end: u32,
         writer: &mut Writer<'ast>,
         result: &mut RangeFormatting<'ast>,
+        active: &mut Templates<'ast>,
     ) {
         let (start, captured) = *self.capture.take().expect("statement range has started");
-        let doc = captured.finish();
-        writer.write_doc(&doc);
+        let (doc, templates) = captured.finish(writer, active);
         if result.innermost_list == Some(self.sequence) {
-            result.selected = Some((Span::new(start, end), doc));
+            result.selected = Some((Span::new(start, end), doc, templates));
         }
     }
 }
@@ -162,7 +204,7 @@ impl<'ast> Formatter<'ast, '_> {
     }
 
     pub(crate) fn format_program_range(
-        mut self,
+        &mut self,
         requested: Span,
     ) -> Result<Option<RangeDocument<'ast>>, FormatError> {
         let source = self.ast.source();
@@ -182,16 +224,18 @@ impl<'ast> Formatter<'ast, '_> {
         };
         self.range = Some(Box::new(RangeFormatting {
             requested,
+            collect_templates: self.embedded_templates.take().is_some(),
             whitespace_only,
             innermost_list: None,
             selected: None,
             preserved: false,
         }));
-        self.write_program(&mut Writer::new(self.allocator))?;
+        self.format_program(&mut Writer::new(self.allocator))?;
         let result = self.range.take().unwrap();
-        let Some((span, doc)) = result.selected.filter(|_| !result.preserved) else {
+        let Some((span, doc, templates)) = result.selected.filter(|_| !result.preserved) else {
             return Ok(None);
         };
+        self.embedded_templates = templates;
         let source_range = span.start as usize..span.end as usize;
         let prefix = source[..source_range.start]
             .rsplit(['\r', '\n', '\u{2028}', '\u{2029}'])

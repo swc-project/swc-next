@@ -18,6 +18,7 @@ mod comments;
 mod coverage;
 mod decorators;
 mod diagnostics;
+mod embedded_templates;
 mod es5_identifier;
 mod expressions;
 mod functions;
@@ -51,6 +52,7 @@ use self::comments::{CommentCursor, FileCommentAnalysis};
 use self::range::RangeFormatting;
 use self::statements::{StatementItems, StatementSequenceKind};
 use crate::{FormatError, FormatOptions, document::Writer};
+pub(crate) use embedded_templates::EmbeddedTemplates;
 
 const MAX_RECURSION_DEPTH: usize = if cfg!(debug_assertions) { 32 } else { 128 };
 
@@ -59,6 +61,7 @@ pub(crate) struct Formatter<'ast, 'source> {
     allocator: &'ast swc_next_allocator::Allocator,
     options: FormatOptions,
     range: Option<Box<RangeFormatting<'ast>>>,
+    pub(crate) embedded_templates: Option<Box<EmbeddedTemplates<'ast>>>,
     comments: CommentCursor<'ast>,
     diagnostic_lines: diagnostics::DiagnosticLines,
     lint_lines: lint_lines::LintLineCoverage,
@@ -188,6 +191,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             allocator,
             options,
             range: None,
+            embedded_templates: None,
             comments: CommentCursor::new(ast.comments()),
             diagnostic_lines,
             lint_lines,
@@ -253,11 +257,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         (formatted != original).then_some(barrier)
     }
 
-    pub(crate) fn format_program(mut self, writer: &mut Writer<'ast>) -> Result<(), FormatError> {
-        self.write_program(writer)
-    }
-
-    fn write_program(&mut self, writer: &mut Writer<'ast>) -> Result<(), FormatError> {
+    pub(crate) fn format_program(&mut self, writer: &mut Writer<'ast>) -> Result<(), FormatError> {
         let program = self.ast.root_program();
         // With no comment-owning child, an ignore directive belongs to the program.
         if self.has_suppression

@@ -33,9 +33,9 @@ pub use options::{
     TrailingCommas,
 };
 pub use producer::{
-    EcmaDocumentProducer, FormatRangeError, ast_range_to_doc, ast_to_writer, format_to_doc_buffer,
+    EcmaDocumentProducer, FormatRangeError, PluginDocument, PluginRangeDocument, ast_range_to_doc,
+    ast_to_doc_with_embeds, ast_to_writer, format_to_doc_buffer, format_to_doc_buffer_with_embeds,
 };
-pub use swc_next_formatter_host::RangeDocument;
 
 /// Prettier version used as the output oracle for [`FormatOptions::prettier`].
 pub const PRETTIER_COMPATIBILITY_VERSION: &str = "3.10.1";
@@ -45,6 +45,7 @@ pub use swc_next_formatter_core::DOCUMENT_FORMAT_VERSION;
 #[derive(Debug)]
 pub enum FormatError {
     Parse(Vec<Diagnostic>),
+    Embedded(swc_next_formatter_host::EmbeddedError),
     Unsupported {
         construct: &'static str,
         kind: Option<NodeKind>,
@@ -69,6 +70,7 @@ impl FormatError {
 impl fmt::Display for FormatError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Embedded(error) => error.fmt(formatter),
             Self::Parse(diagnostics) => write!(
                 formatter,
                 "cannot format source with {} parse error(s)",
@@ -85,4 +87,11 @@ impl fmt::Display for FormatError {
     }
 }
 
-impl Error for FormatError {}
+impl Error for FormatError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Embedded(error) => Some(error),
+            _ => None,
+        }
+    }
+}

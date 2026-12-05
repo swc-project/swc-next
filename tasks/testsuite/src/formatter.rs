@@ -20,17 +20,18 @@ use std::{
 };
 
 mod divergences;
+mod embedded;
 mod markdown;
 mod options;
+mod prettier;
 mod range;
 
 pub use markdown::run_markdown_conformance;
 
 use divergences::KNOWN_DIVERGENCES;
+use embedded::EmbedHost;
 use options::{format_options, unsupported_option_names};
-use range::{
-    FixtureRange, bound_literal, extract_markers, format_selection, strip_snapshot_gutter,
-};
+use range::{FixtureRange, bound_literal, extract_markers, strip_snapshot_gutter};
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use serde_json::Value;
 use swc_next_allocator::Allocator;
@@ -39,9 +40,7 @@ use swc_next_ecma_ast::{
     PropertyKey, Severity, SourceType, StringLiteral, VariableDeclarator, Visit, VisitWith,
 };
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOptions, Parser};
-use swc_next_formatter::js::{
-    FormatRangeError, format, format_ast, format_ast_range, format_range,
-};
+use swc_next_formatter::js::FormatRangeError;
 use swc_next_formatter_js::{FormatError, PRETTIER_COMPATIBILITY_VERSION};
 
 use crate::util::crate_root;
@@ -100,21 +99,6 @@ const IGNORE: &[IgnorePattern] = &[
     IgnorePattern::Contains("js/throw-expression/"),
     // FBT-specific JSX whitespace formatting is not implemented.
     IgnorePattern::Contains("jsx/fbt/"),
-    // Embedded languages are separate formatters, not JS/TS layout cases.
-    IgnorePattern::Contains("js/comments-closure-typecast/styled-components.js"),
-    IgnorePattern::Contains("js/multiparser"),
-    IgnorePattern::Contains("typescript/multiparser"),
-    IgnorePattern::Contains("typescript/angular-component-examples"),
-    IgnorePattern::Contains("js/template-literals/css-prop.js"),
-    // This comparison requires the separate embedded HTML formatter.
-    IgnorePattern::Contains("js/template-literals/expression-break.js"),
-    IgnorePattern::Contains("js/template-literals/styled-components-with-expressions.js"),
-    IgnorePattern::Contains("js/template-literals/styled-jsx-with-expressions.js"),
-    IgnorePattern::Contains("js/template-literals/styled-jsx.js"),
-    IgnorePattern::Contains("js/last-argument-expansion/embed.js"),
-    IgnorePattern::Contains("jsx/template/styled-components.js"),
-    IgnorePattern::Contains("typescript/as/as-const-embedded.ts"),
-    IgnorePattern::Contains("typescript/decorators-ts/angular.ts"),
     // Cursor fixtures also require the output cursor position.
     IgnorePattern::Contains("cursor"),
     // Parser-mode differences that do not exercise formatter layout.
@@ -127,10 +111,6 @@ const IGNORE: &[IgnorePattern] = &[
     // This mixed fixture uses await in non-async functions and class fields,
     // which our parser rejects.
     IgnorePattern::Exact("js/await-expression/await-with-parens.js"),
-    // TODO: embedded-language formatting; keep template text unchanged for now.
-    IgnorePattern::Exact("js/embeded/indention/19518.js"),
-    IgnorePattern::Exact("js/embeded/indention/indention-2.js"),
-    IgnorePattern::Exact("js/embeded/indention/indention.js"),
     // TODO: Jest each tagged-template table formatting.
     IgnorePattern::Exact("js/test-declarations/jest-each.js"),
     IgnorePattern::Exact("js/test-declarations/jest-each-template-string.js"),
@@ -280,18 +260,10 @@ enum OutputInvariantError {
     CommentCount { input: usize, output: usize },
 }
 
+#[derive(Debug)]
 enum FormatSourceError {
-    Options(String),
+    Harness(String),
     Formatter(FormatRangeError),
-}
-
-impl std::fmt::Display for FormatSourceError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Options(error) => formatter.write_str(error),
-            Self::Formatter(error) => error.fmt(formatter),
-        }
-    }
 }
 
 /// Run one language partition of the pinned Prettier suite.
@@ -321,11 +293,12 @@ pub fn run_conformance(config: ConformanceConfig) -> ConformanceOutput {
         .stack_size(16 * 1024 * 1024)
         .build()
         .unwrap();
+    let embeds = EmbedHost::default();
     let mut results = thread_pool.install(|| {
         cases
             .into_par_iter()
             .map(|case| {
-                let result = run_case_catching_panic(&case, debug);
+                let result = run_case_catching_panic(&case, debug, &embeds);
                 let completed = completed_cases.fetch_add(1, Ordering::Relaxed) + 1;
                 if !debug && (completed.is_multiple_of(500) || completed == total_cases) {
                     println!("Completed {completed}/{total_cases} formatter comparisons");
@@ -351,6 +324,9 @@ pub fn run_conformance(config: ConformanceConfig) -> ConformanceOutput {
             Some(format!("{}: {error}", result.path))
         })
         .collect::<Vec<_>>();
+    if let Err(error) = embeds.finish() {
+        structural_errors.push(error);
+    }
     if !structural_errors.is_empty() {
         if debug {
             print_debug_results(&results);
@@ -625,48 +601,28 @@ fn discover_directory(
     }
 }
 
-fn run_case(case: &FormatCase, debug: bool) -> CaseResult {
+fn run_case(case: &FormatCase, debug: bool, embeds: &EmbedHost) -> CaseResult {
     let options = case.options_label.clone();
     let is_range = case.range.is_some();
-    let formatted = match format_source(
-        case.parser_options,
-        &case.source,
-        &case.options,
-        case.range.clone(),
-    ) {
+    let failure = |status| CaseResult {
+        path: case.relative_path.clone(),
+        options: options.clone(),
+        is_range,
+        status,
+        debug_diff: None,
+        ast_debug_diff: None,
+        ast_parity: None,
+        ast_error: None,
+        idempotent: None,
+        second_pass_error: false,
+    };
+    let formatted = match format_source(case, embeds) {
         Ok(formatted) => formatted,
-        Err(FormatSourceError::Options(error)) => {
-            // Discovery rejects unsupported option sets before creating cases. Reaching this
-            // branch means the discovery/runtime contract changed, not that formatting failed.
-            return CaseResult {
-                path: case.relative_path.clone(),
-                options,
-                is_range,
-                status: CaseStatus::StructuralError(format!(
-                    "format options were not rejected during discovery: {error}"
-                )),
-                debug_diff: None,
-                ast_debug_diff: None,
-                ast_parity: None,
-                ast_error: None,
-                idempotent: None,
-                second_pass_error: false,
-            };
+        Err(FormatSourceError::Harness(error)) => {
+            return failure(CaseStatus::StructuralError(error));
         }
         Err(FormatSourceError::Formatter(error)) => {
-            let status = classify_format_error(error, case.expected_parser_error);
-            return CaseResult {
-                path: case.relative_path.clone(),
-                options,
-                is_range,
-                status,
-                debug_diff: None,
-                ast_debug_diff: None,
-                ast_parity: None,
-                ast_error: None,
-                idempotent: None,
-                second_pass_error: false,
-            };
+            return failure(classify_format_error(error, case.expected_parser_error));
         }
     };
 
@@ -683,11 +639,18 @@ fn run_case(case: &FormatCase, debug: bool) -> CaseResult {
         }
         Err(error) => (None, Some(error), None),
     };
-    // Like the upstream suite, only replay whole-file requests. A range is relative to the input.
-    let second = (!is_range).then(|| format_text(case.parser_options, &actual, &case.options));
+    // Replay whole-file requests. A range is relative to its original input.
+    let second = (!is_range).then(|| {
+        format_options(&case.options, &actual)
+            .map_err(FormatSourceError::Harness)
+            .and_then(|options| embeds.format(case, &actual, None, &options))
+    });
+    if let Some(Err(FormatSourceError::Harness(error))) = second {
+        return failure(CaseStatus::StructuralError(error));
+    }
     let idempotent = second
         .as_ref()
-        .map(|text| text.as_deref() == Ok(actual.as_str()));
+        .map(|result| result.as_ref().is_ok_and(|text| text == &actual));
     let second_pass_error = second.is_some_and(|result| result.is_err());
     let expected = case.expected.as_deref();
     let visualize_eol = expected.is_some_and(|text| text.contains("LF>") || text.contains("<CR"));
@@ -728,13 +691,13 @@ fn classify_format_error(error: FormatRangeError, expected_parser_error: bool) -
             CaseStatus::ExpectedParserError(message)
         }
         FormatRangeError::Format(FormatError::Parse(_)) => CaseStatus::ParseError(message),
-        FormatRangeError::Format(FormatError::Unsupported { .. })
+        FormatRangeError::Format(FormatError::Unsupported { .. } | FormatError::Embedded(_))
         | FormatRangeError::InvalidRange { .. } => CaseStatus::FormatError(message),
     }
 }
 
-fn run_case_catching_panic(case: &FormatCase, debug: bool) -> CaseResult {
-    match catch_unwind(AssertUnwindSafe(|| run_case(case, debug))) {
+fn run_case_catching_panic(case: &FormatCase, debug: bool, embeds: &EmbedHost) -> CaseResult {
+    match catch_unwind(AssertUnwindSafe(|| run_case(case, debug, embeds))) {
         Ok(result) => result,
         Err(payload) => CaseResult {
             path: case.relative_path.clone(),
@@ -762,22 +725,15 @@ fn panic_message(payload: &(dyn Any + Send)) -> String {
 }
 
 fn format_source(
-    parser_options: ParserOptions,
-    source: &str,
-    spec: &OptionSet,
-    range: Option<Range<usize>>,
+    case: &FormatCase,
+    embeds: &EmbedHost,
 ) -> Result<FormattedSource, FormatSourceError> {
-    let options = format_options(spec, source).map_err(FormatSourceError::Options)?;
-    let text = format_selection(
-        source,
-        range.clone(),
-        || format(source, parser_options, options),
-        |range| format_range(source, range, parser_options, options),
-    )
-    .map_err(FormatSourceError::Formatter)?;
+    let source = case.source.as_ref();
+    let options = format_options(&case.options, source).map_err(FormatSourceError::Harness)?;
+    let text = embeds.format(case, source, None, &options)?;
 
     let allocator = Allocator::new();
-    let mut ast_parser_options = parser_options;
+    let mut ast_parser_options = case.parser_options;
     ast_parser_options.comments = CommentMode::Flat;
     let parsed = Parser::init(&allocator, source, ast_parser_options, NoTokenParserConfig).parse();
     let ast = if parsed
@@ -790,13 +746,11 @@ fn format_source(
             parsed.diagnostics.len()
         ))
     } else {
-        format_selection(
-            source,
-            range,
-            || format_ast(&parsed.ast, options),
-            |range| format_ast_range(&parsed.ast, range, options),
-        )
-        .map_err(|error| error.to_string())
+        match embeds.format(case, source, Some(&parsed.ast), &options) {
+            Ok(text) => Ok(text),
+            Err(FormatSourceError::Formatter(error)) => Err(error.to_string()),
+            Err(error) => return Err(error),
+        }
     };
 
     // Entry-point parity compares two printers of the same input AST. Independently
@@ -831,15 +785,6 @@ fn format_source(
         ast,
         output_invariants,
     })
-}
-
-fn format_text(
-    parser_options: ParserOptions,
-    source: &str,
-    spec: &OptionSet,
-) -> Result<String, String> {
-    let options = format_options(spec, source)?;
-    format(source, parser_options, options).map_err(|error| error.to_string())
 }
 
 fn parser_options(config: ConformanceConfig, path: &Path, parsers: &[String]) -> ParserOptions {
@@ -1560,8 +1505,8 @@ fn string_literal(ast: &Ast<'_>, literal: StringLiteral) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        FixtureRange, JAVASCRIPT, TYPESCRIPT, extract_markers, format_source, parse_spec,
-        prettier_language, unsupported_option_names,
+        EmbedHost, FixtureRange, FormatCase, JAVASCRIPT, TYPESCRIPT, extract_markers,
+        format_source, parse_spec, prettier_language, unsupported_option_names,
     };
     use swc_next_ecma_ast::Lang;
     use swc_next_ecma_parser::Options as ParserOptions;
@@ -1581,8 +1526,17 @@ mod tests {
         let requested = requested.with_markers(extract_markers(&mut source), &mut header);
         assert_eq!(header["rangeStart"], "13");
         let range = requested.byte_range(&source).unwrap();
-        let result = format_source(ParserOptions::default(), &source, &layout, range)
-            .unwrap_or_else(|error| panic!("{error}"));
+        let case = FormatCase {
+            parser_options: ParserOptions::default(),
+            relative_path: "range.js".into(),
+            source: source.into(),
+            expected: None,
+            expected_parser_error: false,
+            options: layout,
+            options_label: String::new(),
+            range,
+        };
+        let result = format_source(&case, &EmbedHost::default()).unwrap();
         assert_eq!(result.text, "const a='😀';b();");
         assert_eq!(result.ast.unwrap(), result.text);
 

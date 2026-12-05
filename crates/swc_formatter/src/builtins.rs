@@ -1,8 +1,10 @@
+mod markdown_template;
+
 use swc_next_ecma_ast::{Lang, SourceType};
 use swc_next_ecma_parser::Options as ParserOptions;
 use swc_next_formatter_host::{
-    EmbeddedDispatcher, EmbeddedError, EmbeddedOutcome, EmbeddedRequest, FormatContext, InputKind,
-    PreserveReason,
+    DispatchOutcome, EmbeddedDispatcher, EmbeddedError, EmbeddedOutcome, EmbeddedRequest,
+    FormatContext, InputKind, PreserveReason, TemplateDocument, TemplateRequest,
 };
 use swc_next_formatter_js::{EcmaDocumentProducer, SyntaxOptions as JsSyntaxOptions};
 use swc_next_formatter_markdown::{
@@ -50,7 +52,26 @@ impl EmbeddedDispatcher for BuiltinFormatters {
         });
         Ok(match context.produce(&producer, request.source, &self.js) {
             Ok(doc) => EmbeddedOutcome::Formatted(doc),
+            Err(swc_next_formatter_js::FormatError::Embedded(error)) => return Err(error),
             Err(_) => preserve,
         })
+    }
+
+    fn dispatch_template<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        request: TemplateRequest<'a, '_>,
+    ) -> Result<DispatchOutcome<TemplateDocument<'a>>, EmbeddedError> {
+        let [quasi] = request.quasis else {
+            return Ok(DispatchOutcome::PreserveOriginal(
+                PreserveReason::Unsupported,
+            ));
+        };
+        if request.language != "markdown" {
+            return Ok(DispatchOutcome::PreserveOriginal(
+                PreserveReason::Unsupported,
+            ));
+        }
+        markdown_template::format(context, quasi.raw, self.markdown).map(DispatchOutcome::Formatted)
     }
 }

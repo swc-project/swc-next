@@ -2,9 +2,8 @@ use std::{
     cell::Cell,
     collections::{HashMap, HashSet, hash_map::Entry},
     fmt::Display,
-    io::{self, BufRead, BufReader, BufWriter, Write},
+    io,
     path::Path,
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -18,6 +17,7 @@ use swc_next_formatter_host::{
 };
 
 use super::OptionSet;
+use crate::formatter::prettier::PrettierWorker;
 
 #[derive(Serialize)]
 struct Request<'a> {
@@ -50,43 +50,22 @@ fn decode_doc<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<u
 }
 
 pub(super) struct Collector {
-    child: Child,
-    input: Option<BufWriter<ChildStdin>>,
-    output: BufReader<ChildStdout>,
+    worker: PrettierWorker,
     cache: HashMap<Vec<u8>, Vec<Fence>>,
 }
 
 impl Collector {
     pub(super) fn start(crate_root: &Path) -> Result<Self, String> {
-        let script = crate_root.join("scripts/prettier-markdown-fences.mjs");
-        let mut child = Command::new("node")
-            .arg(&script)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|error| format!("start {}: {error}", script.display()))?;
-        let input = BufWriter::new(child.stdin.take().expect("piped stdin"));
-        let output = BufReader::new(child.stdout.take().expect("piped stdout"));
         Ok(Self {
-            child,
-            input: Some(input),
-            output,
+            worker: PrettierWorker::start(
+                &crate_root.join("scripts/prettier-markdown-fences.mjs"),
+            )?,
             cache: HashMap::new(),
         })
     }
 
-    pub(super) fn finish(mut self) -> Result<(), String> {
-        drop(self.input.take());
-        let mut tail = String::new();
-        if self.output.read_line(&mut tail).map_err(output_error)? != 0 {
-            return Err("unexpected extra response from Prettier fence collector".into());
-        }
-        let status = self.child.wait().map_err(process_error)?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(format!("Prettier fence collector exited with {status}"))
-        }
+    pub(super) fn finish(self) -> Result<(), String> {
+        self.worker.finish()
     }
 
     pub(super) fn format<E: Display>(
@@ -117,34 +96,10 @@ impl Collector {
         Ok(match self.cache.entry(request) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
-                let stdin = self.input.as_mut().expect("collector is running");
-                stdin
-                    .write_all(entry.key())
-                    .and_then(|()| stdin.write_all(b"\n"))
-                    .and_then(|()| stdin.flush())
-                    .map_err(|error| format!("send Prettier fence request: {error}"))?;
-                let mut line = String::new();
-                if self.output.read_line(&mut line).map_err(output_error)? == 0 {
-                    let status = self.child.try_wait().map_err(process_error)?;
-                    let detail = status.map_or_else(String::new, |status| format!(" ({status})"));
-                    return Err(format!(
-                        "Prettier fence collector closed stdout before responding{detail}"
-                    ));
-                }
-                let response: Response = serde_json::from_str(&line)
-                    .map_err(|error| format!("decode Prettier fence response: {error}"))?;
+                let response: Response = self.worker.request(entry.key())?;
                 entry.insert(response.fences)
             }
         })
-    }
-}
-
-impl Drop for Collector {
-    fn drop(&mut self) {
-        if matches!(self.child.try_wait(), Ok(None)) {
-            let _ = self.child.kill();
-        }
-        let _ = self.child.wait();
     }
 }
 
@@ -333,14 +288,6 @@ impl EmbeddedDispatcher for Dispatcher<'_> {
         })?;
         Ok(EmbeddedOutcome::Formatted(document))
     }
-}
-
-fn output_error(error: io::Error) -> String {
-    format!("read Prettier fence response: {error}")
-}
-
-fn process_error(error: io::Error) -> String {
-    format!("wait for Prettier fence collector: {error}")
 }
 
 #[cfg(test)]

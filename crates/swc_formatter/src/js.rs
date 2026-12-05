@@ -9,16 +9,26 @@
 
 mod range;
 
-pub use range::{FormatEdit, FormatRangeError, format_ast_range, format_range};
+pub use range::{
+    FormatEdit, FormatRangeError, format_ast_range, format_ast_range_with_dispatcher, format_range,
+    format_range_with_dispatcher,
+};
 
 use swc_next_ecma_ast::AstCtx;
 use swc_next_ecma_parser::Options as ParserOptions;
-use swc_next_formatter_host::FormatSession;
+use swc_next_formatter_host::{EmbeddedDispatcher, EmbeddedOptions, FormatSession};
 use swc_next_formatter_js::{self as formatter, EcmaDocumentProducer, InvalidIndentWidth};
 
 pub use swc_next_formatter_js::{FormatError, FormatOptions};
 
-use crate::{IndentStyle, LineEnding, PrintConfig, print_source_document};
+use crate::{BuiltinFormatters, IndentStyle, LineEnding, PrintConfig, print_source_document};
+
+fn builtins(options: FormatOptions) -> BuiltinFormatters {
+    BuiltinFormatters {
+        js: options.into(),
+        ..Default::default()
+    }
+}
 
 /// Parse and format source text.
 ///
@@ -29,9 +39,27 @@ pub fn format(
     parser_options: ParserOptions,
     options: FormatOptions,
 ) -> Result<String, FormatError> {
+    format_with_dispatcher(
+        source,
+        parser_options,
+        options,
+        &builtins(options),
+        EmbeddedOptions::default(),
+    )
+}
+
+/// Parse JS/TS and resolve template guests through the supplied native host.
+pub fn format_with_dispatcher(
+    source: &str,
+    parser_options: ParserOptions,
+    options: FormatOptions,
+    dispatcher: &dyn EmbeddedDispatcher,
+    embedded: EmbeddedOptions,
+) -> Result<String, FormatError> {
     let session = FormatSession::new(options.into());
     let producer = EcmaDocumentProducer::new(parser_options);
-    let writer = producer.write(session.context(), source, options.into())?;
+    let context = session.context_with_embedded(dispatcher, embedded);
+    let writer = producer.write(context, source, options.into())?;
     Ok(writer.with_doc(|doc| print_source_document(source, doc, session.print_options())))
 }
 
@@ -52,8 +80,19 @@ pub fn format(
 ///
 /// Panics if the AST has no root or its root is not a program.
 pub fn format_ast(ast: &AstCtx<'_>, options: FormatOptions) -> Result<String, FormatError> {
+    format_ast_with_dispatcher(ast, options, &builtins(options), EmbeddedOptions::default())
+}
+
+/// Format an existing JS/TS program under the same host policy as [`format_with_dispatcher`].
+pub fn format_ast_with_dispatcher(
+    ast: &AstCtx<'_>,
+    options: FormatOptions,
+    dispatcher: &dyn EmbeddedDispatcher,
+    embedded: EmbeddedOptions,
+) -> Result<String, FormatError> {
     let session = FormatSession::new(options.into());
-    let writer = formatter::ast_to_writer(ast, session.context(), options.into())?;
+    let context = session.context_with_embedded(dispatcher, embedded);
+    let writer = formatter::ast_to_writer(ast, context, options.into())?;
     Ok(writer.with_doc(|doc| print_source_document(ast.source(), doc, session.print_options())))
 }
 
@@ -436,6 +475,7 @@ pub mod bridge {
                     (diagnostic.span, diagnostic.message.to_string())
                 }
                 FormatError::Unsupported { span, .. } => (*span, error.to_string()),
+                FormatError::Embedded(_) => return Err(error.to_string()),
             };
             Ok(FormatDocOutput::Error {
                 start: span.start,
