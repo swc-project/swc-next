@@ -476,6 +476,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     )
                     && self.source_line_breaks(span.end, following) == 0;
                 let expression = current.expression(ast);
+                if let Some(templates) = &self.embedded_templates
+                    && let Some(call) = expression.as_call_expression(ast)
+                {
+                    templates.mark_component_properties(ast, call);
+                }
                 let marker_end = span.start + u32::from(self.source(span).starts_with('@'));
                 let expression_span = expression.span(ast);
                 let physical_head =

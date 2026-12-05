@@ -486,6 +486,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let callee = call.callee(ast);
         let call_arguments = call.arguments(ast);
+        if let Some(templates) = &self.embedded_templates {
+            templates.mark_graphql_arguments(self.ast, callee, call_arguments);
+        }
         let access = if call.optional(ast) {
             AccessKind::Optional
         } else {
