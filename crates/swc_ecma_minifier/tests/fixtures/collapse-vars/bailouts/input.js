@@ -41,3 +41,16 @@ export function memberTarget(b) {
   f[b] = 0;
   return f;
 }
+export function forOfLexical(o) {
+  var a;
+  a = o.items;
+  for (let o of a) g(o);
+}
+export function forInLexical(o) {
+  var a = o.items;
+  for (let o in a) g(o);
+}
+export function forLexical(o) {
+  var a = o.n;
+  for (let o = a; o; o--) g(o);
+}
