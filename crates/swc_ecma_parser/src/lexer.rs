@@ -603,6 +603,20 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                     break;
                 }
             }
+        } else if self.source.get(start) == Some(&b'\t') {
+            #[cold]
+            fn skip_tab_indentation(source: &[u8], mut start: usize) -> usize {
+                while let Some(word) = source.get(start..start + 8) {
+                    let differing =
+                        u64::from_le_bytes(word.try_into().unwrap()) ^ 0x0909_0909_0909_0909;
+                    start += (differing.trailing_zeros() / 8) as usize;
+                    if differing != 0 {
+                        break;
+                    }
+                }
+                start
+            }
+            start = skip_tab_indentation(self.source, start);
         }
         #[cfg(not(target_arch = "aarch64"))]
         {
