@@ -25,3 +25,8 @@ export function compound(x) {
   x += 1;
   return x.toFixed();
 }
+export function proto(value) {
+  var __proto__;
+  __proto__ = value;
+  return { __proto__ };
+}

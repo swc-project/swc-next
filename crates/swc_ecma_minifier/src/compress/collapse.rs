@@ -107,7 +107,8 @@ impl Builder {
             return;
         }
         // A write to a function expression's name is ignored outside strict
-        // code.
+        // code. An assignment in place of `__proto__` in `{ __proto__ }`
+        // would set the prototype.
         if flags.intersects(
             SymbolFlags::FUNCTION_SCOPED_VAR
                 | SymbolFlags::BLOCK_SCOPED_VAR
@@ -121,7 +122,8 @@ impl Builder {
                 | SymbolFlags::CLASS_EXPRESSION
                 | SymbolFlags::IMPORT
                 | SymbolFlags::IMPORT_EQUALS,
-        ) {
+        ) && ast.get_wtf8(semantic.symbol(symbol).name).as_bytes() != b"__proto__"
+        {
             self.assignable.insert(symbol);
         }
         // A function declaration of a script is also a property of the
