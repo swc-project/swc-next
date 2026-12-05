@@ -243,7 +243,10 @@ pub struct JsManglePropsConfig {
     /// Keep every property name that is written quoted somewhere. Defaults to
     /// false.
     pub keep_quoted: Option<bool>,
-    /// Mangle only the names that this regular expression matches.
+    /// Mangle only the names that this regular expression matches. The
+    /// pattern uses the syntax of the Rust `regex` crate and has no slashes
+    /// or flags: write `^_`, not `/^_/`. A pattern that does not compile
+    /// mangles no property name and reports no diagnostic.
     pub regex: Option<String>,
     /// Property names that are never mangled.
     pub reserved: Option<Vec<String>>,
