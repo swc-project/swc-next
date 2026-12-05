@@ -45,8 +45,9 @@ pub struct MangleOptions {
     /// Empty by default.
     pub reserved: Vec<String>,
     /// Shorten the names of top-level bindings too. Exported bindings keep
-    /// their names. Enable it only when no other script reads the top-level
-    /// names of a script. Disabled by default.
+    /// their names. Enable it only when no other code reads or writes the
+    /// top-level names of a script, neither other scripts nor properties of
+    /// the global object, such as `globalThis.a`. Disabled by default.
     pub toplevel: bool,
 }
 
@@ -295,8 +296,9 @@ pub struct CompressOptions {
     /// Optimize top-level bindings like local ones: remove unused top-level
     /// declarations and inline top-level constants. Exported bindings, and
     /// bindings that an `export { a }` specifier names, are kept. Enable it
-    /// only when no other script reads the top-level names of a script.
-    /// Disabled by default.
+    /// only when no other code reads or writes the top-level names of a
+    /// script, neither other scripts nor properties of the global object,
+    /// such as `globalThis.a`. Disabled by default.
     pub toplevel: bool,
     /// Remove unused local variables whose initializers have no side effects,
     /// unused local function declarations, and the unused names of function
