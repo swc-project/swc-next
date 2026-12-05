@@ -11,7 +11,7 @@ import {
   formatJsRangeDocBufferSync,
 } from "../dist/binding.js";
 import { decodeDoc } from "../src-js/decode.js";
-import { formatJsDoc } from "../src-js/javascript/format.js";
+import { formatDocument, formatJsDoc } from "../src-js/javascript/format.js";
 
 const formatDocBufferSync = (source, parser, options) =>
   formatJsDoc(formatJsDocBufferSync, source, parser, options);
@@ -36,6 +36,10 @@ test("configuration objects cross the formatter binding", () => {
 });
 
 test("invalid API options are rejected before formatting", () => {
+  assert.throws(
+    () => formatJsDoc(formatJsDocBufferSync, "", script, {}, 1),
+    TypeError,
+  );
   assert.throws(() => formatDocBufferSync(1), TypeError);
   assert.throws(() => formatDocBufferSync("", 1), TypeError);
   assert.throws(() => formatDocBufferSync("", script, []), TypeError);
@@ -73,7 +77,7 @@ test("invalid API options are rejected before formatting", () => {
 test("older configuration buffers preserve their syntax options", () => {
   const source = 'const text = "hello";';
   const legacy = encodeFormatterConfig(syntax).subarray(0, 22);
-  const buffer = formatJsDocBufferSync(source, 0, legacy);
+  const buffer = formatJsDocBufferSync(source, 0, legacy, false);
   assert.deepEqual(buffer, formatDocBufferSync(source, null, syntax));
 });
 
@@ -206,13 +210,14 @@ test("source failures expose UTF-16 offsets without leaking error buffers", () =
 test("range binding selects complete statements at UTF-16 offsets", () => {
   const source = 'const text="😀";\nconst  xs=get();\n[0].forEach(log);';
   const start = source.indexOf("xs");
-  const buffer = formatJsDoc(
+  const buffer = formatDocument(
     formatJsRangeDocBufferSync,
     source,
     script,
     syntax,
     start,
     start + 1,
+    false,
   );
   assert.equal(printDocBufferSync(buffer), "const xs = get();");
 });

@@ -158,7 +158,7 @@ export function decodeDoc(buffer, options = { tabWidth: 2 }, labels = []) {
     docs[id] = build(view, fragments[id], docs, context);
   }
   if (hasEntries(docs[0])) throw invalid();
-  return { doc: docs[0], labelData };
+  return { doc: docs[0], labelData, fragments: docs };
 }
 
 // Validate every fragment, including unreachable ones, without recursive walks.

@@ -4,12 +4,12 @@ import {
   validateSourceRange,
 } from "@swc-next/protocol/formatter";
 import { formatJsNativeRangeDocBufferSync } from "../binding.js";
-import { formatJsDoc } from "./format.js";
+import { formatDocument } from "./format.js";
 
 export function formatRange(source, requested, options) {
   const { start, end } = validateSourceRange(source, requested);
   // The parser and formatter encoders each read their own keys from the native options.
-  const docBuffer = formatJsDoc(
+  const docBuffer = formatDocument(
     formatJsNativeRangeDocBufferSync,
     source,
     options,

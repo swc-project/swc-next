@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { printers } from "prettier/plugins/estree";
+import * as postcss from "prettier/plugins/postcss";
 import * as plugin from "@swc-next/formatter-prettier-plugin/javascript";
 
 const host = process.env.SWC_PRETTIER_RANGE_HOST;
@@ -43,6 +44,22 @@ describe("Prettier plugin range formatting", { skip }, () => {
     assert.equal(
       await prettier.format(second, { ...js, rangeStart: second.indexOf("x") }),
       "foo()\n;(x) => x;",
+    );
+  });
+
+  test("formats only the embedded template in the selected statement", async () => {
+    const source =
+      "const a=css`p{a:b}`;\nfunction f(){\n  return css`color:${a+b};`;\n}\n";
+    const start = source.indexOf("color");
+    const actual = await prettier.format(source, {
+      ...js,
+      plugins: [plugin, postcss],
+      rangeStart: start,
+      rangeEnd: start + 1,
+    });
+    assert.equal(
+      actual,
+      source.replace("`color:${a+b};`", "`\n    color: ${a + b};\n  `"),
     );
   });
 
