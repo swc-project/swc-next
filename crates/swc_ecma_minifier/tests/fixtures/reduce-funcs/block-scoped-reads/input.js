@@ -41,3 +41,10 @@ export function useInBlock(x) {
         return read();
     }
 }
+export function constantRead() {
+    {
+        const level = 42;
+        var read = () => level;
+    }
+    return read;
+}

@@ -1408,7 +1408,8 @@ pub(super) fn sorted_references(ast: &Ast<'_>, semantic: &Semantic<'_>) -> Vec<(
 /// Whether every use of `symbol` is a read that runs after the
 /// declarator at `span`: it follows the declarator in the source, and it
 /// is not in a function declaration hoisted above it. A read in a function
-/// that only its single use can call runs after that use.
+/// that only its single use can call runs after that use, which counts when
+/// it is in the declaration scope.
 pub(super) fn reads_follow(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
@@ -1418,6 +1419,7 @@ pub(super) fn reads_follow(
     declaration_scope: ScopeId,
     span: Span,
 ) -> bool {
+    let scope_span = ast.span(semantic.scope(declaration_scope).node);
     uses.iter().all(|id| {
         let reference = semantic.reference(*id);
         if reference.resolution() != NameResolution::Resolved(symbol)
@@ -1432,9 +1434,13 @@ pub(super) fn reads_follow(
         let mut moves = moved.targets.len();
         while current != declaration_scope {
             let scope = semantic.scope(current);
+            // A function whose use is outside the declaration scope still
+            // runs after it is created. It can move there only when the read
+            // is replaced; see `inline::scopes_left`.
             if moves != 0
                 && moved.functions.contains(scope.node)
                 && let Some(&target) = moved.targets.get(&scope.node)
+                && contains(scope_span, ast.span(semantic.reference(target).node))
             {
                 moves -= 1;
                 let target = semantic.reference(target);
