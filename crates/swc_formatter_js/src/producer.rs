@@ -146,7 +146,9 @@ pub fn ast_to_writer<'a>(
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
 ) -> Result<Writer<'a>, FormatError> {
-    let prepared = prepare_document(ast, context, syntax, context.embedding_enabled())?;
+    let mut formatter = program_formatter(ast, context, syntax, context.embedding_enabled());
+    formatter.template_host = Some(&context);
+    let prepared = write_document(formatter)?;
     if let Some(templates) = prepared.templates
         && !templates.is_empty()
     {
@@ -226,8 +228,11 @@ fn prepare_document<'a>(
     syntax: SyntaxOptions,
     collect_templates: bool,
 ) -> Result<PluginDocument<'a>, FormatError> {
-    let mut formatter = program_formatter(ast, context, syntax, collect_templates);
-    let mut writer = Writer::new(context.allocator());
+    write_document(program_formatter(ast, context, syntax, collect_templates))
+}
+
+fn write_document<'a>(mut formatter: Formatter<'a, '_>) -> Result<PluginDocument<'a>, FormatError> {
+    let mut writer = Writer::new(formatter.allocator);
     formatter.format_program(&mut writer)?;
     Ok(PluginDocument {
         writer,
@@ -235,12 +240,12 @@ fn prepare_document<'a>(
     })
 }
 
-fn program_formatter<'a, 's>(
-    ast: &'a AstCtx<'s>,
+fn program_formatter<'a, 'host>(
+    ast: &'a AstCtx<'_>,
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
     collect_templates: bool,
-) -> Formatter<'a, 's> {
+) -> Formatter<'a, 'host> {
     let options = FormatOptions::from_parts(context.print_options(), syntax);
     // SAFETY: The formatter only reads handles obtained from this AST.
     let mut formatter = Formatter::new(unsafe { ast.ast() }, options, context.allocator());

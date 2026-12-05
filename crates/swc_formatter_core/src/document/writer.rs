@@ -936,9 +936,16 @@ impl<'a> Writer<'a> {
         self.elements.push(Instruction::fragment(fragment));
     }
 
+    #[cold]
+    #[inline(never)]
+    fn write_labeled_flat_fragment(&mut self, fragment: FlatFragment<'a>) {
+        self.write_fragment(super::labels::project(self.allocator, fragment));
+    }
+
+    #[inline]
     pub fn write_flat_fragment(&mut self, fragment: FlatFragment<'a>) {
         if fragment.0.summary.has_labels() {
-            self.write_fragment(super::labels::project(self.allocator, fragment));
+            self.write_labeled_flat_fragment(fragment);
             return;
         }
         self.facts.flat_fragment(fragment.0);

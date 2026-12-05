@@ -56,9 +56,10 @@ pub(crate) use embedded_templates::EmbeddedTemplates;
 
 const MAX_RECURSION_DEPTH: usize = if cfg!(debug_assertions) { 32 } else { 128 };
 
-pub(crate) struct Formatter<'ast, 'source> {
-    ast: &'ast Ast<'source>,
-    allocator: &'ast swc_next_allocator::Allocator,
+pub(crate) struct Formatter<'ast, 'host> {
+    ast: &'ast Ast<'ast>,
+    pub(crate) template_host: Option<&'host swc_next_formatter_host::FormatContext<'ast, 'host>>,
+    pub(crate) allocator: &'ast swc_next_allocator::Allocator,
     options: FormatOptions,
     range: Option<Box<RangeFormatting<'ast>>>,
     pub(crate) embedded_templates: Option<Box<EmbeddedTemplates<'ast>>>,
@@ -167,7 +168,7 @@ impl Drop for RecursionScope<'_> {
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(crate) fn new(
-        ast: &'ast Ast<'source>,
+        ast: &'ast Ast<'ast>,
         options: FormatOptions,
         allocator: &'ast swc_next_allocator::Allocator,
     ) -> Self {
@@ -192,6 +193,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             options,
             range: None,
             embedded_templates: None,
+            template_host: None,
             comments: CommentCursor::new(ast.comments()),
             diagnostic_lines,
             lint_lines,

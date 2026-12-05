@@ -110,6 +110,7 @@ export function decodeTemplates(records, fragments, source) {
 }
 
 export function substituteTemplates(doc, layouts, guests, options) {
+  if (!guests.some(Boolean)) return doc;
   const bodies = [],
     hug = [];
   // SWCD records children before parents, including nested interpolation fragments.

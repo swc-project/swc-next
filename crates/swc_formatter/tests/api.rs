@@ -791,6 +791,72 @@ fn javascript_template_dispatch() {
     assert_eq!(output, "css`color:${a + b};`;\n");
 }
 
+#[test]
+fn native_template_fallback() {
+    use std::cell::RefCell;
+    use swc_next_formatter::BuiltinFormatters;
+    use swc_next_formatter_host::{DispatchOutcome, TemplateDocument, TemplateRequest};
+
+    #[derive(Default)]
+    struct Guest(RefCell<Vec<u32>>);
+    impl EmbeddedDispatcher for Guest {
+        fn dispatch_template<'a>(
+            &self,
+            context: FormatContext<'a, '_>,
+            request: TemplateRequest<'a, '_>,
+        ) -> Result<DispatchOutcome<TemplateDocument<'a>>, EmbeddedError> {
+            self.0.borrow_mut().push(request.start);
+            BuiltinFormatters::default().dispatch_template(context, request)
+        }
+    }
+
+    let session = FormatSession::default();
+    let guest = Guest::default();
+    let context = session.context_with_embedded(&guest, EmbeddedOptions::default());
+    let producer = EcmaDocumentProducer::default();
+    let options = FormatOptions::prettier();
+    let syntax = SyntaxOptions::from(options);
+    let select = |source: &'static str, needle: &str| {
+        let offset = source.find(needle).unwrap();
+        context
+            .produce_range(&producer, source, offset..offset + 1, &syntax)
+            .unwrap()
+            .unwrap()
+            .into_document()
+    };
+    let has_labels = |doc: &_| {
+        Writer::new(session.allocator())
+            .import_doc(doc)
+            .has_labels()
+    };
+
+    let source = "const B = styled.button`${p => p.active && css`color:red;`}`;";
+    let fallback = session
+        .produce(&producer, source, &syntax)
+        .unwrap()
+        .print(options.into());
+    let doc = context.produce(&producer, source, &syntax).unwrap();
+    assert!(!has_labels(&doc));
+    assert_eq!(doc.print(options.into()), fallback);
+    assert_eq!(guest.0.take().len(), 2);
+
+    let doc = select(source, "color");
+    assert!(!has_labels(&doc));
+    assert_eq!(doc.print(options.into()), fallback.trim_end());
+    assert_eq!(guest.0.take().len(), 2);
+
+    let source = "const before = md`before`;\nfunction f() { return css`color:${md`* one`}`; }";
+    let edit = select(source, "one");
+    assert!(edit.print(options.into()).contains("- one"));
+    assert_eq!(
+        guest.0.take(),
+        [
+            source.find("`* one").unwrap() as u32,
+            source.find("`color").unwrap() as u32
+        ]
+    );
+}
+
 fn format_checked(input: &str, parser: ParserOptions, options: FormatOptions) -> String {
     let allocator = Allocator::new();
     let parsed = Parser::init(&allocator, input, parser, NoTokenParserConfig).parse();
