@@ -4,6 +4,7 @@ use swc_next_ecma_ast::{
     Comment, Expr, ExprData, GetSpan, ImportExpression, ImportPhase, ObjectExpression, Span,
 };
 
+use super::arguments::TemplateArgumentLayout;
 use super::arrows::ArrowLayout;
 use super::objects::RecordedObject;
 use super::parentheses::ExpressionContent;
@@ -202,7 +203,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && (matches!(source.content.data, ExprData::StringLiteral(_))
                 && self.comments.in_range(content).is_empty()
                 && !self.diagnostic_range_is_sensitive(content)
-                || self.sole_multiline_template(source.expression, content));
+                || self.template_argument_layout(source.expression, content)
+                    == TemplateArgumentLayout::Multiline);
         writer.group(!hugged && expand, |writer| {
             writer.text("(");
             let write_items = |writer: &mut Writer<'ast>| {

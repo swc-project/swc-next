@@ -28,7 +28,7 @@ use crate::{
 use callback::TestCallback;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, CallExpression, Comment, CommentKind, Expr,
-    ExprData, GetSpan, Span, SubRange,
+    ExprData, GetSpan, Span, SubRange, TemplateLiteral,
 };
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
@@ -119,10 +119,18 @@ pub(super) struct SourceArguments<'ast> {
     pub(super) jsx_call: Option<CallExpression>,
     pub(super) binary_indent: OperandIndent,
     pub(super) constructor: bool,
+    template_argument: bool,
 }
 
 fn argument_opening_gap(prefix_start: u32, first: Option<Span>, end: u32) -> Span {
     Span::new(prefix_start, first.map_or(end - 1, |span| span.start))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TemplateArgumentLayout {
+    Other,
+    Ordinary,
+    Multiline,
 }
 
 #[derive(Clone, Copy)]
@@ -820,8 +828,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             jsx_call: None,
             binary_indent: OperandIndent::Expression,
             constructor: false,
+            template_argument: false,
         };
-        list.frame = self.structural_argument_frame(&list);
+        list.frame = self.structural_argument_frame(&mut list);
         Some(list)
     }
 
@@ -1055,7 +1064,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(())
     }
 
-    fn structural_argument_frame(&self, list: &SourceArguments<'ast>) -> CallArgumentFrame {
+    fn structural_argument_frame(&self, list: &mut SourceArguments<'ast>) -> CallArgumentFrame {
         let Some(first) = list.first else {
             return CallArgumentFrame::Ordinary;
         };
@@ -1071,7 +1080,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return CallArgumentFrame::Ordinary;
             };
             let content = Span::new(list.delimiters.start + 1, list.delimiters.end - 1);
-            if self.sole_multiline_template(expression, content) {
+            let layout = self.template_argument_layout(expression, content);
+            list.template_argument =
+                layout != TemplateArgumentLayout::Other && self.embedded_templates.is_some();
+            if layout == TemplateArgumentLayout::Multiline {
                 return CallArgumentFrame::fixed(CallFrameRole::MultilineTemplate);
             }
         } else if self.callback_dependency_arguments(list.arguments)
@@ -1084,26 +1096,35 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// Raw template quasis retain their source lines; interpolation documents
     /// keep their independent groups inside the fixed argument frame.
-    pub(super) fn sole_multiline_template(&self, expression: Expr, content: Span) -> bool {
+    pub(super) fn template_argument_layout(
+        &self,
+        expression: Expr,
+        content: Span,
+    ) -> TemplateArgumentLayout {
         let ast = self.ast;
         let prepared = self.expression_content(expression);
         let template = match prepared.data {
             ExprData::TemplateLiteral(template) => template,
             ExprData::TaggedTemplateExpression(tagged) => tagged.quasi(ast),
-            _ => return false,
+            _ => return TemplateArgumentLayout::Other,
         };
         if self.layout_position_starts_line(prepared.expression.span(ast).start) {
-            return false;
+            return TemplateArgumentLayout::Ordinary;
         }
         let multiline = self
             .template_raw_parts(template)
             .any(|raw| raw.contains(['\r', '\n']));
         if !multiline || self.diagnostic_range_is_sensitive(content) {
-            return false;
+            return TemplateArgumentLayout::Ordinary;
         }
         let span = prepared.expression.span(ast);
-        !self.source_has_comment_in_range(Span::new(content.start, span.start))
-            && !self.source_has_comment_in_range(Span::new(span.end, content.end))
+        if self.source_has_comment_in_range(Span::new(content.start, span.start))
+            || self.source_has_comment_in_range(Span::new(span.end, content.end))
+        {
+            TemplateArgumentLayout::Ordinary
+        } else {
+            TemplateArgumentLayout::Multiline
+        }
     }
 
     /// Only the list boundaries belong to the call frame. Comments inside an
@@ -1239,6 +1260,80 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .is_none_or(|last| self.line_breaks(last.span.end, start) == 0)
     }
 
+    fn embedded_argument(&self, list: &SourceArguments<'ast>) -> Option<(TemplateLiteral, Span)> {
+        let first = list.first?;
+        let ast = self.ast;
+        let span = first.node.span(ast);
+        let ArgumentData::Expr(expression) = ast.argument_data(first.node) else {
+            return None;
+        };
+        let template = self.embedded_operand(expression)?;
+        (list.type_arguments.is_none()
+            && matches!(list.prefix, SourceArgumentPrefix::Direct(_))
+            && first.mode == ContentMode::Formatted
+            && list.callee_mode == ContentMode::Formatted
+            && list.source_opening.is_none()
+            && !list.has_outside_prefix()
+            && self.call_span_is_source_clear(Span::new(
+                list.callee_span.end,
+                list.delimiters.start + 1,
+            ))
+            && self.call_span_is_source_clear(Span::new(span.end, list.delimiters.end - 1))
+            && self.embed_argument_head_is_inline(list.delimiters.start + 1, span.start)
+            && self.coverage_lines.ranges(list.delimiters).is_empty()
+            && !self.has_line_directive_in(list.delimiters)
+            && !self.diagnostic_range_is_sensitive(list.delimiters))
+        .then_some((template, span))
+    }
+
+    fn format_embedded_argument(
+        &mut self,
+        list: &SourceArguments<'ast>,
+        template: TemplateLiteral,
+        span: Span,
+        recording: Option<&mut ChainRecording<'ast>>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<FormattedArguments<'ast>, FormatError> {
+        let gap = Span::new(list.delimiters.start + 1, span.start);
+        let leading = self.comments.in_range(gap);
+        let head = if leading.is_empty() {
+            None
+        } else {
+            let (head, ()) = writer.record_with_value(|w| {
+                self.format_list_item_opening(
+                    gap,
+                    span,
+                    leading,
+                    None,
+                    ItemOpening {
+                        head: CommentRunLayout::GroupedLeading(span.start),
+                        separator_transition: None,
+                        protect_lint_lines: false,
+                        layout: ListLayout::Lines,
+                    },
+                    w,
+                )
+            })?;
+            Some(head)
+        };
+        self.template_records().start_parent();
+        let (fallback, result) = writer
+            .record_with_value(|w| self.format_source_argument_list(list, None, recording, w))?;
+        self.template_records()
+            .write_parent(template, fallback, writer, |w, value| {
+                let hugged = crate::document::record(w, |w| {
+                    w.text("(");
+                    if let Some(head) = head {
+                        w.write_fragment(head);
+                    }
+                    w.write_fragment(value);
+                    w.text(")");
+                });
+                Some((hugged, None))
+            });
+        Ok(result)
+    }
+
     fn format_observed_source_arguments(
         &mut self,
         list: &SourceArguments<'ast>,
@@ -1249,52 +1344,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let arguments = list.arguments;
         let end = list.delimiters.end - 1;
-        if self.embedded_templates.is_some()
-            && arguments.len() == 1
-            && tail.is_none()
+        if list.template_argument
             && matches!(list.frame, CallArgumentFrame::Ordinary)
-            && list.type_arguments.is_none()
-            && matches!(list.prefix, SourceArgumentPrefix::Direct(_))
-            && let Some(first) = list.first
-            && let ArgumentData::Expr(expression) = ast.argument_data(first.node)
-            && let Some(template) = self.embedded_operand(expression)
-            && first.mode == ContentMode::Formatted
-            && list.callee_mode == ContentMode::Formatted
-            && list.source_opening.is_none()
-            && !list.has_outside_prefix()
-            && self.call_span_is_source_clear(Span::new(
-                list.callee_span.end,
-                list.delimiters.start + 1,
-            ))
-            && self.call_span_is_source_clear(Span::new(first.node.span(ast).end, end))
-            && self.embed_argument_head_is_inline(
-                list.delimiters.start + 1,
-                first.node.span(ast).start,
-            )
-            && self.coverage_lines.ranges(list.delimiters).is_empty()
-            && !self.has_line_directive_in(list.delimiters)
-            && !self.diagnostic_range_is_sensitive(list.delimiters)
+            && tail.is_none()
+            && let Some((template, span)) = self.embedded_argument(list)
         {
-            self.template_records().start_parent();
-            let mut head = None;
-            let (fallback, result) = writer.record_with_value(|w| {
-                self.format_source_argument_list(list, tail, recording, Some(&mut head), w)
-            })?;
-            self.template_records()
-                .write_parent(template, fallback, writer, |w, value| {
-                    let head = head?;
-                    let hugged = crate::document::record(w, |w| {
-                        w.text("(");
-                        w.write_fragment(head);
-                        w.write_fragment(value);
-                        w.text(")");
-                    });
-                    Some((hugged, None))
-                });
-            return Ok(result);
+            return self.format_embedded_argument(list, template, span, recording, writer);
         }
         let format = |formatter: &mut Self| {
-            formatter.format_source_argument_list(list, tail, recording, None, writer)
+            formatter.format_source_argument_list(list, tail, recording, writer)
         };
         // The comparison guard resolves a speculative type argument list that
         // spans multiple values across commas.
@@ -1312,7 +1370,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         list: &SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
         mut recording: Option<&mut ChainRecording<'ast>>,
-        mut embedded_head: Option<&mut Option<Fragment<'ast>>>,
         writer: &mut Writer<'ast>,
     ) -> Result<FormattedArguments<'ast>, FormatError> {
         let alternatives = recording
@@ -1671,17 +1728,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .peekable();
                 let mut previous = None;
                 while let Some(argument) = arguments.next() {
-                    let mut prepare = |w: &mut Writer<'ast>| self.prepare_argument_slot(
-                        argument, arguments.peek().copied(), previous, &layout, w,
-                    );
-                    let (item, terminal_line) = if let Some(head) = embedded_head.take() {
-                        let (fragment, item) = writer.record_with_value(prepare)?;
-                        *head = Some(fragment);
-                        writer.write_fragment(fragment);
-                        item
-                    } else {
-                        prepare(writer)?
-                    };
+                    let (item, terminal_line) = self.prepare_argument_slot(
+                        argument,
+                        arguments.peek().copied(),
+                        previous,
+                        &layout,
+                        writer,
+                    )?;
                     let output = self.with_covered_item_end(item.item_end(), terminal_line, |formatter| {
                         if let Some(callback) = frame.test_callback()
                             && callback.argument == argument && item.mode == ContentMode::Formatted

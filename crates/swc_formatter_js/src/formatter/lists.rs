@@ -546,7 +546,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(())
     }
 
-    fn format_list_item_opening(
+    pub(super) fn format_list_item_opening(
         &self,
         spacing: Span,
         item: Span,
