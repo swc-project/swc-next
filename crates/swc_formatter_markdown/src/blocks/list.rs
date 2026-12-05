@@ -82,12 +82,13 @@ impl<'a> Formatter<'a, '_, '_> {
     pub(super) fn list_layout(
         &self,
         blocks: &[Block],
-        index: usize,
+        window: std::ops::Range<usize>,
         previous: Option<&Block>,
         container: Container,
         previous_alternate: bool,
         ignored: bool,
     ) -> ListLayout {
+        let index = window.start;
         let block = &blocks[index];
         let BlockKind::List(list) = &block.kind else {
             return ListLayout::default();
@@ -98,7 +99,12 @@ impl<'a> Formatter<'a, '_, '_> {
             .skip(index + 1)
             .find(|(_, block)| !matches!(block.kind, BlockKind::Blank))
         {
-            let indent = minimum_list_indent_before(list, next, self.document.source);
+            let indent = minimum_list_indent_before(
+                list,
+                next,
+                self.document.source,
+                next_index >= window.end,
+            );
             // A blank line closes an empty item before the following block.
             let empty_indent = if indent != 0
                 && self.needs_blank_line(&blocks[..next_index], block, next, container)
@@ -456,8 +462,13 @@ fn prints_verbatim(kind: &BlockKind) -> bool {
     )
 }
 
-fn minimum_list_indent_before(list: &List, block: &Block, source: &str) -> usize {
-    if prints_verbatim(&block.kind) {
+fn minimum_list_indent_before(
+    list: &List,
+    block: &Block,
+    source: &str,
+    unformatted: bool,
+) -> usize {
+    if unformatted || prints_verbatim(&block.kind) {
         // A verbatim sibling must fall short of the preceding item's body.
         let indent = block.lines.first().map_or(0, |line| line.indent(source));
         let shortest_item = if list.ordered { 3 } else { 2 };

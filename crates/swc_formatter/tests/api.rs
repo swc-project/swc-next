@@ -1629,6 +1629,10 @@ fn markdown_range_blocks() {
 fn markdown_range_boundaries() {
     use swc_next_formatter::markdown::{self, FormatRangeError};
     let mut options = markdown::FormatOptions::default();
+    let source = "+  one  word\n\n  # Heading";
+    let edit = markdown_edit(source, "one", options).unwrap();
+    assert_eq!(apply_edit(source, edit), "-  one word\n\n  # Heading");
+
     options.layout.line_ending = LineEnding::CrLf;
     let source = "\u{feff}#   café\r\n\r\n#   next  \t\r\n\r\n";
     let edit = markdown_edit(source, "é", options).unwrap();
