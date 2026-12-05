@@ -416,7 +416,7 @@ impl PropertyRenames {
 }
 
 /// Whether the chain of property reads and calls that `expr` starts from an
-/// undeclared global, as `window` in `window.a.b()`. `roots` memoizes the
+/// undeclared global, as `window` in `window.a.b()`, or from `import.meta`. `roots` memoizes the
 /// answer for each node of a chain.
 fn undeclared_root(
     ast: &Ast<'_>,
@@ -440,6 +440,10 @@ fn undeclared_root(
             ExprData::ChainExpression(chain) => chain.expression(ast),
             ExprData::ParenthesizedExpression(parenthesized) => parenthesized.expression(ast),
             ExprData::IdentifierReference(_) => break undeclared.contains(expr.node_id()),
+            // The host creates `import.meta` and its properties.
+            ExprData::MetaProperty(meta) => {
+                break ast.get_utf8(meta.meta(ast).name(ast)) == "import";
+            }
             _ => break false,
         };
     };
