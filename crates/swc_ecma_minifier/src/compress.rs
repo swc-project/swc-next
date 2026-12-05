@@ -86,6 +86,7 @@ impl Candidates {
             && !options.comparisons
             && !options.conditionals
             && !options.const_to_let
+            && !options.iife_params
             && options.keep_fargs
             && !options.pristine_globals
             && !options.reduce_vars

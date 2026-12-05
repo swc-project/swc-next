@@ -1,0 +1,17 @@
+{
+  "source_type": "script",
+  "minify": {
+    "compress": {
+      "comparisons": false,
+      "conditionals": false,
+      "const_to_let": false,
+      "global_defs": false,
+      "pristine_globals": false,
+      "reduce_vars": false,
+      "side_effects": false,
+      "typeofs": false,
+      "unused": false
+    },
+    "mangle": false
+  }
+}
