@@ -47,8 +47,9 @@ pub struct CompressOptions {
     /// that nothing assigns. A value without side effects, such as an array
     /// literal or a function expression, can also move past other code,
     /// but not into a branch, a loop, or a function. An anonymous function
-    /// that moves loses the name it would take from the variable. Enabled
-    /// by default.
+    /// or class that moves loses the `name` it would take from the
+    /// variable, as in `var C = class {}; return new C()`, whose
+    /// `constructor.name` becomes `""`. Enabled by default.
     pub collapse_vars: bool,
     /// Shorten comparisons: `===` to `==` when both operands have the same
     /// type, as in `typeof a === "b"` and `"a" === (b ? "c" : "d")`, and
