@@ -2538,21 +2538,34 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_await_using_or_expression(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Await);
         let await_span = self.current_token.span();
-        let next = self.peek_ahead()?;
-        if next.tag() == TokenTag::Using && !next.has_line_terminator_before() {
-            let start = await_span.start;
-            self.advance()?;
-            if !self.is_using_identifier()? {
-                self.report_await_using_if_disallowed(await_span);
-                self.advance()?;
+        // Other contexts need the expression parser to resolve an identifier or detect a module.
+        let definite_await = self.context.contains(Context::AWAIT)
+            && !self
+                .boundary_context
+                .contains(BoundaryContext::DETECT_MODULE_AWAIT);
+        let is_using = if definite_await {
+            if !self.try_advance() {
+                return None;
+            }
+            self.current_token.tag() == TokenTag::Using
+                && !self.current_token.has_line_terminator_before()
+        } else if self.advance_if_next_on_same_line(TokenTag::Using)? {
+            true
+        } else {
+            return self.parse_expression_or_labeled_statement();
+        };
+        if is_using {
+            let using = self.current_token;
+            let declaration = self.advance_if_next_without_escape_check(is_using_binding)?;
+            self.report_await_using_if_disallowed(await_span);
+            if declaration {
+                self.report_if_escaped_keyword(using);
                 return self
-                    .parse_variable_declaration(VariableKind::AwaitUsing, false, start)
+                    .parse_variable_declaration(VariableKind::AwaitUsing, false, await_span.start)
                     .map(|declaration| Stmt::Declaration(Decl::VariableDeclaration(declaration)));
             }
-            self.report_await_using_if_disallowed(await_span);
-            return self.parse_await_expression_statement(start);
         }
-        self.parse_expression_or_labeled_statement()
+        self.parse_await_expression_statement(await_span.start)
     }
 
     fn report_await_using_if_disallowed(&mut self, span: Span) {
@@ -2607,12 +2620,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             return self.parse_import_declaration_from(start);
         }
         self.parse_expression_statement()
-    }
-
-    fn is_using_identifier(&mut self) -> Option<bool> {
-        debug_assert_eq!(self.current_token.tag(), TokenTag::Using);
-        let next = self.peek_ahead()?;
-        Some(!can_start_using_binding(next.tag()) || self.can_insert_implicit_semicolon(next))
     }
 
     fn is_await_using_declaration_ahead(&mut self) -> Option<bool> {
@@ -15389,6 +15396,29 @@ mod tests {
                 position: CommentPosition::Leading,
             }]
         );
+
+        let source = "await // note\nfetch();";
+        let parsed = parse_tokens(&allocator, source);
+        assert!(parsed.diagnostics.is_empty());
+        assert_eq!(
+            token_texts(source, &parsed.tokens),
+            ["await", "fetch", "(", ")", ";"]
+        );
+        assert_eq!(
+            parsed.ast.comments(),
+            [Comment {
+                span: Span::new(6, 13),
+                attached_to: 5,
+                kind: CommentKind::Line,
+                position: CommentPosition::Trailing,
+            }]
+        );
+
+        let errors = error_spans("await /*", options);
+        assert_eq!(errors, ["await"]);
+
+        let errors = error_spans("await using /*", options);
+        assert_eq!(errors, ["using"]);
     }
 
     #[test]
