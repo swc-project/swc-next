@@ -169,6 +169,19 @@ impl MovedFunctions {
         // no more functions move. A round only adds moves, as it finds fewer
         // shadowed names, so this ends with decisions that agree with the
         // moves they assume.
+        //
+        // With `keep_fnames`, a moved function declaration keeps its name,
+        // which then binds inside the function and can shadow the free names
+        // of functions that move into it. Its name still counts in its
+        // scope, which holds the function's scope or is the declaration
+        // scope of the functions that move into it.
+        let keeps_name = |symbol: SymbolId| {
+            context.options.keep_fnames
+                && semantic
+                    .symbol(symbol)
+                    .flags
+                    .contains(SymbolFlags::FUNCTION)
+        };
         let mut leaving = IdSet::default();
         let mut replaced_uses = IdSet::default();
         let mut previous: Option<Vec<Option<SymbolId>>> = None;
@@ -177,7 +190,7 @@ impl MovedFunctions {
                 ast,
                 semantic,
                 context.renames,
-                &|symbol| removed(symbol) || leaving.contains(symbol),
+                &|symbol| removed(symbol) || leaving.contains(symbol) && !keeps_name(symbol),
                 &|id| replaced(id) || replaced_uses.contains(id),
                 &|index| leaving.contains(candidates[index].symbol),
                 &candidates,
