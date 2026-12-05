@@ -290,6 +290,16 @@ impl Candidates {
                 candidates.replaced.insert(node);
             }
         }
+        // User constants that writes and `delete` operands keep. Writes to
+        // properties of `undefined`, `NaN`, and `Infinity` behave the same
+        // after the replacement, and the traversal keeps `delete` operands.
+        if !options.defines.is_empty() {
+            for node in defines::kept_reads(ast) {
+                if candidates.globals.remove(&node).is_some() {
+                    candidates.replaced.remove(node);
+                }
+            }
+        }
 
         // Removed calls do not evaluate their arguments.
         let removed_code = if options.drop_console {

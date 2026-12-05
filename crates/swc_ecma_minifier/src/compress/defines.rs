@@ -9,7 +9,11 @@ use std::collections::BTreeMap;
 
 use rustc_hash::FxHashMap;
 use swc_next_allocator::wtf8::Wtf8;
-use swc_next_ecma_ast::{Ast, Expr, ExprData, NodeId, NodeKindData};
+use swc_next_ecma_ast::{
+    AssignmentTargetData, Ast, BindingPattern, BindingPatternData, Expr, ExprData,
+    ForStatementLeft, ForStatementLeftData, NodeId, NodeKindData, SimpleAssignmentTarget,
+    SimpleAssignmentTargetData, UnaryOperator,
+};
 
 use super::{calls::property_name, reduce::Constant, value::skip_parentheses};
 use crate::{DefineValue, id_set::IdSet};
@@ -79,6 +83,95 @@ impl<'o> Defines<'o> {
             reads.push((node, constant));
         }
         reads
+    }
+}
+
+/// Finds the reads that writes and `delete` operands keep: each target
+/// and the receivers it reads, such as `a.b` and `a` in `a.b.c = 1` and
+/// `delete a.b.c`. Replacing a receiver with a constant would write to or
+/// delete a property of a primitive.
+///
+/// The arena is scanned once, without walking the tree.
+pub(super) fn kept_reads(ast: &Ast<'_>) -> Vec<NodeId> {
+    let mut kept = Vec::new();
+    for index in 0..ast.node_count() {
+        let node = NodeId::from_usize(index);
+        match ast.kind_data(node) {
+            NodeKindData::AssignmentExpression(assignment) => {
+                if let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                    ast.assignment_target_data(assignment.left(ast))
+                {
+                    keep_target(ast, target, &mut kept);
+                }
+            }
+            NodeKindData::UpdateExpression(update) => {
+                keep_target(ast, update.argument(ast), &mut kept)
+            }
+            NodeKindData::ForInStatement(statement) => {
+                keep_left(ast, statement.left(ast), &mut kept)
+            }
+            NodeKindData::ForOfStatement(statement) => {
+                keep_left(ast, statement.left(ast), &mut kept)
+            }
+            NodeKindData::ArrayPattern(pattern) => {
+                for id in pattern.elements(ast).iter() {
+                    if let Some(element) = ast.get_node_in_sub_range(id) {
+                        keep_pattern(ast, element, &mut kept);
+                    }
+                }
+            }
+            NodeKindData::BindingProperty(property) => {
+                keep_pattern(ast, property.value(ast), &mut kept)
+            }
+            NodeKindData::AssignmentPattern(pattern) => {
+                keep_pattern(ast, pattern.left(ast), &mut kept)
+            }
+            NodeKindData::BindingRestElement(rest) => {
+                keep_pattern(ast, rest.argument(ast), &mut kept)
+            }
+            NodeKindData::UnaryExpression(unary)
+                if unary.operator(ast) == UnaryOperator::Delete =>
+            {
+                keep_chain(ast, unary.argument(ast), &mut kept);
+            }
+            _ => {}
+        }
+    }
+    kept
+}
+
+fn keep_left(ast: &Ast<'_>, left: ForStatementLeft, kept: &mut Vec<NodeId>) {
+    if let ForStatementLeftData::AssignmentTarget(target) = ast.for_statement_left_data(left)
+        && let AssignmentTargetData::SimpleAssignmentTarget(target) =
+            ast.assignment_target_data(target)
+    {
+        keep_target(ast, target, kept);
+    }
+}
+
+fn keep_pattern(ast: &Ast<'_>, pattern: BindingPattern, kept: &mut Vec<NodeId>) {
+    if let BindingPatternData::SimpleAssignmentTarget(target) = ast.binding_pattern_data(pattern) {
+        keep_target(ast, target, kept);
+    }
+}
+
+fn keep_target(ast: &Ast<'_>, target: SimpleAssignmentTarget, kept: &mut Vec<NodeId>) {
+    if let SimpleAssignmentTargetData::MemberExpression(member) =
+        ast.simple_assignment_target_data(target)
+    {
+        keep_chain(ast, Expr::MemberExpression(member), kept);
+    }
+}
+
+/// Keeps `expr` and the objects of its member accesses.
+fn keep_chain(ast: &Ast<'_>, mut expr: Expr, kept: &mut Vec<NodeId>) {
+    loop {
+        expr = skip_parentheses(ast, expr);
+        kept.push(expr.node_id());
+        let ExprData::MemberExpression(member) = ast.expr_data(expr) else {
+            return;
+        };
+        expr = member.object(ast);
     }
 }
 
