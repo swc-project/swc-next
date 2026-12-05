@@ -8,3 +8,8 @@ function f(a, b) {
   return c;
 }
 x ? y = 1 : y = 2;
+function h(a) {
+  var c;
+  a() ? c = g() : c = true;
+  return c;
+}

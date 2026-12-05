@@ -133,17 +133,14 @@ impl Compressor {
             }
             return Some(self.fold_built(ast, choice));
         }
-        let branches = Branches {
-            // `drop_value` removes a constant branch whose value is unused.
-            booleans: self.options.booleans && !(context.unused && self.options.side_effects),
-            ..self.branches()
-        };
         simplify(
             ast,
-            branches,
+            self.branches(),
             span,
             [test, consequent, alternate],
             context.truthy,
+            // `drop_value` removes a constant branch whose value is unused.
+            context.unused && self.options.side_effects,
         )
     }
 
@@ -310,25 +307,41 @@ pub(super) fn conditional(
     alternate: Expr,
     truthy: bool,
 ) -> Expr {
-    simplify(ast, branches, span, [test, consequent, alternate], truthy).unwrap_or_else(|| {
+    simplify(
+        ast,
+        branches,
+        span,
+        [test, consequent, alternate],
+        truthy,
+        false,
+    )
+    .unwrap_or_else(|| {
         Expr::ConditionalExpression(ast.conditional_expression(span, test, consequent, alternate))
     })
 }
 
 /// Shortens `test ? consequent : alternate`, whose parts are final. Returns
 /// `None` when nothing changes. With `truthy`, only the truthiness of the
-/// result is used.
+/// result is used. With `keep_constant`, a constant branch is not rewritten,
+/// because the caller removes it.
 fn simplify(
     ast: &mut Ast<'_>,
     branches: Branches<'_>,
     span: Span,
     [test, consequent, alternate]: [Expr; 3],
     truthy: bool,
+    keep_constant: bool,
 ) -> Option<Expr> {
     if let Some(choice) = boolean_choice(ast, test, consequent, alternate, truthy) {
         return Some(choice);
     }
-    if let Some(expr) = branches.rewrite(ast, span, [test, consequent, alternate], truthy) {
+    // The value that `hoist_assignment` builds is used, so it keeps
+    // `branches`.
+    let outer = Branches {
+        booleans: branches.booleans && !keep_constant,
+        ..branches
+    };
+    if let Some(expr) = outer.rewrite(ast, span, [test, consequent, alternate], truthy) {
         return Some(expr);
     }
     if let Some(expr) = hoist_assignment(ast, branches, span, [test, consequent, alternate]) {
@@ -339,7 +352,7 @@ fn simplify(
     }
     let test = negate(ast, test, true);
     // The negated test can make a constant branch removable.
-    if let Some(expr) = branches.rewrite(ast, span, [test, alternate, consequent], truthy) {
+    if let Some(expr) = outer.rewrite(ast, span, [test, alternate, consequent], truthy) {
         return Some(expr);
     }
     Some(Expr::ConditionalExpression(

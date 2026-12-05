@@ -1,1 +1,1 @@
-function f(n,r){var i;return i=n?r:1,i=r?d():e(),i+=n?1:2,n?i||=1:i||=2,g()?i+=1:i+=2,i}x?y=1:y=2;
+function f(r,n){var t;return t=r?n:1,t=n?d():e(),t+=r?1:2,r?t||=1:t||=2,g()?t+=1:t+=2,t}x?y=1:y=2;function h(r){var n;return n=!r()||g(),n}
