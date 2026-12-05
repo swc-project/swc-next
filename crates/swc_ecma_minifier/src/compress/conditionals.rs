@@ -370,8 +370,10 @@ fn simplify(
 
 /// Rewrites `a ? b = c : b = d` as `b = a ? c : d` for a local binding `b`.
 /// A compound assignment such as `+=` reads `b` before `a` then, so `a`
-/// must have no side effects; a read of a local binding cannot assign `b`. A logical assignment such as `||=` is kept: it
-/// would evaluate `a` only when it assigns.
+/// must have no side effects; a read of a local binding cannot assign `b`.
+/// A logical assignment such as `||=` is kept: it would evaluate `a` only
+/// when it assigns. An anonymous function or class in `c` or `d` loses its
+/// inferred `name`, which the `conditionals` option documents.
 fn hoist_assignment(
     ast: &mut Ast<'_>,
     branches: Branches<'_>,

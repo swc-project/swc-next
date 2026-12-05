@@ -50,7 +50,9 @@ pub struct CompressOptions {
     /// `return a ? b : c`. Join the tests of nested `if` statements, remove
     /// empty branches, and shorten conditional expressions, such as
     /// `!a ? b : c` to `a ? c : b`, `a ? b : a` to `a && b` for a local
-    /// `a`, and `a ? b = c : b = d` to `b = a ? c : d` for a local `b`. A test is negated when that prints shorter, as in
+    /// `a`, and `a ? b = c : b = d` to `b = a ? c : d` for a local `b`. An
+    /// anonymous function or class in `c` or `d` then gets no inferred
+    /// `name`. A test is negated when that prints shorter, as in
     /// `if (!a || !b) c(); else d()` to `a && b ? d() : c()`. An `else`
     /// after a branch that always jumps is removed, as in
     /// `if (a) return; else b()` to `if (a) return; b()`. Enabled by
