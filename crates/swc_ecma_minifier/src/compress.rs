@@ -359,15 +359,16 @@ impl Candidates {
                     continue;
                 }
                 // Removing the callee could leave its declaration without
-                // uses, which only a later pass would remove.
-                let removable = match reference.resolution() {
-                    NameResolution::Resolved(symbol)
-                    | NameResolution::Uncertain { candidate: symbol } => {
-                        reduction.removable.contains(symbol)
-                    }
-                    NameResolution::Unresolved => false,
-                };
-                if !removable {
+                // uses, which only a later pass would remove. A name that
+                // `with` or direct `eval` can resolve can name another
+                // function.
+                let kept = dynamic.shadows(reference.scope)
+                    || match reference.resolution() {
+                        NameResolution::Resolved(symbol) => reduction.removable.contains(symbol),
+                        NameResolution::Uncertain { .. } => true,
+                        NameResolution::Unresolved => false,
+                    };
+                if !kept {
                     candidates.pure_roots.insert(reference.node);
                 }
             }

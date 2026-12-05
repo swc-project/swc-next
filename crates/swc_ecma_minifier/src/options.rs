@@ -260,7 +260,8 @@ pub struct CompressOptions {
     /// `invariant` or `Math.floor`. A call of one whose value is unused is
     /// replaced with the side effects of its arguments. As in terser, a callee
     /// matches by spelling, even when it reads a local binding. Optional calls
-    /// such as `a?.b()`, calls with spread arguments, and callees that read a
+    /// such as `a?.b()`, calls with spread arguments, callees that `with` or
+    /// direct `eval` can resolve to another binding, and callees that read a
     /// local binding that unused declaration removal can remove are kept. A
     /// call whose value is used, such as the initializer of an unused
     /// variable, is not removed. Empty by default.
