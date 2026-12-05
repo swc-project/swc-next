@@ -142,6 +142,57 @@ bitflags::bitflags! {
     }
 }
 
+impl AstFeatures {
+    #[inline]
+    pub(crate) fn class(self) -> bool {
+        self.contains(Self::CLASS)
+    }
+    #[inline]
+    pub(crate) fn static_block(self) -> bool {
+        self.contains(Self::STATIC_BLOCK)
+    }
+    #[inline]
+    pub(crate) fn private_in(self) -> bool {
+        self.contains(Self::PRIVATE_IN)
+    }
+    #[inline]
+    pub(crate) fn logical_assignment(self) -> bool {
+        self.contains(Self::LOGICAL_ASSIGNMENT)
+    }
+    #[inline]
+    pub(crate) fn optional_chain(self) -> bool {
+        self.contains(Self::OPTIONAL_CHAIN)
+    }
+    #[inline]
+    pub(crate) fn export_ns_from(self) -> bool {
+        self.contains(Self::EXPORT_NS_FROM)
+    }
+    #[inline]
+    pub(crate) fn nullish_coalescing(self) -> bool {
+        self.contains(Self::NULLISH_COALESCING)
+    }
+    #[inline]
+    pub(crate) fn optional_catch(self) -> bool {
+        self.contains(Self::OPTIONAL_CATCH)
+    }
+    #[inline]
+    pub(crate) fn object_rest_spread(self) -> bool {
+        self.contains(Self::OBJECT_REST_SPREAD)
+    }
+    #[inline]
+    pub(crate) fn async_function(self) -> bool {
+        self.contains(Self::ASYNC_FUNCTION)
+    }
+    #[inline]
+    pub(crate) fn exponentiation(self) -> bool {
+        self.contains(Self::EXPONENTIATION)
+    }
+    #[inline]
+    pub(crate) fn regexp(self) -> bool {
+        self.contains(Self::REGEXP)
+    }
+}
+
 /// Tracks the legacy resolver's identities as transforms move, copy and add nodes.
 pub(crate) struct Resolver {
     nodes: IndexVec<NodeId, NodeContext>,
@@ -169,6 +220,11 @@ impl Resolver {
     #[inline]
     pub(crate) fn features(&self) -> AstFeatures {
         self.features
+    }
+
+    #[inline]
+    pub(crate) fn record_feature(&mut self, feature: AstFeatures) {
+        self.features.insert(feature);
     }
 
     #[inline]

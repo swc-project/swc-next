@@ -5,7 +5,7 @@ use std::{borrow::Cow, mem};
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::*;
 
-use crate::common::resolver::context::Resolver;
+use crate::common::resolver::context::{AstFeatures, Resolver};
 
 mod display_name;
 mod jsx_self;
@@ -826,6 +826,8 @@ impl Jsx<'_, '_> {
                     .map(|id| ast.get_node_in_sub_range(id)),
             );
         } else {
+            self.resolver
+                .record_feature(AstFeatures::OBJECT_REST_SPREAD);
             properties.push(ObjectPropertyKind::SpreadElement(
                 ast.spread_element(spread.span(ast), expression),
             ));

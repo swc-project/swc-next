@@ -38,7 +38,7 @@ pub(crate) fn transform_classes(
     if let Some(config) = options.class_fields_use_set {
         class_fields_use_set::class_fields_use_set(ast, ctx.resolver, config);
     }
-    if options.static_blocks {
+    if options.static_blocks && ctx.resolver.features().static_block() {
         class_static_block::pass(ast, &mut ctx.static_blocks);
     }
     options

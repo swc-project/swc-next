@@ -689,7 +689,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1229>.
     fn visit_object_expression(&mut self, object: ObjectExpression) {
-        if !self.features.contains(AstFeatures::OBJECT_REST_SPREAD)
+        if !self.features.object_rest_spread()
             && object.properties(self.ast).iter().any(|slot| {
                 self.ast
                     .get_node_in_sub_range(slot)
@@ -708,11 +708,6 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
             self.features.insert(AstFeatures::OBJECT_REST_SPREAD);
         }
         pattern.visit_children_with(self);
-    }
-
-    fn visit_jsx_spread_attribute(&mut self, attr: JsxSpreadAttribute) {
-        self.features.insert(AstFeatures::OBJECT_REST_SPREAD);
-        attr.visit_children_with(self);
     }
 
     fn visit_chain_expression(&mut self, chain: ChainExpression) {
@@ -935,6 +930,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
                 }
             }
             ExportDefaultDeclarationKindData::Class(class) => {
+                self.features.insert(AstFeatures::CLASS);
                 let old_strict_mode = self.strict_mode;
                 self.strict_mode = true;
                 class.decorators(self.ast).visit_with(self);

@@ -1,6 +1,9 @@
 use std::{iter, mem};
 
-use crate::common::{build as b, constructor, resolver::context::Resolver};
+use crate::common::{
+    build as b, constructor,
+    resolver::context::{AstFeatures, Resolver},
+};
 use swc_next_ecma_ast::*;
 
 /// SWC's `class_fields_use_set(pure_getters)` configuration.
@@ -126,6 +129,7 @@ impl<'ast> VisitMut<'ast> for FieldsHandler<'_, 'ast> {
                             let statement =
                                 self.ast.stmt_expression_statement(DUMMY_SP, assignment);
                             let statements = self.ast.add_sub_range([statement]);
+                            self.resolver.record_feature(AstFeatures::STATIC_BLOCK);
                             members.push(ClassElement::StaticBlock(
                                 self.ast.static_block(DUMMY_SP, statements),
                             ));
@@ -210,6 +214,7 @@ impl<'ast> VisitMut<'ast> for ComputedFieldsHandler<'_, 'ast> {
             let statements = self
                 .ast
                 .add_sub_range(mem::take(&mut self.static_init_blocks));
+            self.resolver.record_feature(AstFeatures::STATIC_BLOCK);
             let block = ClassElement::StaticBlock(self.ast.static_block(DUMMY_SP, statements));
             let body: Vec<_> = iter::once(block)
                 .chain(
