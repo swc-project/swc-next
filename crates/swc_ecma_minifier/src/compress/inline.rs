@@ -63,8 +63,12 @@ pub(super) struct MovedFunctions {
     pub(super) blockers: IdSet<NodeId>,
     candidates: Vec<Candidate>,
     /// Bindings that may name a function, until they have one use left
-    /// outside removed code, each with whether it is an alias that waits
-    /// for the binding it names to have one use left.
+    /// outside removed code. Each has a flag that is set when the binding
+    /// must be checked again on every update: a new binding, or one whose
+    /// check is not decided yet (`Found::NotYet`), such as an alias of a
+    /// binding with more than one use left, or a `var` declarator in a block
+    /// that can still join the top level. Without the flag, the binding had
+    /// more than one use left and is checked again only when it loses a use.
     pending: Vec<(SymbolId, bool)>,
     loops: Loops,
     /// Start positions of the references and bindings named `await`,
@@ -103,7 +107,8 @@ impl MovedFunctions {
     /// keeps that use or loses it.
     ///
     /// A binding that had more than one use left keeps them unless `lost`
-    /// accepts it, so only those and aliases are checked again.
+    /// accepts it, so only those, new bindings, and bindings whose check was
+    /// not decided yet are checked again.
     pub(super) fn update(
         &mut self,
         ast: &Ast<'_>,
