@@ -1,4 +1,4 @@
-window.config = { debug: true };
+window.appConfig = { debug: true };
 export function f(object) {
-  return [object.config, object.debug, object.local];
+  return [object.appConfig, object.debug, object.local];
 }

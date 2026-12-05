@@ -1,1 +1,1 @@
-export const object={g:1,h:2,i:3};
+export const object={h:1,i:2,j:3};

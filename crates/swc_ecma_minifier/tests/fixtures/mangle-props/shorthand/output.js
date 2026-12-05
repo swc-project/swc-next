@@ -1,1 +1,1 @@
-export function f(t,n){let{g:r}={g:t,h:n};return r}
+export function f(t,n){let{h:r}={h:t,i:n};return r}
