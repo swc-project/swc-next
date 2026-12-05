@@ -54,3 +54,10 @@ export function forLexical(o) {
   var a = o.n;
   for (let o = a; o; o--) g(o);
 }
+export function* generatorVar() {
+  yield function (it) {
+    var a = it.next();
+    return [x, a.done];
+  };
+  var x = 1;
+}

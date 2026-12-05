@@ -128,9 +128,12 @@ impl Builder {
         }
         // A function declaration of a script is also a property of the
         // global object, which other code can assign, so its reads are not
-        // stable.
+        // stable. A call can resume a generator, which then runs the
+        // declarators of its `var` names; they are not write references.
         if !is_initialized(flags)
             || scope.kind == ScopeKind::Global && declaration.flags.contains(SymbolFlags::FUNCTION)
+            || flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+                && in_generator(ast, semantic, declaration.scope)
         {
             return;
         }
@@ -201,6 +204,24 @@ impl Builder {
             collapse.stable.insert(node);
         }
     }
+}
+
+/// Whether `scope` is in the body of a generator function, outside nested
+/// functions and class static blocks.
+fn in_generator(ast: &Ast<'_>, semantic: &Semantic<'_>, scope: ScopeId) -> bool {
+    let mut ancestor = Some(scope);
+    while let Some(id) = ancestor {
+        let scope = semantic.scope(id);
+        match scope.kind {
+            ScopeKind::Block | ScopeKind::With => ancestor = scope.parent,
+            ScopeKind::Function => {
+                return matches!(ast.kind_data(scope.node),
+                    NodeKindData::Function(function) if function.generator(ast));
+            }
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// A declarator or an expression item of a statement list or a sequence.
