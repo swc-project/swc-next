@@ -19,8 +19,8 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, Expr, ExprData, FunctionType, LogicalOperator, NodeId, NodeKind, ScopeId, Span, SymbolId,
-    VariableKind,
+    Ast, Expr, ExprData, FunctionType, LogicalOperator, NodeId, NodeKind, NodeKindData, ScopeId,
+    Span, SymbolId, VariableKind,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -66,6 +66,9 @@ pub(super) struct MovedFunctions {
     loops: Loops,
     /// Functions whose own `arguments` object is referenced.
     own_arguments: IdSet<NodeId>,
+    /// Start positions of the references and bindings named `await`,
+    /// sorted.
+    awaits: Vec<u32>,
 }
 
 impl MovedFunctions {
@@ -81,15 +84,19 @@ impl MovedFunctions {
             .filter(|entry| may_name_function(ast, context, declarations, entry.id))
             .map(|entry| entry.id)
             .collect();
-        let own_arguments = if pending.is_empty() {
-            IdSet::default()
+        let (own_arguments, awaits) = if pending.is_empty() {
+            (IdSet::default(), Vec::new())
         } else {
-            own_arguments(ast, context.semantic)
+            (
+                own_arguments(ast, context.semantic),
+                await_names(ast, context.semantic, context.renames),
+            )
         };
         Self {
             pending,
             loops: Loops::new(&declarations.loops),
             own_arguments,
+            awaits,
             ..Self::default()
         }
     }
@@ -117,6 +124,7 @@ impl MovedFunctions {
                 declarations,
                 &self.loops,
                 &self.own_arguments,
+                &self.awaits,
                 live,
                 symbol,
                 use_id,
@@ -462,6 +470,7 @@ fn candidate(
     declarations: &Declarations,
     loops: &Loops,
     own_arguments: &IdSet<NodeId>,
+    awaits: &[u32],
     live: &dyn Fn(SymbolId) -> LiveUses,
     symbol: SymbolId,
     use_id: ReferenceId,
@@ -511,6 +520,22 @@ fn candidate(
     else {
         return Found::Never;
     };
+    // `await` in the parameters of an arrow function is an operator when the
+    // innermost enclosing function is async.
+    if let ExprData::ArrowFunctionExpression(arrow) = ast.expr_data(function)
+        && let Some(&scope) = between
+            .iter()
+            .find(|&&scope| semantic.scope(scope).kind == ScopeKind::Function)
+        && let NodeKindData::ArrowFunctionExpression(enclosing) =
+            ast.kind_data(semantic.scope(scope).node)
+        && enclosing.r#async(ast)
+    {
+        let params = ast.span(arrow.params(ast).node_id());
+        let first = awaits.partition_point(|&start| start < params.start);
+        if awaits.get(first).is_some_and(|&start| start < params.end) {
+            return Found::Never;
+        }
+    }
     // A private name resolves to the innermost class that declares it, so
     // the function must not move into another class.
     let crosses_class = between
@@ -598,6 +623,33 @@ fn own_arguments(ast: &Ast<'_>, semantic: &Semantic<'_>) -> IdSet<NodeId> {
         }
     }
     functions
+}
+
+/// The start positions of the references and bindings that are printed as
+/// `await`, sorted.
+fn await_names(ast: &Ast<'_>, semantic: &Semantic<'_>, renames: &Renames) -> Vec<u32> {
+    let mut starts: Vec<u32> = semantic
+        .iter_references()
+        .filter(|entry| {
+            let reference = entry.reference;
+            printed(
+                renames,
+                reference.node,
+                ast.get_utf8(reference.name).as_bytes(),
+            ) == b"await"
+        })
+        .map(|entry| ast.span(entry.reference.node).start)
+        .collect();
+    for entry in semantic.iter_symbols() {
+        let name = ast.get_wtf8(semantic.symbol(entry.id).name).as_bytes();
+        for declaration in semantic.declarations(entry.id) {
+            if printed(renames, declaration.node, name) == b"await" {
+                starts.push(ast.span(declaration.node).start);
+            }
+        }
+    }
+    starts.sort_unstable();
+    starts
 }
 
 /// The function that `symbol` names, the span of the declarator that holds
