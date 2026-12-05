@@ -7,7 +7,8 @@
 //! Compression folds constant expressions, removes branches that constant
 //! conditions never run, shortens booleans, negations, unshadowed global
 //! constants, and `typeof` comparisons with `"undefined"`, inlines local
-//! constants, and removes unused local declarations and computations whose
+//! constants, moves local functions that are referenced once to their
+//! reference, and removes unused local declarations and computations whose
 //! values are unused and have no side effects. It rewrites `if` statements and
 //! returns as shorter expressions, shortens comparisons, such as `===` to `==`
 //! for operands of the same type, and property names, and shortens loops, such

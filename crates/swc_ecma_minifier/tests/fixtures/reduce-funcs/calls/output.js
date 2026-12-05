@@ -1,0 +1,1 @@
+function f(t){return function(t){return t+1}(t)}function h(){!function(){log()}()}function j(t){return function(t){return t*2}(t)}function l(t){return(t=>t+this.c)(t)}function n(){function t(){return t}return t()}function p(t){function u(t){log(t)}for(let o of t)u(o)}
