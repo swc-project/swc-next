@@ -91,7 +91,7 @@ pub struct PropertyMangleOptions {
     /// A regular expression in the syntax of the `regex` crate. Only names
     /// that it matches are mangled, such as `^_` for names that start with an
     /// underscore. All names when absent. A pattern that does not compile
-    /// mangles no name.
+    /// mangles no name; `PropertyMangleOptions::regex_error` reports it.
     pub regex: Option<String>,
     /// Property names that are never mangled. Empty by default.
     pub reserved: Vec<String>,
@@ -99,6 +99,16 @@ pub struct PropertyMangleOptions {
     /// as `b` in `window.b`, `const { b } = window`, and `"b" in window`,
     /// and of `import.meta`. Disabled by default.
     pub undeclared: bool,
+}
+
+impl PropertyMangleOptions {
+    /// Returns the error message when `regex` does not compile.
+    pub fn regex_error(&self) -> Option<String> {
+        let pattern = self.regex.as_deref()?;
+        regex::Regex::new(pattern)
+            .err()
+            .map(|error| error.to_string())
+    }
 }
 
 #[derive(Deserialize)]

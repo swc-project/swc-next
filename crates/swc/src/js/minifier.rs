@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use swc_next_allocator::Allocator;
-use swc_next_ecma_ast::{Diagnostic, Severity};
+use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Severity};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
 use swc_next_ecma_minifier::{
     CompressOptions, DefineValue, MangleOptions, Minifier, MinifierOptions, PropertyMangleOptions,
@@ -245,8 +245,8 @@ pub struct JsManglePropsConfig {
     pub keep_quoted: Option<bool>,
     /// Mangle only the names that this regular expression matches. The
     /// pattern uses the syntax of the Rust `regex` crate and has no slashes
-    /// or flags: write `^_`, not `/^_/`. A pattern that does not compile
-    /// mangles no property name and reports no diagnostic.
+    /// or flags: write `^_`, not `/^_/`. A pattern that does not compile,
+    /// such as one with a lookaround, is reported as an error.
     pub regex: Option<String>,
     /// Property names that are never mangled.
     pub reserved: Option<Vec<String>>,
@@ -307,7 +307,18 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
 
     // ======================= Minify =======================
     {
-        let minifier = options.minifier.unwrap_or_default().into();
+        let minifier: MinifierOptions = options.minifier.unwrap_or_default().into();
+        let regex_error = minifier
+            .mangle
+            .as_ref()
+            .and_then(|mangle| mangle.props.as_ref())
+            .and_then(PropertyMangleOptions::regex_error);
+        if let Some(error) = regex_error {
+            let mut diagnostic = Diagnostic::error("Invalid property mangling regex", DUMMY_SP);
+            diagnostic.help = Some(error.into());
+            output.diagnostics.push(diagnostic);
+            return output;
+        }
         Minifier::minify(&mut ast, minifier);
     }
 
