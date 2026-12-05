@@ -5,7 +5,7 @@
 use swc_next_ecma_ast::*;
 
 use crate::{
-    common::TraverseCtx,
+    common::{TraverseCtx, resolver::context::AstFeatures},
     es2016::ExponentiationOperatorPass,
     es2017::AsyncToGeneratorPass,
     es2018::ObjectRestSpreadPass,
@@ -18,6 +18,48 @@ use crate::{
 
 use super::EnvOptions;
 
+fn filter_env_options(mut options: EnvOptions, features: AstFeatures) -> EnvOptions {
+    if !features.contains(AstFeatures::CLASS) {
+        options.es2022.class_fields_use_set = None;
+        options.es2022.class_properties = None;
+    }
+    if !features.contains(AstFeatures::STATIC_BLOCK) {
+        options.es2022.static_blocks = false;
+    }
+    if !features.contains(AstFeatures::PRIVATE_IN) {
+        options.es2022.private_in_object = false;
+    }
+    if !features.contains(AstFeatures::LOGICAL_ASSIGNMENT) {
+        options.es2021.logical_assignments = false;
+    }
+    if !features.contains(AstFeatures::OPTIONAL_CHAIN) {
+        options.es2020.optional_chaining = None;
+    }
+    if !features.contains(AstFeatures::EXPORT_NS_FROM) {
+        options.es2020.export_namespace_from = false;
+    }
+    if !features.contains(AstFeatures::NULLISH_COALESCING) {
+        options.es2020.nullish_coalescing = None;
+    }
+    if !features.contains(AstFeatures::OPTIONAL_CATCH) {
+        options.es2019.optional_catch_binding = false;
+    }
+    if !features.contains(AstFeatures::OBJECT_REST_SPREAD) {
+        options.es2018.object_rest_spread = None;
+    }
+    if !features.contains(AstFeatures::ASYNC_FUNCTION) {
+        options.es2017.async_to_generator = None;
+        options.es2017.async_generator_functions = None;
+    }
+    if !features.contains(AstFeatures::EXPONENTIATION) {
+        options.es2016.exponentiation = false;
+    }
+    if !features.contains(AstFeatures::REGEXP) {
+        options.regexp = Default::default();
+    }
+    options
+}
+
 /// Runs ES2022–ES2016 and RegExp lowering in SWC's `preset_env` pass order:
 /// standalone class/optional-chaining passes first, followed by a single composed
 /// `TraverseMut` pass for all hook-based transforms.
@@ -27,6 +69,7 @@ pub(crate) fn transform(
     ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
     options: EnvOptions,
 ) -> Vec<Diagnostic> {
+    let options = filter_env_options(options, ctx.state.resolver.features());
     let diagnostics = es2022::transform_classes(ctx.ast, &mut ctx.state, options.es2022);
 
     if let Some(config) = options.es2020.optional_chaining {

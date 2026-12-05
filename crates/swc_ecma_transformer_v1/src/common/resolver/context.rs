@@ -121,10 +121,32 @@ impl Symbols {
     }
 }
 
+bitflags::bitflags! {
+    /// Bitflags recording ES2016+ syntax features present in the AST, collected
+    /// during name resolution so `env::transform` can skip passes whose target
+    /// syntax does not occur in the file.
+    #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+    pub(crate) struct AstFeatures: u16 {
+        const CLASS              = 1 << 0;
+        const STATIC_BLOCK       = 1 << 1;
+        const PRIVATE_IN         = 1 << 2;
+        const LOGICAL_ASSIGNMENT = 1 << 3;
+        const OPTIONAL_CHAIN     = 1 << 4;
+        const EXPORT_NS_FROM     = 1 << 5;
+        const NULLISH_COALESCING = 1 << 6;
+        const OPTIONAL_CATCH     = 1 << 7;
+        const OBJECT_REST_SPREAD = 1 << 8;
+        const ASYNC_FUNCTION     = 1 << 9;
+        const EXPONENTIATION     = 1 << 10;
+        const REGEXP             = 1 << 11;
+    }
+}
+
 /// Tracks the legacy resolver's identities as transforms move, copy and add nodes.
 pub(crate) struct Resolver {
     nodes: IndexVec<NodeId, NodeContext>,
     symbols: Symbols,
+    features: AstFeatures,
     top_level: ScopeId,
     unresolved: ScopeId,
     next_scope: usize,
@@ -140,7 +162,18 @@ impl Resolver {
             next_scope: resolved.next_scope,
             nodes: resolved.nodes,
             symbols: resolved.symbols,
+            features: resolved.features,
         }
+    }
+
+    #[inline]
+    pub(crate) fn features(&self) -> AstFeatures {
+        self.features
+    }
+
+    #[inline]
+    pub(crate) fn mark_all_features(&mut self) {
+        self.features = AstFeatures::all();
     }
 
     fn context(&self, node: NodeId) -> NodeContext {
