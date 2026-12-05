@@ -20,7 +20,7 @@ use super::util::{
 
 mod scan_ident;
 
-use scan_ident::{IdentifierScanner, is_identifier_byte, scan_ascii_identifier_continue};
+use scan_ident::{IdentifierScanner, is_identifier_byte};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LexicalError {
@@ -387,8 +387,12 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         c0: u8,
         c1: u8,
     ) -> bool {
-        // HTML comments still need the trivia scanner, and only `<` can start one.
+        // HTML comments still need the trivia scanner; `<` can start `<!--` and
+        // `-` can start `-->`.
         if c0 == b'<' && self.source[start as usize..].starts_with(b"<!--") {
+            return false;
+        }
+        if c0 == b'-' && self.source[start as usize..].starts_with(b"-->") {
             return false;
         }
         self.cursor = start;
@@ -522,8 +526,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         let src = self.source;
         let (tag, end) = match byte {
             b'a'..=b'z' | b'A'..=b'Z' | b'_' | b'$' => {
-                let Some(end) = scan_ascii_identifier_continue::<true>(src, start as u32 + 1)
-                else {
+                let Some(end) = self.identifiers.scan_jsx_end(src, start as u32) else {
                     return false;
                 };
                 (TokenTag::JsxIdentifier, end as usize)
@@ -574,12 +577,8 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         end: usize,
         line_break: bool,
     ) {
-        self.clear_token_flags();
-        if line_break {
-            self.set_token_flag(TokenFlag::LineTerminatorBefore);
-        }
         self.cursor = end as u32;
-        *target = self.create_token(tag, start as u32, end as u32);
+        *target = Token::new(start as u32, end as u32, tag, fast_token_flags(line_break));
         self.handle_fast_token(*target);
     }
 
@@ -603,6 +602,20 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                     break;
                 }
             }
+        } else if self.source.get(start) == Some(&b'\t') {
+            #[cold]
+            fn skip_tab_indentation(source: &[u8], mut start: usize) -> usize {
+                while let Some(word) = source.get(start..start + 8) {
+                    let differing =
+                        u64::from_le_bytes(word.try_into().unwrap()) ^ 0x0909_0909_0909_0909;
+                    start += (differing.trailing_zeros() / 8) as usize;
+                    if differing != 0 {
+                        break;
+                    }
+                }
+                start
+            }
+            start = skip_tab_indentation(self.source, start);
         }
         #[cfg(not(target_arch = "aarch64"))]
         {
@@ -1964,6 +1977,7 @@ const SIMPLE_PUNCT_TAG: [TokenTag; 256] = {
 const OPERATOR_TAG: [TokenTag; 256] = {
     let mut table = [TokenTag::Eof; 256];
     table[b'+' as usize] = TokenTag::Plus;
+    table[b'-' as usize] = TokenTag::Minus;
     table[b'*' as usize] = TokenTag::Star;
     table[b'%' as usize] = TokenTag::Percent;
     table[b'<' as usize] = TokenTag::LessThan;
@@ -2031,8 +2045,7 @@ const FAST_CLASS: [FastClass; 256] = {
     table[b'"' as usize] = FastClass::Quote;
     table[b'\'' as usize] = FastClass::Quote;
     table[b'/' as usize] = FastClass::Slash;
-    // Minus can start an HTML-like comment and retains the trivia path.
-    let operators = b"+*%<>=!&|^?";
+    let operators = b"+-*%<>=!&|^?";
     let mut operator = 0;
     while operator < operators.len() {
         table[operators[operator] as usize] = FastClass::Operator;
