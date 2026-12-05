@@ -33,8 +33,11 @@ pub struct CompressOptions {
     /// Enabled by default.
     pub booleans: bool,
     /// Shorten comparisons: `===` to `==` when both operands have the same
-    /// type, as in `typeof a === "b"`, and `!(a == b)` to `a != b`. Enabled
-    /// by default.
+    /// type, as in `typeof a === "b"` and `"a" === (b ? "c" : "d")`, and
+    /// `!(a == b)` to `a != b`. `!(a < b)` becomes `a >= b` only when both
+    /// operands are strings. A constant compared with a `typeof` result
+    /// moves to the left, as in `"b" == typeof a`, which compresses better.
+    /// Enabled by default.
     pub comparisons: bool,
     /// Rewrite `if` statements whose branches are expressions or returns
     /// as expressions, such as `if (a) b()` to `a && b()`, `if (a) b(); else
@@ -66,6 +69,14 @@ pub struct CompressOptions {
     /// Negate a function expression that an expression statement calls, so
     /// `(function(){})()` prints as `!function(){}()`. Enabled by default.
     pub negate_iife: bool,
+    /// Assume that the program runs with the standard global constructors,
+    /// and call those that behave the same with and without `new`, such as
+    /// `new Error(a)` to `Error(a)`. This applies to `Array`, `Function`,
+    /// `Object`, `Error` and its subclasses, and `RegExp` with a string
+    /// pattern or string flags. A name is skipped when a binding, an
+    /// assignment in the program, `eval`, or a `with` statement can change
+    /// it. Enabled by default.
+    pub pristine_globals: bool,
     /// Shorten property names: `a["b"]` to `a.b`, and `{ "a": b }` to
     /// `{ a: b }`. Only ASCII names are converted. Enabled by default.
     pub properties: bool,
@@ -84,7 +95,11 @@ pub struct CompressOptions {
     /// for a declared `a`, and `x` in `void x`. Unknown properties, calls,
     /// and reads that can throw are kept. Enabled by default.
     pub side_effects: bool,
-    /// Shorten undefined typeof comparisons for local var bindings. Enabled by default.
+    /// Shorten `typeof a == "undefined"` to `"u" < typeof a`, and
+    /// `typeof a != "undefined"` to `"u" > typeof a`: no other `typeof`
+    /// result is greater than `"u"`. A local `var` binding that always holds
+    /// a primitive is compared directly, as in `a === void 0`. Enabled by
+    /// default.
     pub typeofs: bool,
     /// Remove unused local variables whose initializers have no side effects
     /// and unused local function declarations. Declarations whose only uses
@@ -105,6 +120,7 @@ impl Default for CompressOptions {
             if_return: true,
             join_vars: true,
             negate_iife: true,
+            pristine_globals: true,
             properties: true,
             reduce_vars: true,
             sequences: true,
@@ -129,6 +145,7 @@ impl CompressOptions {
             if_return: false,
             join_vars: false,
             negate_iife: false,
+            pristine_globals: false,
             properties: false,
             reduce_vars: false,
             sequences: false,

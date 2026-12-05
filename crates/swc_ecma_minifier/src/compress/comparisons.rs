@@ -1,0 +1,248 @@
+//! Rewrites of comparisons: `typeof` comparisons with `"undefined"`, strict
+//! equality between operands of the same type, negated comparisons, and
+//! operand order.
+
+use swc_next_allocator::wtf8::Wtf8;
+use swc_next_ecma_ast::{
+    Ast, BinaryExpression, BinaryOperator, Expr, ExprData, GetSpan, SetSpan, Span, UnaryOperator,
+};
+
+use super::{
+    Compressor, TypeofRewrite, is_undefined_string,
+    types::{PrimitiveType, primitive_type},
+    value::{Value, skip_parentheses},
+};
+
+impl Compressor {
+    /// Rewrites `typeof a == "undefined"` as `"u" < typeof a`, and
+    /// `typeof a != "undefined"` as `"u" > typeof a`, for strict and loose
+    /// equality and either operand order.
+    ///
+    /// `"undefined"` is the only `typeof` result that is greater than `"u"`:
+    /// the other results start with a letter before `u`. No result equals
+    /// `"u"`.
+    ///
+    /// A comparison of a local `var` binding is recorded, and becomes
+    /// `a === void 0` when the program exits if the binding always holds a
+    /// primitive; see `exit_program`.
+    pub(super) fn compress_typeof_undefined(
+        &mut self,
+        ast: &mut Ast<'_>,
+        binary: BinaryExpression,
+    ) {
+        let Some((typeof_expr, undefined_is_greater)) = typeof_undefined(ast, binary) else {
+            return;
+        };
+        let operator = if undefined_is_greater {
+            BinaryOperator::LessThan
+        } else {
+            BinaryOperator::GreaterThan
+        };
+        let (left, right) = (binary.left(ast), binary.right(ast));
+        let (string, typeof_operand) = if left == typeof_expr {
+            (right, left)
+        } else {
+            (left, right)
+        };
+        if !matches!(ast.expr_data(string), ExprData::StringLiteral(literal)
+            if ast.get_wtf8(literal.value(ast)).as_bytes() == b"u")
+        {
+            let span = if left == string {
+                string.span(ast)
+            } else {
+                start_of(ast, typeof_operand)
+            };
+            let value = ast.add_wtf8(Wtf8::from_str("u"));
+            let raw = ast.empty_utf8();
+            let u = Expr::StringLiteral(ast.string_literal(span, value, raw));
+            binary.set_left(ast, u);
+        } else if left != string {
+            move_before(ast, string, typeof_operand);
+            binary.set_left(ast, string);
+        }
+        if right != typeof_operand {
+            binary.set_right(ast, typeof_operand);
+        }
+        if binary.operator(ast) != operator {
+            binary.set_operator(ast, operator);
+        }
+        let ExprData::UnaryExpression(unary) = ast.expr_data(skip_parentheses(ast, typeof_operand))
+        else {
+            return;
+        };
+        let argument = unary.argument(ast);
+        if let Some(&binding) = self.candidates.typeofs.get(&argument.node_id()) {
+            self.pending_typeofs.push(TypeofRewrite {
+                binary,
+                argument,
+                binding,
+            });
+        }
+    }
+
+    /// Shortens a strict equality whose operands have the same type, such
+    /// as `typeof a === "b"`, to `==`.
+    pub(super) fn loosen_equality(&self, ast: &mut Ast<'_>, binary: BinaryExpression) {
+        let operator = match binary.operator(ast) {
+            BinaryOperator::StrictEqual => BinaryOperator::Equal,
+            BinaryOperator::StrictNotEqual => BinaryOperator::NotEqual,
+            _ => return,
+        };
+        let left = primitive_type(ast, binary.left(ast));
+        if left.is_some() && left == primitive_type(ast, binary.right(ast)) {
+            binary.set_operator(ast, operator);
+        }
+    }
+}
+
+/// Moves a constant compared with a `typeof` result to the left, as in
+/// `typeof a == "b"` to `"b" == typeof a`. This matches the `"u" < typeof a`
+/// form and compresses better. Moving other constants to the left, as in
+/// `a === null` to `null === a`, made the gzip output of the benchmark
+/// scripts larger.
+///
+/// Evaluating a constant has no effect, so the order of the operands is not
+/// observable.
+pub(super) fn order_operands(ast: &mut Ast<'_>, binary: BinaryExpression) {
+    if !matches!(
+        binary.operator(ast),
+        BinaryOperator::Equal
+            | BinaryOperator::NotEqual
+            | BinaryOperator::StrictEqual
+            | BinaryOperator::StrictNotEqual
+    ) {
+        return;
+    }
+    let (left, right) = (binary.left(ast), binary.right(ast));
+    if is_typeof(ast, left) && Value::of(ast, right).is_some() {
+        move_before(ast, right, left);
+        binary.set_left(ast, right);
+        binary.set_right(ast, left);
+    }
+}
+
+/// Gives a constant that moves in front of `operand` an empty span at the
+/// start of `operand`.
+///
+/// The code generator prints each comment before the first node that starts
+/// after the comment. If the constant kept its span, the comments in
+/// `operand` would move in front of the constant, and a `/* #__PURE__ */`
+/// annotation would no longer mark its call.
+fn move_before(ast: &mut Ast<'_>, constant: Expr, operand: Expr) {
+    let span = start_of(ast, operand);
+    set_constant_span(ast, constant, span);
+}
+
+/// An empty span at the start of `expr`.
+fn start_of(ast: &Ast<'_>, expr: Expr) -> Span {
+    let start = expr.span(ast).start;
+    Span::new(start, start)
+}
+
+/// Sets the span of a constant that `Value::of` accepts and of its operands.
+fn set_constant_span(ast: &mut Ast<'_>, expr: Expr, span: Span) {
+    expr.set_span(ast, span);
+    match ast.expr_data(expr) {
+        ExprData::ParenthesizedExpression(parenthesized) => {
+            set_constant_span(ast, parenthesized.expression(ast), span);
+        }
+        ExprData::UnaryExpression(unary) => set_constant_span(ast, unary.argument(ast), span),
+        ExprData::BinaryExpression(binary) => {
+            let (left, right) = (binary.left(ast), binary.right(ast));
+            set_constant_span(ast, left, span);
+            set_constant_span(ast, right, span);
+        }
+        _ => {}
+    }
+}
+
+/// The `typeof` operand of a comparison with `"undefined"` and whether the
+/// comparison is true when the result is `"undefined"`. Also matches the
+/// `"u"` form, so a repeated pass records the same comparisons.
+fn typeof_undefined(ast: &Ast<'_>, binary: BinaryExpression) -> Option<(Expr, bool)> {
+    let (left, right) = (binary.left(ast), binary.right(ast));
+    let operator = binary.operator(ast);
+    let (typeof_expr, string, typeof_on_left) = if is_typeof(ast, left) {
+        (left, right, true)
+    } else if is_typeof(ast, right) {
+        (right, left, false)
+    } else {
+        return None;
+    };
+    let undefined_is_greater = match operator {
+        BinaryOperator::Equal | BinaryOperator::StrictEqual if is_undefined_string(ast, string) => {
+            true
+        }
+        BinaryOperator::NotEqual | BinaryOperator::StrictNotEqual
+            if is_undefined_string(ast, string) =>
+        {
+            false
+        }
+        // `typeof a > "u"` and `"u" < typeof a`.
+        BinaryOperator::GreaterThan | BinaryOperator::LessThan if is_u(ast, string) => {
+            (operator == BinaryOperator::GreaterThan) == typeof_on_left
+        }
+        _ => return None,
+    };
+    Some((typeof_expr, undefined_is_greater))
+}
+
+fn is_typeof(ast: &Ast<'_>, expr: Expr) -> bool {
+    matches!(ast.expr_data(skip_parentheses(ast, expr)), ExprData::UnaryExpression(unary)
+        if unary.operator(ast) == UnaryOperator::Typeof)
+}
+
+fn is_u(ast: &Ast<'_>, expr: Expr) -> bool {
+    matches!(ast.expr_data(expr), ExprData::StringLiteral(literal)
+        if ast.get_wtf8(literal.value(ast)).as_bytes() == b"u")
+}
+
+/// The operator whose result is the negation of `binary`, so that
+/// `!(a == b)` becomes `a != b`.
+///
+/// A relational comparison is negated only when both operands are strings,
+/// which are never `NaN`. `"u" < typeof a` negates to `"u" > typeof a`,
+/// because no `typeof` result equals `"u"`.
+pub(super) fn negated_comparison(
+    ast: &Ast<'_>,
+    binary: BinaryExpression,
+) -> Option<BinaryOperator> {
+    let operator = binary.operator(ast);
+    if let Some(negated) = negated_equality(operator) {
+        return Some(negated);
+    }
+    // `"u" < typeof a` and `typeof a > "u"` are negated by swapping `<`
+    // and `>`.
+    if matches!(
+        operator,
+        BinaryOperator::LessThan | BinaryOperator::GreaterThan
+    ) && typeof_undefined(ast, binary).is_some()
+    {
+        return Some(if operator == BinaryOperator::LessThan {
+            BinaryOperator::GreaterThan
+        } else {
+            BinaryOperator::LessThan
+        });
+    }
+    let negated = match operator {
+        BinaryOperator::LessThan => BinaryOperator::GreaterThanOrEqual,
+        BinaryOperator::LessThanOrEqual => BinaryOperator::GreaterThan,
+        BinaryOperator::GreaterThan => BinaryOperator::LessThanOrEqual,
+        BinaryOperator::GreaterThanOrEqual => BinaryOperator::LessThan,
+        _ => return None,
+    };
+    (primitive_type(ast, binary.left(ast)) == Some(PrimitiveType::String)
+        && primitive_type(ast, binary.right(ast)) == Some(PrimitiveType::String))
+    .then_some(negated)
+}
+
+/// The equality operator whose result is the negation of `operator`.
+fn negated_equality(operator: BinaryOperator) -> Option<BinaryOperator> {
+    Some(match operator {
+        BinaryOperator::Equal => BinaryOperator::NotEqual,
+        BinaryOperator::NotEqual => BinaryOperator::Equal,
+        BinaryOperator::StrictEqual => BinaryOperator::StrictNotEqual,
+        BinaryOperator::StrictNotEqual => BinaryOperator::StrictEqual,
+        _ => return None,
+    })
+}

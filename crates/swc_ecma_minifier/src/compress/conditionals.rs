@@ -5,12 +5,15 @@
 //! its parent is rewritten. Each rewrite inspects only nodes that are final.
 
 use swc_next_ecma_ast::{
-    Ast, BinaryExpression, BinaryOperator, ConditionalExpression, Expr, ExprData, GetSpan,
-    LogicalOperator, Span, Stmt, StmtData, SubRange, UnaryOperator,
+    Ast, ConditionalExpression, Expr, ExprData, GetSpan, LogicalOperator, Span, Stmt, StmtData,
+    SubRange, UnaryOperator,
 };
 
 use super::{
-    Compressor, statements,
+    Compressor,
+    comparisons::negated_comparison,
+    statements,
+    types::{PrimitiveType, primitive_type},
     value::{Value, skip_parentheses},
 };
 
@@ -236,20 +239,6 @@ impl Compressor {
             }
         }
     }
-
-    /// Shortens a strict equality whose operands have the same type, such
-    /// as `typeof a === "b"`, to `==`.
-    pub(super) fn loosen_equality(&self, ast: &mut Ast<'_>, binary: BinaryExpression) {
-        let operator = match binary.operator(ast) {
-            BinaryOperator::StrictEqual => BinaryOperator::Equal,
-            BinaryOperator::StrictNotEqual => BinaryOperator::NotEqual,
-            _ => return,
-        };
-        let left = primitive_type(ast, binary.left(ast));
-        if left.is_some() && left == primitive_type(ast, binary.right(ast)) {
-            binary.set_operator(ast, operator);
-        }
-    }
 }
 
 /// Joins `return b;` to a preceding `if (a) return c;` as
@@ -386,10 +375,11 @@ pub(super) fn negate(ast: &mut Ast<'_>, expr: Expr, truthy: bool) -> Expr {
         {
             unary.argument(ast)
         }
-        ExprData::BinaryExpression(binary) => match negated_equality(binary.operator(ast)) {
+        // Negated in place, so a recorded `typeof` comparison stays valid.
+        ExprData::BinaryExpression(binary) => match negated_comparison(ast, binary) {
             Some(operator) => {
-                let (left, right) = (binary.left(ast), binary.right(ast));
-                Expr::BinaryExpression(ast.binary_expression(span, left, right, operator))
+                binary.set_operator(ast, operator);
+                Expr::BinaryExpression(binary)
             }
             None => not(ast, span, expr),
         },
@@ -407,17 +397,6 @@ pub(super) fn negate(ast: &mut Ast<'_>, expr: Expr, truthy: bool) -> Expr {
     }
 }
 
-/// The equality operator whose result is the negation of `operator`.
-pub(super) fn negated_equality(operator: BinaryOperator) -> Option<BinaryOperator> {
-    Some(match operator {
-        BinaryOperator::Equal => BinaryOperator::NotEqual,
-        BinaryOperator::NotEqual => BinaryOperator::Equal,
-        BinaryOperator::StrictEqual => BinaryOperator::StrictNotEqual,
-        BinaryOperator::StrictNotEqual => BinaryOperator::StrictEqual,
-        _ => return None,
-    })
-}
-
 fn not(ast: &mut Ast<'_>, span: Span, expr: Expr) -> Expr {
     Expr::UnaryExpression(ast.unary_expression(span, expr, UnaryOperator::LogicalNot))
 }
@@ -428,49 +407,5 @@ fn is_empty(ast: &Ast<'_>, statement: Stmt) -> bool {
         StmtData::EmptyStatement(_) => true,
         StmtData::BlockStatement(block) => block.body(ast).is_empty(),
         _ => false,
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PrimitiveType {
-    String,
-    Boolean,
-    Number,
-}
-
-/// The type of the value of `expr`, when it is known to be a string, a
-/// boolean, or a number.
-fn primitive_type(ast: &Ast<'_>, expr: Expr) -> Option<PrimitiveType> {
-    match ast.expr_data(skip_parentheses(ast, expr)) {
-        ExprData::StringLiteral(_) | ExprData::TemplateLiteral(_) => Some(PrimitiveType::String),
-        ExprData::BooleanLiteral(_) => Some(PrimitiveType::Boolean),
-        ExprData::NumericLiteral(_) => Some(PrimitiveType::Number),
-        ExprData::UnaryExpression(unary) => match unary.operator(ast) {
-            UnaryOperator::Typeof => Some(PrimitiveType::String),
-            UnaryOperator::LogicalNot | UnaryOperator::Delete => Some(PrimitiveType::Boolean),
-            UnaryOperator::Negate
-                if matches!(
-                    ast.expr_data(unary.argument(ast)),
-                    ExprData::NumericLiteral(_)
-                ) =>
-            {
-                Some(PrimitiveType::Number)
-            }
-            _ => None,
-        },
-        ExprData::BinaryExpression(binary) => match binary.operator(ast) {
-            BinaryOperator::Equal
-            | BinaryOperator::NotEqual
-            | BinaryOperator::StrictEqual
-            | BinaryOperator::StrictNotEqual
-            | BinaryOperator::LessThan
-            | BinaryOperator::LessThanOrEqual
-            | BinaryOperator::GreaterThan
-            | BinaryOperator::GreaterThanOrEqual
-            | BinaryOperator::In
-            | BinaryOperator::Instanceof => Some(PrimitiveType::Boolean),
-            _ => None,
-        },
-        _ => None,
     }
 }
