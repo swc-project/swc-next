@@ -118,7 +118,7 @@ fn minifier_options(config: &Map<String, Value>) -> MinifierOptions {
             global_defs: config.get("ie8").and_then(Value::as_bool) != Some(true),
             if_return: option("if_return"),
             join_vars: option("join_vars"),
-            loops: option("loops"),
+            loops: option("loops") && !expression,
             negate_iife: option("negate_iife") && !expression,
             // Terser drops `new` from global constructors only with `unsafe`.
             pristine_globals: [config.get("unsafe"), config.get("pristine_globals")]
