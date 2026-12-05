@@ -107,7 +107,7 @@ impl Candidates {
             candidates.renames = Renames::build(ast, &semantic, &dynamic);
         }
         if options.const_to_let {
-            candidates.kept_consts = declarations::kept_consts(&semantic, &dynamic);
+            candidates.kept_consts = declarations::kept_consts(ast, &semantic, &dynamic);
         }
         let mut local_vars = IdMap::default();
         let mut in_function = IdSet::default();

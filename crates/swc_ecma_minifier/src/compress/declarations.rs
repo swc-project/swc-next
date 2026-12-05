@@ -1,6 +1,8 @@
 //! Rewrites of declarations: `const` to `let`.
 
-use swc_next_ecma_ast::{Ast, BindingIdentifier, NodeId, VariableDeclaration, VariableKind};
+use swc_next_ecma_ast::{
+    Ast, BindingIdentifier, NodeId, NodeKind, VariableDeclaration, VariableKind,
+};
 use swc_next_ecma_semantic::{Semantic, SymbolFlags, scope::ScopeKind};
 
 use super::dead_code::collect_bindings;
@@ -9,8 +11,13 @@ use crate::{dynamic::DynamicScopes, id_set::IdSet};
 /// The bindings of `const` declarations that must stay `const`: an
 /// assignment to one throws, and dynamic lookup can try one. A `const` in
 /// the global scope of a script can be assigned by another script. Exported
-/// bindings are kept too, because tools that read the module use their kind.
-pub(super) fn kept_consts(semantic: &Semantic<'_>, dynamic: &DynamicScopes) -> IdSet<NodeId> {
+/// bindings, also those of export specifiers, are kept too, because tools
+/// that read the module use their kind.
+pub(super) fn kept_consts(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    dynamic: &DynamicScopes,
+) -> IdSet<NodeId> {
     let mut kept = IdSet::default();
     for entry in semantic.iter_symbols() {
         if !entry.symbol.flags.contains(SymbolFlags::CONST_VAR) {
@@ -18,10 +25,13 @@ pub(super) fn kept_consts(semantic: &Semantic<'_>, dynamic: &DynamicScopes) -> I
         }
         let keep = entry.symbol.flags.contains(SymbolFlags::EXPORTED)
             || dynamic.contains(semantic, entry.id)
-            || semantic
-                .uses(entry.id)
-                .iter()
-                .any(|id| semantic.reference(*id).flags.is_write())
+            || semantic.uses(entry.id).iter().any(|id| {
+                let reference = semantic.reference(*id);
+                // An export specifier such as `export { a as b }` refers to
+                // the binding with an identifier name.
+                reference.flags.is_write()
+                    || ast.node_kind(reference.node) == NodeKind::IdentifierName
+            })
             || semantic
                 .declarations(entry.id)
                 .any(|declaration| semantic.scope(declaration.scope).kind == ScopeKind::Global);
