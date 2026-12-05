@@ -462,6 +462,15 @@ fn candidate(
     else {
         return Found::Never;
     };
+    // A private name resolves to the innermost class that declares it, so
+    // the function must not move into another class.
+    if between
+        .iter()
+        .any(|&scope| semantic.scope(scope).kind == ScopeKind::Class)
+        && declarations.has_private_name(span)
+    {
+        return Found::Never;
+    }
     // `delete f` is false for a binding, and true for a function.
     if !callee && declarations.deleted.contains(reference.node) {
         return Found::Never;

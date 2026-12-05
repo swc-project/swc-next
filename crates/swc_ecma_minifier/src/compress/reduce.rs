@@ -133,6 +133,8 @@ pub(super) struct Declarations {
     pub(super) deleted: IdSet<NodeId>,
     /// Spans of loop statements.
     pub(super) loops: Vec<Span>,
+    /// Start positions of private names, such as `#a` in `b.#a`, sorted.
+    private_names: Vec<u32>,
     /// Names of function declarations in blocks. Outside strict code, such
     /// a function also binds its name in the enclosing function unless a
     /// `let` or `const` of the name in an enclosing block prevents it.
@@ -196,6 +198,9 @@ impl Declarations {
                 NodeKindData::WhileStatement(_) | NodeKindData::DoWhileStatement(_) => {
                     declarations.loops.push(ast.span(node));
                 }
+                NodeKindData::PrivateIdentifier(_) => {
+                    declarations.private_names.push(ast.span(node).start);
+                }
                 NodeKindData::CallExpression(call) => {
                     let callee = skip_parentheses(ast, call.callee(ast));
                     if !call.optional(ast)
@@ -235,7 +240,18 @@ impl Declarations {
                 _ => {}
             }
         }
+        declarations.private_names.sort_unstable();
         declarations
+    }
+
+    /// Whether the code at `span` contains a private name.
+    pub(super) fn has_private_name(&self, span: Span) -> bool {
+        let first = self
+            .private_names
+            .partition_point(|&start| start < span.start);
+        self.private_names
+            .get(first)
+            .is_some_and(|&start| start < span.end)
     }
 
     fn loop_head(&mut self, ast: &Ast<'_>, left: ForStatementLeft) {
