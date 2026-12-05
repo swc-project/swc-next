@@ -3,3 +3,5 @@ function h() { var i = () => this; return function () { return i(); }; }
 function j() { var k = () => this; return () => k(); }
 function l() { function m() { return 1; } return class { n = m(); }; }
 function o() { "use strict"; function p() { return 1; } return class { q = p(); }; }
+function r() { var s = (t = await) => t; return async () => s(); }
+function u() { var v = (w = await) => w; return async () => () => v(); }
