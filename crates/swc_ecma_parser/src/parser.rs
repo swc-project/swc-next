@@ -7927,18 +7927,25 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let start = self.current_token.start();
         self.advance()?;
         let readonly = match self.current_token.tag() {
-            TokenTag::LeftBracket => Some(TsMappedTypeModifier::None),
-            TokenTag::Readonly => Some(TsMappedTypeModifier::True),
-            TokenTag::Plus => Some(TsMappedTypeModifier::Plus),
-            TokenTag::Minus => Some(TsMappedTypeModifier::Minus),
-            _ => None,
+            TokenTag::LeftBracket => TsMappedTypeModifier::None,
+            TokenTag::Readonly => TsMappedTypeModifier::True,
+            TokenTag::Plus => TsMappedTypeModifier::Plus,
+            TokenTag::Minus => TsMappedTypeModifier::Minus,
+            _ => return self.parse_type_literal(start).map(TsType::TsTypeLiteral),
         };
-        if let Some(readonly) = readonly
-            && let Some(key) = self.take_mapped_type_head(readonly)
-        {
-            return self.parse_mapped_type(start, readonly, key);
+        self.parse_mapped_or_literal_type(start, readonly)
+    }
+
+    fn parse_mapped_or_literal_type(
+        &mut self,
+        start: u32,
+        readonly: TsMappedTypeModifier,
+    ) -> Option<TsType> {
+        if let Some(key) = self.take_mapped_type_head(readonly) {
+            self.parse_mapped_type(start, readonly, key)
+        } else {
+            self.parse_type_literal(start).map(TsType::TsTypeLiteral)
         }
-        self.parse_type_literal(start).map(TsType::TsTypeLiteral)
     }
 
     fn take_mapped_type_head(&mut self, readonly: TsMappedTypeModifier) -> Option<Token> {
