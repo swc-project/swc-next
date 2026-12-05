@@ -48,8 +48,12 @@ impl MinifierFixture {
                 let case_dir = path.parent().unwrap();
                 let config = read_config(&suite_root, case_dir)?;
                 // Mangled names are specific to each minifier, so outputs of
-                // mangled fixtures cannot be compared.
-                let expected = if case_dir.join("mangle.json").try_exists()? {
+                // mangled fixtures cannot be compared. `drop_console` drops
+                // the calls of every `console` method, so fixtures that list
+                // the methods to drop cannot be compared either.
+                let expected = if case_dir.join("mangle.json").try_exists()?
+                    || config.get("drop_console").is_some_and(Value::is_array)
+                {
                     None
                 } else {
                     read_optional(&case_dir.join(reference))?
@@ -122,7 +126,7 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
             dead_code: option("dead_code"),
             defines: defines(config.get("global_defs")),
             // Terser and SWC disable `drop_console` even with `defaults`.
-            drop_console: matches!(config.get("drop_console"), Some(value) if value != &Value::Bool(false)),
+            drop_console: config.get("drop_console") == Some(&Value::Bool(true)),
             drop_debugger: option("drop_debugger"),
             evaluate: option("evaluate"),
             global_defs: config.get("ie8").and_then(Value::as_bool) != Some(true),
