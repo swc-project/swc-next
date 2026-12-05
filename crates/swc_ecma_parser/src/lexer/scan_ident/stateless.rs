@@ -17,4 +17,9 @@ impl IdentifierScanner {
     pub(in crate::lexer) fn scan(&mut self, source: &[u8], start: u32) -> Option<(u32, TokenTag)> {
         scan(source, start)
     }
+
+    #[inline(always)]
+    pub(in crate::lexer) fn scan_jsx_end(&mut self, source: &[u8], start: u32) -> Option<u32> {
+        super::scan_ascii_identifier_continue::<true>(source, start + 1)
+    }
 }

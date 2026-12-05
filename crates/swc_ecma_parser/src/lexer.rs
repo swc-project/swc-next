@@ -20,7 +20,7 @@ use super::util::{
 
 mod scan_ident;
 
-use scan_ident::{IdentifierScanner, is_identifier_byte, scan_ascii_identifier_continue};
+use scan_ident::{IdentifierScanner, is_identifier_byte};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LexicalError {
@@ -526,8 +526,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         let src = self.source;
         let (tag, end) = match byte {
             b'a'..=b'z' | b'A'..=b'Z' | b'_' | b'$' => {
-                let Some(end) = scan_ascii_identifier_continue::<true>(src, start as u32 + 1)
-                else {
+                let Some(end) = self.identifiers.scan_jsx_end(src, start as u32) else {
                     return false;
                 };
                 (TokenTag::JsxIdentifier, end as usize)
@@ -578,12 +577,8 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         end: usize,
         line_break: bool,
     ) {
-        self.clear_token_flags();
-        if line_break {
-            self.set_token_flag(TokenFlag::LineTerminatorBefore);
-        }
         self.cursor = end as u32;
-        *target = self.create_token(tag, start as u32, end as u32);
+        *target = Token::new(start as u32, end as u32, tag, fast_token_flags(line_break));
         self.handle_fast_token(*target);
     }
 

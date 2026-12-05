@@ -5,7 +5,8 @@ use swc_next_simd::prelude::*;
 
 use super::{
     TokenTag, get_keyword_type, is_ascii_identifier_continue, lexeme_mask,
-    needs_full_identifier_scan, scan_ascii_identifier_or_keyword_slow,
+    needs_full_identifier_scan, scan_ascii_identifier_continue,
+    scan_ascii_identifier_or_keyword_slow,
 };
 use crate::lexer::keyword_type_of_words;
 
@@ -40,6 +41,53 @@ impl IdentifierBlocks {
             return self.scan_reloaded(source, start);
         }
         self.scan_in_blocks(source, start, shift)
+    }
+
+    #[inline(always)]
+    fn scan_end(&mut self, source: &[u8], start: u32) -> Option<u32> {
+        let shift = start.wrapping_sub(self.start);
+        if shift >= BLOCK {
+            return self.scan_end_reloaded(source, start);
+        }
+        self.scan_end_in_blocks(source, start, shift)
+    }
+
+    #[inline(never)]
+    fn scan_end_reloaded(&mut self, source: &[u8], start: u32) -> Option<u32> {
+        let block = start & !(BLOCK - 1);
+        self.reload(source, block);
+        self.scan_end_in_blocks(source, start, start - block)
+    }
+
+    #[inline(always)]
+    fn scan_end_in_blocks(&self, source: &[u8], start: u32, shift: u32) -> Option<u32> {
+        let mut len = (self.first >> shift).trailing_zeros();
+        if len == BLOCK {
+            len = BLOCK - shift + self.second.trailing_zeros();
+            if len >= BLOCK {
+                return scan_ascii_identifier_continue::<false>(source, start + 1);
+            }
+        }
+        let end = start + len;
+        if source
+            .get(end as usize)
+            .is_some_and(|&byte| needs_full_identifier_scan(byte))
+        {
+            return None;
+        }
+        Some(end)
+    }
+
+    #[inline(always)]
+    pub(in crate::lexer) fn scan_jsx_end(&mut self, source: &[u8], mut start: u32) -> Option<u32> {
+        loop {
+            let end = self.scan_end(source, start)?;
+            if source.get(end as usize) == Some(&b'-') {
+                start = end + 1;
+                continue;
+            }
+            return Some(end);
+        }
     }
 
     #[inline(never)]
