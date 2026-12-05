@@ -4,7 +4,9 @@ use swc_next_ecma_ast::{AstCtx, Span};
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{FormatContext, RangeDocument, RangeDocumentProducer};
 
-use super::{EcmaDocumentProducer, prepare_document, program_formatter};
+use super::{
+    EcmaDocumentProducer, PluginDocument, ast_to_writer, prepare_document, program_formatter,
+};
 use crate::{FormatError, SyntaxOptions, formatter::EmbeddedTemplates};
 
 /// An invalid source selection or a failure to format its program.
@@ -97,6 +99,11 @@ fn selected_document<'a>(
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
 ) -> Result<Option<RangeDocument<'a>>, FormatError> {
+    let source = ast.source();
+    if span.start == 0 && span.end as usize == source.len() {
+        let writer = ast_to_writer(ast, context, syntax)?;
+        return Ok(Some(whole_range(source, context, writer)));
+    }
     prepare_range(ast, span, context, syntax, context.embedding_enabled())?
         .map(|selected| selected.resolve(context))
         .transpose()
@@ -141,6 +148,21 @@ impl<'a> PluginRangeDocument<'a> {
     }
 }
 
+fn whole_range<'a>(
+    source: &'a str,
+    context: FormatContext<'a, '_>,
+    writer: Writer<'a>,
+) -> RangeDocument<'a> {
+    let mut doc = writer.finish();
+    if source.starts_with('\u{feff}') {
+        let mut writer = Writer::new(context.allocator());
+        writer.text("\u{feff}");
+        writer.write_doc(&doc);
+        doc = writer.finish();
+    }
+    RangeDocument::new(0..source.len(), "", "", doc)
+}
+
 fn prepare_range<'a>(
     ast: &'a AstCtx<'_>,
     span: Span,
@@ -150,17 +172,10 @@ fn prepare_range<'a>(
 ) -> Result<Option<PluginRangeDocument<'a>>, FormatError> {
     let source = ast.source();
     if span.start == 0 && span.end as usize == source.len() {
-        let prepared = prepare_document(ast, context, syntax, collect)?;
-        let mut doc = prepared.writer.finish();
-        if source.starts_with('\u{feff}') {
-            let mut writer = Writer::new(context.allocator());
-            writer.text("\u{feff}");
-            writer.write_doc(&doc);
-            doc = writer.finish();
-        }
+        let PluginDocument { writer, templates } = prepare_document(ast, context, syntax, collect)?;
         return Ok(Some(PluginRangeDocument {
-            selection: RangeDocument::new(0..source.len(), "", "", doc),
-            templates: prepared.templates,
+            selection: whole_range(source, context, writer),
+            templates,
         }));
     }
     let mut formatter = program_formatter(ast, context, syntax, collect);

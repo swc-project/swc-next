@@ -75,7 +75,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         template: TemplateLiteral,
         language: TemplateLanguage,
         writer: &mut Writer<'ast>,
-    ) -> Result<LabelId, FormatError> {
+    ) -> Result<Option<LabelId>, FormatError> {
         let ast = self.ast;
         let mut holes = Vec::with_capacity(template.expressions(ast).len());
         let (fallback, ()) = writer.record_with_value(|w| {
@@ -91,10 +91,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             w.text("`");
             Ok::<_, FormatError>(())
         })?;
-        let id = self
-            .template_records()
-            .register(ast, template, language, holes);
-        writer.label(id, |w| w.write_fragment(fallback));
+        let id = self.register_template(template, language, holes)?;
+        if let Some(id) = id {
+            writer.label(id, |w| w.write_fragment(fallback));
+        } else {
+            writer.write_fragment(fallback);
+        }
         Ok(id)
     }
 

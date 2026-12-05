@@ -555,8 +555,8 @@ fn ends_call_parameter_prefix(ast: &Ast<'_>, expr: Expr) -> bool {
     }
 }
 
-impl<'source> Visit<'source> for ClosingAngleSearch<'_, '_, 'source> {
-    fn ast(&self) -> &Ast<'source> {
+impl<'ast> Visit<'ast> for ClosingAngleSearch<'_, 'ast, '_> {
+    fn ast(&self) -> &Ast<'ast> {
         self.formatter.ast
     }
 

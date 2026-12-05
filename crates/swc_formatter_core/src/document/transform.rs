@@ -1,6 +1,6 @@
 //! Logical operations over immutable instruction fragments.
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 
 use super::{
@@ -130,12 +130,59 @@ enum Work<'a> {
     },
 }
 
+// Inline groups share instruction storage and have no independent fragment summary.
+// Find just the groups on a path to a label before scheduling their rewrites.
+fn index_label_groups(elements: &[Instruction<'_>], marked: &mut FxHashSet<FragmentKey>) {
+    use Instruction as I;
+    let mut groups = Vec::new();
+    let mut last_label = None;
+    for (index, element) in elements.iter().enumerate() {
+        let has_label = match *element {
+            I::StartGroup { .. } | I::StartGroupWithFlatWidth { .. } => {
+                groups.push(index);
+                false
+            }
+            I::EndGroup => {
+                let start = groups.pop().expect("group scopes are balanced");
+                if last_label.is_some_and(|last| start <= last) {
+                    marked.insert(key(&elements[start..=index]));
+                }
+                false
+            }
+            I::StartLabel(_) => true,
+            other => {
+                let mut labeled = false;
+                children(other, Operation::Labels(&[]), |child| {
+                    labeled |= child.has_labels()
+                });
+                labeled
+            }
+        };
+        if has_label {
+            last_label = Some(index);
+        }
+    }
+}
+
+/// The group's original offsets, cached widths and instructions remain valid.
+fn retained_summary(elements: &[Instruction<'_>]) -> FragmentSummary {
+    let mut facts = Facts::default();
+    for &element in elements {
+        if let Instruction::StartGroup { request, .. } = element {
+            facts.include_request(request);
+        }
+        facts.observe(element);
+    }
+    facts.finish(elements)
+}
+
 pub(super) fn rewrite<'a>(
     allocator: &'a Allocator,
     root: Fragment<'a>,
     operation: Operation<'a, '_>,
 ) -> Fragment<'a> {
     let mut mapped = FxHashMap::default();
+    let mut label_groups = FxHashSet::default();
     let mut nodes = FxHashMap::default();
     let mut texts = FxHashMap::default();
     let mut pending = vec![Work::Enter {
@@ -163,6 +210,14 @@ pub(super) fn rewrite<'a>(
             continue;
         }
         let Some(capacity) = capacity else {
+            if matches!(operation, Operation::Labels(_)) {
+                if original_summary.is_some() {
+                    index_label_groups(elements, &mut label_groups);
+                } else if !label_groups.contains(&id) {
+                    mapped.insert(id, Fragment::new(elements, retained_summary(elements)));
+                    continue;
+                }
+            }
             let ready = pending.len();
             // Root fragments have checked u32 lengths, and every scheduled
             // slice is either another fragment or a subslice of one.
