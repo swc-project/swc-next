@@ -68,13 +68,16 @@ pub struct CompressOptions {
     /// Shorten unshadowed global constants. Enabled by default.
     pub global_defs: bool,
     /// Shorten returns: `if (a) return b; return c` to `return a ? b : c`,
-    /// and `return void 0` to `return`. Remove a `return;` that ends a function and a
-    /// `continue;` that ends a loop body, and move the statements after
-    /// `if (a) return;` at the end of a function into `if (!a)`, and those
-    /// after `if (a) { b(); continue; }` at the end of a loop body into its
-    /// `else` branch. At the end of a function, `return a ? void 0 : b`
-    /// becomes `if (!a) return b`, and `if (a) return b; if (c) return d;
-    /// e()` becomes `return a ? b : c ? d : void e()`. Enabled by default.
+    /// and `return void 0` to `return`. Remove a `return;` that ends a
+    /// function and a `continue;` that ends a loop body, and move the
+    /// statements after `if (a) return;` at the end of a function into
+    /// `if (!a)`, and those after `if (a) { b(); continue; }` at the end of
+    /// a loop body into its `else` branch. At the end of a function,
+    /// `return a ? void 0 : b` becomes `if (!a) return b`, and
+    /// `if (a) return b; if (c) return d; e()` becomes
+    /// `return a ? b : c ? d : void e()`. An async generator awaits the
+    /// value of `return a` but not `return;`, so in an async generator a
+    /// `return` of `undefined` is not added or removed. Enabled by default.
     pub if_return: bool,
     /// Join adjacent `var`, `let`, or `const` declarations of the same kind,
     /// such as `var a; var b` to `var a, b`, and move `var` declarations into

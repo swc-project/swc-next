@@ -81,7 +81,12 @@ impl Compressor {
                 return Some(ast.stmt_expression_statement(span, expression));
             }
             (StmtData::ReturnStatement(left), Some(StmtData::ReturnStatement(right)))
-                if left.argument(ast).is_some() || right.argument(ast).is_some() =>
+                if match (left.argument(ast), right.argument(ast)) {
+                    (Some(_), Some(_)) => true,
+                    (None, None) => false,
+                    // See `Compressor::async_generator`.
+                    _ => !self.async_generator(),
+                } =>
             {
                 let left = left.argument(ast).unwrap_or_else(|| undefined(ast, span));
                 let right = right.argument(ast).unwrap_or_else(|| undefined(ast, span));
@@ -162,10 +167,12 @@ impl Compressor {
 }
 
 /// Joins `return b;` to a preceding `if (a) return c;` as
-/// `return a ? c : b;`.
+/// `return a ? c : b;`. In an async generator, `return;` is not joined; see
+/// `Compressor::async_generator`.
 pub(super) fn join_returns(
     ast: &mut Ast<'_>,
     branches: Branches<'_>,
+    async_generator: bool,
     previous: Stmt,
     statement: Stmt,
 ) -> Option<Stmt> {
@@ -185,6 +192,7 @@ pub(super) fn join_returns(
     // `return;` returns `undefined`.
     let (consequent, alternate) = match (first.argument(ast), last.argument(ast)) {
         (None, None) => return None,
+        (None, _) | (_, None) if async_generator => return None,
         (consequent, alternate) => (
             consequent.unwrap_or_else(|| undefined(ast, span)),
             alternate.unwrap_or_else(|| undefined(ast, span)),
@@ -197,7 +205,7 @@ pub(super) fn join_returns(
 
 /// Removes `undefined` from a `return`: `return void 0` becomes `return`, and
 /// `return a(), void 0` becomes `{ a(); return }`, which the enclosing list
-/// merges.
+/// merges. Not for an async generator; see `Compressor::async_generator`.
 pub(super) fn return_undefined(ast: &mut Ast<'_>, node: Stmt) -> Option<Stmt> {
     let StmtData::ReturnStatement(statement) = ast.stmt_data(node) else {
         return None;
@@ -230,7 +238,7 @@ pub(super) fn return_undefined(ast: &mut Ast<'_>, node: Stmt) -> Option<Stmt> {
 /// Rewrites a `return` that ends a function body and returns `undefined`
 /// in one branch, such as `return a ? void 0 : b`, as `if (!a) return b`.
 /// The items of a sequence before the conditional expression join the
-/// test.
+/// test. Not for an async generator; see `Compressor::async_generator`.
 pub(super) fn conditional_tail(ast: &mut Ast<'_>, list: SubRange<Stmt>) -> Option<SubRange<Stmt>> {
     let last = ast.get_node_in_sub_range(list.iter().next_back()?);
     let StmtData::ReturnStatement(statement) = ast.stmt_data(last) else {

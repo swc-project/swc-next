@@ -285,6 +285,7 @@ pub(super) fn compress(ast: &mut AstCtx<'_>, options: CompressOptions, mangle: b
         effects: Cell::default(),
         function_tail: Vec::new(),
         contexts: FxHashMap::default(),
+        async_generators: Vec::new(),
     };
     let _ = program.traverse_mut_with(&mut compressor, &mut TraverseMutCtx::new(ast, ()));
 }
@@ -326,6 +327,9 @@ struct Compressor {
     /// added when the parent is entered and removed when the expression is
     /// left, so the map holds few entries.
     contexts: FxHashMap<NodeId, booleans::Flags>,
+    /// Whether each open function is an async generator; see
+    /// `async_generator`.
+    async_generators: Vec<bool>,
 }
 
 /// A `"u" < typeof a` comparison of a local `var` binding.
@@ -666,8 +670,23 @@ impl Compressor {
     }
 
     fn compress_list(&mut self, ast: &mut Ast<'_>, list: SubRange<Stmt>) -> Option<SubRange<Stmt>> {
-        self.statement_list
-            .compress(ast, &self.options, &self.candidates.local_references, list)
+        let async_generator = self.async_generator();
+        self.statement_list.compress(
+            ast,
+            &self.options,
+            &self.candidates.local_references,
+            async_generator,
+            list,
+        )
+    }
+
+    /// Whether the innermost open function is an async generator. An async
+    /// generator awaits the value of `return a`, even `undefined`, but
+    /// `return;` and the end of its body do not await, so a rewrite that
+    /// adds or removes a `return` of `undefined` changes when the code after
+    /// it runs.
+    fn async_generator(&self) -> bool {
+        self.async_generators.last() == Some(&true)
     }
 
     /// Compresses a block that `exit_block_statement` left to the node that
@@ -1015,6 +1034,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             return TraverseAction::ReplaceSkip(replacement);
         }
         if self.options.if_return
+            && !self.async_generator()
             && let Some(replacement) = conditionals::return_undefined(ctx.ast, node)
         {
             return TraverseAction::ReplaceSkip(replacement);
@@ -1080,6 +1100,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             node.set_body(ast, body);
         }
         if self.options.if_return
+            && !self.async_generator()
             && let Some(body) = conditionals::conditional_tail(ast, node.body(ast))
         {
             node.set_body(ast, body);
@@ -1122,6 +1143,8 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             self.hoisted.push(Hoisted::Function);
         }
         self.enter_function_scope();
+        self.async_generators
+            .push(node.r#async(ctx.ast) && node.generator(ctx.ast));
         TraverseAction::Continue
     }
 
@@ -1131,6 +1154,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         _ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Function> {
         self.exit_function_scope();
+        self.async_generators.pop();
         TraverseAction::Continue
     }
 
@@ -1140,6 +1164,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         _ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<ArrowFunctionExpression> {
         self.enter_function_scope();
+        self.async_generators.push(false);
         TraverseAction::Continue
     }
 
@@ -1149,6 +1174,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         _ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<ArrowFunctionExpression> {
         self.exit_function_scope();
+        self.async_generators.pop();
         TraverseAction::Continue
     }
 

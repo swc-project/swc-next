@@ -34,6 +34,8 @@ pub(super) struct StatementList {
     declaration_run: Option<(Stmt, VariableDeclaration)>,
     /// Number of statements in the open declaration run.
     declaration_count: usize,
+    /// Whether the list is in an async generator; see `join_returns`.
+    async_generator: bool,
     changed: bool,
 }
 
@@ -47,12 +49,14 @@ impl StatementList {
     /// statement. With `join_vars`, adjacent declarations of the same kind
     /// are joined, and `var` declarations move into a following `for` loop.
     /// `local_references` are references to local bindings; see
-    /// `Branches`.
+    /// `Branches`. `async_generator` is whether the list is in an async
+    /// generator.
     pub(super) fn compress(
         &mut self,
         ast: &mut Ast<'_>,
         options: &CompressOptions,
         local_references: &IdSet<NodeId>,
+        async_generator: bool,
         list: SubRange<Stmt>,
     ) -> Option<SubRange<Stmt>> {
         if !options.blocks
@@ -64,6 +68,7 @@ impl StatementList {
             return None;
         }
         debug_assert!(self.statements.is_empty() && !self.changed);
+        self.async_generator = async_generator;
         let branches = Branches {
             booleans: options.booleans,
             local_references,
@@ -153,7 +158,8 @@ impl StatementList {
                 // Each join makes a return that can join the `if` before it.
                 while options.if_return
                     && let Some(&previous) = self.statements.last()
-                    && let Some(joined) = join_returns(ast, branches, previous, statement)
+                    && let Some(joined) =
+                        join_returns(ast, branches, self.async_generator, previous, statement)
                 {
                     self.changed = true;
                     self.statements.pop();

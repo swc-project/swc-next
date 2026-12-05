@@ -244,13 +244,17 @@ impl Compressor {
     /// Joins the two or more `if (a) return b;` statements and the
     /// expression statements that end a compressed function body, or a list
     /// at its end, into one `return a ? b : ... : void c();`. A function that
-    /// ends returns `undefined` too. One `if` statement is shorter than the
+    /// ends returns `undefined` too, but not an async generator; see
+    /// `Compressor::async_generator`. One `if` statement is shorter than the
     /// joined form.
     pub(super) fn join_tail_returns(
         &self,
         ast: &mut Ast<'_>,
         list: SubRange<Stmt>,
     ) -> Option<SubRange<Stmt>> {
+        if self.async_generator() {
+            return None;
+        }
         // Most lists do not end so.
         let last = ast.get_node_in_sub_range(list.iter().next_back()?);
         if !matches!(
