@@ -428,7 +428,7 @@ pub(super) fn compress(
         options,
         candidates,
         names,
-        delete_depth: 0,
+        deleted_globals: IdSet::default(),
         deleted_reads: IdSet::default(),
         primitive_bindings: IdSet::default(),
         pending_typeofs: Vec::new(),
@@ -462,8 +462,10 @@ struct Compressor {
     candidates: Candidates,
     /// Name of each mangling slot.
     names: Vec<AstUtf8>,
-    /// Number of enclosing `delete` operators.
-    delete_depth: u32,
+    /// Global reads and property chains that are `delete` operands, which
+    /// are kept. Reads inside the operands, such as computed keys, are
+    /// replaced.
+    deleted_globals: IdSet<NodeId>,
     /// Reads of inlined bindings that are `delete` operands.
     deleted_reads: IdSet<NodeId>,
     primitive_bindings: IdSet<NodeId>,
@@ -636,7 +638,7 @@ impl Compressor {
             let value = constant.value(ast);
             return self.value_expr(ast, span, value);
         }
-        if self.delete_depth != 0 {
+        if self.deleted_globals.contains(node.node_id()) {
             return None;
         }
         let value = self.candidates.globals.get(&node.node_id())?.value(ast);
@@ -1776,26 +1778,17 @@ impl<'ast> TraverseMut<'ast> for Compressor {
     ) -> TraverseAction<UnaryExpression> {
         match node.operator(ctx.ast) {
             UnaryOperator::Delete => {
-                self.delete_depth += 1;
                 self.mark_reference_position(ctx.ast, node.argument(ctx.ast));
                 let argument = skip_parentheses(ctx.ast, node.argument(ctx.ast));
+                if self.candidates.globals.contains_key(&argument.node_id()) {
+                    self.deleted_globals.insert(argument.node_id());
+                }
                 if self.candidates.inlined.contains_key(&argument.node_id()) {
                     self.deleted_reads.insert(argument.node_id());
                 }
             }
             UnaryOperator::Typeof => self.mark_reference_position(ctx.ast, node.argument(ctx.ast)),
             _ => {}
-        }
-        TraverseAction::Continue
-    }
-
-    fn exit_unary_expression(
-        &mut self,
-        node: UnaryExpression,
-        ctx: &mut TraverseMutCtx<'_, 'ast>,
-    ) -> TraverseAction<UnaryExpression> {
-        if node.operator(ctx.ast) == UnaryOperator::Delete {
-            self.delete_depth -= 1;
         }
         TraverseAction::Continue
     }
