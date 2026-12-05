@@ -5718,6 +5718,93 @@ fn document_composition_layout() {
 }
 
 #[test]
+fn document_interpolation() {
+    let allocator = Allocator::new();
+    let mut writer = Writer::new(&allocator);
+    let expression = doc(&allocator, |w| w.text("value"));
+    let hole = writer.import_doc(&expression);
+    let slot = doc(&allocator, |w| w.label(LabelId(0), |_| ()));
+
+    let guest = doc(&allocator, |w| {
+        w.group(false, |w| {
+            w.text("a");
+            w.line();
+            w.write_doc(&slot);
+            w.line();
+            w.text("z");
+        });
+    });
+    let body = writer.interpolate(&guest, &[hole]).unwrap();
+    writer.write_fragment(body);
+    let result = writer.finish();
+    let wide = PrintOptions {
+        line_width: 9,
+        ..Default::default()
+    };
+    let narrow = PrintOptions {
+        line_width: 8,
+        ..wide
+    };
+    assert_eq!(Doc { ..result }.print(wide), "a value z");
+    assert_eq!(result.print(narrow), "a\nvalue\nz");
+
+    let mut writer = Writer::new(&allocator);
+    let hole = writer.import_doc(&expression);
+    let slot = writer.import_doc(&slot);
+    let empty = writer.import_doc(&doc(&allocator, |_| ()));
+    let guest = doc(&allocator, |w| {
+        w.if_break_doc(ConditionTarget::Current, slot, slot)
+    });
+    assert!(writer.interpolate(&guest, &[hole]).is_some());
+
+    let guest = doc(&allocator, |w| {
+        w.if_break_doc(ConditionTarget::Current, slot, empty)
+    });
+    assert!(writer.interpolate(&guest, &[hole]).is_none());
+
+    let guest = doc(&allocator, |w| {
+        w.write_group_with_states(GroupRequest::Auto, None, slot, empty, &[])
+    });
+    assert!(writer.interpolate(&guest, &[hole]).is_none());
+
+    let guest = doc(&allocator, |w| {
+        w.write_fragment(slot);
+        w.write_fragment(slot);
+    });
+    assert!(writer.interpolate(&guest, &[hole]).is_none());
+
+    let guest = doc(&allocator, |w| {
+        w.label(LabelId(1), |_| ());
+        w.write_fragment(slot);
+    });
+    assert!(writer.interpolate(&guest, &[hole, hole]).is_none());
+
+    let guest = doc(&allocator, |w| w.line_suffix(|w| w.write_fragment(slot)));
+    assert!(writer.interpolate(&guest, &[hole]).is_none());
+
+    let guest = doc(&allocator, |w| {
+        let parent = w.named_group(true, |w| w.text("p"));
+        w.flat(|w| {
+            w.indent_if_break(parent, |w| {
+                w.line();
+                w.if_break_doc(ConditionTarget::Group(parent), slot, slot);
+            });
+            w.soft_line();
+            w.text("!");
+        });
+    });
+    let expression = doc(&allocator, |w| {
+        w.text("a");
+        w.hard_line();
+        w.text("b");
+    });
+    let hole = writer.import_doc(&expression);
+    let result = writer.interpolate(&guest, &[hole]).unwrap();
+    writer.write_fragment(result);
+    assert_eq!(writer.finish().print(PrintOptions::default()), "p a\n  b!");
+}
+
+#[test]
 fn document_composition_metadata() {
     let allocator = Allocator::new();
     let child_allocator = Allocator::new();

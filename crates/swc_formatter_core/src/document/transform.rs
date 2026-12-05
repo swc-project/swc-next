@@ -76,15 +76,17 @@ pub(super) fn import_doc<'a>(
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Operation<'a> {
+pub(super) enum Operation<'a, 'op> {
     RemoveLines,
     Inline,
     ReplaceEndOfLine(Fragment<'a>),
     Remap(u32),
+    Labels(&'op [Option<Fragment<'a>>]),
+    Text(&'op dyn Fn(&'a str) -> std::borrow::Cow<'a, str>),
     Clean,
 }
 
-impl Operation<'_> {
+impl Operation<'_, '_> {
     fn removes_lines(self) -> bool {
         matches!(self, Self::RemoveLines | Self::Inline)
     }
@@ -92,7 +94,7 @@ impl Operation<'_> {
 
 pub(super) fn children<'a>(
     element: Instruction<'a>,
-    operation: Operation<'a>,
+    operation: Operation<'a, '_>,
     mut push: impl FnMut(Fragment<'a>),
 ) {
     match element {
@@ -128,10 +130,10 @@ enum Work<'a> {
     },
 }
 
-fn rewrite<'a>(
+pub(super) fn rewrite<'a>(
     allocator: &'a Allocator,
     root: Fragment<'a>,
-    operation: Operation<'a>,
+    operation: Operation<'a, '_>,
 ) -> Fragment<'a> {
     let mut mapped = FxHashMap::default();
     let mut nodes = FxHashMap::default();
@@ -151,6 +153,13 @@ fn rewrite<'a>(
         };
         let id = key(elements);
         if mapped.contains_key(&id) {
+            continue;
+        }
+        if matches!(operation, Operation::Labels(_))
+            && let Some(summary) = original_summary
+            && !summary.has_labels()
+        {
+            mapped.insert(id, Fragment::new(elements, summary));
             continue;
         }
         let Some(capacity) = capacity else {
@@ -192,6 +201,7 @@ fn rewrite<'a>(
         let mut updated = Vec::with_capacity(capacity as usize);
         let mut ends = Vec::new();
         let mut source_index = 0;
+        let mut skipped_label_depth = 0usize;
         for scope in scopes(elements) {
             if let Some(&(end, start)) = ends.last()
                 && end == source_index
@@ -200,6 +210,32 @@ fn rewrite<'a>(
                     .expect("document instruction distance exceeds u32 capacity");
                 *end_offset(&mut updated[start]).unwrap() = distance;
                 ends.pop();
+            }
+            if let Operation::Labels(labels) = operation {
+                match scope {
+                    [Instruction::StartLabel(id)] => {
+                        if skipped_label_depth != 0 {
+                            skipped_label_depth += 1;
+                        } else if let Some(Some(replacement)) = labels.get(id.0 as usize) {
+                            updated.push(Instruction::fragment(*replacement));
+                            skipped_label_depth = 1;
+                        }
+                        changed = true;
+                        source_index += 1;
+                        continue;
+                    }
+                    [Instruction::EndLabel] => {
+                        skipped_label_depth = skipped_label_depth.saturating_sub(1);
+                        changed = true;
+                        source_index += 1;
+                        continue;
+                    }
+                    _ if skipped_label_depth != 0 => {
+                        source_index += scope.len();
+                        continue;
+                    }
+                    _ => {}
+                }
             }
             if let [element] = scope {
                 if operation.removes_lines()
@@ -289,7 +325,7 @@ fn same(left: Fragment<'_>, right: Fragment<'_>) -> bool {
 pub(super) fn map_element<'a>(
     allocator: &'a Allocator,
     element: Instruction<'a>,
-    operation: Operation<'a>,
+    operation: Operation<'a, '_>,
     lookup: impl Fn(Fragment<'a>) -> Fragment<'a>,
     texts: &mut FxHashMap<&'a str, Fragment<'a>>,
 ) -> Option<Instruction<'a>> {
@@ -346,22 +382,38 @@ pub(super) fn map_element<'a>(
 
     match element {
         I::Text { source, .. } | I::TextIfFlat { source, .. } | I::TextIfBreak { source, .. } => {
-            let Operation::ReplaceEndOfLine(replacement) = operation else {
-                return None;
-            };
             let source = source.as_str();
-            if !source.contains('\n') {
-                return None;
-            }
-            let fragment = *texts.entry(source).or_insert_with(|| {
-                let mut lines = source.split('\n');
-                let mut elements = vec![I::text(Text::new(lines.next().unwrap()))];
-                for line in lines {
-                    elements.push(I::fragment(replacement));
-                    elements.push(I::text(Text::new(line)));
+            let fragment = match operation {
+                Operation::Text(map) => {
+                    if let Some(&cached) = texts.get(source) {
+                        cached
+                    } else {
+                        let mapped = map(source);
+                        if mapped == source {
+                            return None;
+                        }
+                        let text = match mapped {
+                            std::borrow::Cow::Borrowed(text) => text,
+                            std::borrow::Cow::Owned(text) => allocator.alloc_str(&text),
+                        };
+                        *texts.entry(source).or_insert_with(|| {
+                            summarize_array(allocator, [I::text(Text::new(text))])
+                        })
+                    }
                 }
-                summarize(allocator, elements)
-            });
+                Operation::ReplaceEndOfLine(replacement) if source.contains('\n') => {
+                    *texts.entry(source).or_insert_with(|| {
+                        let mut lines = source.split('\n');
+                        let mut elements = vec![I::text(Text::new(lines.next().unwrap()))];
+                        for line in lines {
+                            elements.push(I::fragment(replacement));
+                            elements.push(I::text(Text::new(line)));
+                        }
+                        summarize(allocator, elements)
+                    })
+                }
+                _ => return None,
+            };
             if matches!(element, I::Text { .. }) {
                 return Some(I::fragment(fragment));
             }

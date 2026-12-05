@@ -19,6 +19,7 @@ mod facts;
 mod group;
 mod indent;
 mod instruction;
+mod labels;
 mod layout;
 mod line;
 mod normalize;
@@ -395,6 +396,11 @@ impl<'a> Fragment<'a> {
         self.summary.intrinsic_lines()
     }
 
+    /// Whether this scope contains replaceable labels, including in alternative layouts.
+    pub fn has_labels(self) -> bool {
+        self.summary.has_labels()
+    }
+
     pub fn try_flat(self) -> Option<FlatFragment<'a>> {
         self.capabilities()
             .permits_flat()
@@ -559,6 +565,12 @@ impl<'a> Doc<'a> {
         transform::replace_end_of_line(self, Some(replacement))
     }
 
+    /// Maps string Docs in every layout, retaining group scopes and recomputing widths.
+    pub fn map_text(mut self, map: impl Fn(&'a str) -> std::borrow::Cow<'a, str>) -> Self {
+        self.root = transform::rewrite(self.allocator, self.root, transform::Operation::Text(&map));
+        self
+    }
+
     /// Coalesces adjacent Text and removes inert empty wrappers in logical sequences.
     /// Empty scopes with layout or metadata effects are retained.
     pub fn clean(self) -> Self {
@@ -611,7 +623,18 @@ impl<'a> Doc<'a> {
         self,
         records: &[impl AsRef<[u8]>],
     ) -> Result<Vec<u8>, DocumentBufferError> {
-        encode::encode_with_label_data(self, records)
+        encode::encode_with_label_data(self, records, &[])
+    }
+
+    /// Encodes the ordinary document and its opaque labels, exporting additional
+    /// fragments from the same writer at wire indices `1..=exports.len()`.
+    /// They share the document's string pool, child fragments and group IDs.
+    pub fn encode_with_label_fragments(
+        self,
+        records: &[impl AsRef<[u8]>],
+        exports: &[Fragment<'a>],
+    ) -> Result<Vec<u8>, DocumentBufferError> {
+        encode::encode_with_label_data(self, records, exports)
     }
 
     pub fn print(self, options: PrintOptions) -> String {
@@ -620,9 +643,15 @@ impl<'a> Doc<'a> {
 
     /// Prints with a best-effort initial capacity for the output string.
     pub fn print_with_capacity(self, options: PrintOptions, capacity: usize) -> String {
-        printer::print(self, options, false, capacity)
-            .expect("cursor collection is disabled")
-            .text
+        printer::print(
+            self,
+            options,
+            usize::from(options.line_width),
+            false,
+            capacity,
+        )
+        .expect("cursor collection is disabled")
+        .text
     }
 
     /// Print a replacement at its original column, aligning continuation lines to
@@ -669,6 +698,6 @@ impl<'a> Doc<'a> {
     /// Prints the Doc and returns the UTF-8 byte range between two emitted cursors.
     /// Zero or one cursor produces no range. More than two produces an error.
     pub fn print_with_cursor(self, options: PrintOptions) -> Result<PrintResult, CursorError> {
-        printer::print(self, options, true, 0)
+        printer::print(self, options, usize::from(options.line_width), true, 0)
     }
 }
