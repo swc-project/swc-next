@@ -1,6 +1,6 @@
 minifier * swc
 ========================
-Positive Passed: 120/863 (13.90%)
+Positive Passed: 121/863 (14.02%)
 Negative Passed: 102/104 (98.08%)
 Panicked: 0/967 (0.00%)
 Skipped: 57/967 (5.89%)
@@ -210,7 +210,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12694/nested-
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12694/nested-destructuring/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12694/nested-var-once/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12694/while-var/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12735/compress-keep-fnames/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12797/captured-heritage/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12797/captured-key/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12797/class-expression-strict/input.js - output differs from reference output
