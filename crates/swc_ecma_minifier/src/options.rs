@@ -83,8 +83,9 @@ pub struct PropertyMangleOptions {
     /// `constructor` and `__proto__`, which have a meaning in syntax, are
     /// still kept. Disabled by default.
     pub builtins: bool,
-    /// Keep every name that is written quoted somewhere, as in `a["b"]` or
-    /// `{ "b": 1 }`. Disabled by default.
+    /// Keep every name that is written quoted somewhere, as in `a["b"]`,
+    /// `{ "b": 1 }`, `"b" in a`, or `Object.defineProperty(a, "b", c)`.
+    /// Disabled by default.
     pub keep_quoted: bool,
     /// A regular expression in the syntax of the `regex` crate. Only names
     /// that it matches are mangled, such as `^_` for names that start with an

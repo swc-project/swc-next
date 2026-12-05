@@ -288,14 +288,14 @@ impl PropertyRenames {
                     if let ExprData::StringLiteral(literal) = ast.expr_data(binary.left(ast))
                         && let Some(name) = ast.get_wtf8(literal.value(ast)).as_str()
                     {
-                        let kept = kept_object(binary.right(ast));
+                        let kept = options.keep_quoted || kept_object(binary.right(ast));
                         occurrences.name(name, kept, index);
                     }
                 }
                 NodeKindData::CallExpression(call) => {
                     if let Some((object, name)) = self.define_property_name(ast, call, undeclared) {
                         self.define_property_calls.insert(node);
-                        let kept = kept_object(object);
+                        let kept = options.keep_quoted || kept_object(object);
                         occurrences.name(name, kept, index);
                     }
                 }
