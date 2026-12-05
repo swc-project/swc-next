@@ -387,8 +387,12 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         c0: u8,
         c1: u8,
     ) -> bool {
-        // HTML comments still need the trivia scanner, and only `<` can start one.
+        // HTML comments still need the trivia scanner; `<` can start `<!--` and
+        // `-` can start `-->`.
         if c0 == b'<' && self.source[start as usize..].starts_with(b"<!--") {
+            return false;
+        }
+        if c0 == b'-' && self.source[start as usize..].starts_with(b"-->") {
             return false;
         }
         self.cursor = start;
@@ -1978,6 +1982,7 @@ const SIMPLE_PUNCT_TAG: [TokenTag; 256] = {
 const OPERATOR_TAG: [TokenTag; 256] = {
     let mut table = [TokenTag::Eof; 256];
     table[b'+' as usize] = TokenTag::Plus;
+    table[b'-' as usize] = TokenTag::Minus;
     table[b'*' as usize] = TokenTag::Star;
     table[b'%' as usize] = TokenTag::Percent;
     table[b'<' as usize] = TokenTag::LessThan;
@@ -2045,8 +2050,7 @@ const FAST_CLASS: [FastClass; 256] = {
     table[b'"' as usize] = FastClass::Quote;
     table[b'\'' as usize] = FastClass::Quote;
     table[b'/' as usize] = FastClass::Slash;
-    // Minus can start an HTML-like comment and retains the trivia path.
-    let operators = b"+*%<>=!&|^?";
+    let operators = b"+-*%<>=!&|^?";
     let mut operator = 0;
     while operator < operators.len() {
         table[operators[operator] as usize] = FastClass::Operator;
