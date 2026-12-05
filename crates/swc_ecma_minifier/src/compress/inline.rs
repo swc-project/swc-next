@@ -154,7 +154,7 @@ impl MovedFunctions {
         references: &mut Vec<(u32, ReferenceId)>,
     ) {
         let semantic = context.semantic;
-        let candidates = std::mem::take(&mut self.candidates);
+        let candidates = without_carried_private_names(std::mem::take(&mut self.candidates));
         // A function that moves leaves its scope, so its name shadows no
         // other function, and its use is replaced, so a binding cannot
         // shadow the use. Only these moves count, so decisions repeat until
@@ -268,6 +268,51 @@ impl MovedFunctions {
     }
 }
 
+/// The candidates without those that cross a class and hold the use of a
+/// candidate with a private name, directly or through other candidates. A
+/// function moves with the code that holds its use, so it could move into
+/// the class too.
+fn without_carried_private_names(candidates: Vec<Candidate>) -> Vec<Candidate> {
+    let mut private: Vec<bool> = candidates
+        .iter()
+        .map(|candidate| candidate.private)
+        .collect();
+    if !private.contains(&true) || !candidates.iter().any(|candidate| candidate.crosses_class) {
+        return candidates;
+    }
+    let mut by_use: Vec<usize> = (0..candidates.len()).collect();
+    by_use.sort_unstable_by_key(|&index| candidates[index].use_span.start);
+    // Each round finds the candidates one more level out.
+    loop {
+        let mut changed = false;
+        for (index, candidate) in candidates.iter().enumerate() {
+            if private[index] {
+                continue;
+            }
+            let first = by_use.partition_point(|&nested| {
+                candidates[nested].use_span.start < candidate.span.start
+            });
+            if by_use[first..]
+                .iter()
+                .take_while(|&&nested| candidates[nested].use_span.start < candidate.span.end)
+                .any(|&nested| private[nested])
+            {
+                private[index] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    candidates
+        .into_iter()
+        .zip(private)
+        .filter(|(candidate, private)| !(candidate.crosses_class && *private))
+        .map(|(candidate, _)| candidate)
+        .collect()
+}
+
 /// Loop statements, which can run a use more than once. Their spans are
 /// either nested or disjoint.
 #[derive(Default)]
@@ -341,6 +386,10 @@ struct Candidate {
     use_span: Span,
     /// Scopes between the reference and the declaration, innermost first.
     between: Vec<ScopeId>,
+    /// Whether one of `between` is a class.
+    crosses_class: bool,
+    /// Whether the function contains a private name.
+    private: bool,
 }
 
 /// Whether `symbol` is a local binding that is declared once and may name
@@ -464,11 +513,11 @@ fn candidate(
     };
     // A private name resolves to the innermost class that declares it, so
     // the function must not move into another class.
-    if between
+    let crosses_class = between
         .iter()
-        .any(|&scope| semantic.scope(scope).kind == ScopeKind::Class)
-        && declarations.has_private_name(span)
-    {
+        .any(|&scope| semantic.scope(scope).kind == ScopeKind::Class);
+    let private = declarations.has_private_name(span);
+    if crosses_class && private {
         return Found::Never;
     }
     // `delete f` is false for a binding, and true for a function.
@@ -499,6 +548,8 @@ fn candidate(
         use_id,
         use_span,
         between,
+        crosses_class,
+        private,
     })
 }
 
