@@ -63,8 +63,8 @@ pub(super) struct Reduction {
     /// The constant that replaces each read of an inlined binding.
     pub(super) inlined: FxHashMap<NodeId, Constant>,
     /// Removed bindings whose initializers are constants written with reads,
-    /// such as `a + 1` for an inlined `a`. The traversal removes them before
-    /// it folds the initializers.
+    /// such as `a + 1` for an inlined `a`, or are in skipped code. The
+    /// traversal removes them before it folds the initializers.
     pub(super) constant_bindings: IdSet<NodeId>,
     /// The only read of each binding whose declarator `collapse_vars` can
     /// move into the read, by binding.
@@ -959,12 +959,14 @@ impl Reduction {
     }
 
     /// The span of the code that removing an unused declaration of `symbol`
-    /// removes, and whether the initializer is a constant written with
-    /// reads, or `None` when the traversal keeps the declaration.
+    /// removes, and whether the traversal must remove the declarator although
+    /// its initializer can have side effects: the initializer is a constant
+    /// written with reads, or it is in skipped code. `None` when the
+    /// traversal keeps the declaration.
     ///
     /// A local function declaration is removed, and so is a declarator of a
     /// single name in a declaration statement whose initializer has no side
-    /// effects.
+    /// effects or never runs.
     fn container(
         &self,
         ast: &Ast<'_>,
@@ -985,8 +987,10 @@ impl Reduction {
             Some(init) if may_have_side_effects_with(ast, init, &replaced) => {
                 if self.constant(ast, context, init).is_none() {
                     // The initializer of a declarator in skipped code never
-                    // runs.
-                    return self.is_dead(span).then_some((span, false));
+                    // runs. The traversal removes the declarator before it
+                    // removes the skipped code, so that `hoist_vars` does not
+                    // declare the name.
+                    return self.is_dead(span).then_some((span, true));
                 }
                 true
             }
