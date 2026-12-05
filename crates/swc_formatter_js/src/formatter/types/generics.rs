@@ -214,8 +214,8 @@ struct TypeArgumentBreak<'formatter, 'ast, 'source> {
     found: bool,
 }
 
-impl<'source> Visit<'source> for TypeArgumentBreak<'_, '_, 'source> {
-    fn ast(&self) -> &Ast<'source> {
+impl<'ast> Visit<'ast> for TypeArgumentBreak<'_, 'ast, '_> {
+    fn ast(&self) -> &Ast<'ast> {
         self.formatter.ast
     }
 

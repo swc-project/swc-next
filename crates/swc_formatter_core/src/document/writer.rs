@@ -10,7 +10,7 @@ use super::{
     IndentIfBreakOptions, Instruction, LabelId, LineOptions, NeutralFragment, RecordedGroup,
     RichIndentKind, facts::Facts, query, text::Text, transform,
 };
-use crate::PrintOptions;
+use crate::{LineEnding, PrintOptions};
 
 pub struct Writer<'a> {
     allocator: &'a Allocator,
@@ -876,13 +876,78 @@ impl<'a> Writer<'a> {
         self.write_fragment(fragment);
     }
 
+    /// Resolves labels in a fragment from this writer. Missing replacements
+    /// keep their fallback contents. The result consumes the label namespace.
+    pub fn resolve_labels(
+        &self,
+        root: Fragment<'a>,
+        replacements: &[Option<Fragment<'a>>],
+    ) -> Fragment<'a> {
+        if !root.summary.has_labels() {
+            return root;
+        }
+        transform::rewrite(
+            self.allocator,
+            root,
+            transform::Operation::Labels(replacements),
+        )
+    }
+
+    /// Renders a complete fragment in this writer's group namespace at unlimited width.
+    /// Returns its text as a fragment only when the selected layout fits on one line.
+    pub fn single_line_fragment(
+        &self,
+        fragment: Fragment<'a>,
+        options: PrintOptions,
+    ) -> Option<Fragment<'a>> {
+        // The probe's group modes and indentation stacks can be released before
+        // the outer document is printed.
+        let scratch = Allocator::new();
+        let doc = Doc {
+            allocator: &scratch,
+            root: fragment,
+            group_count: self.group_count,
+            label_data: &[],
+        };
+        let options = PrintOptions {
+            line_ending: LineEnding::Lf,
+            ..options
+        };
+        let result = super::printer::print(doc, options, usize::MAX, false, 0)
+            .expect("cursor collection is disabled");
+        (!result.text.contains('\n'))
+            .then(|| self.text_fragment(self.allocator.alloc_str(&result.text)))
+    }
+
+    /// Imports a guest whose label IDs represent ordered interpolation slots.
+    /// Each executable layout must use every slot exactly once in source order.
+    pub fn interpolate(&mut self, guest: &Doc<'a>, holes: &[Fragment<'a>]) -> Option<Fragment<'a>> {
+        if !super::labels::in_order(guest.root, holes.len()) {
+            return None;
+        }
+        let guest = self.import_doc(guest);
+        let replacements: Vec<_> = holes.iter().copied().map(Some).collect();
+        Some(self.resolve_labels(guest, &replacements))
+    }
+
     /// Appends a fragment created or imported in this writer's group namespace.
     pub fn write_fragment(&mut self, fragment: Fragment<'a>) {
         self.facts.fragment(fragment);
         self.elements.push(Instruction::fragment(fragment));
     }
 
+    #[cold]
+    #[inline(never)]
+    fn write_labeled_flat_fragment(&mut self, fragment: FlatFragment<'a>) {
+        self.write_fragment(super::labels::project(self.allocator, fragment));
+    }
+
+    #[inline]
     pub fn write_flat_fragment(&mut self, fragment: FlatFragment<'a>) {
+        if fragment.0.summary.has_labels() {
+            self.write_labeled_flat_fragment(fragment);
+            return;
+        }
         self.facts.flat_fragment(fragment.0);
         self.elements.push(Instruction::flat_fragment(fragment));
     }

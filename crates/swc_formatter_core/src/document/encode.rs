@@ -7,20 +7,21 @@
 //! opaque records in label ID order. Integers are little endian.
 use rustc_hash::FxHashMap;
 
-use super::{ConditionTarget, Doc, DocumentBufferError, Group, GroupId, Instruction};
+use super::{ConditionTarget, Doc, DocumentBufferError, Fragment, Group, GroupId, Instruction};
 
 pub(crate) fn encode(document: Doc<'_>) -> Vec<u8> {
-    let (mut output, _) = encode_layout(&document);
+    let (mut output, _) = encode_layout(&document, &[]);
     output.extend_from_slice(document.label_data);
     output
 }
 
-pub(super) fn encode_with_label_data(
-    document: Doc<'_>,
+pub(super) fn encode_with_label_data<'a>(
+    document: Doc<'a>,
     records: &[impl AsRef<[u8]>],
+    exports: &[Fragment<'a>],
 ) -> Result<Vec<u8>, DocumentBufferError> {
     let count = u32::try_from(records.len()).map_err(|_| DocumentBufferError::LimitExceeded)?;
-    let (mut output, max_label) = encode_layout(&document);
+    let (mut output, max_label) = encode_layout(&document, exports);
     if count == 0 {
         return Ok(output);
     }
@@ -59,12 +60,23 @@ fn reserve_label_data(output: &mut Vec<u8>, size: usize) -> Result<(), DocumentB
         .map_err(|_| DocumentBufferError::LimitExceeded)
 }
 
-fn encode_layout(document: &Doc<'_>) -> (Vec<u8>, Option<u32>) {
+fn encode_layout<'a>(document: &Doc<'a>, exports: &[Fragment<'a>]) -> (Vec<u8>, Option<u32>) {
     let mut encoder = Encoder {
-        normalize_groups: document.root.has_source_groups(),
+        normalize_groups: document.root.has_source_groups()
+            || exports.iter().any(|f| f.has_source_groups()),
         ..Encoder::default()
     };
     encoder.reference(document.root.elements(), false);
+    // Reserve stable wire IDs for the caller's roots before discovering their shared children.
+    for fragment in exports {
+        let elements = fragment.elements();
+        let id = encoder.pending.len();
+        encoder
+            .fragment_ids
+            .entry((elements.as_ptr() as usize, elements.len(), false, false))
+            .or_insert(id);
+        encoder.pending.push((elements, false, false));
+    }
     // Fragments form a DAG. A work list avoids recursion through shared scopes.
     let mut index = 0;
     while index < encoder.pending.len() {

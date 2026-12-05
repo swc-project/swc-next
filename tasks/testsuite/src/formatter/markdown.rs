@@ -101,7 +101,7 @@ impl<'a> Snapshot<'a> {
                 .unwrap_or(false),
         };
         let mut document = FormatOptions {
-            layout: layout.into(),
+            layout: layout.js.into(),
             syntax,
             ..Default::default()
         };

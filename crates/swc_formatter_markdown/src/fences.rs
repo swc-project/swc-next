@@ -13,15 +13,18 @@ struct FenceInfo<'source> {
     marker: u8,
 }
 
-impl<'a> FenceInfo<'a> {
-    fn new(head: &'a str, meta: Option<&'a str>) -> Self {
-        // A backtick fence cannot contain backticks in its printed info string.
-        let marker = if head.contains('`') || meta.is_some_and(|text| text.contains('`')) {
+impl<'a> Formatter<'a, '_, '_> {
+    fn fence_info(&self, head: &'a str, meta: Option<&'a str>) -> FenceInfo<'a> {
+        // Tildes can be written directly inside a template and can enclose any info string.
+        let marker = if self.context.input_kind() == InputKind::Fragment
+            || head.contains('`')
+            || meta.is_some_and(|text| text.contains('`'))
+        {
             b'~'
         } else {
             b'`'
         };
-        Self { head, meta, marker }
+        FenceInfo { head, meta, marker }
     }
 }
 
@@ -64,8 +67,8 @@ impl<'a> Formatter<'a, '_, '_> {
             .filter(|_| keep_spelling)
             .map(|span| self.text(span));
         let info = match source_info {
-            Some(raw) => FenceInfo::new(raw, None),
-            None => FenceInfo::new(language, meta),
+            Some(raw) => self.fence_info(raw, None),
+            None => self.fence_info(language, meta),
         };
         let code = &fence.code;
 
@@ -136,7 +139,7 @@ impl<'a> Formatter<'a, '_, '_> {
     }
 
     pub(super) fn unlabelled_fence(&self, code: &Code, writer: &mut Writer<'a>) {
-        self.source_fence(writer, FenceInfo::new("", None), code);
+        self.source_fence(writer, self.fence_info("", None), code);
     }
 
     fn source_fence(&self, writer: &mut Writer<'a>, info: FenceInfo<'a>, code: &Code) {

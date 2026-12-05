@@ -24,8 +24,9 @@ use swc_next_formatter_core::{Doc, DocumentBufferError, PrintOptions};
 
 pub use context::FormatContext;
 pub use embedded::{
-    EmbeddedDispatcher, EmbeddedError, EmbeddedErrorKind, EmbeddedOptions, EmbeddedOutcome,
-    EmbeddedRequest, InputKind, PreserveReason,
+    DispatchOutcome, EmbeddedDispatcher, EmbeddedError, EmbeddedErrorKind, EmbeddedOptions,
+    EmbeddedOutcome, EmbeddedRequest, InputKind, PreserveReason, TemplateDocument, TemplateLayout,
+    TemplateQuasi, TemplateRequest,
 };
 pub use range::{RangeDocument, RangeDocumentProducer};
 

@@ -4,9 +4,9 @@ use swc_next_allocator::Allocator;
 use swc_next_formatter_core::{Doc, PrintOptions};
 
 use crate::{
-    DocumentProducer, EmbeddedDispatcher, EmbeddedError, EmbeddedOptions, EmbeddedOutcome,
-    EmbeddedRequest, FormatSession, InputKind, PreserveReason, RangeDocument,
-    RangeDocumentProducer,
+    DispatchOutcome, DocumentProducer, EmbeddedDispatcher, EmbeddedError, EmbeddedOptions,
+    EmbeddedOutcome, EmbeddedRequest, FormatSession, InputKind, PreserveReason, RangeDocument,
+    RangeDocumentProducer, TemplateDocument, TemplateRequest,
 };
 
 /// Per-input view of a formatting session and its embedded-language services.
@@ -137,24 +137,52 @@ impl<'a, 'services> FormatContext<'a, 'services> {
         input_kind: InputKind,
         prepare_source: impl FnOnce(&'a Allocator) -> &'a str,
     ) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
+        self.dispatch(input_kind, |child, dispatcher| {
+            let source = prepare_source(child.allocator());
+            dispatcher.dispatch(child, EmbeddedRequest { language, source })
+        })
+    }
+
+    /// Whether embedded inputs can reach a dispatcher in this context.
+    pub fn embedding_enabled(self) -> bool {
+        self.embedded_options.enabled && self.dispatcher.is_some()
+    }
+
+    /// Dispatches one structured template under the same depth and fallback
+    /// policy as [`Self::embed`].
+    pub fn embed_template(
+        self,
+        request: TemplateRequest<'a, '_>,
+    ) -> Result<DispatchOutcome<TemplateDocument<'a>>, EmbeddedError> {
+        self.dispatch(InputKind::Fragment, |child, dispatcher| {
+            dispatcher.dispatch_template(child, request)
+        })
+    }
+
+    fn dispatch<T>(
+        self,
+        input_kind: InputKind,
+        run: impl FnOnce(Self, &dyn EmbeddedDispatcher) -> Result<DispatchOutcome<T>, EmbeddedError>,
+    ) -> Result<DispatchOutcome<T>, EmbeddedError> {
         if !self.embedded_options.enabled {
-            return Ok(EmbeddedOutcome::PreserveOriginal(PreserveReason::Disabled));
+            return Ok(DispatchOutcome::PreserveOriginal(PreserveReason::Disabled));
         }
         let Some(dispatcher) = self.dispatcher else {
-            return Ok(EmbeddedOutcome::PreserveOriginal(
+            return Ok(DispatchOutcome::PreserveOriginal(
                 PreserveReason::NoDispatcher,
             ));
         };
         if self.depth >= self.embedded_options.max_depth {
             return Err(EmbeddedError::depth_limit(self.embedded_options.max_depth));
         }
-        let source = prepare_source(self.allocator());
-        let child = Self {
-            input_kind,
-            depth: self.depth + 1,
-            ..self
-        };
-        dispatcher.dispatch(child, EmbeddedRequest { language, source })
+        run(
+            Self {
+                input_kind,
+                depth: self.depth + 1,
+                ..self
+            },
+            dispatcher,
+        )
     }
 }
 

@@ -9,16 +9,26 @@
 
 mod range;
 
-pub use range::{FormatEdit, FormatRangeError, format_ast_range, format_range};
+pub use range::{
+    FormatEdit, FormatRangeError, format_ast_range, format_ast_range_with_dispatcher, format_range,
+    format_range_with_dispatcher,
+};
 
 use swc_next_ecma_ast::AstCtx;
 use swc_next_ecma_parser::Options as ParserOptions;
-use swc_next_formatter_host::FormatSession;
+use swc_next_formatter_host::{EmbeddedDispatcher, EmbeddedOptions, FormatSession};
 use swc_next_formatter_js::{self as formatter, EcmaDocumentProducer, InvalidIndentWidth};
 
 pub use swc_next_formatter_js::{FormatError, FormatOptions};
 
-use crate::{IndentStyle, LineEnding, PrintConfig, print_source_document};
+use crate::{BuiltinFormatters, IndentStyle, LineEnding, PrintConfig, print_source_document};
+
+fn builtins(options: FormatOptions) -> BuiltinFormatters {
+    BuiltinFormatters {
+        js: options.into(),
+        ..Default::default()
+    }
+}
 
 /// Parse and format source text.
 ///
@@ -29,9 +39,27 @@ pub fn format(
     parser_options: ParserOptions,
     options: FormatOptions,
 ) -> Result<String, FormatError> {
+    format_with_dispatcher(
+        source,
+        parser_options,
+        options,
+        &builtins(options),
+        EmbeddedOptions::default(),
+    )
+}
+
+/// Parse JS/TS and resolve template guests through the supplied native host.
+pub fn format_with_dispatcher(
+    source: &str,
+    parser_options: ParserOptions,
+    options: FormatOptions,
+    dispatcher: &dyn EmbeddedDispatcher,
+    embedded: EmbeddedOptions,
+) -> Result<String, FormatError> {
     let session = FormatSession::new(options.into());
     let producer = EcmaDocumentProducer::new(parser_options);
-    let writer = producer.write(session.context(), source, options.into())?;
+    let context = session.context_with_embedded(dispatcher, embedded);
+    let writer = producer.write(context, source, options.into())?;
     Ok(writer.with_doc(|doc| print_source_document(source, doc, session.print_options())))
 }
 
@@ -52,8 +80,19 @@ pub fn format(
 ///
 /// Panics if the AST has no root or its root is not a program.
 pub fn format_ast(ast: &AstCtx<'_>, options: FormatOptions) -> Result<String, FormatError> {
+    format_ast_with_dispatcher(ast, options, &builtins(options), EmbeddedOptions::default())
+}
+
+/// Format an existing JS/TS program under the same host policy as [`format_with_dispatcher`].
+pub fn format_ast_with_dispatcher(
+    ast: &AstCtx<'_>,
+    options: FormatOptions,
+    dispatcher: &dyn EmbeddedDispatcher,
+    embedded: EmbeddedOptions,
+) -> Result<String, FormatError> {
     let session = FormatSession::new(options.into());
-    let writer = formatter::ast_to_writer(ast, session.context(), options.into())?;
+    let context = session.context_with_embedded(dispatcher, embedded);
+    let writer = formatter::ast_to_writer(ast, context, options.into())?;
     Ok(writer.with_doc(|doc| print_source_document(ast.source(), doc, session.print_options())))
 }
 
@@ -378,27 +417,44 @@ pub mod bridge {
         parser: Option<ParserOptions>,
         options: Option<JsFormatterConfig>,
     ) -> Result<FormatDocOutput, String> {
+        format_plugin_doc(source, parser, options, false)
+    }
+
+    /// Produce a plugin document, optionally exposing embedded templates to its host.
+    pub fn format_plugin_doc(
+        source: String,
+        parser: Option<ParserOptions>,
+        options: Option<JsFormatterConfig>,
+        include_embeds: bool,
+    ) -> Result<FormatDocOutput, String> {
         let options = FormatOptions::try_from(options.unwrap_or_default())
             .map_err(|error| error.to_string())?;
-        match swc_next_formatter_js::format_to_doc_buffer(
-            &source,
-            parser.unwrap_or_default(),
-            options,
-        ) {
+        let format = if include_embeds {
+            swc_next_formatter_js::format_to_doc_buffer_with_embeds
+        } else {
+            swc_next_formatter_js::format_to_doc_buffer
+        };
+        match format(&source, parser.unwrap_or_default(), options) {
             Ok(document) => Ok(FormatDocOutput::Document(document)),
             Err(error) => FormatDocOutput::from_error(error),
         }
     }
 
-    /// Build a range Doc for a JavaScript host. Its single metadata record holds
-    /// the actual UTF-16 source range as two little-endian u32s. A record-free
-    /// document means the producer found no editable syntax.
+    /// Host that resolves the selected JavaScript templates.
+    pub enum RangeHost {
+        Native,
+        Prettier { include_embeds: bool },
+    }
+
+    /// The final metadata record holds the actual UTF-16 range as two little-endian u32s.
+    /// A document with no records denotes an empty selection.
     pub fn format_range_doc(
         source: String,
         parser: Option<ParserOptions>,
         options: Option<JsFormatterConfig>,
         requested: Range<u32>,
         defaults: FormatOptions,
+        host: RangeHost,
     ) -> Result<FormatDocOutput, String> {
         let options = options
             .unwrap_or_default()
@@ -407,7 +463,23 @@ pub mod bridge {
         let session = FormatSession::new(options.into());
         let bytes = utf8_range(&source, requested)?;
         let producer = EcmaDocumentProducer::new(parser.unwrap_or_default());
-        let selected = match session.produce_range(&producer, &source, bytes, &options.into()) {
+        let selected = match host {
+            RangeHost::Prettier { include_embeds } => producer.produce_range_for_plugin(
+                session.context(),
+                &source,
+                bytes,
+                options.into(),
+                include_embeds,
+            ),
+            RangeHost::Native => {
+                let builtins = super::builtins(options);
+                session
+                    .context_with_embedded(&builtins, Default::default())
+                    .produce_range(&producer, &source, bytes, &options.into())
+                    .map(|doc| doc.map(Into::into))
+            }
+        };
+        let selected = match selected {
             Ok(Some(doc)) => doc,
             Ok(None) => {
                 return Ok(FormatDocOutput::Document(
@@ -417,12 +489,11 @@ pub mod bridge {
             Err(FormatRangeError::Format(error)) => return FormatDocOutput::from_error(error),
             Err(error) => return Err(error.to_string()),
         };
-        let record = utf16_range_record(&source, selected.source_range());
-        let buffer = selected
-            .into_document()
-            .encode_with_label_data(&[record])
-            .map_err(|error| error.to_string())?;
-        Ok(FormatDocOutput::Document(buffer))
+        let bounds = utf16_range_record(&source, selected.source_range());
+        selected
+            .encode(bounds)
+            .map(FormatDocOutput::Document)
+            .map_err(|error| error.to_string())
     }
 
     impl FormatDocOutput {
@@ -436,6 +507,7 @@ pub mod bridge {
                     (diagnostic.span, diagnostic.message.to_string())
                 }
                 FormatError::Unsupported { span, .. } => (*span, error.to_string()),
+                FormatError::Embedded(_) => return Err(error.to_string()),
             };
             Ok(FormatDocOutput::Error {
                 start: span.start,

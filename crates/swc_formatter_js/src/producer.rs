@@ -1,6 +1,6 @@
 mod range;
 
-pub use range::{FormatRangeError, ast_range_to_doc};
+pub use range::{FormatRangeError, PluginRangeDocument, ast_range_to_doc};
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Severity};
@@ -8,7 +8,10 @@ use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOp
 use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::{DocumentProducer, FormatContext, FormatSession};
 
-use crate::{FormatError, FormatOptions, SyntaxOptions, formatter::Formatter};
+use crate::{
+    FormatError, FormatOptions, SyntaxOptions,
+    formatter::{EmbeddedTemplates, Formatter},
+};
 
 /// Produces JavaScript and TypeScript documents in a generic host session.
 ///
@@ -92,6 +95,16 @@ impl EcmaDocumentProducer {
         let ast = self.parse(context.allocator(), source)?;
         Ok(context.allocator().alloc(ast))
     }
+
+    /// Produce a JS document whose embedded templates can be resolved by a host.
+    pub fn produce_with_embeds<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        syntax: SyntaxOptions,
+    ) -> Result<PluginDocument<'a>, FormatError> {
+        ast_to_doc_with_embeds(self.parse_in(context, source)?, context, syntax)
+    }
 }
 
 impl DocumentProducer for EcmaDocumentProducer {
@@ -133,12 +146,18 @@ pub fn ast_to_writer<'a>(
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
 ) -> Result<Writer<'a>, FormatError> {
-    // SAFETY: The formatter only reads handles obtained from this AST.
-    let ast = unsafe { ast.ast() };
-    let mut writer = Writer::new(context.allocator());
-    let options = FormatOptions::from_parts(context.print_options(), syntax);
-    Formatter::new(ast, options, context.allocator()).format_program(&mut writer)?;
-    Ok(writer)
+    let mut formatter = program_formatter(ast, context, syntax, context.embedding_enabled());
+    formatter.template_host = Some(&context);
+    let prepared = write_document(formatter)?;
+    if let Some(templates) = prepared.templates
+        && !templates.is_empty()
+    {
+        templates
+            .resolve(prepared.writer.finish(), context)
+            .map_err(FormatError::Embedded)
+    } else {
+        Ok(prepared.writer)
+    }
 }
 
 /// Parse source and encode an unprinted document for the SWCFMT Prettier adapter.
@@ -154,4 +173,97 @@ pub fn format_to_doc_buffer(
     let producer = EcmaDocumentProducer::new(parser_options);
     let writer = producer.write(session.context(), source, options.into())?;
     Ok(writer.with_doc(|doc| doc.encode()))
+}
+
+/// A JS document and the template sites a host may resolve before printing.
+pub struct PluginDocument<'a> {
+    writer: Writer<'a>,
+    templates: Option<Box<EmbeddedTemplates<'a>>>,
+}
+
+impl<'a> PluginDocument<'a> {
+    pub fn has_embeds(&self) -> bool {
+        self.templates
+            .as_deref()
+            .is_some_and(|templates| !templates.is_empty())
+    }
+
+    /// The ordinary JavaScript document, including each template's source fallback.
+    pub fn into_doc(self) -> Doc<'a> {
+        self.writer.finish()
+    }
+
+    /// Encode the root, template sites, and complete JS interpolation fragments together.
+    pub fn encode(self) -> Result<Vec<u8>, FormatError> {
+        self.writer
+            .with_doc(|doc| encode_plugin_doc(doc, self.templates.as_deref(), None))
+    }
+}
+
+fn encode_plugin_doc<'a>(
+    doc: Doc<'a>,
+    templates: Option<&EmbeddedTemplates<'a>>,
+    range_record: Option<[u8; 8]>,
+) -> Result<Vec<u8>, FormatError> {
+    if let Some(templates) = templates {
+        return templates.encode(doc, range_record);
+    }
+    doc.encode_with_label_data(range_record.as_slice())
+        .map_err(|_| FormatError::unsupported("document size", None, Default::default()))
+}
+
+/// Build the same plugin document as [`EcmaDocumentProducer::produce_with_embeds`]
+/// from an existing program. The AST requirements are those of [`ast_to_writer`].
+pub fn ast_to_doc_with_embeds<'a>(
+    ast: &'a AstCtx<'_>,
+    context: FormatContext<'a, '_>,
+    syntax: SyntaxOptions,
+) -> Result<PluginDocument<'a>, FormatError> {
+    prepare_document(ast, context, syntax, true)
+}
+
+fn prepare_document<'a>(
+    ast: &'a AstCtx<'_>,
+    context: FormatContext<'a, '_>,
+    syntax: SyntaxOptions,
+    collect_templates: bool,
+) -> Result<PluginDocument<'a>, FormatError> {
+    write_document(program_formatter(ast, context, syntax, collect_templates))
+}
+
+fn write_document<'a>(mut formatter: Formatter<'a, '_>) -> Result<PluginDocument<'a>, FormatError> {
+    let mut writer = Writer::new(formatter.allocator);
+    formatter.format_program(&mut writer)?;
+    Ok(PluginDocument {
+        writer,
+        templates: formatter.embedded_templates,
+    })
+}
+
+fn program_formatter<'a, 'host>(
+    ast: &'a AstCtx<'_>,
+    context: FormatContext<'a, '_>,
+    syntax: SyntaxOptions,
+    collect_templates: bool,
+) -> Formatter<'a, 'host> {
+    let options = FormatOptions::from_parts(context.print_options(), syntax);
+    // SAFETY: The formatter only reads handles obtained from this AST.
+    let mut formatter = Formatter::new(unsafe { ast.ast() }, options, context.allocator());
+    formatter.embedded_templates = (collect_templates
+        && memchr::memchr(b'`', ast.source().as_bytes()).is_some())
+    .then(Box::default);
+    formatter
+}
+
+/// Produces a JavaScript plugin document with deferred embedded templates and their
+/// interpolation fragments in the same SWCD buffer.
+pub fn format_to_doc_buffer_with_embeds(
+    source: &str,
+    parser_options: ParserOptions,
+    options: FormatOptions,
+) -> Result<Vec<u8>, FormatError> {
+    let session = FormatSession::new(options.into());
+    EcmaDocumentProducer::new(parser_options)
+        .produce_with_embeds(session.context(), source, options.into())?
+        .encode()
 }

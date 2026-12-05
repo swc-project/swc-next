@@ -4,7 +4,19 @@ import {
   decodeFormatDocOutput,
 } from "@swc-next/protocol/formatter";
 
-export function formatJsDoc(formatBuffer, source, parser, options, ...range) {
+export function formatJsDoc(
+  formatBuffer,
+  source,
+  parser,
+  options,
+  includeEmbeds = false,
+) {
+  if (typeof includeEmbeds !== "boolean")
+    throw new TypeError("includeEmbeds must be a boolean");
+  return formatDocument(formatBuffer, source, parser, options, includeEmbeds);
+}
+
+export function formatDocument(formatBuffer, source, parser, options, ...args) {
   if (typeof source !== "string")
     throw new TypeError("source must be a string");
   const result = decodeFormatDocOutput(
@@ -12,7 +24,7 @@ export function formatJsDoc(formatBuffer, source, parser, options, ...range) {
       source,
       encodeParserConfig(parser),
       encodeFormatterConfig(options),
-      ...range,
+      ...args,
     ),
     source,
   );

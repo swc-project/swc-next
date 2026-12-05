@@ -8,7 +8,10 @@ use super::Formatter;
 use super::comments::{CommentGap, CommentRunLayout, HeadGapPlacement};
 use super::line_layout::{FlatSeparator, LineConstraint};
 use super::suppression::ContentMode;
-use crate::{FormatError, document::Writer};
+use crate::{
+    FormatError,
+    document::{Fragment, Writer, record},
+};
 
 struct TemplateQuasi<'ast> {
     span: Span,
@@ -172,8 +175,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
-    /// Complete child and comment scopes once, retaining their own finite-width
-    /// layout when a source newline permits it.
+    /// Complete child and comment scopes once. A newline in the source or in a
+    /// resolved nested guest lets the child use its finite-width layout.
     pub(super) fn format_template_slot(
         &mut self,
         slot: TemplateSlot,
@@ -212,22 +215,32 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             layout
         };
-        if !closing.requires_line() && !source_newline && !content.preferred_breaks() {
-            if let Some(content) = content.try_flat() {
-                writer.write_flat_fragment(content);
+        let multiline = |writer: &mut Writer<'ast>| {
+            Self::write_template_slot(layout, opening, writer, |writer| {
+                writer.write_fragment(content);
+                Ok(closing)
+            })
+        };
+        if !closing.requires_line() && !source_newline {
+            if content.has_labels() {
+                // A nested guest can introduce a line after this JS expression is built.
+                // Keep the ordinary JS fallback in the label until the host has its Docs.
+                let (multiline, ()) = writer.record_with_value(multiline)?;
+                let id = self
+                    .template_records()
+                    .register_interpolation(content, multiline);
+                writer.label(id, |w| {
+                    if !write_inline_slot(w, content) {
+                        w.write_fragment(multiline);
+                    }
+                });
                 return Ok(());
             }
-            if !content.has_intrinsic_lines() {
-                // Local group bindings can prevent a flat view. The slot still
-                // owns the inline decision, including its child's alternatives.
-                writer.write_inline_fragment(content);
+            if write_inline_slot(writer, content) {
                 return Ok(());
             }
         }
-        Self::write_template_slot(layout, opening, writer, |writer| {
-            writer.write_fragment(content);
-            Ok(closing)
-        })
+        multiline(writer)
     }
 
     fn write_template_slot(
@@ -259,11 +272,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !template.expressions(self.ast).is_empty() {
             return Err(self.unsupported("template literal expression slots", template));
         }
+        writer.text("`");
         self.format_template_without_slots(
             template.span(self.ast),
             template.quasis(self.ast),
             writer,
-        )
+        )?;
+        writer.text("`");
+        Ok(())
     }
 
     fn format_template_without_slots(
@@ -290,17 +306,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 span,
             ));
         }
-        writer.text("`");
         writer.literal_text(quasi.raw);
-        writer.text("`");
         Ok(())
     }
 
-    pub(super) fn format_template_shell<S>(
+    pub(super) fn format_template_body<S>(
         &mut self,
         span: Span,
         quasis: SubRange<TemplateElement>,
         slots: SubRange<S>,
+        mut embedded_holes: Option<&mut Vec<Fragment<'ast>>>,
         mut format_slot: impl FnMut(
             &mut Self,
             S,
@@ -335,7 +350,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 span,
             ));
         }
-        writer.text("`");
         writer.literal_text(current.raw);
         let tab_width = usize::from(self.options.indent_width.value().max(1));
         let mut indentation = 0;
@@ -347,15 +361,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let geometry = self.template_slot_between(span, &current, &next, slot.span(ast))?;
             indentation = current.indentation(indentation, tab_width);
             let absolute = indentation > 0 || current.raw.ends_with('\n');
-            writer.text("${");
-            let mut format = |writer: &mut Writer<'ast>| format_slot(self, slot, geometry, writer);
-            if absolute {
-                writer.absolute_indent(indentation, format)?;
+            let indent = absolute.then_some(indentation);
+            let format = |writer: &mut Writer<'ast>| format_slot(self, slot, geometry, writer);
+            if let Some(holes) = embedded_holes.as_deref_mut() {
+                // Both views share the expression, its group IDs and its one comment claim.
+                let (expression, ()) = writer.record_with_value(format)?;
+                let hole = record(writer, |w| {
+                    write_interpolation(w, None, |w| w.write_fragment(expression))
+                });
+                holes.push(hole);
+                if indent.is_some() {
+                    write_interpolation(writer, indent, |w| w.write_fragment(expression));
+                } else {
+                    writer.write_fragment(hole);
+                }
             } else {
-                format(writer)?;
+                write_interpolation(writer, indent, format)?;
             }
-            writer.line_suffix_boundary();
-            writer.text("}");
             writer.literal_text(next.raw);
             current = next;
         }
@@ -369,9 +391,39 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 span,
             ));
         }
-        writer.text("`");
         Ok(())
     }
+}
+
+fn write_inline_slot<'a>(writer: &mut Writer<'a>, content: Fragment<'a>) -> bool {
+    if content.preferred_breaks() {
+        return false;
+    }
+    if let Some(flat) = content.try_flat() {
+        writer.write_flat_fragment(flat);
+    } else if !content.has_intrinsic_lines() {
+        // Local group bindings can prevent a flat view. The slot still owns its
+        // child's optional lines and alternatives.
+        writer.write_inline_fragment(content);
+    } else {
+        return false;
+    }
+    true
+}
+
+fn write_interpolation<'a, T>(
+    writer: &mut Writer<'a>,
+    source_indent: Option<usize>,
+    write: impl FnOnce(&mut Writer<'a>) -> T,
+) -> T {
+    writer.text("${");
+    let result = match source_indent {
+        Some(width) => writer.absolute_indent(width, write),
+        None => write(writer),
+    };
+    writer.line_suffix_boundary();
+    writer.text("}");
+    result
 }
 
 #[cfg(test)]

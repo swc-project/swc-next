@@ -655,6 +655,7 @@ impl EmbeddedDispatcher for EcmaDispatcher {
         }
         match context.produce(&self.producer, request.source, &self.syntax) {
             Ok(document) => Ok(EmbeddedOutcome::Formatted(document)),
+            Err(FormatError::Embedded(error)) => Err(error),
             Err(FormatError::Parse(_) | FormatError::Unsupported { .. }) => Ok(
                 EmbeddedOutcome::PreserveOriginal(PreserveReason::Unsupported),
             ),
@@ -714,6 +715,146 @@ fn host_embedding() {
         fragment,
         EmbeddedOutcome::PreserveOriginal(PreserveReason::Unsupported)
     ));
+}
+
+#[test]
+fn javascript_template_dispatch() {
+    use swc_next_formatter::{BuiltinFormatters, js::format_with_dispatcher};
+    use swc_next_formatter_host::EmbeddedErrorKind;
+
+    let parser = ParserOptions {
+        comments: CommentMode::Flat,
+        preserve_parens: true,
+        ..Default::default()
+    };
+    let options = FormatOptions::prettier();
+    let builtins = BuiltinFormatters::default();
+
+    let source = "markdown`\n    \\`code\\` and \\${literal}\n\n    * one\n`";
+    let output = format_checked(source, parser, options);
+    assert_eq!(
+        output,
+        "markdown`\n  \\`code\\` and \\${literal}\n\n  - one\n`;\n"
+    );
+
+    let source = "md`\n    \\`\\`\\`js\n    const n=1\n    \\`\\`\\`\n`";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, "md`\n  ~~~js\n  const n = 1;\n  ~~~\n`;\n");
+
+    let nested = "const B = `${p => p.active && md`# hi`}`;";
+    let output = format_checked(nested, parser, options);
+    assert_eq!(
+        output,
+        "const B = `${(p) =>\n  p.active &&\n  md`\n# hi\n  `}`;\n"
+    );
+
+    let narrow = FormatOptions {
+        line_width: 30,
+        ..options
+    };
+    let nested = "const B = `${aVeryLongName && md``}`;";
+    let output = format_checked(nested, parser, narrow);
+    assert_eq!(output, "const B = `${aVeryLongName && md``}`;\n");
+
+    let limited = EmbeddedOptions {
+        max_depth: 1,
+        ..Default::default()
+    };
+    let result = format_with_dispatcher(source, parser, options, &builtins, limited);
+    assert!(
+        matches!(result, Err(FormatError::Embedded(e)) if e.kind() == EmbeddedErrorKind::DepthLimit { max_depth: 1 })
+    );
+
+    let disabled = EmbeddedOptions {
+        enabled: false,
+        ..limited
+    };
+    let output = format_with_dispatcher(source, parser, options, &builtins, disabled).unwrap();
+    assert_eq!(output, format!("{source};\n"));
+
+    let source = "const a=md`* before`;\nfunction f(){\n  return md`\n    * after\n  `;\n}\n";
+    let start = source.find("after").unwrap();
+    let edit = range_edit(source, start..start + 1, options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        source.replace("* after", "- after")
+    );
+
+    let edit = range_edit(source, 0..source.len(), options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        format(source, parser, options).unwrap()
+    );
+
+    let source = "css`color:${a+b};`";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, "css`color:${a + b};`;\n");
+}
+
+#[test]
+fn native_template_fallback() {
+    use std::cell::RefCell;
+    use swc_next_formatter::BuiltinFormatters;
+    use swc_next_formatter_host::{DispatchOutcome, TemplateDocument, TemplateRequest};
+
+    #[derive(Default)]
+    struct Guest(RefCell<Vec<u32>>);
+    impl EmbeddedDispatcher for Guest {
+        fn dispatch_template<'a>(
+            &self,
+            context: FormatContext<'a, '_>,
+            request: TemplateRequest<'a, '_>,
+        ) -> Result<DispatchOutcome<TemplateDocument<'a>>, EmbeddedError> {
+            self.0.borrow_mut().push(request.start);
+            BuiltinFormatters::default().dispatch_template(context, request)
+        }
+    }
+
+    let session = FormatSession::default();
+    let guest = Guest::default();
+    let context = session.context_with_embedded(&guest, EmbeddedOptions::default());
+    let producer = EcmaDocumentProducer::default();
+    let options = FormatOptions::prettier();
+    let syntax = SyntaxOptions::from(options);
+    let select = |source: &'static str, needle: &str| {
+        let offset = source.find(needle).unwrap();
+        context
+            .produce_range(&producer, source, offset..offset + 1, &syntax)
+            .unwrap()
+            .unwrap()
+            .into_document()
+    };
+    let has_labels = |doc: &_| {
+        Writer::new(session.allocator())
+            .import_doc(doc)
+            .has_labels()
+    };
+
+    let source = "const B = styled.button`${p => p.active && css`color:red;`}`;";
+    let fallback = session
+        .produce(&producer, source, &syntax)
+        .unwrap()
+        .print(options.into());
+    let doc = context.produce(&producer, source, &syntax).unwrap();
+    assert!(!has_labels(&doc));
+    assert_eq!(doc.print(options.into()), fallback);
+    assert_eq!(guest.0.take().len(), 2);
+
+    let doc = select(source, "color");
+    assert!(!has_labels(&doc));
+    assert_eq!(doc.print(options.into()), fallback.trim_end());
+    assert_eq!(guest.0.take().len(), 2);
+
+    let source = "const before = md`before`;\nfunction f() { return css`color:${md`* one`}`; }";
+    let edit = select(source, "one");
+    assert!(edit.print(options.into()).contains("- one"));
+    assert_eq!(
+        guest.0.take(),
+        [
+            source.find("`* one").unwrap() as u32,
+            source.find("`color").unwrap() as u32
+        ]
+    );
 }
 
 fn format_checked(input: &str, parser: ParserOptions, options: FormatOptions) -> String {

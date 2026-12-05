@@ -15,15 +15,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let ast = self.ast;
-        self.format_template_shell(
+        writer.text("`");
+        self.format_template_body(
             template.span(ast),
             template.quasis(ast),
             template.types(ast),
+            None,
             |formatter, annotation, slot, writer| {
                 formatter.format_template_type_slot_body(annotation, slot, writer)
             },
             writer,
-        )
+        )?;
+        writer.text("`");
+        Ok(())
     }
 
     fn format_template_type_slot_body(

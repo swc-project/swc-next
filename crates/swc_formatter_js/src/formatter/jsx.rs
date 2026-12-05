@@ -121,6 +121,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         node: JsxElement,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
+        if let Some(templates) = &self.embedded_templates {
+            templates.mark_jsx_children(self.ast, node);
+        }
         let ast = self.ast;
         let opening = node.opening_element(ast);
         let children = node.children(ast);
@@ -795,6 +798,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         attribute: JsxAttribute,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
+        if let Some(templates) = &self.embedded_templates {
+            templates.mark_jsx_attribute(self.ast, attribute);
+        }
         let ast = self.ast;
         let name = attribute.name(ast);
         let Some(value) = attribute.value(ast) else {

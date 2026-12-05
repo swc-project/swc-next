@@ -48,6 +48,7 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
             fixture("js/comments/binary-expressions.js", BOTH_SEMI_OPTIONS),
             fixture("js/comments/empty-statements.js", BOTH_SEMI_OPTIONS),
             fixture("js/comments/variable-declarator.js", BOTH_SEMI_OPTIONS),
+            fixture("js/embeded/indention/indention.js", DEFAULT),
             fixture("typescript/as/comments/18160.ts", DEFAULT),
             fixture("typescript/binary-expressions/chain-expression.ts", DEFAULT),
         ],

@@ -1,24 +1,24 @@
 formatter * prettier 3.10.1 * js
 ========================================
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
-Fixture files: 905
+Fixture files: 954
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 1142/1206 (94.69%)
-Snapshot matched: 1142/1206
-Range snapshots matched: 45/49
-AST parity: 1206/1206
-AST mismatched: 0/1206
-AST format errors: 0/1206
-Mismatched: 64/1206
-Known mismatches: 35/1206
-Unclassified mismatches: 29/1206
-Format errors: 0/1206
-Panicked: 0/1206
-Not idempotent: 0/1157
-Ignored files: 198
-Parse errors: 0/1206
-Expected parser errors: 135
-Unsupported option sets: 3
+Passed: 1194/1258 (94.91%)
+Snapshot matched: 1194/1258
+Range snapshots matched: 46/49
+AST parity: 1258/1258
+AST mismatched: 0/1258
+AST format errors: 0/1258
+Mismatched: 64/1258
+Known mismatches: 36/1258
+Unclassified mismatches: 28/1258
+Format errors: 0/1258
+Panicked: 0/1258
+Not idempotent: 0/1209
+Ignored files: 154
+Parse errors: 0/1258
+Expected parser errors: 136
+Unsupported option sets: 1
 
 # Expected parser errors
 
@@ -99,6 +99,7 @@ Unsupported option sets: 3
 - js/filtered-namespaces/trailing-comma/comma.js: 2 expected parser error(s)
 - js/function-sent/function-sent.js: 1 expected parser error(s)
 - js/ignore/semi/asi-bind-expression.js: 2 expected parser error(s)
+- js/multiparser-invalid/text.js: 1 expected parser error(s)
 - js/parentheses/do-expression.js: 1 expected parser error(s)
 - js/source-phase-imports/no-named.js: 1 expected parser error(s)
 - js/source-phase-imports/no-namespace.js: 1 expected parser error(s)
@@ -210,6 +211,7 @@ Unsupported option sets: 3
 - js/comments/empty-statements.js (semi: false)
 - js/comments/variable-declarator.js (default options)
 - js/comments/variable-declarator.js (semi: false)
+- js/embeded/indention/indention.js (default options)
 
 ## Preserve the complete hashbang payload
 
@@ -251,7 +253,6 @@ Unsupported option sets: 3
 - js/import-sync/long-module-name.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/import-sync/trailing-comma.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/nullish-coalescing/array-chain.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/range/issue-7082.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked
 - js/top-level-await/test.cjs: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/try-statement/try.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - jsx/comments/in-opening-tag-name.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
@@ -259,5 +260,3 @@ Unsupported option sets: 3
 # Unsupported option sets
 
 - js/cursor/require-pragma/format.test.js - unsupported Prettier option requirePragma=true
-- js/multiparser-html/format.test.js - unsupported Prettier option htmlWhitespaceSensitivity="ignore"
-- js/multiparser-markdown/format.test.js - unsupported Prettier option proseWrap="always"

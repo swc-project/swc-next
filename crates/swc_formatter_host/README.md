@@ -8,6 +8,11 @@ Use `FormatSession` with a language-specific producer or an encoded document. La
 
 For producers that implement `RangeDocumentProducer`, call `FormatSession::produce_range` with one UTF-8 byte range. The returned `RangeDocument` carries the actual source range and layout. Call `print` for the replacement text or `into_document` to pass that layout to another printer.
 
+Implement `EmbeddedDispatcher::dispatch` for a plain embedded document such as
+a Markdown code fence. Implement `dispatch_template` for a template with
+literal segments and interpolation slots. Both calls inherit the session’s
+layout, allocator, and nesting limit.
+
 ## Testing
 
 Unit tests cover formatting sessions, embedded-language dispatch, and error handling.

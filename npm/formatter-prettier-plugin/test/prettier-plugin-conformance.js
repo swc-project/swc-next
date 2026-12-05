@@ -2,11 +2,18 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as prettier from "prettier";
+import * as graphql from "prettier/plugins/graphql";
+import * as html from "prettier/plugins/html";
+import * as markdownGuest from "prettier/plugins/markdown";
+import * as postcss from "prettier/plugins/postcss";
 import { printDocBufferSync } from "@swc-next/formatter";
 import * as plugin from "@swc-next/formatter-prettier-plugin/javascript";
+import { encodeDoc, readDocument } from "@swc-next/protocol/document";
 import { formatJsDocBufferSync } from "../dist/binding.js";
 import { formatJsDoc } from "../src-js/javascript/format.js";
 import { toFormatterConfig } from "../src-js/javascript/options.js";
+
+const guestPlugins = [postcss, graphql, html, markdownGuest];
 
 const workspace = fileURLToPath(new URL("../../../", import.meta.url));
 const fixtureRoot = join(workspace, "crates/swc_formatter/tests/fixtures");
@@ -140,15 +147,25 @@ function prettierOptions(options) {
   };
 }
 
-function formatSwcWithSwcFormatter(source, filepath, options) {
+async function formatSwcWithSwcFormatter(source, filepath, options) {
   const normalized = normalizeInput(source, options);
   const config = toFormatterConfig(normalized.options);
-  const buffer = formatJsDoc(
+  let buffer = formatJsDoc(
     formatJsDocBufferSync,
     normalized.source,
     parserOptions(filepath),
     config,
+    true,
   );
+  if (readDocument(buffer).labelData.length) {
+    // Both printers receive the CSS guest and the complete Rust interpolations.
+    const doc = await prettier.__debug.printToDoc(normalized.source, {
+      ...normalized.options,
+      filepath,
+      plugins: [plugin, ...guestPlugins],
+    });
+    buffer = encodeDoc(doc).buffer;
+  }
   const bom = source.startsWith("\uFEFF") ? "\uFEFF" : "";
   return bom + printDocBufferSync(buffer, config);
 }
@@ -190,14 +207,19 @@ for (const { relative, filepath, source, options } of await fixtureCases()) {
     prettier.format(source, {
       ...prettierConfig,
       filepath,
-      plugins: [plugin],
+      plugins: [plugin, ...guestPlugins],
     }),
   );
   const parser = /\.(?:ts|tsx|mts|cts)$/iu.test(filepath)
     ? "typescript"
     : "babel";
   const prettierWithPrettierFormatter = await format(() =>
-    prettier.format(source, { ...prettierConfig, filepath, parser }),
+    prettier.format(source, {
+      ...prettierConfig,
+      filepath,
+      parser,
+      plugins: guestPlugins,
+    }),
   );
 
   // Keep SWC document construction fixed and compare the two printers.
