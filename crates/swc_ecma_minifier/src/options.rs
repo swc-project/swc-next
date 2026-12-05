@@ -80,7 +80,8 @@ pub struct MangleOptions {
 #[serde(default, deny_unknown_fields)]
 pub struct PropertyMangleOptions {
     /// Mangle the names of DOM and JavaScript builtin properties too.
-    /// Disabled by default.
+    /// `constructor` and `__proto__`, which have a meaning in syntax, are
+    /// still kept. Disabled by default.
     pub builtins: bool,
     /// Keep every name that is written quoted somewhere, as in `a["b"]` or
     /// `{ "b": 1 }`. Disabled by default.
