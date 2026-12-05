@@ -503,8 +503,9 @@ fn candidate(
 }
 
 /// Whether a function reads its own name, as a named function expression,
-/// or can read `arguments.callee` outside strict code. Each function object
-/// that a moved function creates is then observable.
+/// or can read `arguments.callee` outside strict code, or is a generator,
+/// whose iterators inherit from its `prototype`. Each function object that a
+/// moved function creates is then observable.
 fn exposes_identity(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
@@ -523,7 +524,7 @@ fn exposes_identity(
     let strict = semantic
         .scope_of(function.node_id())
         .is_some_and(|scope| semantic.scope(scope).flags.strict);
-    named || !strict && own_arguments.contains(function.node_id())
+    named || function.generator(ast) || !strict && own_arguments.contains(function.node_id())
 }
 
 /// The functions whose own `arguments` object is referenced. Arrow

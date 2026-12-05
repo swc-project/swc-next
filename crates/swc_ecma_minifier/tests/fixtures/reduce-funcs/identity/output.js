@@ -1,1 +1,1 @@
-function named(n){var u=function u(){n.push(u)};[0,1].map(()=>u())}function callee(n){var u=function(){n.push(arguments.callee)};[0,1].map(()=>u())}function same(n){return function u(){n.push(u)}()}
+function named(n){var t=function t(){n.push(t)};[0,1].map(()=>t())}function callee(n){var t=function(){n.push(arguments.callee)};[0,1].map(()=>t())}function same(n){return function t(){n.push(t)}()}function generator(){function*n(){yield 1}return()=>n()}function iterator(){return function*(){yield 1}()}
