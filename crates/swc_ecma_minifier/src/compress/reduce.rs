@@ -1066,14 +1066,30 @@ impl Reduction {
         self.decided_with = self.inlined.len() + 1;
         let mut pending = std::mem::take(&mut self.pending_branches);
         let mut decided = Vec::new();
-        pending.retain(|&node| match self.branch(ast, context, node, fresh) {
-            BranchDecision::Pending => true,
-            BranchDecision::Never => false,
-            BranchDecision::Decided { first, dead } => {
-                decided.push((node, first, dead));
-                false
-            }
-        });
+        // The logical expressions left undecided in this round, with whether
+        // they never become constant. Branches are listed by node, so an
+        // operand comes before the expression that holds it.
+        let mut undecided = FxHashMap::default();
+        pending.retain(
+            |&node| match self.branch(ast, context, node, fresh, &undecided) {
+                BranchDecision::Pending => {
+                    if ast.node_kind(node) == NodeKind::LogicalExpression {
+                        undecided.insert(node, false);
+                    }
+                    true
+                }
+                BranchDecision::Never => {
+                    if ast.node_kind(node) == NodeKind::LogicalExpression {
+                        undecided.insert(node, true);
+                    }
+                    false
+                }
+                BranchDecision::Decided { first, dead } => {
+                    decided.push((node, first, dead));
+                    false
+                }
+            },
+        );
         self.pending_branches = pending;
         let mut joined = false;
         let mut ready = std::mem::take(&mut self.ready);
@@ -1122,12 +1138,15 @@ impl Reduction {
     /// `Compressor::exit_branch`, `Compressor::conditional`, and
     /// `Compressor::logical`.
     /// `fresh` tells whether the branch is inspected for the first time.
+    /// `undecided_logical` holds the logical expressions left undecided in
+    /// this round, with whether they never become constant.
     fn branch(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         node: NodeId,
         fresh: bool,
+        undecided_logical: &FxHashMap<NodeId, bool>,
     ) -> BranchDecision {
         // A test that can never become constant is not inspected again.
         let undecided = |expr: Expr| {
@@ -1196,6 +1215,17 @@ impl Reduction {
                 (test, [Some(ast.span(dead.node_id())), None])
             }
             NodeKindData::LogicalExpression(logical) => {
+                // The value of an undecided logical expression is not
+                // constant, so the chain `a || b || c` is not inspected again
+                // for each operator.
+                let left = skip_parentheses(ast, logical.left(ast));
+                if let Some(&never) = undecided_logical.get(&left.node_id()) {
+                    return if never {
+                        BranchDecision::Never
+                    } else {
+                        BranchDecision::Pending
+                    };
+                }
                 let Some(keep_left) = self
                     .constant(ast, context, logical.left(ast))
                     .and_then(|left| keeps_left(logical.operator(ast), left))
