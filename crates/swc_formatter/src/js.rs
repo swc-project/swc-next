@@ -417,27 +417,44 @@ pub mod bridge {
         parser: Option<ParserOptions>,
         options: Option<JsFormatterConfig>,
     ) -> Result<FormatDocOutput, String> {
+        format_plugin_doc(source, parser, options, false)
+    }
+
+    /// Produce a plugin document, optionally exposing embedded templates to its host.
+    pub fn format_plugin_doc(
+        source: String,
+        parser: Option<ParserOptions>,
+        options: Option<JsFormatterConfig>,
+        include_embeds: bool,
+    ) -> Result<FormatDocOutput, String> {
         let options = FormatOptions::try_from(options.unwrap_or_default())
             .map_err(|error| error.to_string())?;
-        match swc_next_formatter_js::format_to_doc_buffer(
-            &source,
-            parser.unwrap_or_default(),
-            options,
-        ) {
+        let format = if include_embeds {
+            swc_next_formatter_js::format_to_doc_buffer_with_embeds
+        } else {
+            swc_next_formatter_js::format_to_doc_buffer
+        };
+        match format(&source, parser.unwrap_or_default(), options) {
             Ok(document) => Ok(FormatDocOutput::Document(document)),
             Err(error) => FormatDocOutput::from_error(error),
         }
     }
 
-    /// Build a range Doc for a JavaScript host. Its single metadata record holds
-    /// the actual UTF-16 source range as two little-endian u32s. A record-free
-    /// document means the producer found no editable syntax.
+    /// Host that resolves the selected JavaScript templates.
+    pub enum RangeHost {
+        Native,
+        Prettier { include_embeds: bool },
+    }
+
+    /// The final metadata record holds the actual UTF-16 range as two little-endian u32s.
+    /// A document with no records denotes an empty selection.
     pub fn format_range_doc(
         source: String,
         parser: Option<ParserOptions>,
         options: Option<JsFormatterConfig>,
         requested: Range<u32>,
         defaults: FormatOptions,
+        host: RangeHost,
     ) -> Result<FormatDocOutput, String> {
         let options = options
             .unwrap_or_default()
@@ -446,7 +463,23 @@ pub mod bridge {
         let session = FormatSession::new(options.into());
         let bytes = utf8_range(&source, requested)?;
         let producer = EcmaDocumentProducer::new(parser.unwrap_or_default());
-        let selected = match session.produce_range(&producer, &source, bytes, &options.into()) {
+        let selected = match host {
+            RangeHost::Prettier { include_embeds } => producer.produce_range_for_plugin(
+                session.context(),
+                &source,
+                bytes,
+                options.into(),
+                include_embeds,
+            ),
+            RangeHost::Native => {
+                let builtins = super::builtins(options);
+                session
+                    .context_with_embedded(&builtins, Default::default())
+                    .produce_range(&producer, &source, bytes, &options.into())
+                    .map(|doc| doc.map(Into::into))
+            }
+        };
+        let selected = match selected {
             Ok(Some(doc)) => doc,
             Ok(None) => {
                 return Ok(FormatDocOutput::Document(
@@ -456,12 +489,11 @@ pub mod bridge {
             Err(FormatRangeError::Format(error)) => return FormatDocOutput::from_error(error),
             Err(error) => return Err(error.to_string()),
         };
-        let record = utf16_range_record(&source, selected.source_range());
-        let buffer = selected
-            .into_document()
-            .encode_with_label_data(&[record])
-            .map_err(|error| error.to_string())?;
-        Ok(FormatDocOutput::Document(buffer))
+        let bounds = utf16_range_record(&source, selected.source_range());
+        selected
+            .encode(bounds)
+            .map(FormatDocOutput::Document)
+            .map_err(|error| error.to_string())
     }
 
     impl FormatDocOutput {

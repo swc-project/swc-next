@@ -1,7 +1,9 @@
 import { decodeRangeRecord } from "@swc-next/protocol/formatter";
 import { getRangeNodes, printRange, requestedRange } from "../range.js";
 import { decodeDoc } from "../decode.js";
-import { formatJsDoc } from "./format.js";
+import { decodeTemplates, substituteTemplates } from "./templates.js";
+import { embedTemplate } from "./embed.js";
+import { formatDocument, formatJsDoc } from "./format.js";
 import { toFormatterConfig } from "./options.js";
 export { options } from "./options.js";
 
@@ -11,7 +13,7 @@ function sourceTypeForPath(path) {
   return "unambiguous";
 }
 
-function print({ node }, options) {
+async function preprocess(node, options) {
   if (
     options.requirePragma ||
     options.insertPragma ||
@@ -19,7 +21,8 @@ function print({ node }, options) {
   ) {
     throw new Error("SWCFMT does not yet support pragma options");
   }
-  const { source: printableSource, lang, binding } = node;
+  const binding = await import("../binding.js");
+  const { source: printableSource, lang } = node;
   const range = options[requestedRange];
   const source = range?.root.source ?? printableSource;
   const path = options.filepath ?? "";
@@ -30,31 +33,33 @@ function print({ node }, options) {
   };
   const config = toFormatterConfig(options);
   try {
+    const includeEmbeds = options.embeddedLanguageFormatting !== "off";
     const buffer = range
-      ? formatJsDoc(
+      ? formatDocument(
           binding.formatJsRangeDocBufferSync,
           source,
           parserOptions,
           config,
           range.start,
           range.end,
+          includeEmbeds,
         )
       : formatJsDoc(
           binding.formatJsDocBufferSync,
           source,
           parserOptions,
           config,
+          includeEmbeds,
         );
-    const { doc, labelData } = decodeDoc(buffer, options);
-    return range
-      ? printRange(
-          source,
-          printableSource.length,
-          doc,
-          decodeRangeRecord(labelData, source.length),
-          options,
-        )
-      : doc;
+    const { doc, labelData, fragments } = decodeDoc(buffer, options);
+    const bounds =
+      range && decodeRangeRecord(labelData.splice(-1), source.length);
+    return {
+      ...node,
+      doc,
+      bounds,
+      ...decodeTemplates(labelData, fragments, source),
+    };
   } catch (error) {
     if (
       error instanceof SyntaxError &&
@@ -76,8 +81,8 @@ function print({ node }, options) {
 function parser(lang) {
   return {
     astFormat: "SWCFMT",
-    locStart: () => 0,
-    locEnd: (node) => node.source.length,
+    locStart: (node) => node.start ?? 0,
+    locEnd: (node) => node.end ?? node.source.length,
     parse: (source) => ({ type: "SWCFMT", source, lang }),
   };
 }
@@ -90,13 +95,34 @@ export const parsers = {
 
 export const printers = {
   SWCFMT: {
-    async preprocess(root) {
-      // Load the binding lazily. Prettier can wrap the synchronous print result in cursor markers.
-      root.binding = await import("../binding.js");
-      return root;
+    preprocess,
+    getVisitorKeys: (node) => (node.embeds?.length ? ["embeds"] : []),
+    embed({ node }, options) {
+      if (node.type === "embedded-template")
+        return embedTemplate(node, options);
     },
-    print,
-    getVisitorKeys: () => [],
+    print(path, options, print) {
+      const { node } = path;
+      if (node.type !== "SWCFMT") return "";
+      const doc = node.embeds.length
+        ? substituteTemplates(
+            node.doc,
+            node.layouts,
+            path.map(print, "embeds"),
+            options,
+          )
+        : node.doc;
+      const requested = options[requestedRange];
+      return requested
+        ? printRange(
+            requested.root.source,
+            node.source.length,
+            doc,
+            node.bounds,
+            options,
+          )
+        : doc;
+    },
     // TODO: Return a normalized ESTree program for Prettier's --debug-check.
     massageAstNode: () => true,
     getRangeNodes,
