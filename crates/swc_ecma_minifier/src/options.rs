@@ -34,12 +34,16 @@ impl Default for MinifierOptions {
 pub struct MangleOptions {
     /// Keep the names of classes, and of the bindings that give their names
     /// to anonymous classes, as in `const a = class {}`. A class's `name`
-    /// property reads its name. Disabled by default.
+    /// property reads its name. Compression still removes the unused names
+    /// of class expressions unless `CompressOptions::keep_classnames` is set
+    /// too. Disabled by default.
     pub keep_classnames: bool,
     /// Keep the names of function declarations and expressions, and of the
     /// bindings that give their names to anonymous functions, as in
     /// `const a = () => {}`. A function's `name` property reads its name.
-    /// Disabled by default.
+    /// Compression still removes the unused names of function expressions
+    /// and the names of function declarations that move to their use unless
+    /// `CompressOptions::keep_fnames` is set too. Disabled by default.
     pub keep_fnames: bool,
     /// Names that are never mangled and that mangled names never take.
     /// Empty by default.
@@ -207,8 +211,9 @@ pub struct CompressOptions {
     /// Enabled by default.
     pub join_vars: bool,
     /// Keep the unused names of class expressions, which `unused` removes
-    /// otherwise. A class's `name` property reads its name. Disabled by
-    /// default, as in terser.
+    /// otherwise. A class's `name` property reads its name. Mangling still
+    /// shortens these names unless `MangleOptions::keep_classnames` is set
+    /// too. Disabled by default, as in terser.
     pub keep_classnames: bool,
     /// Keep the unused trailing parameters of functions, which a function's
     /// `length` counts. When disabled, they are removed from every function
@@ -216,8 +221,10 @@ pub struct CompressOptions {
     /// by default.
     pub keep_fargs: bool,
     /// Keep the unused names of function expressions, which `unused` removes
-    /// otherwise. A function's `name` property reads its name. Disabled by
-    /// default, as in terser.
+    /// otherwise, and the names of function declarations that `reduce_funcs`
+    /// moves to their use. A function's `name` property reads its name.
+    /// Mangling still shortens these names unless `MangleOptions::keep_fnames`
+    /// is set too. Disabled by default, as in terser.
     pub keep_fnames: bool,
     /// Shorten loops: `while (true)` to `for (;;)`, and `do a; while (true)`
     /// to `for (;;) a`. Move a leading `if (b) break;` into the loop test, as

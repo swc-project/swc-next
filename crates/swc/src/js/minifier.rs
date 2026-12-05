@@ -100,12 +100,15 @@ pub struct JsCompressConfig {
     /// Join adjacent declarations of the same kind, and move uninitialized
     /// `var` declarations of a function to its first `var` declaration.
     pub join_vars: Option<bool>,
-    /// Keep the unused names of class expressions. Defaults to false.
+    /// Keep the unused names of class expressions. Mangling still shortens
+    /// them unless `mangle.keepClassNames` is set too. Defaults to false.
     pub keep_classnames: Option<bool>,
     /// Keep unused trailing parameters of functions that are not called
     /// immediately.
     pub keep_fargs: Option<bool>,
-    /// Keep the unused names of function expressions. Defaults to false.
+    /// Keep the unused names of function expressions and the names of
+    /// functions that move to their use. Mangling still shortens them unless
+    /// `mangle.keepFnNames` is set too. Defaults to false.
     pub keep_fnames: Option<bool>,
     /// Shorten loops, such as `while (true)` to `for (;;)`, and move a
     /// leading `if (a) break;` into the loop test.
@@ -187,9 +190,13 @@ impl From<JsCompressConfig> for CompressOptions {
 )]
 #[derive(Clone, Debug, Default)]
 pub struct JsMangleConfig {
-    /// Keep class names. Defaults to false.
+    /// Keep class names. Compression still removes the unused names of class
+    /// expressions unless `compress.keepClassnames` is set too. Defaults to
+    /// false.
     pub keep_class_names: Option<bool>,
-    /// Keep function names. Defaults to false.
+    /// Keep function names. Compression still removes the unused names of
+    /// function expressions, and the names of functions that move to their
+    /// use, unless `compress.keepFnames` is set too. Defaults to false.
     pub keep_fn_names: Option<bool>,
     /// Names that are never mangled and that mangled names never take.
     pub reserved: Option<Vec<String>>,
