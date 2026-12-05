@@ -1,0 +1,1 @@
+{"minify":{"compress":{"defines":{"KEY":"x","process.env.NODE_ENV":"production"}}}}
