@@ -76,7 +76,9 @@ pub(super) fn hoisted_bindings(
     Some(bindings)
 }
 
-fn collect_bindings(
+/// Appends the identifiers that `pattern` binds to `bindings`. Returns
+/// `None` for a pattern that assigns to an existing target.
+pub(super) fn collect_bindings(
     ast: &Ast<'_>,
     pattern: BindingPattern,
     bindings: &mut Vec<BindingIdentifier>,

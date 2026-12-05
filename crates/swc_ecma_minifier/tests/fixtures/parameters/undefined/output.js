@@ -1,0 +1,1 @@
+!function(window){use(window.document,void 0,"undefined")}(window),function(first,second){use(first,second)}(...list),function(first,second){second=1,use(first,second)}(1),function(first,second){var second;use(first,second)}(1),function(first){use(first,void 0)}(1),function(first,second){eval("use(second)")}(1);

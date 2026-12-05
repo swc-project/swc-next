@@ -1,1 +1,1 @@
-const flags={true:!0,false:!1};
+let flags={true:!0,false:!1};

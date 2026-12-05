@@ -44,6 +44,9 @@ impl Constant {
 
 #[derive(Default)]
 pub(super) struct Reduction {
+    /// Calls whose callee is a function expression, from the scan of the
+    /// arena, or `None` when the arena was not scanned.
+    pub(super) iife_calls: Option<Vec<NodeId>>,
     /// Bindings whose declarations the traversal removes.
     pub(super) removed: IdSet<NodeId>,
     /// Names of the removed function declarations.
@@ -111,6 +114,8 @@ struct Declarations {
     /// a function also binds its name in the enclosing function unless a
     /// `let` or `const` of the name in an enclosing block prevents it.
     block_functions: FxHashSet<Vec<u8>>,
+    /// Calls whose callee is a function expression.
+    iife_calls: Vec<NodeId>,
 }
 
 /// Records `value` for `key`, or `None` when another value was recorded.
@@ -185,6 +190,11 @@ impl Declarations {
                         );
                     }
                 }
+                NodeKindData::CallExpression(call)
+                    if super::parameters::is_function(ast, call.callee(ast)) =>
+                {
+                    declarations.iife_calls.push(node);
+                }
                 _ => {}
             }
         }
@@ -232,6 +242,7 @@ impl Reduction {
             return reduction;
         }
         let mut declarations = Declarations::scan(ast);
+        reduction.iife_calls = Some(std::mem::take(&mut declarations.iife_calls));
         for entry in context.semantic.iter_symbols() {
             let flags = entry.symbol.flags;
             let in_block = || {

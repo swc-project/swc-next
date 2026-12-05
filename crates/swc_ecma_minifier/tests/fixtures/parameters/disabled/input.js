@@ -1,0 +1,10 @@
+(function (a, b, c) { use(a); })(1, 2, 3);
+(function (a, ...rest) { use(a); })(1);
+((a, b) => use(a))(1);
+(function f(a, b) { use(a, f); })(1);
+(function (a, b) { use(arguments); })(1);
+(function (a, b) { use(() => arguments); })(1);
+(function (a, b) { (() => use(arguments))(); })(1);
+(function (a, b = g()) { use(a); })(1);
+(function (a, { b }) { use(a); })(1);
+(function (a, b) { use(b); })(1);

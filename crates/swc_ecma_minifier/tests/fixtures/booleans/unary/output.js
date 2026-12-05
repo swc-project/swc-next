@@ -1,1 +1,1 @@
-const flag=!!0;
+let flag=!!0;

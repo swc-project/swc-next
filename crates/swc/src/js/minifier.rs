@@ -44,7 +44,7 @@ impl From<JsMinifierConfig> for MinifierOptions {
     }
 }
 
-/// Compression options. All default to true.
+/// Compression options. All default to true unless noted.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(
     feature = "serde",
@@ -60,16 +60,30 @@ pub struct JsCompressConfig {
     pub comparisons: Option<bool>,
     /// Shorten conditional statements and expressions.
     pub conditionals: Option<bool>,
+    /// Change `const` declarations that nothing assigns to `let`.
+    pub const_to_let: Option<bool>,
     /// Remove code that a constant condition never runs.
     pub dead_code: Option<bool>,
     /// Fold constant expressions when the result is shorter.
     pub evaluate: Option<bool>,
     /// Shorten unshadowed global constants.
     pub global_defs: Option<bool>,
+    /// Move function declarations before the statements they separate.
+    pub hoist_funs: Option<bool>,
+    /// Replace `var` declarations in functions with assignments when that
+    /// is shorter. Defaults to false.
+    pub hoist_vars: Option<bool>,
     /// Shorten conditional returns and remove redundant trailing returns.
     pub if_return: Option<bool>,
-    /// Join adjacent declarations of the same kind.
+    /// Remove trailing parameters of immediately called function
+    /// expressions that are unused or receive no argument.
+    pub iife_params: Option<bool>,
+    /// Join adjacent declarations of the same kind, and move uninitialized
+    /// `var` declarations of a function to its first `var` declaration.
     pub join_vars: Option<bool>,
+    /// Keep unused trailing parameters of functions that are not called
+    /// immediately.
+    pub keep_fargs: Option<bool>,
     /// Shorten loops, such as `while (true)` to `for (;;)`, and move a
     /// leading `if (a) break;` into the loop test.
     pub loops: Option<bool>,
@@ -100,11 +114,16 @@ impl From<JsCompressConfig> for CompressOptions {
             booleans: options.booleans.unwrap_or(defaults.booleans),
             comparisons: options.comparisons.unwrap_or(defaults.comparisons),
             conditionals: options.conditionals.unwrap_or(defaults.conditionals),
+            const_to_let: options.const_to_let.unwrap_or(defaults.const_to_let),
             dead_code: options.dead_code.unwrap_or(defaults.dead_code),
             evaluate: options.evaluate.unwrap_or(defaults.evaluate),
             global_defs: options.global_defs.unwrap_or(defaults.global_defs),
+            hoist_funs: options.hoist_funs.unwrap_or(defaults.hoist_funs),
+            hoist_vars: options.hoist_vars.unwrap_or(defaults.hoist_vars),
             if_return: options.if_return.unwrap_or(defaults.if_return),
+            iife_params: options.iife_params.unwrap_or(defaults.iife_params),
             join_vars: options.join_vars.unwrap_or(defaults.join_vars),
+            keep_fargs: options.keep_fargs.unwrap_or(defaults.keep_fargs),
             loops: options.loops.unwrap_or(defaults.loops),
             negate_iife: options.negate_iife.unwrap_or(defaults.negate_iife),
             pristine_globals: options

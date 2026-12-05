@@ -1,1 +1,1 @@
-function f(){const __proto__=null;return{__proto__}}
+function f(){let __proto__=null;return{__proto__}}

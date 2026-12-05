@@ -325,9 +325,14 @@ impl Compressor {
     /// Appends the statements of `list` to `statements`, with the
     /// statements of blocks that the list would merge in their place. An
     /// `if` statement with a branch that always jumps is split in two; see
-    /// `statements::split_jump_else`. Returns whether a statement was split.
+    /// `statements::split_jump_else`.
+    ///
+    /// Empty statements, such as removed declarations, and `var` statements
+    /// without initializers that the list would remove are removed here, so
+    /// a jump before them still ends the body. Returns whether a statement
+    /// was split or removed.
     fn flatten_held_blocks(
-        &self,
+        &mut self,
         ast: &mut Ast<'_>,
         list: SubRange<Stmt>,
         statements: &mut Vec<Stmt>,
@@ -341,7 +346,7 @@ impl Compressor {
     }
 
     fn flatten_statement(
-        &self,
+        &mut self,
         ast: &mut Ast<'_>,
         statement: Stmt,
         statements: &mut Vec<Stmt>,
@@ -360,6 +365,8 @@ impl Compressor {
                 self.flatten_statement(ast, rest, statements);
                 true
             }
+            StmtData::EmptyStatement(_) if self.options.blocks => true,
+            _ if self.hoist_uninitialized(ast, statement) => true,
             _ => {
                 statements.push(statement);
                 false

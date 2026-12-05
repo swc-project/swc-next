@@ -58,7 +58,7 @@ impl MinifierFixture {
                     name: relative_path.to_string_lossy().replace('\\', "/"),
                     input: fs::read_to_string(&path)?,
                     expected,
-                    options: minifier_options(&config),
+                    options: minifier_options(&config, reference == "output.terser.js"),
                     source_type: if config.get("module").and_then(Value::as_bool) == Some(true) {
                         SourceType::Module
                     } else {
@@ -94,7 +94,10 @@ fn read_config(suite_root: &Path, case_dir: &Path) -> io::Result<Map<String, Val
 /// As in the terser and SWC test runners, an option that the config omits
 /// takes the value of `defaults`, which is `false` when omitted. Terser
 /// shortens unshadowed global constants unless `ie8` is enabled.
-fn minifier_options(config: &Map<String, Value>) -> MinifierOptions {
+///
+/// `terser` selects terser's behavior where it differs from SWC's for the same
+/// options.
+fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOptions {
     let defaults = config.get("defaults").and_then(Value::as_bool) == Some(true);
     let option = |name| match config.get(name) {
         Some(Value::Bool(value)) => *value,
@@ -113,11 +116,21 @@ fn minifier_options(config: &Map<String, Value>) -> MinifierOptions {
             booleans: option("booleans"),
             comparisons: option("comparisons"),
             conditionals: option("conditionals") && !expression,
+            const_to_let: option("const_to_let"),
             dead_code: option("dead_code"),
             evaluate: option("evaluate"),
             global_defs: config.get("ie8").and_then(Value::as_bool) != Some(true),
+            hoist_funs: option("hoist_funs"),
+            // `defaults` does not enable this option in terser or SWC.
+            hoist_vars: config.get("hoist_vars").and_then(Value::as_bool) == Some(true),
             if_return: option("if_return"),
+            // Terser removes the parameters of called function expressions
+            // only through `keep_fargs`. SWC removes them with `unused` and
+            // `reduce_vars`.
+            iife_params: !terser && (option("unused") || option("reduce_vars")),
             join_vars: option("join_vars"),
+            // Terser keeps function arguments unless this is `false`.
+            keep_fargs: config.get("keep_fargs").and_then(Value::as_bool) != Some(false),
             loops: option("loops") && !expression,
             negate_iife: option("negate_iife") && !expression,
             // Terser drops `new` from global constructors only with `unsafe`.

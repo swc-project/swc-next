@@ -5,9 +5,9 @@
 //! without visiting any statement again.
 
 use swc_next_ecma_ast::{
-    Ast, BlockStatement, DeclData, Expr, ExprData, ForInStatement, ForStatement, ForStatementInit,
-    ForStatementInitData, ForStatementLeftData, GetSpan, IfStatement, NodeId, SetSpan, Span, Stmt,
-    StmtData, SubRange, VariableDeclaration, VariableDeclarator, VariableKind,
+    Ast, BindingIdentifier, BlockStatement, DeclData, Expr, ExprData, ForInStatement, ForStatement,
+    ForStatementInit, ForStatementInitData, ForStatementLeftData, GetSpan, IfStatement, NodeId,
+    SetSpan, Span, Stmt, StmtData, SubRange, VariableDeclaration, VariableDeclarator, VariableKind,
 };
 
 use super::{
@@ -16,6 +16,7 @@ use super::{
     dead_code::is_lexical,
     loops,
     side_effects::iife_forms,
+    vars,
 };
 use crate::{CompressOptions, id_set::IdSet};
 
@@ -38,6 +39,23 @@ pub(super) struct StatementList {
     /// Whether the list is in an async generator; see `join_returns`.
     async_generator: bool,
     changed: bool,
+    /// Whether function declarations of the list move before an open run;
+    /// see `compress`.
+    hoist_functions: bool,
+    /// `(start, end)` when `statements[start..end]` follow the last moved
+    /// function declaration and can all join a run, so the next function
+    /// declaration moves before them without scanning them again.
+    joined: Option<(usize, usize)>,
+    /// Whether `var` declarations of the list become assignments; see
+    /// `compress`.
+    hoist_vars: bool,
+    /// The first `var` declaration of the enclosing function, which keeps
+    /// its names and declares the names of the others. A run that joins it
+    /// into a `for` initializer updates it.
+    pub(super) var_target: Option<VariableDeclaration>,
+    /// Names of `var` declarations that became assignments, to be declared
+    /// in the function.
+    pub(super) hoisted_names: Vec<BindingIdentifier>,
 }
 
 impl StatementList {
@@ -52,6 +70,25 @@ impl StatementList {
     /// `local_references` are references to local bindings; see
     /// `Branches`. `async_generator` is whether the list is in an async
     /// generator.
+    ///
+    /// With `hoist_functions`, for the list of a function body, a program,
+    /// or a class static block, a function declaration moves before the
+    /// expression statements and declarations that precede it, up to the
+    /// previous function declaration, so they can join the statements after
+    /// it. Such a declaration is initialized when the scope is entered, so
+    /// its statement does nothing, and declarations of the same name keep
+    /// their order. A function declaration in a block is not moved: outside
+    /// strict code, its statement copies the function to the enclosing
+    /// function scope.
+    ///
+    /// With `hoist_vars`, for a list in a function, a run of `var`
+    /// declarations or the `var` initializer of a `for` loop becomes
+    /// assignments when that is shorter, or, without `options.hoist_vars`,
+    /// is removed when it has no initializers, and its names are added to
+    /// `hoisted_names`, which the caller declares in `var_target`. The run
+    /// that holds `var_target` is kept. Expression statements before a run
+    /// stay open until the run is decided, so they can join its assignments.
+    #[expect(clippy::too_many_arguments)]
     pub(super) fn compress(
         &mut self,
         ast: &mut Ast<'_>,
@@ -59,7 +96,12 @@ impl StatementList {
         local_references: &IdSet<NodeId>,
         async_generator: bool,
         list: SubRange<Stmt>,
+        hoist_functions: bool,
+        hoist_vars: bool,
     ) -> Option<SubRange<Stmt>> {
+        self.hoist_functions = hoist_functions;
+        self.joined = None;
+        self.hoist_vars = hoist_vars && options.join_vars;
         if !options.blocks
             && !options.sequences
             && !options.join_vars
@@ -78,6 +120,7 @@ impl StatementList {
             let statement = ast.get_node_in_sub_range(id);
             self.push(ast, options, branches, statement);
         }
+        self.resolve_declarations(ast, options);
         self.flush_expressions(ast, options);
         self.flush_declarations(ast);
         let changed = std::mem::take(&mut self.changed);
@@ -94,6 +137,32 @@ impl StatementList {
         statement: Stmt,
     ) {
         match ast.stmt_data(statement) {
+            StmtData::Declaration(declaration)
+                if self.hoist_functions
+                    && matches!(ast.decl_data(declaration), DeclData::Function(_)) =>
+            {
+                let mut index = self.statements.len();
+                loop {
+                    if let Some((start, end)) = self.joined
+                        && index == end
+                    {
+                        index = start;
+                        break;
+                    }
+                    if index == 0 || !joins(ast, options, self.statements[index - 1]) {
+                        break;
+                    }
+                    index -= 1;
+                }
+                if index != self.statements.len()
+                    || self.expression_run.is_some()
+                    || self.declaration_run.is_some()
+                {
+                    self.changed = true;
+                }
+                self.statements.insert(index, statement);
+                self.joined = Some((index + 1, self.statements.len()));
+            }
             StmtData::EmptyStatement(_) if options.blocks => {
                 self.changed = true;
             }
@@ -108,6 +177,7 @@ impl StatementList {
                 }
             }
             StmtData::ExpressionStatement(expression) if options.sequences => {
+                self.resolve_declarations(ast, options);
                 self.flush_declarations(ast);
                 if self.expression_run.is_none() {
                     self.expression_run = Some(statement);
@@ -116,6 +186,33 @@ impl StatementList {
                 push_expressions(ast, expression.expression(ast), &mut self.expressions);
             }
             StmtData::Declaration(declaration) if options.join_vars => {
+                if let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
+                    && self.hoist_uninitialized(ast, declaration)
+                {
+                    return;
+                }
+                if let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
+                    && self.hoist_vars
+                    && declaration.kind(ast) == VariableKind::Var
+                    && joinable(ast, declaration)
+                    && self
+                        .declaration_run
+                        .is_none_or(|(_, first)| first.kind(ast) == VariableKind::Var)
+                {
+                    // The open expression run waits for this run's decision.
+                    if self.declaration_run.is_none() {
+                        self.declaration_run = Some((statement, declaration));
+                    }
+                    self.declaration_count += 1;
+                    self.declarators.extend(
+                        declaration
+                            .declarators(ast)
+                            .iter()
+                            .map(|id| ast.get_node_in_sub_range(id)),
+                    );
+                    return;
+                }
+                self.resolve_declarations(ast, options);
                 self.flush_expressions(ast, options);
                 let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
                     self.flush_declarations(ast);
@@ -153,6 +250,10 @@ impl StatementList {
                 self.push(ast, options, branches, rest);
             }
             _ => {
+                self.resolve_declarations(ast, options);
+                if self.declaration_run.is_none() {
+                    self.hoist_for_declaration(ast, options, statement);
+                }
                 self.absorb_expressions(ast, options, statement);
                 self.absorb_declarations(ast, statement);
                 let mut statement = statement;
@@ -164,11 +265,105 @@ impl StatementList {
                 {
                     self.changed = true;
                     self.statements.pop();
+                    self.joined = None;
                     statement = joined;
                 }
                 self.statements.push(statement);
             }
         }
+    }
+
+    /// Removes a `var` statement without initializers, other than
+    /// `var_target`, and adds its names to `hoisted_names`. It is removed
+    /// whatever its neighbors are, so it does not separate the statements
+    /// around it.
+    fn hoist_uninitialized(&mut self, ast: &Ast<'_>, declaration: VariableDeclaration) -> bool {
+        let removed = self.hoist_vars
+            && vars::uninitialized(ast, declaration, self.var_target, &mut self.hoisted_names);
+        self.changed |= removed;
+        removed
+    }
+
+    /// Decides the open `var` run of a list in a function. A run that
+    /// becomes assignments joins the open expression run. Otherwise the
+    /// expression run is closed before it, and the run stays open.
+    fn resolve_declarations(&mut self, ast: &mut Ast<'_>, options: &CompressOptions) {
+        let Some((first, declaration)) = self.declaration_run else {
+            return;
+        };
+        if !self.hoist_vars || declaration.kind(ast) != VariableKind::Var {
+            return;
+        }
+        if self.var_target == Some(declaration)
+            || !vars::hoistable(ast, &self.declarators, options.hoist_vars)
+        {
+            self.flush_expressions(ast, options);
+            return;
+        }
+        self.declaration_run = None;
+        self.changed = true;
+        let count = std::mem::take(&mut self.declaration_count);
+        let start = self.expressions.len();
+        let declarators = std::mem::take(&mut self.declarators);
+        vars::assignments(
+            ast,
+            &declarators,
+            &mut self.hoisted_names,
+            &mut self.expressions,
+        );
+        self.declarators = declarators;
+        self.declarators.clear();
+        if self.expressions.len() == start {
+            return;
+        }
+        if !options.sequences {
+            let expression = self.take_sequence(ast);
+            let span = expression.span(ast);
+            self.statements
+                .push(ast.stmt_expression_statement(span, expression));
+            return;
+        }
+        if self.expression_run.is_none() {
+            self.expression_run = Some(first);
+        }
+        // The run no longer holds one unchanged expression statement.
+        self.expression_count += count + 1;
+    }
+
+    /// Replaces the `var` initializer of a `for` loop with assignments when
+    /// that is shorter, unless it is `var_target`.
+    fn hoist_for_declaration(
+        &mut self,
+        ast: &mut Ast<'_>,
+        options: &CompressOptions,
+        statement: Stmt,
+    ) {
+        if !self.hoist_vars {
+            return;
+        }
+        let StmtData::ForStatement(for_statement) = ast.stmt_data(statement) else {
+            return;
+        };
+        let Some(Some(declaration)) = for_init_declaration(ast, for_statement) else {
+            return;
+        };
+        if self.var_target == Some(declaration) {
+            return;
+        }
+        let declarators: Vec<_> = declaration
+            .declarators(ast)
+            .iter()
+            .map(|id| ast.get_node_in_sub_range(id))
+            .collect();
+        if !vars::hoistable(ast, &declarators, options.hoist_vars) {
+            return;
+        }
+        self.changed = true;
+        let mut expressions = Vec::new();
+        vars::assignments(ast, &declarators, &mut self.hoisted_names, &mut expressions);
+        let init =
+            (!expressions.is_empty()).then(|| ForStatementInit::Expr(sequence(ast, &expressions)));
+        for_statement.set_init(ast, init);
     }
 
     /// Closes the open expression run as one expression statement.
@@ -294,6 +489,9 @@ impl StatementList {
         }
         match for_init_declaration(ast, for_statement) {
             Some(Some(declaration)) => {
+                if self.var_target == Some(first) {
+                    self.var_target = Some(declaration);
+                }
                 self.declarators.extend(
                     declaration
                         .declarators(ast)
@@ -359,6 +557,20 @@ fn for_init_declaration(
             Some(Some(declaration))
         }
         _ => None,
+    }
+}
+
+/// Whether `statement` is an expression statement or a declaration that a
+/// run of `sequences` or `join_vars` can join.
+fn joins(ast: &Ast<'_>, options: &CompressOptions, statement: Stmt) -> bool {
+    match ast.stmt_data(statement) {
+        StmtData::ExpressionStatement(_) => options.sequences,
+        StmtData::Declaration(declaration) => {
+            options.join_vars
+                && matches!(ast.decl_data(declaration), DeclData::VariableDeclaration(declaration)
+                    if joinable(ast, declaration))
+        }
+        _ => false,
     }
 }
 

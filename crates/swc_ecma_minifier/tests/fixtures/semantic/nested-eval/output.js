@@ -1,1 +1,1 @@
-function f(){var x=1;function g(){eval(code)}return[g,void 0,!0]}
+function f(){function g(){eval(code)}var x=1;return[g,void 0,!0]}

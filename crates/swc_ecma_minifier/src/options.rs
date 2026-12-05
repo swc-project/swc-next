@@ -44,6 +44,13 @@ pub struct CompressOptions {
     /// moves to the left, as in `"b" == typeof a`, which compresses better.
     /// Enabled by default.
     pub comparisons: bool,
+    /// Change `const` declarations to `let` when nothing assigns their
+    /// bindings, such as `const a = 1` to `let a = 1`, so they print shorter
+    /// and can join adjacent `let` declarations. Exported declarations,
+    /// declarations in the global scope of a script, which another script
+    /// can assign, and bindings that `eval` or a `with` statement can see are
+    /// kept. Enabled by default.
+    pub const_to_let: bool,
     /// Rewrite `if` statements whose branches are expressions or returns
     /// as expressions, such as `if (a) b()` to `a && b()`, `if (a) b(); else
     /// c()` to `a ? b() : c()`, and `if (a) return b; else return c` to
@@ -69,6 +76,19 @@ pub struct CompressOptions {
     pub evaluate: bool,
     /// Shorten unshadowed global constants. Enabled by default.
     pub global_defs: bool,
+    /// Move a function declaration in a function body, a program, or a
+    /// class static block before the expression statements and declarations
+    /// that precede it, so they can join the statements after it. Function
+    /// declarations in blocks are kept in place. Enabled by default.
+    pub hoist_funs: bool,
+    /// Replace `var` declarations in a function with assignments when that
+    /// is shorter, and declare their names in the first `var` declaration
+    /// of the function, such as `var a = 1; b(); var c = 2` to
+    /// `var a = 1, c; b(), c = 2`. `for (var a in b)` becomes `for (a in b)`
+    /// the same way. Declarations in statement lists are replaced only with
+    /// `join_vars`. This usually makes gzip output larger. Disabled by
+    /// default.
+    pub hoist_vars: bool,
     /// Shorten returns: `if (a) return b; return c` to `return a ? b : c`,
     /// and `return void 0` to `return`. Remove a `return;` that ends a
     /// function and a `continue;` that ends a loop body, and move the
@@ -81,10 +101,27 @@ pub struct CompressOptions {
     /// value of `return a` but not `return;`, so in an async generator a
     /// `return` of `undefined` is not added or removed. Enabled by default.
     pub if_return: bool,
+    /// Remove the trailing parameters of a function expression that is
+    /// called immediately when they are unused, or when they receive no
+    /// argument and nothing assigns them, such as `undefined` in
+    /// `(function (a, undefined) {})(b)`. The reads of such a parameter are
+    /// replaced with `void 0` when the output does not get longer. The
+    /// function's `length` is not observable unless it reads its own name or
+    /// `arguments`, which keeps its parameters. Enabled by default.
+    pub iife_params: bool,
     /// Join adjacent `var`, `let`, or `const` declarations of the same kind,
     /// such as `var a; var b` to `var a, b`, and move `var` declarations into
-    /// the initializer of a following `for` loop. Enabled by default.
+    /// the initializer of a following `for` loop. In a function, also move
+    /// the names of `var` declarations without initializers, and of `var`
+    /// declarations in removed code, to the first `var` declaration of the
+    /// function, such as `var a = 1; b(); var c` to `var a = 1, c; b()`.
+    /// Enabled by default.
     pub join_vars: bool,
+    /// Keep the unused trailing parameters of functions, which a function's
+    /// `length` counts. When disabled, they are removed from every function
+    /// that does not read `arguments`, except methods and setters. Enabled
+    /// by default.
+    pub keep_fargs: bool,
     /// Shorten loops: `while (true)` to `for (;;)`, and `do a; while (true)`
     /// to `for (;;) a`. Move a leading `if (b) break;` into the loop test, as
     /// `while (a && !b)`, and turn `for (;;) { a; if (b) break; }` into `do {
@@ -141,11 +178,16 @@ impl Default for CompressOptions {
             booleans: true,
             comparisons: true,
             conditionals: true,
+            const_to_let: true,
             dead_code: true,
             evaluate: true,
             global_defs: true,
+            hoist_funs: true,
+            hoist_vars: false,
             if_return: true,
+            iife_params: true,
             join_vars: true,
+            keep_fargs: true,
             loops: true,
             negate_iife: true,
             pristine_globals: true,
@@ -167,11 +209,16 @@ impl CompressOptions {
             booleans: false,
             comparisons: false,
             conditionals: false,
+            const_to_let: false,
             dead_code: false,
             evaluate: false,
             global_defs: false,
+            hoist_funs: false,
+            hoist_vars: false,
             if_return: false,
+            iife_params: false,
             join_vars: false,
+            keep_fargs: true,
             loops: false,
             negate_iife: false,
             pristine_globals: false,
