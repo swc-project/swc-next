@@ -323,6 +323,7 @@ pub(super) fn compress(ast: &mut AstCtx<'_>, options: CompressOptions, mangle: b
         reference_positions: IdSet::default(),
         statement_list: StatementList::default(),
         collapse_buffers: collapse::Buffers::default(),
+        collapse_pure: collapse::PureReads::default(),
         effects: Cell::default(),
         function_tail: Vec::new(),
         contexts: FxHashMap::default(),
@@ -365,6 +366,9 @@ struct Compressor {
     statement_list: StatementList,
     /// Buffers of `collapse_list`.
     collapse_buffers: collapse::Buffers,
+    /// The values that the current `collapse_vars` walk for several reads
+    /// moves.
+    collapse_pure: collapse::PureReads,
     /// Buffer of `drop_value`.
     effects: Cell<Vec<Expr>>,
     /// Buffer of `compress_tail`.

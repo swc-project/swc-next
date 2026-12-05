@@ -17,6 +17,8 @@
 //! runs once. Reads in branches, in loops, and in functions are not
 //! targets.
 
+use std::collections::BTreeMap;
+
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, AssignmentOperator, AssignmentTargetData, Ast, AstUtf8, BinaryOperator,
@@ -230,6 +232,19 @@ enum Target {
     /// The first read of an assigned name. Items of one list or sequence
     /// are in one scope, so the name resolves to the assigned binding.
     Name(AstUtf8),
+    /// The reads of the values in `PureReads`, which one walk moves
+    /// together.
+    Pure,
+}
+
+/// The values without side effects and reads that one walk moves into a
+/// target, by read. Each such value moves into its read wherever the target
+/// always runs it, so one walk finds them all.
+#[derive(Default)]
+pub(super) struct PureReads {
+    reads: FxHashMap<NodeId, (Search, (u32, usize))>,
+    /// The keys in `Buffers::pure` of the values that moved.
+    moved: Vec<(u32, usize)>,
 }
 
 impl Search {
@@ -240,7 +255,7 @@ impl Search {
         match self.target {
             Some(Target::Read(node)) => expr.node_id() == node,
             Some(Target::Name(name)) => ast.get_utf8(reference.name(ast)) == ast.get_utf8(name),
-            None => false,
+            Some(Target::Pure) | None => false,
         }
     }
 }
@@ -271,7 +286,14 @@ pub(super) struct Buffers {
     items: Vec<Option<Item>>,
     /// The statement of each item.
     owners: Vec<usize>,
-    stack: Vec<Pending>,
+    /// Pending values that must run before other code of their target, in
+    /// order.
+    strict: Vec<Pending>,
+    /// Pending values without side effects and reads, by the offset of
+    /// their read and their item. A target only searches the values whose
+    /// read is in its range, so values whose read comes much later cost
+    /// nothing in each statement before it.
+    pure: BTreeMap<(u32, usize), Pending>,
     /// Whether the list is the body of a function, a program, or a class
     /// static block, whose function declarations are initialized when the
     /// scope is entered.
@@ -283,22 +305,35 @@ impl Buffers {
         self.statements.clear();
         self.items.clear();
         self.owners.clear();
-        self.stack.clear();
+        self.strict.clear();
+        self.pure.clear();
     }
 
-    fn push(&mut self, item: Item, owner: usize, pending: Option<Option<Search>>) {
+    fn is_empty(&self) -> bool {
+        self.strict.is_empty() && self.pure.is_empty()
+    }
+
+    fn push(&mut self, ast: &Ast<'_>, item: Item, owner: usize, pending: Option<Option<Search>>) {
         let index = self.items.len();
         self.items.push(Some(item));
         self.owners.push(owner);
         match pending {
-            Some(Some(search)) => self.stack.push(Pending {
-                item: index,
-                search,
-            }),
+            Some(Some(search)) => {
+                let pending = Pending {
+                    item: index,
+                    search,
+                };
+                match search.target {
+                    Some(Target::Read(read)) if !search.strict => {
+                        self.pure.insert((ast.span(read).start, index), pending);
+                    }
+                    _ => self.strict.push(pending),
+                }
+            }
             Some(None) => {}
             // Code that later values cannot move past, except values
             // without side effects and reads.
-            None => self.stack.retain(|pending| !pending.search.strict),
+            None => self.strict.clear(),
         }
     }
 }
@@ -526,17 +561,17 @@ impl Compressor {
                         // An unused binding whose initializer lost its side
                         // effects is removed, as a later pass would.
                         if self.removable(ast, declarator) {
-                            buffers.push(Item::Declarator(declarator), index, Some(None));
+                            buffers.push(ast, Item::Declarator(declarator), index, Some(None));
                             *buffers.items.last_mut().unwrap() = None;
                             continue;
                         }
                     }
                     let pending = self.pending_declarator(ast, kind, declarator);
-                    buffers.push(Item::Declarator(declarator), index, pending);
+                    buffers.push(ast, Item::Declarator(declarator), index, pending);
                 }
             }
             _ => {
-                if buffers.stack.is_empty() {
+                if buffers.is_empty() {
                     return false;
                 }
                 changed = self.collapse_leading(ast, buffers, index, statement);
@@ -549,7 +584,8 @@ impl Compressor {
                     let expression = expression_statement.expression(ast);
                     self.push_expression_items(ast, buffers, index, expression);
                 } else {
-                    buffers.stack.clear();
+                    buffers.strict.clear();
+                    buffers.pure.clear();
                 }
             }
         }
@@ -569,11 +605,11 @@ impl Compressor {
             for id in sequence.expressions(ast).iter() {
                 let item = ast.get_node_in_sub_range(id);
                 let pending = self.pending_item(ast, buffers, item);
-                buffers.push(Item::Expr(item), index, pending);
+                buffers.push(ast, Item::Expr(item), index, pending);
             }
         } else {
             let pending = self.pending_item(ast, buffers, expression);
-            buffers.push(Item::Expr(expression), index, pending);
+            buffers.push(ast, Item::Expr(expression), index, pending);
         }
     }
 
@@ -731,37 +767,66 @@ impl Compressor {
     ) -> Option<Expr> {
         let mut current = target;
         let mut collapsed = false;
-        for strict in [false, true] {
-            let mut index = buffers.stack.len();
-            while index > 0 {
-                index -= 1;
-                let pending = buffers.stack[index];
-                if pending.search.strict != strict {
-                    continue;
-                }
-                // Moved values come from code before `target`, so a read
-                // after its end is not in it.
-                let found = match pending.search.target {
-                    Some(Target::Read(read))
-                        if ast.span(read).start >= ast.span(current.node_id()).end =>
-                    {
-                        Walk::Fail
-                    }
-                    _ => self.walk(ast, &pending.search, current, flags),
-                };
-                let Walk::Found(replacement) = found else {
-                    if strict {
-                        break;
-                    }
-                    continue;
-                };
+        // Values without side effects and reads can only move into a read
+        // in `target`: a read in a value that moved into it was searched in
+        // the statement of the value. One walk moves them all.
+        let span = ast.span(target.node_id());
+        let reads: FxHashMap<_, _> = buffers
+            .pure
+            .range((span.start, 0)..(span.end, 0))
+            .filter_map(|(&key, pending)| match pending.search.target {
+                Some(Target::Read(read)) => Some((read, (pending.search, key))),
+                _ => None,
+            })
+            .collect();
+        if !reads.is_empty() {
+            let search = Search {
+                target: Some(Target::Pure),
+                value: target,
+                strict: false,
+                callee: true,
+            };
+            // Compressing a sequence again can move values in it.
+            let outer = std::mem::replace(
+                &mut self.collapse_pure,
+                PureReads {
+                    reads,
+                    moved: Vec::new(),
+                },
+            );
+            let walk = self.walk(ast, &search, current, flags);
+            let pure = std::mem::replace(&mut self.collapse_pure, outer);
+            if let Walk::Found(replacement) = walk {
                 collapsed = true;
                 if let Some(replacement) = replacement {
                     current = replacement;
                 }
-                buffers.stack.remove(index);
-                buffers.items[pending.item] = None;
+                for key in pure.moved {
+                    if let Some(pending) = buffers.pure.remove(&key) {
+                        buffers.items[pending.item] = None;
+                    }
+                }
             }
+        }
+        // A value that stays runs before `target`, so an older value
+        // cannot move past it.
+        while let Some(&pending) = buffers.strict.last() {
+            // Moved values come from code before `target`, so a read after
+            // its end is not in it.
+            if let Some(Target::Read(read)) = pending.search.target
+                && ast.span(read).start >= ast.span(current.node_id()).end
+            {
+                break;
+            }
+            let Walk::Found(replacement) = self.walk(ast, &pending.search, current, flags) else {
+                break;
+            };
+            collapsed = true;
+            if let Some(replacement) = replacement {
+                current = replacement;
+            }
+            buffers.strict.pop();
+            buffers.items[pending.item] = None;
         }
         collapsed.then_some(current)
     }
@@ -818,7 +883,7 @@ impl Compressor {
             return Some(Some(search));
         }
         // Only values that must run first stop at an item.
-        let waiting = buffers.stack.iter().any(|pending| pending.search.strict);
+        let waiting = !buffers.strict.is_empty();
         (waiting && self.is_clean(ast, item)).then_some(None)
     }
 
@@ -887,7 +952,7 @@ impl Compressor {
                 item = collapsed;
             }
             let pending = self.pending_item(ast, &buffers, item);
-            buffers.push(Item::Expr(item), 0, pending);
+            buffers.push(ast, Item::Expr(item), 0, pending);
         }
         if !changed {
             return None;
@@ -925,9 +990,30 @@ impl Compressor {
     /// ancestors and the moved value use the context that the traversal
     /// would have given them.
     fn walk(&mut self, ast: &mut Ast<'_>, search: &Search, expr: Expr, flags: Flags) -> Walk {
-        if search.matches(ast, expr) {
-            return Walk::Found(Some(self.compress_moved(ast, search.value, flags)));
+        // A walk for several reads goes on after a replaced read, and
+        // compresses `expr` again once.
+        let mut found = false;
+        let walk = self.walk_expr(ast, search, expr, flags, &mut found);
+        if found {
+            return Walk::Found(self.recompress(ast, expr, flags));
         }
+        walk
+    }
+
+    /// Walks `expr` for `walk`. A walk for several reads sets `found` when it
+    /// replaced a read in a child of `expr`.
+    fn walk_expr(
+        &mut self,
+        ast: &mut Ast<'_>,
+        search: &Search,
+        expr: Expr,
+        flags: Flags,
+        found: &mut bool,
+    ) -> Walk {
+        if let Some(value) = self.found(ast, search, expr) {
+            return Walk::Found(Some(self.compress_moved(ast, value, flags)));
+        }
+        let several = matches!(search.target, Some(Target::Pure));
         // Walks a child that always runs, and applies its replacement.
         macro_rules! visit {
             ($child:expr, $new:ident => $apply:expr) => {
@@ -946,7 +1032,10 @@ impl Compressor {
                         if let Some($new) = replacement {
                             $apply;
                         }
-                        return Walk::Found(self.recompress(ast, expr, flags));
+                        if !several {
+                            return Walk::Found(self.recompress(ast, expr, flags));
+                        }
+                        *found = true;
                     }
                     // A value without effects moves past effects.
                     Walk::Clean => {}
@@ -1021,12 +1110,12 @@ impl Compressor {
                 UnaryOperator::Typeof => {
                     // `typeof` does not throw for an undeclared name, which
                     // the value would read.
-                    if search.matches(ast, skip_parentheses(ast, unary.argument(ast)))
-                        && matches!(
-                            ast.expr_data(skip_parentheses(ast, search.value)),
+                    if self.refuses(ast, search, unary.argument(ast), |value| {
+                        matches!(
+                            ast.expr_data(skip_parentheses(ast, value.value)),
                             ExprData::IdentifierReference(_)
                         )
-                    {
+                    }) {
                         return Walk::Fail;
                     }
                     visit!(reference unary.argument(ast), new => unary.set_argument(ast, new));
@@ -1079,9 +1168,9 @@ impl Compressor {
                     }
                     SimpleAssignmentTargetData::MemberExpression(member) => {
                         // Like terser, `a = b; a.c = d` keeps its form.
-                        if search.matches(ast, skip_parentheses(ast, member.object(ast)))
-                            && assigns_identifier(ast, search.value)
-                        {
+                        if self.refuses(ast, search, member.object(ast), |value| {
+                            assigns_identifier(ast, value.value)
+                        }) {
                             return Walk::Fail;
                         }
                         visit!(member.object(ast), new => member.set_object(ast, new));
@@ -1121,7 +1210,7 @@ impl Compressor {
                 let callee = call.callee(ast);
                 // A `super` call evaluates its arguments first.
                 if !matches!(ast.expr_data(callee), ExprData::Super(_)) {
-                    if !search.callee && search.matches(ast, skip_parentheses(ast, callee)) {
+                    if self.refuses(ast, search, callee, |value| !value.callee) {
                         return Walk::Fail;
                     }
                     visit!(reference callee, new => call.set_callee(ast, new));
@@ -1161,7 +1250,7 @@ impl Compressor {
                     }
                     Some(ExprData::CallExpression(call)) => {
                         let callee = call.callee(ast);
-                        if !search.callee && search.matches(ast, skip_parentheses(ast, callee)) {
+                        if self.refuses(ast, search, callee, |value| !value.callee) {
                             return Walk::Fail;
                         }
                         visit!(reference callee, new => call.set_callee(ast, new));
@@ -1172,7 +1261,7 @@ impl Compressor {
             }
             ExprData::TaggedTemplateExpression(tagged) => {
                 let tag = tagged.tag(ast);
-                if !search.callee && search.matches(ast, skip_parentheses(ast, tag)) {
+                if self.refuses(ast, search, tag, |value| !value.callee) {
                     return Walk::Fail;
                 }
                 visit!(reference tag, new => tagged.set_tag(ast, new));
@@ -1250,6 +1339,44 @@ impl Compressor {
             _ => return Walk::Dirty,
         }
         Walk::Clean
+    }
+
+    /// The value that replaces `expr` if it is a read that `search` finds.
+    /// A walk for several reads finds each read once.
+    fn found(&mut self, ast: &Ast<'_>, search: &Search, expr: Expr) -> Option<Expr> {
+        if !matches!(search.target, Some(Target::Pure)) {
+            return search.matches(ast, expr).then_some(search.value);
+        }
+        if !matches!(ast.expr_data(expr), ExprData::IdentifierReference(_)) {
+            return None;
+        }
+        let (value, key) = self.collapse_pure.reads.remove(&expr.node_id())?;
+        self.collapse_pure.moved.push(key);
+        Some(value.value)
+    }
+
+    /// Whether `expr`, which can be in parentheses, is a read that `search`
+    /// finds and whose value `refuse` keeps out of its position. A walk for
+    /// several reads keeps that read and goes on.
+    fn refuses(
+        &mut self,
+        ast: &Ast<'_>,
+        search: &Search,
+        expr: Expr,
+        refuse: impl Fn(&Search) -> bool,
+    ) -> bool {
+        let expr = skip_parentheses(ast, expr);
+        if !matches!(search.target, Some(Target::Pure)) {
+            return search.matches(ast, expr) && refuse(search);
+        }
+        let pure = &mut self.collapse_pure.reads;
+        if pure
+            .get(&expr.node_id())
+            .is_some_and(|(value, _)| refuse(value))
+        {
+            pure.remove(&expr.node_id());
+        }
+        false
     }
 
     /// Walks a callee, a tag, or a `typeof` operand. The traversal removed
