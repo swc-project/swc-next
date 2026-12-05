@@ -6667,11 +6667,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(())
     }
 
-    fn parse_type_no_conditional(&mut self) -> Option<TsType> {
+    fn with_conditional_types_disallowed(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> Option<TsType>,
+    ) -> Option<TsType> {
         let saved = self.ts_context.disallow_conditional_types();
         self.ts_context
             .insert(TsContext::DISALLOW_CONDITIONAL_TYPES);
-        let result = self.parse_type_inner();
+        let result = parse(self);
         self.ts_context
             .set(TsContext::DISALLOW_CONDITIONAL_TYPES, saved);
         result
@@ -6692,7 +6695,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_identifier_type(&mut self, token: Token) -> Option<TsType> {
         debug_assert_eq!(token.tag(), TokenTag::Identifier);
         if self.advance_without_escape_check().is_none() {
-            return self.report_expected_identifier_type();
+            return self.report_expected_type();
         }
 
         let tag = self.current_token.tag();
@@ -6707,7 +6710,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             {
                 self.parse_type_reference_with_arguments(span.start, name)
                     .and_then(|primary| self.parse_type_from_primary(primary))
-                    .or_else(|| self.report_expected_identifier_type())
+                    .or_else(|| self.report_expected_type())
             }
             TokenTag::LeftBracket
             | TokenTag::Question
@@ -6717,7 +6720,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             | TokenTag::Extends => {
                 let primary = self.ast.ts_type_ts_type_reference(span, name, None);
                 self.parse_type_continuation(primary)
-                    .or_else(|| self.report_expected_identifier_type())
+                    .or_else(|| self.report_expected_type())
             }
             _ => Some(self.ast.ts_type_ts_type_reference(span, name, None)),
         }
@@ -6732,12 +6735,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.extend_qualified_name(TsQualifiedNameLeft::IdentifierReference(identifier), start)
             .and_then(|name| self.parse_type_reference(start, name))
             .and_then(|primary| self.parse_type_from_primary(primary))
-            .or_else(|| self.report_expected_identifier_type())
+            .or_else(|| self.report_expected_type())
     }
 
     #[cold]
     #[inline(never)]
-    fn report_expected_identifier_type(&mut self) -> Option<TsType> {
+    fn report_expected_type(&mut self) -> Option<TsType> {
         self.report_expected(
             self.current_token.span(),
             "Expected a type",
@@ -6748,11 +6751,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_non_identifier_type(&mut self) -> Option<TsType> {
         let tag = self.current_token.tag();
-        let may_start_function_or_constructor_type = matches!(
-            tag,
-            TokenTag::New | TokenTag::Abstract | TokenTag::LeftParen
-        ) || is_angle_open(tag);
-        if may_start_function_or_constructor_type
+        if may_start_function_or_constructor_type(tag)
             && self.is_start_of_function_or_constructor_type()?
         {
             self.parse_function_or_constructor_type()
@@ -6797,14 +6796,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_conditional_type_tail(&mut self, check_type: TsType) -> Option<TsType> {
         self.advance()?;
-        let extends_type = self.parse_type_no_conditional()?;
-        // `extends` has committed this grammar alternative. Missing separators
-        // must not discard branches that can still be represented in the AST.
-        self.expect_recoverable(
-            TokenTag::Question,
-            "Expected '?' in a conditional type",
-            Some("A conditional type is written 'T extends U ? X : Y'"),
-        )?;
+        let extends_type =
+            self.with_conditional_types_disallowed(Self::parse_conditional_extends_type)?;
         let true_type = self.parse_type_with_start_check()?;
         self.expect_recoverable(
             TokenTag::Colon,
@@ -6822,6 +6815,38 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             true_type,
             false_type,
         )))
+    }
+
+    /// Parses the extends operand and the question mark before the true branch.
+    fn parse_conditional_extends_type(&mut self) -> Option<TsType> {
+        let tag = self.current_token.tag();
+        let ty = if may_start_function_or_constructor_type(tag)
+            || matches!(tag, TokenTag::BitwiseOr | TokenTag::BitwiseAnd)
+        {
+            self.parse_non_identifier_type()?
+        } else {
+            let mut primary = self
+                .parse_primary_type()
+                .or_else(|| self.report_expected_type())?;
+            let question = self.current_token;
+            if question.tag() == TokenTag::Question && !question.has_line_terminator_before() {
+                match self.try_parse_jsdoc_postfix(primary, true) {
+                    Some(None) => return Some(primary),
+                    Some(Some(ty)) => primary = ty,
+                    None => return self.report_expected_type(),
+                }
+            }
+            self.parse_type_from_primary(primary)
+                .or_else(|| self.report_expected_type())?
+        };
+        // `extends` has committed this grammar alternative. Missing separators
+        // must not discard branches that can still be represented in the AST.
+        self.expect_recoverable(
+            TokenTag::Question,
+            "Expected '?' in a conditional type",
+            Some("A conditional type is written 'T extends U ? X : Y'"),
+        )?;
+        Some(ty)
     }
 
     fn parse_union_type(&mut self) -> Option<TsType> {
@@ -6916,16 +6941,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 TokenTag::LeftBracket if !token.has_line_terminator_before() => {
                     type_annotation = self.parse_array_or_indexed_access_type(type_annotation)?;
                 }
-                TokenTag::Question if !token.has_line_terminator_before() => {
-                    if !self.is_postfix_nullable()? {
+                TokenTag::Question | TokenTag::LogicalNot
+                    if !token.has_line_terminator_before() =>
+                {
+                    let Some(postfix) = self.try_parse_jsdoc_postfix(type_annotation, false)?
+                    else {
                         break;
-                    }
-                    type_annotation =
-                        self.parse_jsdoc_postfix(type_annotation, JsDocKind::Nullable)?;
-                }
-                TokenTag::LogicalNot if !token.has_line_terminator_before() => {
-                    type_annotation =
-                        self.parse_jsdoc_postfix(type_annotation, JsDocKind::NonNullable)?;
+                    };
+                    type_annotation = postfix;
                 }
                 _ => break,
             }
@@ -7085,15 +7108,31 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
-    fn is_postfix_nullable(&mut self) -> Option<bool> {
-        let next = self.peek_ahead()?;
-        Some(!is_start_of_type(next.tag()))
-    }
-
-    fn parse_jsdoc_postfix(&mut self, inner: TsType, kind: JsDocKind) -> Option<TsType> {
-        let span = Span::new(inner.span(&self.ast).start, self.current_token.end());
-        self.advance()?;
-        Some(self.jsdoc_node_data(inner, kind, true, span))
+    /// A type start after `?` leaves it to the conditional type. The parser
+    /// for the extends operand can consume that separator in the same scan.
+    #[cold]
+    fn try_parse_jsdoc_postfix(
+        &mut self,
+        inner: TsType,
+        consume_separator: bool,
+    ) -> Option<Option<TsType>> {
+        let token = self.current_token;
+        let kind = if token.tag() == TokenTag::Question {
+            let mut peek = self.begin_peek();
+            let separator = is_start_of_type(peek.next()?.tag());
+            if !separator || consume_separator {
+                self.current_token = peek.commit();
+            }
+            if separator {
+                return Some(None);
+            }
+            JsDocKind::Nullable
+        } else {
+            self.advance()?;
+            JsDocKind::NonNullable
+        };
+        let span = Span::new(inner.span(&self.ast).start, token.end());
+        Some(Some(self.jsdoc_node_data(inner, kind, true, span)))
     }
 
     fn parse_parenthesized_type(&mut self) -> Option<TsType> {
@@ -7365,7 +7404,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
         let checkpoint = self.checkpoint();
         self.advance()?;
-        let constraint = match self.parse_type_no_conditional() {
+        let constraint = match self.with_conditional_types_disallowed(Self::parse_type_inner) {
             Some(constraint) => constraint,
             None => {
                 self.rewind(checkpoint);
@@ -14753,6 +14792,14 @@ fn is_angle_close(tag: TokenTag) -> bool {
 }
 
 #[inline]
+fn may_start_function_or_constructor_type(tag: TokenTag) -> bool {
+    matches!(
+        tag,
+        TokenTag::New | TokenTag::Abstract | TokenTag::LeftParen
+    ) || is_angle_open(tag)
+}
+
+#[inline]
 fn is_start_of_type(tag: TokenTag) -> bool {
     matches!(
         tag,
@@ -15352,6 +15399,28 @@ mod tests {
 
         let errors = error_spans("await using /*", options);
         assert_eq!(errors, ["using"]);
+
+        let source = "type T = A extends B ? /* keep */ C : D;";
+        let parsed = parse_tokens(&allocator, source);
+        assert!(parsed.diagnostics.is_empty());
+        assert_eq!(
+            token_texts(source, &parsed.tokens),
+            [
+                "type", "T", "=", "A", "extends", "B", "?", "C", ":", "D", ";"
+            ]
+        );
+        assert_eq!(
+            parsed.ast.comments(),
+            [Comment {
+                span: Span::new(23, 33),
+                attached_to: 34,
+                kind: CommentKind::Block,
+                position: CommentPosition::Leading,
+            }]
+        );
+
+        let errors = error_spans("type T = A extends B ? /*", options);
+        assert_eq!(errors, ["?", "?"]);
 
         let source = "type T = string // note\n | number;";
         let parsed = parse_tokens(&allocator, source);
