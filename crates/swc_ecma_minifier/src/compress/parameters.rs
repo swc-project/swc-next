@@ -237,7 +237,8 @@ impl Context<'_, '_> {
             }
             // Without an argument, a parameter that nothing assigns or
             // redeclares holds `undefined`. Its reads become `void 0`, and
-            // the name and a comma are removed from the list.
+            // the name and a comma are removed from the list. A read in the
+            // default of an earlier parameter throws instead.
             let name = (self.name_length)(ast, binding);
             let mut declarations = semantic.declarations(symbol);
             if count.is_some_and(|count| index >= count)
@@ -249,6 +250,7 @@ impl Context<'_, '_> {
                     let reference = semantic.reference(*id);
                     reference.flags.is_read_only()
                         && reference.resolution() == NameResolution::Resolved(symbol)
+                        && !reduce::contains(ast.span(params.node_id()), ast.span(reference.node))
                 })
                 && uses.len() * "void 0".len() + self.shorthand_cost(binding, name, uses)
                     <= uses.len() * name + name + 1
