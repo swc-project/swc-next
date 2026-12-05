@@ -507,8 +507,9 @@ pub(super) fn negation_shortens(ast: &Ast<'_>, expr: Expr) -> bool {
 }
 
 /// Builds `test && expr`, or `test || expr` when `when` is false, as a value
-/// whose truthiness only is used. The test is negated and the operator
-/// switched when that prints shorter, as in `a || b()` for `!a && b()`.
+/// that is unused. The test is negated and the operator switched when that
+/// prints shorter, as in `a || b()` for `!a && b()`. The switch can change
+/// the truthiness of the result, so the value must be unused.
 pub(super) fn guard(ast: &mut Ast<'_>, span: Span, test: Expr, expr: Expr, when: bool) -> Expr {
     let operator = if when {
         LogicalOperator::And
