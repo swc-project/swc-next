@@ -132,6 +132,17 @@ pub(super) struct ItemOpening {
     pub(super) layout: ListLayout,
 }
 
+impl ItemOpening {
+    fn source(transition: Option<SourceSeparatorTransition>) -> Self {
+        Self {
+            head: CommentRunLayout::Source,
+            separator_transition: transition,
+            protect_lint_lines: false,
+            layout: ListLayout::Lines,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum SeparatorSpacing {
     SourcePacket,
@@ -448,12 +459,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             following,
             span,
             trailing_comma,
-            ItemOpening {
-                head: CommentRunLayout::Source,
-                separator_transition: transition,
-                protect_lint_lines: false,
-                layout: ListLayout::Lines,
-            },
+            ItemOpening::source(transition),
             writer,
         )
     }
@@ -467,27 +473,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         opening: ItemOpening,
         writer: &mut Writer<'ast>,
     ) -> Result<PreparedItem, FormatError> {
-        let layout = opening.layout;
+        let mode = self.source_content_mode(Span::new(span.start, item_span.start));
+        let item = self.prepare_list_item(
+            item_span,
+            following,
+            span,
+            trailing_comma,
+            mode,
+            opening.layout,
+        );
+        self.write_delimited_item_comments(&item, opening, writer)?;
+        Ok(item)
+    }
+
+    fn prepare_list_item(
+        &self,
+        item_span: Span,
+        following: FollowingItem,
+        span: Span,
+        trailing_comma: TrailingCommaPolicy,
+        leading_mode: ContentMode,
+        layout: ListLayout,
+    ) -> PreparedItem {
         let suppression = following.suppression(self, item_span, span.end);
-        let leading_gap = Span::new(span.start, item_span.start);
-        let leading_mode = self.source_content_mode(leading_gap);
-        let leading = self.comments.claim_between(leading_gap)?;
-        if !leading.is_empty() {
-            let packet = (leading_mode == ContentMode::Formatted && suppression.is_none())
-                .then(|| {
-                    self.source_separator_packet(leading, item_span, opening.separator_transition)
-                })
-                .flatten();
-            self.format_list_item_opening(
-                leading_gap,
-                item_span,
-                leading,
-                packet.as_ref(),
-                opening,
-                writer,
-            )?;
-        }
-        Ok(PreparedItem {
+        PreparedItem {
             item_span,
             following,
             span,
@@ -498,12 +507,48 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             separator_spacing: SeparatorSpacing::SourcePacket,
             layout,
             source_following_mode: None,
-        })
+        }
+    }
+
+    pub(super) fn delimited_item_comment_packet(
+        &self,
+        item: &PreparedItem,
+        comments: &'ast [Comment],
+        opening: &ItemOpening,
+    ) -> Option<SourceSeparatorPacket<'ast>> {
+        if item.suppression.is_some()
+            || self.source_content_mode(item.leading_gap()) == ContentMode::Verbatim
+        {
+            return None;
+        }
+        self.source_separator_packet(comments, item.item_span, opening.separator_transition)
+    }
+
+    pub(super) fn write_delimited_item_comments(
+        &mut self,
+        item: &PreparedItem,
+        opening: ItemOpening,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        let gap = item.leading_gap();
+        let leading = self.comments.claim_between(gap)?;
+        if !leading.is_empty() {
+            let packet = self.delimited_item_comment_packet(item, leading, &opening);
+            self.format_list_item_opening(
+                gap,
+                item.item_span,
+                leading,
+                packet.as_ref(),
+                opening,
+                writer,
+            )?;
+        }
+        Ok(())
     }
 
     fn format_list_item_opening(
         &self,
-        leading_gap: Span,
+        spacing: Span,
         item: Span,
         leading: &'ast [Comment],
         packet: Option<&SourceSeparatorPacket<'ast>>,
@@ -520,7 +565,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let source_head = source_marker
             || opening.head.is_source()
             || !matches!(
-                self.comment_binding(leading, leading_gap, Some(item)),
+                self.comment_binding(leading, spacing, Some(item)),
                 CommentBinding::Unbound
             );
         let layout = if source_head {

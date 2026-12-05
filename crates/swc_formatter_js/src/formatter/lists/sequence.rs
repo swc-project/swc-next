@@ -3,7 +3,7 @@
 use swc_next_ecma_ast::{Comment, CommentKind, Span};
 
 use super::{
-    DelimitedClose, FollowingItem, ItemBoundary, ListLayout, PreparedItem, Separator,
+    DelimitedClose, FollowingItem, ItemBoundary, ItemOpening, ListLayout, PreparedItem, Separator,
     TrailingCommaPolicy,
 };
 use crate::formatter::{
@@ -62,26 +62,62 @@ impl SequenceSeparator<'_> {
         ))
     }
 
+    fn line_constraint(
+        &self,
+        formatter: &Formatter<'_, '_>,
+        start: u32,
+        source_line: Option<LineConstraint>,
+    ) -> Result<LineConstraint, FormatError> {
+        if let Some(constraint) = source_line {
+            return Ok(constraint);
+        }
+        let position = &self.sequence.position;
+        if position.transition.is_some()
+            || self.sequence.may_have_diagnostic_constraint(position.end)
+        {
+            return Ok(position.separator_constraint(formatter, start)?.1);
+        }
+        Ok(LineConstraint::Unconstrained)
+    }
+
     pub(in crate::formatter) fn write<'ast>(
         self,
         formatter: &Formatter<'ast, '_>,
         start: u32,
         source_line: Option<LineConstraint>,
         writer: &mut Writer<'ast>,
-    ) -> Result<(Span, LineConstraint), FormatError> {
-        let position = &self.sequence.position;
-        let gap = Span::new(position.end, start);
-        let constraint = if let Some(constraint) = source_line {
-            constraint
-        } else if position.transition.is_some()
-            || self.sequence.may_have_diagnostic_constraint(gap.start)
-        {
-            position.separator_constraint(formatter, start)?.1
-        } else {
-            LineConstraint::Unconstrained
-        };
+    ) -> Result<(), FormatError> {
+        let constraint = self.line_constraint(formatter, start, source_line)?;
         ListLayout::Lines.separator(self.separator, constraint, writer);
-        Ok((gap, self.separator.line_constraint(constraint)))
+        Ok(())
+    }
+
+    /// An independent source blank remains with the list. Only the last newline
+    /// before a leading bar can take the place of the member's opening.
+    pub(in crate::formatter) fn write_before_member_line<'ast>(
+        self,
+        formatter: &Formatter<'ast, '_>,
+        start: u32,
+        before_line: u32,
+        source_line: Option<LineConstraint>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<bool, FormatError> {
+        let constraint = self.line_constraint(formatter, start, source_line)?;
+        let end = self.sequence.position.end;
+        let shared_blank = matches!(self.separator, Separator::EmptyLine)
+            && constraint == LineConstraint::Unconstrained
+            && !formatter.previous_line_is_empty(end, before_line)
+            && formatter
+                .comments
+                .first_between(Span::new(end, start))?
+                .is_none();
+        let separator = if shared_blank {
+            Separator::Line
+        } else {
+            self.separator
+        };
+        ListLayout::Lines.separator(separator, constraint, writer);
+        Ok(shared_blank)
     }
 }
 
@@ -222,22 +258,23 @@ impl DelimitedSequence {
         self.position.end = end;
     }
 
-    pub(in crate::formatter) fn prepare_item<'ast>(
+    pub(in crate::formatter) fn prepare_item(
         &self,
-        formatter: &mut Formatter<'ast, '_>,
+        formatter: &Formatter<'_, '_>,
         member: Span,
         next: Option<Span>,
         trailing_comma: TrailingCommaPolicy,
-        writer: &mut Writer<'ast>,
-    ) -> Result<PreparedItem, FormatError> {
-        formatter.prepare_delimited_item(
+        mode: ContentMode,
+    ) -> (PreparedItem, ItemOpening) {
+        let item = formatter.prepare_list_item(
             member,
             next.map_or(FollowingItem::End, FollowingItem::Node),
             Span::new(self.position.end, self.content.end),
             trailing_comma,
-            self.position.transition,
-            writer,
-        )
+            mode,
+            ListLayout::Lines,
+        );
+        (item, ItemOpening::source(self.position.transition))
     }
 
     pub(in crate::formatter) fn finish_item<'ast>(

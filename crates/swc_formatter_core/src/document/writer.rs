@@ -208,13 +208,6 @@ impl<'a> Writer<'a> {
         self.if_break_for(ConditionTarget::Current, text);
     }
 
-    /// Add one tab indentation level at a broken line's pending indent.
-    pub fn tab_indent_if_break(&mut self) {
-        let instruction = Instruction::tab_indent_if_break();
-        self.facts.observe(instruction);
-        self.elements.push(instruction);
-    }
-
     pub fn if_flat(&mut self, text: &'a str) {
         self.if_flat_for(ConditionTarget::Current, text);
     }

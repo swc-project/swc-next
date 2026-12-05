@@ -77,7 +77,6 @@ pub(crate) struct Formatter<'ast, 'source> {
     expression_line_context: expressions::ExpressionLineContext,
     source_object_observation: SourceObjectObservation,
     signature_return_body: types::callable::SignatureReturnBody<'ast>,
-    tuple_check_opening: Option<types::TupleCheckOpening>,
     recursion: &'ast RecursionState,
 }
 
@@ -205,7 +204,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             expression_line_context,
             source_object_observation: SourceObjectObservation::Inactive,
             signature_return_body: types::callable::SignatureReturnBody::Off,
-            tuple_check_opening: None,
             recursion: allocator.alloc(RecursionState {
                 current: Cell::new(RecursionFrame {
                     depth: 0,

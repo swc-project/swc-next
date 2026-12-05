@@ -209,7 +209,6 @@ fn rewrite<'a>(
                             | Instruction::SoftLiteralLine
                             | Instruction::SoftLineIfGroupBreaks(_)
                             | Instruction::TextIfBreak { .. }
-                            | Instruction::TabIfBreak { .. }
                     )
                 {
                     // A removed break has no text and needs no printer state.
@@ -469,7 +468,7 @@ fn store<'a>(
     Fragment::new(stored.into_bump_slice(), summary)
 }
 
-fn summarize_elements(elements: &mut [Instruction<'_>]) -> FragmentSummary {
+pub(super) fn summarize_elements(elements: &mut [Instruction<'_>]) -> FragmentSummary {
     use Instruction as I;
 
     let mut facts = Facts::default();

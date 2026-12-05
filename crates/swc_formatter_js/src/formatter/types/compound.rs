@@ -7,8 +7,8 @@ use swc_next_ecma_ast::{
 
 use super::context::{TypeContext, TypeFrame};
 use super::{
-    Formatter, PreparedType, PreparedTypeParentheses, SourceTypeOperator, TupleCheckOpening,
-    TypeBoundaryLayout, TypeBoundaryTail, TypeLayout, TypeOutput, TypeSuppressionTarget,
+    Formatter, PreparedType, PreparedTypeParentheses, SourceTypeOperator, TypeBoundaryLayout,
+    TypeBoundaryTail, TypeLayout, TypeOutput, TypeSuppressionTarget,
 };
 use crate::formatter::comments::{
     CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRoles, CommentRunLayout,
@@ -17,8 +17,8 @@ use crate::formatter::comments::{
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
-    FormatError, FormatOptions, IndentStyle,
-    document::{BodyOpening, ConditionTarget, Fragment, Writer},
+    FormatError,
+    document::{BodyOpening, Fragment, Writer},
 };
 
 #[derive(Clone, Copy)]
@@ -44,6 +44,12 @@ struct CompoundHead<'ast> {
     single: bool,
 }
 
+#[derive(Clone, Copy)]
+enum UnionOpening<'ast> {
+    Line(LineConstraint),
+    Tuple(&'ast super::tuple::TupleUnionOpening<'ast>),
+}
+
 pub(in crate::formatter) struct PreparedUnion<'ast> {
     data: TsTypeData,
     /// The original target only while its raw content and attachment head allow transfer.
@@ -53,7 +59,7 @@ pub(in crate::formatter) struct PreparedUnion<'ast> {
     last: PreparedType,
     trailing: Option<CommentBoundary<'ast>>,
     first_start: u32,
-    opening: LineConstraint,
+    opening: UnionOpening<'ast>,
     hug: bool,
     preserve_lines: bool,
 }
@@ -220,6 +226,21 @@ impl UnionHug {
 }
 
 impl<'ast> PreparedUnion<'ast> {
+    pub(super) fn has_indented_opening(&self) -> bool {
+        !self.hug
+            && matches!(
+                self.opening,
+                UnionOpening::Line(LineConstraint::Unconstrained)
+            )
+    }
+
+    pub(super) fn set_tuple_opening(
+        &mut self,
+        opening: &'ast super::tuple::TupleUnionOpening<'ast>,
+    ) {
+        self.opening = UnionOpening::Tuple(opening);
+    }
+
     pub(super) fn hug_head_start(&self) -> Option<u32> {
         self.hug.then_some(self.first_start)
     }
@@ -1571,7 +1592,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             last: current,
             trailing: None,
             first_start,
-            opening: self.line_constraint(span.start, span.start),
+            opening: UnionOpening::Line(self.line_constraint(span.start, span.start)),
             hug,
             preserve_lines,
         })
@@ -1628,8 +1649,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             preserve_lines,
             ..
         } = union;
-        let options = self.options;
-        let scoped_opening = self.tuple_check_opening;
         // Optional parentheses cannot insert a line between a directive and its target.
         let tuple_element = layout == TypeLayout::MultipleTupleElement && !preserve_lines;
         let content = |writer: &mut Writer<'ast>| {
@@ -1690,7 +1709,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     Ok(output)
                 }
             };
-            let output = if hug || tuple_element {
+            let output = if hug || tuple_element || matches!(opening, UnionOpening::Tuple(_)) {
                 content(writer)?
             } else {
                 writer.group(false, content)?
@@ -1702,6 +1721,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 Ok(output)
             }
+        };
+        let opening = match opening {
+            UnionOpening::Line(line) => line,
+            UnionOpening::Tuple(tuple) => return tuple.write(writer, content),
         };
         if hug {
             return content(writer);
@@ -1724,56 +1747,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             | TypeLayout::ConditionalTest
             | TypeLayout::ConditionalConsequent
             | TypeLayout::ConditionalAlternate => content(writer),
-            TypeLayout::Root
-            | TypeLayout::SignatureParameter
-            | TypeLayout::OpeningProvided
-            | TypeLayout::TupleCheckOpening => writer.group(false, |writer| {
-                writer.indent(|writer| {
-                    match layout {
-                        TypeLayout::OpeningProvided => {}
-                        TypeLayout::TupleCheckOpening if !preserve_lines => {
-                            let opening = scoped_opening
-                                .expect("tuple check layout is scoped to its element");
-                            Self::write_tuple_check_opening(opening, options, writer)?;
+            TypeLayout::Root | TypeLayout::SignatureParameter | TypeLayout::OpeningProvided => {
+                writer.group(false, |writer| {
+                    writer.indent(|writer| {
+                        if layout != TypeLayout::OpeningProvided {
+                            opening.write_breakable(writer, FlatSeparator::Empty);
                         }
-                        _ => opening.write_breakable(writer, FlatSeparator::Empty),
-                    }
-                    content(writer)
+                        content(writer)
+                    })
                 })
-            }),
-        }
-    }
-
-    /// Keep the union's fit probe on the tuple element's new line. The existing
-    /// line captures the tuple indent, so a broken check supplies its extra
-    /// indentation before the first bar. Later lines use the union's indent scope.
-    fn write_tuple_check_opening(
-        opening: TupleCheckOpening,
-        options: FormatOptions,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        let write_indent = |writer: &mut Writer<'ast>| match options.indent_style {
-            IndentStyle::Tab => writer.tab_indent_if_break(),
-            IndentStyle::Space => writer.if_break(
-                &"                                                                "
-                    [..usize::from(options.indent_width.value())],
-            ),
-        };
-        match opening {
-            TupleCheckOpening::Line => write_indent(writer),
-            TupleCheckOpening::Group(group) => {
-                let (broken, ()) = writer.record_with_value(|writer| {
-                    write_indent(writer);
-                    Ok::<_, FormatError>(())
-                })?;
-                let (flat, ()) = writer.record_with_value(|writer| {
-                    writer.soft_line();
-                    Ok::<_, FormatError>(())
-                })?;
-                writer.if_break_doc(ConditionTarget::Group(group), broken, flat);
             }
         }
-        Ok(())
     }
 
     fn format_union_leading(

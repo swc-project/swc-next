@@ -5,7 +5,7 @@ import * as javascript from "@swc-next/formatter-prettier-plugin/javascript";
 import { encodeDoc } from "@swc-next/protocol/document";
 import { encodeFormatterConfig } from "@swc-next/protocol/formatter";
 import * as prettier from "prettier";
-import { builders } from "prettier/doc";
+import { builders, printer, utils } from "prettier/doc";
 import { formatJsDocBufferSync } from "../dist/binding.js";
 import { decodeDoc } from "../src-js/decode.js";
 import { formatJsDoc } from "../src-js/javascript/format.js";
@@ -90,6 +90,62 @@ test("round-trips a native Doc inside a Prettier group", () => {
     printDocBufferSync(returned, options),
     printDocBufferSync(native, options),
   );
+});
+
+test("reflows tuple indentation after a Prettier Doc round trip", () => {
+  const source =
+    "type X = [A, Ref<A, B> | AB extends null ? Result<K, V> : undefined];";
+  const native = formatDocBufferSync(
+    source,
+    { lang: "ts" },
+    { indentStyle: "space" },
+  );
+  const { doc } = decodeDoc(native);
+  assert.equal(utils.willBreak(utils.stripTrailingHardline(doc)), false);
+  const returned = encodeDoc(doc).buffer;
+  const flat = encodeDoc(utils.removeLines(doc)).buffer;
+  function printAt(printWidth) {
+    const options = {
+      lineWidth: printWidth,
+      indentWidth: 2,
+      indentStyle: "tab",
+    };
+    const output = printDocBufferSync(native, options);
+    assert.equal(printDocBufferSync(returned, options), output);
+    assert.equal(
+      printer.printDocToString(doc, { printWidth, tabWidth: 2, useTabs: true })
+        .formatted,
+      output,
+    );
+    assert.equal(printDocBufferSync(flat, options), source + "\n");
+    return output.split("\n");
+  }
+  assert.deepEqual(printAt(14).slice(2, 4), ["", "\t\t| Ref<"]);
+  assert.equal(printAt(30)[2], "\tRef<A, B> | AB extends null");
+});
+
+test("reflows a shared tuple blank in a composed Prettier Doc", () => {
+  const buffer = formatDocBufferSync(
+    "type X = [A,\n\n  | A | B extends C ? D : E];",
+    { lang: "ts" },
+  );
+  const { doc } = decodeDoc(buffer);
+  assert.equal(utils.willBreak(utils.stripTrailingHardline(doc)), false);
+  const pair = encodeDoc([doc, doc]).buffer;
+  function printAt(printWidth) {
+    const options = { lineWidth: printWidth, indentWidth: 2 };
+    const output = printDocBufferSync(buffer, options);
+    const repeated = printer.printDocToString([doc, doc], {
+      printWidth,
+      tabWidth: 2,
+    }).formatted;
+    assert.equal(repeated, output + output);
+    assert.equal(printDocBufferSync(pair, options), repeated);
+    return output;
+  }
+  assert.match(printAt(14), /A,\n\n    \| A\n    \| B/);
+  assert.match(printAt(22), /A,\n\n  A \| B extends C/);
+  assert.equal(printAt(80), "type X = [A, A | B extends C ? D : E];\n");
 });
 
 test("Prettier forwards JavaScript and TypeScript layout options", async () => {
