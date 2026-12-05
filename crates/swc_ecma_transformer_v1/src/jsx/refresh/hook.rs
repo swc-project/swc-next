@@ -95,17 +95,35 @@ impl<'a, 'ast> HookRegister<'a, 'ast> {
         hooks: Vec<Hook>,
     ) -> Expr {
         let mut args = vec![func];
-        let mut sign = Vec::new();
         let mut custom_hook = Vec::new();
         let ast = &mut *self.ast;
+        let emit_full = self.options.emit_full_signatures;
+        let mut full_sign = String::new();
+        let mut hasher = if emit_full { None } else { Some(Sha1::new()) };
 
-        for hook in hooks {
+        for (i, hook) in hooks.into_iter().enumerate() {
             let name = match &hook.callee {
                 HookCall::Ident(ident) => ident.name(ast),
                 HookCall::Member(_, ident) => ident.name(ast),
             };
             let name = ast.get_utf8(name);
-            sign.push(format!("{name}{{{}}}", hook.key));
+            if let Some(hasher) = &mut hasher {
+                if i > 0 {
+                    hasher.update(b"\n");
+                }
+                hasher.update(name.as_bytes());
+                hasher.update(b"{");
+                hasher.update(hook.key.as_bytes());
+                hasher.update(b"}");
+            } else {
+                if i > 0 {
+                    full_sign.push('\n');
+                }
+                full_sign.push_str(name);
+                full_sign.push('{');
+                full_sign.push_str(&hook.key);
+                full_sign.push('}');
+            }
             match &hook.callee {
                 HookCall::Ident(_) if !is_builtin_hook(name) => custom_hook.push(hook.callee),
                 HookCall::Member(obj, _) if !is_builtin_hook(name) => {
@@ -119,13 +137,17 @@ impl<'a, 'ast> HookRegister<'a, 'ast> {
             }
         }
 
-        let sign = sign.join("\n");
-        let sign = if self.options.emit_full_signatures {
-            sign
+        let sign = if let Some(hasher) = hasher {
+            let digest = hasher.finalize();
+            let mut encoded = [0u8; 28];
+            let len = BASE64_STANDARD
+                .encode_slice(digest, &mut encoded)
+                .expect("base64 of 20-byte SHA-1 fits in 28 bytes");
+            let text = std::str::from_utf8(&encoded[..len]).expect("base64 is ASCII");
+            ast.add_utf8(text).into()
         } else {
-            BASE64_STANDARD.encode(Sha1::digest(sign))
+            ast.add_utf8(&full_sign).into()
         };
-        let sign = ast.add_utf8(&sign).into();
         args.push(ast.expr_string_literal(DUMMY_SP, sign, AstUtf8::EMPTY));
 
         let mut should_reset = self.should_reset;

@@ -118,6 +118,8 @@ fn jsx(
     let source_self = development && options.source_self.unwrap_or(true);
     let pure = options.pure.unwrap_or(true);
     let display_name = options.display_name.unwrap_or(true);
+    let filename = filename.unwrap_or_default();
+    let source = source_self.then(|| JsxSrc::new(ast, filename));
     let mut jsx = Jsx {
         resolver,
         runtime: options.runtime.unwrap_or_default(),
@@ -134,8 +136,7 @@ fn jsx(
         display_name,
         refresh: options.refresh.as_ref().filter(|_| development),
         throw_if_namespace: options.throw_if_namespace.unwrap_or(true),
-        filename: filename.unwrap_or_default().into(),
-        source: source_self.then(|| JsxSrc::new(ast.source())),
+        source,
         self_ctx: JsxSelfCtx::default(),
         method_functions: FxHashSet::default(),
         header_end,
@@ -149,13 +150,15 @@ fn jsx(
     let diagnostics = jsx.diagnostics;
     // CallExpression::pure represents SWC's synthetic annotation. Remove only
     // identical existing annotations which SWC's add_pure_comment deduplicates.
-    let mut comments = ArenaVec::with_capacity_in(ast.comments().len(), ast.allocator());
-    comments.extend(ast.comments().iter().copied().filter(|comment| {
-        !(comment.position == CommentPosition::Leading
-            && jsx.pure_positions.contains(&comment.attached_to)
-            && ast.get_utf8(comment.value(ast.source().as_bytes())) == "#__PURE__")
-    }));
-    ast.set_attached_comments(comments);
+    if !jsx.pure_positions.is_empty() {
+        let mut comments = ArenaVec::with_capacity_in(ast.comments().len(), ast.allocator());
+        comments.extend(ast.comments().iter().copied().filter(|comment| {
+            !(comment.position == CommentPosition::Leading
+                && jsx.pure_positions.contains(&comment.attached_to)
+                && ast.get_utf8(comment.value(ast.source().as_bytes())) == "#__PURE__")
+        }));
+        ast.set_attached_comments(comments);
+    }
     let lang = match ast.lang() {
         Lang::Jsx => Lang::Js,
         Lang::Tsx => Lang::Ts,
@@ -181,7 +184,6 @@ struct Jsx<'r, 'ast> {
     display_name: bool,
     refresh: Option<&'r ReactRefreshOptions>,
     throw_if_namespace: bool,
-    filename: String,
     source: Option<JsxSrc>,
     self_ctx: JsxSelfCtx,
     method_functions: FxHashSet<NodeId>,
@@ -421,17 +423,17 @@ impl<'a> TraverseMut<'a> for Jsx<'_, 'a> {
             return TraverseAction::Continue;
         }
         let ast = &mut *ctx.ast;
-        let mut attributes = node
-            .attributes(ast)
-            .iter()
-            .map(|id| ast.get_node_in_sub_range(id))
-            .collect::<Vec<_>>();
+        let existing = node.attributes(ast);
+        let mut attributes = Vec::with_capacity(existing.len() + 2);
+        for id in existing.iter() {
+            attributes.push(ast.get_node_in_sub_range(id));
+        }
         if node.span(ast) != DUMMY_SP {
-            let source = self.source.as_ref().unwrap().jsx_dev_source_arg(
-                ast,
-                node.span(ast),
-                &self.filename,
-            );
+            let source = self
+                .source
+                .as_mut()
+                .unwrap()
+                .jsx_dev_source_arg(ast, node.span(ast));
             attributes.push(self.add_attribute(ast, "__source", source));
         }
         if self.self_ctx.can_add_self() {
@@ -580,11 +582,10 @@ impl Jsx<'_, '_> {
                     args.push(Argument::Expr(ast.expr_boolean_literal(DUMMY_SP, use_jsxs)));
                     if self.source_self {
                         args.push(Argument::Expr(
-                            self.source.as_ref().unwrap().jsx_dev_source_arg(
-                                ast,
-                                fragment.opening_fragment(ast).span(ast),
-                                &self.filename,
-                            ),
+                            self.source
+                                .as_mut()
+                                .unwrap()
+                                .jsx_dev_source_arg(ast, fragment.opening_fragment(ast).span(ast)),
                         ));
                         let this = if self.self_ctx.can_add_self() {
                             ast.expr_this_expression(DUMMY_SP)
