@@ -152,8 +152,10 @@ pub(super) struct Declarations {
     /// `var` declarations directly in a function body or a program, or in
     /// a block or a kept branch of an `if` that runs whenever such a
     /// statement would, which run before any statement that follows them.
-    /// The traversal joins these blocks and branches into the enclosing
-    /// list, so a repeated pass sees the same declarations at the top level.
+    /// A repeated pass sees the same declarations here. The traversal can
+    /// join these blocks and branches into the enclosing list, but a block
+    /// with lexical declarations stays, and a function that moves out of it
+    /// must not read them; see `inline::scopes_left`.
     pub(super) top_level: IdSet<NodeId>,
     /// `if` statements that run whenever a statement of a function body or a
     /// program would. The branch that a constant test keeps does too.

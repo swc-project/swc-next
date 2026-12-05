@@ -430,7 +430,9 @@ struct Candidate {
     use_id: ReferenceId,
     /// The span of the only reference.
     use_span: Span,
-    /// Scopes between the reference and the declaration, innermost first.
+    /// Scopes between the reference and the declaration, innermost first,
+    /// then the scopes that the function leaves, such as a block that holds
+    /// a `var` declarator.
     between: Vec<ScopeId>,
     /// Whether one of `between` is a class.
     crosses_class: bool,
@@ -554,7 +556,8 @@ fn candidate(
     } else {
         Boundary::None
     };
-    let Some(between) = scopes_between(ast, semantic, reference.scope, declaration.scope, boundary)
+    let Some(mut between) =
+        scopes_between(ast, semantic, reference.scope, declaration.scope, boundary)
     else {
         return Found::Never;
     };
@@ -574,6 +577,7 @@ fn candidate(
             return Found::Never;
         }
     }
+    scopes_left(semantic, function, reference.scope, &mut between);
     // A private name resolves to the innermost class that declares it, so
     // the function must not move into another class.
     let crosses_class = between
@@ -870,9 +874,40 @@ fn scopes_between(
     Some(scopes)
 }
 
+/// Adds to `scopes` the scopes that hold `function` but not the scope
+/// `use_scope`, innermost first. A function that moves to the use leaves
+/// them, so it can no longer read their bindings. A `var` declarator in a
+/// block that declares `let`, `const`, or `class` holds a function in such
+/// a scope.
+fn scopes_left(
+    semantic: &Semantic<'_>,
+    function: Expr,
+    use_scope: ScopeId,
+    scopes: &mut Vec<ScopeId>,
+) {
+    let Some(own) = semantic.scope_of(function.node_id()) else {
+        return;
+    };
+    let mut current = semantic.scope(own).parent;
+    while let Some(scope) = current {
+        let mut outer = Some(use_scope);
+        while let Some(id) = outer
+            && id != scope
+        {
+            outer = semantic.scope(id).parent;
+        }
+        if outer.is_some() {
+            return;
+        }
+        scopes.push(scope);
+        current = semantic.scope(scope).parent;
+    }
+}
+
 /// A binding of a scope between the use and the declaration of each
 /// candidate that shadows one of its free names, if the candidate would
-/// move to where one does.
+/// move to where one does, or that a free name reads, if the candidate
+/// would leave the scope of the binding.
 ///
 /// Names are compared as they are printed, which a repeated pass without
 /// mangling sees as the original names.
