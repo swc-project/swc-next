@@ -109,6 +109,13 @@ impl<'a> Occurrences<'a> {
     }
 }
 
+/// Whether `name` has a meaning in syntax, as a class `constructor` or the
+/// `__proto__` key of an object literal, and is never mangled, even with
+/// `builtins`.
+fn is_syntax_name(name: &str) -> bool {
+    matches!(name, "constructor" | "__proto__")
+}
+
 /// Whether `name` spells a number, which is never mangled.
 fn is_numeric(name: &str) -> bool {
     let digits = name.strip_prefix('-').unwrap_or(name);
@@ -140,6 +147,7 @@ impl PropertyRenames {
         let builtins = builtins();
         let mangled = |name: &str| {
             !occurrences.kept.contains(name)
+                && !is_syntax_name(name)
                 && (options.builtins || !builtins.contains(name))
                 && !options.reserved.iter().any(|reserved| reserved == name)
                 && !name.is_empty()

@@ -237,8 +237,8 @@ impl From<JsMangleConfig> for MangleOptions {
 )]
 #[derive(Clone, Debug, Default)]
 pub struct JsManglePropsConfig {
-    /// Mangle DOM and JavaScript builtin property names too. Defaults to
-    /// false.
+    /// Mangle DOM and JavaScript builtin property names too.
+    /// `constructor` and `__proto__` are still kept. Defaults to false.
     pub builtins: Option<bool>,
     /// Keep every property name that is written quoted somewhere. Defaults to
     /// false.
