@@ -147,34 +147,50 @@ impl<'a> Occurrences<'a> {
         kept: bool,
         position: usize,
     ) {
-        let (name, quoted) = match ast.property_key_data(key) {
-            PropertyKeyData::IdentifierName(name) => (ast.get_utf8(name.name(ast)), false),
-            PropertyKeyData::Expr(expr) => match ast.expr_data(expr) {
-                ExprData::StringLiteral(literal) => {
-                    let Some(name) = ast.get_wtf8(literal.value(ast)).as_str() else {
-                        return;
-                    };
-                    (name, true)
+        match ast.property_key_data(key) {
+            PropertyKeyData::IdentifierName(name) => {
+                self.name(ast.get_utf8(name.name(ast)), kept, position);
+            }
+            PropertyKeyData::Expr(expr) => {
+                self.strings(ast, expr, kept || options.keep_quoted, position);
+            }
+        }
+    }
+
+    /// Records the names that the string expression `expr` can evaluate to,
+    /// as `"a"` and `"b"` in `c ? "a" : "b"`. A constant template is not
+    /// renamed, so its name is kept.
+    fn strings(&mut self, ast: &Ast<'a>, expr: Expr, kept: bool, position: usize) {
+        match ast.expr_data(expr) {
+            ExprData::StringLiteral(literal) => {
+                if let Some(name) = ast.get_wtf8(literal.value(ast)).as_str() {
+                    self.name(name, kept, position);
                 }
-                // A constant template is not renamed.
-                ExprData::TemplateLiteral(template) if template.expressions(ast).is_empty() => {
-                    if let Some(quasi) = template.quasis(ast).iter().next() {
-                        let quasi = ast.get_node_in_sub_range(quasi);
-                        if !quasi.is_cooked_undefined(ast)
-                            && let Some(name) = ast.get_wtf8(quasi.cooked(ast)).as_str()
-                        {
-                            self.kept.insert(name);
-                        }
+            }
+            ExprData::TemplateLiteral(template) if template.expressions(ast).is_empty() => {
+                if let Some(quasi) = template.quasis(ast).iter().next() {
+                    let quasi = ast.get_node_in_sub_range(quasi);
+                    if !quasi.is_cooked_undefined(ast)
+                        && let Some(name) = ast.get_wtf8(quasi.cooked(ast)).as_str()
+                    {
+                        self.kept.insert(name);
                     }
-                    return;
                 }
-                _ => return,
-            },
-        };
-        if kept || quoted && options.keep_quoted {
-            self.kept.insert(name);
-        } else {
-            self.add(name, position);
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                self.strings(ast, conditional.consequent(ast), kept, position);
+                self.strings(ast, conditional.alternate(ast), kept, position);
+            }
+            ExprData::SequenceExpression(sequence) => {
+                if let Some(last) = sequence.expressions(ast).iter().next_back() {
+                    let last = ast.get_node_in_sub_range(last);
+                    self.strings(ast, last, kept, position);
+                }
+            }
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                self.strings(ast, parenthesized.expression(ast), kept, position);
+            }
+            _ => {}
         }
     }
 }
@@ -285,18 +301,14 @@ impl PropertyRenames {
                 NodeKindData::BinaryExpression(binary)
                     if binary.operator(ast) == BinaryOperator::In =>
                 {
-                    if let ExprData::StringLiteral(literal) = ast.expr_data(binary.left(ast))
-                        && let Some(name) = ast.get_wtf8(literal.value(ast)).as_str()
-                    {
-                        let kept = options.keep_quoted || kept_object(binary.right(ast));
-                        occurrences.name(name, kept, index);
-                    }
+                    let kept = options.keep_quoted || kept_object(binary.right(ast));
+                    occurrences.strings(ast, binary.left(ast), kept, index);
                 }
                 NodeKindData::CallExpression(call) => {
                     if let Some((object, name)) = self.define_property_name(ast, call, undeclared) {
                         self.define_property_calls.insert(node);
                         let kept = options.keep_quoted || kept_object(object);
-                        occurrences.name(name, kept, index);
+                        occurrences.strings(ast, name, kept, index);
                     }
                 }
                 // The keys of a pattern that destructures a property of an
@@ -341,12 +353,12 @@ impl PropertyRenames {
 
     /// The object `a` and the property name `"b"` of
     /// `Object.defineProperty(a, "b", c)`, when `Object` is the global.
-    fn define_property_name<'a>(
+    fn define_property_name(
         &self,
-        ast: &Ast<'a>,
+        ast: &Ast<'_>,
         call: CallExpression,
         undeclared: &IdSet<NodeId>,
-    ) -> Option<(Expr, &'a str)> {
+    ) -> Option<(Expr, Expr)> {
         let ExprData::MemberExpression(member) = ast.expr_data(call.callee(ast)) else {
             return None;
         };
@@ -366,15 +378,12 @@ impl PropertyRenames {
         let mut arguments = call.arguments(ast).iter();
         let object = ast.get_node_in_sub_range(arguments.next()?);
         let argument = ast.get_node_in_sub_range(arguments.next()?);
-        let (ArgumentData::Expr(object), ArgumentData::Expr(argument)) =
+        let (ArgumentData::Expr(object), ArgumentData::Expr(name)) =
             (ast.argument_data(object), ast.argument_data(argument))
         else {
             return None;
         };
-        let ExprData::StringLiteral(literal) = ast.expr_data(argument) else {
-            return None;
-        };
-        Some((object, ast.get_wtf8(literal.value(ast)).as_str()?))
+        Some((object, name))
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -393,18 +402,35 @@ impl PropertyRenames {
         }
     }
 
-    /// Renames a string literal whose value is a mangled name.
+    /// Renames the string literals whose value is a mangled name and that
+    /// the string expression `expr` can evaluate to, as `"a"` and `"b"` in
+    /// `c ? "a" : "b"`.
     pub(crate) fn rename_string(&self, ast: &mut Ast<'_>, expr: Expr) {
-        let ExprData::StringLiteral(literal) = ast.expr_data(expr) else {
-            return;
-        };
-        let Some(name) = ast.get_wtf8(literal.value(ast)).as_str() else {
-            return;
-        };
-        if let Some(&(_, new_name)) = self.names.get(name) {
-            literal.set_value(ast, new_name);
-            let raw = ast.empty_utf8();
-            literal.set_raw(ast, raw);
+        match ast.expr_data(expr) {
+            ExprData::StringLiteral(literal) => {
+                let Some(name) = ast.get_wtf8(literal.value(ast)).as_str() else {
+                    return;
+                };
+                if let Some(&(_, new_name)) = self.names.get(name) {
+                    literal.set_value(ast, new_name);
+                    let raw = ast.empty_utf8();
+                    literal.set_raw(ast, raw);
+                }
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                self.rename_string(ast, conditional.consequent(ast));
+                self.rename_string(ast, conditional.alternate(ast));
+            }
+            ExprData::SequenceExpression(sequence) => {
+                if let Some(last) = sequence.expressions(ast).iter().next_back() {
+                    let last = ast.get_node_in_sub_range(last);
+                    self.rename_string(ast, last);
+                }
+            }
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                self.rename_string(ast, parenthesized.expression(ast));
+            }
+            _ => {}
         }
     }
 
