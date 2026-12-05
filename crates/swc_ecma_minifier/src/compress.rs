@@ -1808,7 +1808,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<CallExpression> {
         let renames = &self.candidates.property_renames;
-        if renames.is_define_property(node.node_id())
+        if renames.is_property_name_call(node.node_id())
             && let Some(id) = node.arguments(ctx.ast).iter().nth(1)
             && let ArgumentData::Expr(name) =
                 ctx.ast.argument_data(ctx.ast.get_node_in_sub_range(id))

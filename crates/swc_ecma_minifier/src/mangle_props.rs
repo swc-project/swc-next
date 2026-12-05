@@ -47,9 +47,9 @@ fn builtins() -> &'static FxHashSet<&'static str> {
 #[derive(Default)]
 pub(crate) struct PropertyRenames {
     names: FxHashMap<Box<str>, (AstUtf8, AstWtf8)>,
-    /// `Object.defineProperty` calls, whose second argument is a property
-    /// name.
-    define_property_calls: IdSet<NodeId>,
+    /// Calls such as `Object.defineProperty(a, "b", c)`, whose second
+    /// argument is a property name.
+    property_name_calls: IdSet<NodeId>,
 }
 
 /// Occurrences of the property names of a program.
@@ -305,8 +305,8 @@ impl PropertyRenames {
                     occurrences.strings(ast, binary.left(ast), kept, index);
                 }
                 NodeKindData::CallExpression(call) => {
-                    if let Some((object, name)) = self.define_property_name(ast, call, undeclared) {
-                        self.define_property_calls.insert(node);
+                    if let Some((object, name)) = property_name_arguments(ast, call, undeclared) {
+                        self.property_name_calls.insert(node);
                         let kept = options.keep_quoted || kept_object(object);
                         occurrences.strings(ast, name, kept, index);
                     }
@@ -349,41 +349,6 @@ impl PropertyRenames {
             }
         }
         occurrences
-    }
-
-    /// The object `a` and the property name `"b"` of
-    /// `Object.defineProperty(a, "b", c)`, when `Object` is the global.
-    fn define_property_name(
-        &self,
-        ast: &Ast<'_>,
-        call: CallExpression,
-        undeclared: &IdSet<NodeId>,
-    ) -> Option<(Expr, Expr)> {
-        let ExprData::MemberExpression(member) = ast.expr_data(call.callee(ast)) else {
-            return None;
-        };
-        let ExprData::IdentifierReference(object) = ast.expr_data(member.object(ast)) else {
-            return None;
-        };
-        let PropertyKeyData::IdentifierName(property) = ast.property_key_data(member.property(ast))
-        else {
-            return None;
-        };
-        if ast.get_utf8(object.name(ast)) != "Object"
-            || ast.get_utf8(property.name(ast)) != "defineProperty"
-            || !undeclared.contains(object.node_id())
-        {
-            return None;
-        }
-        let mut arguments = call.arguments(ast).iter();
-        let object = ast.get_node_in_sub_range(arguments.next()?);
-        let argument = ast.get_node_in_sub_range(arguments.next()?);
-        let (ArgumentData::Expr(object), ArgumentData::Expr(name)) =
-            (ast.argument_data(object), ast.argument_data(argument))
-        else {
-            return None;
-        };
-        Some((object, name))
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -434,11 +399,62 @@ impl PropertyRenames {
         }
     }
 
-    /// Whether `node` is an `Object.defineProperty` call whose second
-    /// argument names a property.
-    pub(crate) fn is_define_property(&self, node: NodeId) -> bool {
-        self.define_property_calls.contains(node)
+    /// Whether `node` is a call such as `Object.defineProperty(a, "b", c)`,
+    /// whose second argument names a property.
+    pub(crate) fn is_property_name_call(&self, node: NodeId) -> bool {
+        self.property_name_calls.contains(node)
     }
+}
+
+/// The object `a` and the property name `"b"` of a call such as
+/// `Object.defineProperty(a, "b", c)` or `Reflect.get(a, "b")`, when `Object`
+/// or `Reflect` is the global. The callee may be written `Object["b"]` too.
+fn property_name_arguments(
+    ast: &Ast<'_>,
+    call: CallExpression,
+    undeclared: &IdSet<NodeId>,
+) -> Option<(Expr, Expr)> {
+    let ExprData::MemberExpression(member) = ast.expr_data(call.callee(ast)) else {
+        return None;
+    };
+    let ExprData::IdentifierReference(object) = ast.expr_data(member.object(ast)) else {
+        return None;
+    };
+    let function = match ast.property_key_data(member.property(ast)) {
+        PropertyKeyData::IdentifierName(property) => ast.get_utf8(property.name(ast)),
+        PropertyKeyData::Expr(expr) => match ast.expr_data(expr) {
+            ExprData::StringLiteral(literal) => ast.get_wtf8(literal.value(ast)).as_str()?,
+            _ => return None,
+        },
+    };
+    let names_property = match ast.get_utf8(object.name(ast)) {
+        "Object" => matches!(
+            function,
+            "defineProperty" | "getOwnPropertyDescriptor" | "hasOwn"
+        ),
+        "Reflect" => matches!(
+            function,
+            "defineProperty"
+                | "deleteProperty"
+                | "get"
+                | "getOwnPropertyDescriptor"
+                | "has"
+                | "set"
+        ),
+        _ => false,
+    };
+    if !names_property || !undeclared.contains(object.node_id()) {
+        return None;
+    }
+    let mut arguments = call.arguments(ast).iter();
+    let object = ast.get_node_in_sub_range(arguments.next()?);
+    let name = ast.get_node_in_sub_range(arguments.next()?);
+    let (ArgumentData::Expr(object), ArgumentData::Expr(name)) =
+        (ast.argument_data(object), ast.argument_data(name))
+    else {
+        return None;
+    };
+    Some((object, name))
 }
 
 /// Whether the chain of property reads and calls that `expr` starts from an
