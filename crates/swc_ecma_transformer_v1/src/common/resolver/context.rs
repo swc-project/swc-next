@@ -10,12 +10,56 @@ use swc_next_ecma_ast::*;
 use super::super::hygiene;
 use super::resolver;
 
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) enum NodeContext {
-    #[default]
-    None,
-    Symbol(SymbolId),
-    Scope(ScopeId),
+/// Packed 4-byte node context:
+/// - `0`: none
+/// - `1..=0x7fff_ffff`: `Symbol(SymbolId::from_usize((raw - 1) as usize))`
+/// - `0x8000_0000..=0xffff_ffff`: `Scope(ScopeId::from_usize((raw & 0x7fff_ffff) as usize))`
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[repr(transparent)]
+pub(super) struct NodeContext(u32);
+
+const _: () = assert!(size_of::<NodeContext>() == 4);
+
+impl NodeContext {
+    pub(super) const NONE: Self = Self(0);
+    const SCOPE_TAG: u32 = 1 << 31;
+
+    #[inline]
+    pub(super) fn symbol(symbol: SymbolId) -> Self {
+        let idx = symbol.index();
+        debug_assert!(idx < (Self::SCOPE_TAG - 1) as usize);
+        Self(idx as u32 + 1)
+    }
+
+    #[inline]
+    pub(super) fn scope(scope: ScopeId) -> Self {
+        let idx = scope.index();
+        debug_assert!(idx < Self::SCOPE_TAG as usize);
+        Self(Self::SCOPE_TAG | idx as u32)
+    }
+
+    #[inline]
+    pub(super) fn is_none(self) -> bool {
+        self.0 == 0
+    }
+
+    #[inline]
+    pub(super) fn as_symbol(self) -> Option<SymbolId> {
+        if self.0 != 0 && (self.0 & Self::SCOPE_TAG) == 0 {
+            Some(SymbolId::from_usize((self.0 - 1) as usize))
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    pub(super) fn as_scope(self) -> Option<ScopeId> {
+        if (self.0 & Self::SCOPE_TAG) != 0 {
+            Some(ScopeId::from_usize((self.0 & !Self::SCOPE_TAG) as usize))
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -33,6 +77,13 @@ pub(super) struct Symbols {
 }
 
 impl Symbols {
+    pub(super) fn with_capacity(capacity: usize) -> Self {
+        Self {
+            entries: IndexVec::with_capacity(capacity),
+            by_name: HashTable::with_capacity(capacity),
+        }
+    }
+
     fn hash(scope: ScopeId, name: &str) -> u64 {
         FxBuildHasher.hash_one((scope, name))
     }
@@ -98,7 +149,7 @@ impl Resolver {
 
     fn set_context(&mut self, node: NodeId, context: NodeContext) {
         if node.index() >= self.nodes.len() {
-            self.nodes.resize(node.index() + 1, NodeContext::None);
+            self.nodes.resize(node.index() + 1, NodeContext::NONE);
         }
         self.nodes[node] = context;
     }
@@ -108,10 +159,7 @@ impl Resolver {
     }
 
     pub(crate) fn symbol(&self, node: NodeId) -> Option<SymbolId> {
-        match self.context(node) {
-            NodeContext::Symbol(symbol) => Some(symbol),
-            _ => None,
-        }
+        self.context(node).as_symbol()
     }
 
     pub(crate) fn symbol_of(&self, node: NodeId) -> SymbolId {
@@ -124,10 +172,11 @@ impl Resolver {
     }
 
     pub(crate) fn scope_of(&self, node: NodeId) -> Option<ScopeId> {
-        match self.context(node) {
-            NodeContext::None => None,
-            NodeContext::Scope(scope) => Some(scope),
-            NodeContext::Symbol(symbol) => Some(self.scope_of_symbol(symbol)),
+        let ctx = self.context(node);
+        if let Some(scope) = ctx.as_scope() {
+            Some(scope)
+        } else {
+            ctx.as_symbol().map(|symbol| self.scope_of_symbol(symbol))
         }
     }
 
@@ -148,7 +197,7 @@ impl Resolver {
     }
 
     pub(crate) fn set_symbol(&mut self, node: NodeId, symbol: SymbolId) {
-        self.set_context(node, NodeContext::Symbol(symbol));
+        self.set_context(node, NodeContext::symbol(symbol));
     }
 
     pub(crate) fn lookup(&self, ast: &Ast<'_>, scope: ScopeId, name: &str) -> Option<SymbolId> {
