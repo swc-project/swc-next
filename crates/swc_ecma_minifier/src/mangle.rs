@@ -17,7 +17,10 @@ use std::cmp::Reverse;
 
 use rustc_hash::FxHashSet;
 use swc_next_allocator::Idx;
-use swc_next_ecma_ast::{Ast, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId};
+use swc_next_ecma_ast::{
+    AssignmentOperator, Ast, ClassType, Expr, ExprData, FunctionType, NodeId, NodeKind,
+    NodeKindData, ScopeId, SymbolId,
+};
 use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags, scope::ScopeKind};
 
 use crate::{MangleOptions, dynamic::DynamicScopes};
@@ -143,6 +146,7 @@ impl Renames {
             .iter_scopes()
             .map(|entry| entry.scope.parent)
             .collect();
+        let named = named_bindings(ast, semantic, options);
         let symbol_count = semantic
             .iter_symbols()
             .last()
@@ -170,7 +174,9 @@ impl Renames {
             let id = entry.id;
             let home = semantic.scope_of_symbol(id);
             let name = ast.get_wtf8(entry.symbol.name).as_bytes();
-            let count = if keeps_name(semantic, dynamic, options, id, home, name, program) {
+            let count = if named.contains(&id)
+                || keeps_name(semantic, dynamic, options, id, home, name, program)
+            {
                 None
             } else {
                 mark_occurrences(ast, semantic, &mut enclosing, &mut nodes, id, home)
@@ -471,6 +477,83 @@ fn keeps_name(
         // `var arguments` keeps the arguments object, and the shorthand `{ __proto__ }`
         // defines an own property where `{ __proto__: a }` sets the prototype.
         || matches!(name, b"arguments" | b"__proto__")
+}
+
+/// The symbols whose bindings give their names to anonymous functions or
+/// classes, as in `const a = () => {}`, when `keep_fnames` or
+/// `keep_classnames` keeps the `name` property of these values.
+fn named_bindings(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    options: &MangleOptions,
+) -> FxHashSet<SymbolId> {
+    let mut named = FxHashSet::default();
+    if !options.keep_fnames && !options.keep_classnames {
+        return named;
+    }
+    // Whether a value takes its name from the binding that it is assigned to.
+    let takes_name = |mut value: Expr| {
+        while let ExprData::ParenthesizedExpression(parenthesized) = ast.expr_data(value) {
+            value = parenthesized.expression(ast);
+        }
+        match ast.expr_data(value) {
+            ExprData::ArrowFunctionExpression(_) => options.keep_fnames,
+            ExprData::Function(function) => {
+                options.keep_fnames
+                    && function.function_type(ast) == FunctionType::FunctionExpression
+                    && function.id(ast).is_none()
+            }
+            ExprData::Class(class) => {
+                options.keep_classnames
+                    && class.class_type(ast) == ClassType::ClassExpression
+                    && class.id(ast).is_none()
+            }
+            _ => false,
+        }
+    };
+    for index in 0..ast.node_count() {
+        let (target, value) = match ast.kind_data(NodeId::from_usize(index)) {
+            NodeKindData::VariableDeclarator(declarator) => {
+                let Some(init) = declarator.init(ast) else {
+                    continue;
+                };
+                (declarator.id(ast).node_id(), init)
+            }
+            NodeKindData::FormalParameter(parameter) => {
+                let Some(initializer) = parameter.initializer(ast) else {
+                    continue;
+                };
+                (parameter.pattern(ast).node_id(), initializer)
+            }
+            NodeKindData::AssignmentPattern(pattern) => {
+                (pattern.left(ast).node_id(), pattern.right(ast))
+            }
+            NodeKindData::AssignmentExpression(assignment)
+                if matches!(
+                    assignment.operator(ast),
+                    AssignmentOperator::Assign
+                        | AssignmentOperator::LogicalAndAssign
+                        | AssignmentOperator::LogicalOrAssign
+                        | AssignmentOperator::NullishAssign
+                ) =>
+            {
+                (assignment.left(ast).node_id(), assignment.right(ast))
+            }
+            _ => continue,
+        };
+        if !takes_name(value) {
+            continue;
+        }
+        let symbol = match ast.node_kind(target) {
+            NodeKind::BindingIdentifier => semantic.symbol_of(target),
+            NodeKind::IdentifierReference => semantic
+                .reference_of(target)
+                .and_then(|reference| semantic.reference(reference).symbol),
+            _ => None,
+        };
+        named.extend(symbol);
+    }
+    named
 }
 
 /// Records the scopes that the declarations and uses of a symbol occur in and

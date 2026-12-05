@@ -32,11 +32,14 @@ impl Default for MinifierOptions {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MangleOptions {
-    /// Keep the names of classes. A class's `name` property reads its name.
-    /// Disabled by default.
+    /// Keep the names of classes, and of the bindings that give their names
+    /// to anonymous classes, as in `const a = class {}`. A class's `name`
+    /// property reads its name. Disabled by default.
     pub keep_classnames: bool,
-    /// Keep the names of function declarations and expressions. A function's
-    /// `name` property reads its name. Disabled by default.
+    /// Keep the names of function declarations and expressions, and of the
+    /// bindings that give their names to anonymous functions, as in
+    /// `const a = () => {}`. A function's `name` property reads its name.
+    /// Disabled by default.
     pub keep_fnames: bool,
     /// Names that are never mangled and that mangled names never take.
     /// Empty by default.

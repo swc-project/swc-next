@@ -1,0 +1,1 @@
+export function f(first=()=>{}){const arrow=()=>{};let expression=function(){};let assigned;assigned=class{};const n=function inner(){};const e=1;return[first.name,arrow.name,expression.name,assigned.name,n.name,e]}
