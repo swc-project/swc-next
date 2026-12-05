@@ -29,10 +29,19 @@ flat document. Printing interprets that document to produce formatted source.
 | Layer | Responsibility |
 | --- | --- |
 | Entry points | Parser prerequisites, options, and errors |
-| Syntax formatting | AST syntax, source boundaries, and layout choices |
+| Syntax formatting | AST syntax, source boundaries, and layout constraints and alternatives |
 | Source and comments | Source ranges and comment ownership |
 | Document construction | Stable text and a syntax-independent layout protocol |
 | Printing | Width, indentation, line endings, and layout selection |
+
+The same input and syntax options must produce the same Doc, regardless of line
+width or indentation settings. The Doc describes where lines can or must break
+and which parts to indent. The formatter core uses the print settings to choose
+when to wrap and how to render the indentation.
+
+When this rule leads to a different layout from Prettier, record the affected
+case and options as an intentional difference and explain why. Report it to
+Prettier when appropriate.
 
 The printer does not interpret AST nodes or recover missing syntax handling.
 Document shape need not match Prettier's internal representation; printed output
