@@ -345,6 +345,19 @@ impl PropertyRenames {
                         occurrences.strings.insert(value);
                     }
                 }
+                // The names of named groups are properties of a match's
+                // `groups`, as `a` in `/(?<a>.)/.exec(b).groups.a`.
+                NodeKindData::RegExpLiteral(regex) => {
+                    let pattern = ast.get_utf8(regex.pattern(ast));
+                    for (start, _) in pattern.match_indices("(?<") {
+                        let rest = &pattern[start + 3..];
+                        if !rest.starts_with(['=', '!'])
+                            && let Some(end) = rest.find('>')
+                        {
+                            occurrences.kept.insert(&rest[..end]);
+                        }
+                    }
+                }
                 _ => {}
             }
         }
