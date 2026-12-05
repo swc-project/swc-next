@@ -42,6 +42,10 @@ pub(super) struct StatementList {
     /// Whether function declarations of the list move before an open run;
     /// see `compress`.
     hoist_functions: bool,
+    /// `(start, end)` when `statements[start..end]` follow the last moved
+    /// function declaration and can all join a run, so the next function
+    /// declaration moves before them without scanning them again.
+    joined: Option<(usize, usize)>,
     /// Whether `var` declarations of the list become assignments; see
     /// `compress`.
     hoist_vars: bool,
@@ -96,6 +100,7 @@ impl StatementList {
         hoist_vars: bool,
     ) -> Option<SubRange<Stmt>> {
         self.hoist_functions = hoist_functions;
+        self.joined = None;
         self.hoist_vars = hoist_vars && options.join_vars;
         if !options.blocks
             && !options.sequences
@@ -137,7 +142,16 @@ impl StatementList {
                     && matches!(ast.decl_data(declaration), DeclData::Function(_)) =>
             {
                 let mut index = self.statements.len();
-                while index > 0 && joins(ast, options, self.statements[index - 1]) {
+                loop {
+                    if let Some((start, end)) = self.joined
+                        && index == end
+                    {
+                        index = start;
+                        break;
+                    }
+                    if index == 0 || !joins(ast, options, self.statements[index - 1]) {
+                        break;
+                    }
                     index -= 1;
                 }
                 if index != self.statements.len()
@@ -147,6 +161,7 @@ impl StatementList {
                     self.changed = true;
                 }
                 self.statements.insert(index, statement);
+                self.joined = Some((index + 1, self.statements.len()));
             }
             StmtData::EmptyStatement(_) if options.blocks => {
                 self.changed = true;
@@ -250,6 +265,7 @@ impl StatementList {
                 {
                     self.changed = true;
                     self.statements.pop();
+                    self.joined = None;
                     statement = joined;
                 }
                 self.statements.push(statement);
