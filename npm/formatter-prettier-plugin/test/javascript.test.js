@@ -287,6 +287,9 @@ test("the bridge emits sites for the syntax that owns the template", async () =>
   const cases = [
     ["(graphql.experimental)`query{x}`", ["graphql"]],
     ["graphql((`query{x}`))", ["graphql"]],
+    ["graphql(`query{x}`, `query{y}`).then(done)", ["graphql", "graphql"]],
+    ["new graphql(`query{x}`)", []],
+    ["graphql(tag(`query{x}`))", []],
     ["const t = /* HTML */ (`<p> x </p>` as const)", ["html"]],
     ["const t = /* HTML */ `<p> x </p>`.trim()", []],
     ["const t = /* HTML */ `<p> x </p>` as string", []],

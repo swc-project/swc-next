@@ -1,6 +1,9 @@
 mod language;
 
-use std::{cell::OnceCell, collections::HashMap};
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::HashMap,
+};
 
 use swc_next_ecma_ast::{Ast, GetSpan, Span, TemplateLiteral};
 use swc_next_formatter_core::{Doc, Fragment, LabelId, Writer};
@@ -19,7 +22,8 @@ type Guests<'a> = HashMap<u32, DispatchOutcome<TemplateDocument<'a>>>;
 
 #[derive(Default)]
 pub(crate) struct EmbeddedTemplates<'a> {
-    contextual: OnceCell<HashMap<u32, TemplateLanguage>>,
+    contextual: RefCell<HashMap<u32, TemplateLanguage>>,
+    annotated: OnceCell<HashMap<u32, TemplateLanguage>>,
     records: Vec<Record<'a>>,
     guests: Guests<'a>,
     last_template: Option<(TemplateLiteral, LabelId, Fragment<'a>)>,
