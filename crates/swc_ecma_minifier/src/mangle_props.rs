@@ -7,7 +7,8 @@
 //! name.
 //!
 //! Names that a property of an undeclared global reads, such as `b` in
-//! `window.b`, are kept, unless `undeclared` is set. So are the names of DOM
+//! `window.b`, `const { b } = window`, or `"b" in window`, are kept, unless
+//! `undeclared` is set. So are the names of DOM
 //! and JavaScript builtins and the names that the options reserve. Generated
 //! names avoid every kept name, every mangled name, and every string literal
 //! value, so a renamed property never takes the name of another one.
@@ -21,8 +22,9 @@ use std::sync::OnceLock;
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, AstUtf8, AstWtf8, BinaryOperator, CallExpression, Expr, ExprData, NodeId,
-    NodeKindData, PropertyKey, PropertyKeyData,
+    ArgumentData, ArrayPattern, AssignmentTargetData, Ast, AstUtf8, AstWtf8, BinaryOperator,
+    BindingPattern, BindingPatternData, CallExpression, Expr, ExprData, NodeId, NodeKindData,
+    ObjectPattern, PropertyKey, PropertyKeyData,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic};
 
@@ -65,6 +67,74 @@ impl<'a> Occurrences<'a> {
     fn add(&mut self, name: &'a str, position: usize) {
         let entry = self.counts.entry(name).or_insert((0, position));
         entry.0 += 1;
+    }
+
+    /// Records a name, which is kept if `kept`.
+    fn name(&mut self, name: &'a str, kept: bool, position: usize) {
+        if kept {
+            self.kept.insert(name);
+        } else {
+            self.add(name, position);
+        }
+    }
+
+    /// Keeps the names of the property keys that `pattern` reads, as in
+    /// `const { a: { b } } = window`, where the value is a property of an
+    /// undeclared global.
+    fn keep_pattern(
+        &mut self,
+        ast: &Ast<'a>,
+        options: &PropertyMangleOptions,
+        pattern: BindingPattern,
+    ) {
+        match ast.binding_pattern_data(pattern) {
+            BindingPatternData::AssignmentPattern(pattern) => {
+                self.keep_pattern(ast, options, pattern.left(ast));
+            }
+            BindingPatternData::BindingRestElement(rest) => {
+                self.keep_pattern(ast, options, rest.argument(ast));
+            }
+            BindingPatternData::ArrayPattern(pattern) => {
+                self.keep_array_pattern(ast, options, pattern);
+            }
+            BindingPatternData::ObjectPattern(pattern) => {
+                self.keep_object_pattern(ast, options, pattern);
+            }
+            BindingPatternData::BindingIdentifier(_)
+            | BindingPatternData::SimpleAssignmentTarget(_) => {}
+        }
+    }
+
+    fn keep_array_pattern(
+        &mut self,
+        ast: &Ast<'a>,
+        options: &PropertyMangleOptions,
+        pattern: ArrayPattern,
+    ) {
+        for id in pattern.elements(ast).iter() {
+            if let Some(element) = ast.get_node_in_sub_range(id) {
+                self.keep_pattern(ast, options, element);
+            }
+        }
+        if let Some(rest) = pattern.rest(ast) {
+            self.keep_pattern(ast, options, rest.argument(ast));
+        }
+    }
+
+    fn keep_object_pattern(
+        &mut self,
+        ast: &Ast<'a>,
+        options: &PropertyMangleOptions,
+        pattern: ObjectPattern,
+    ) {
+        for id in pattern.properties(ast).iter() {
+            let property = ast.get_node_in_sub_range(id);
+            self.key(ast, options, property.key(ast), true, 0);
+            self.keep_pattern(ast, options, property.value(ast));
+        }
+        if let Some(rest) = pattern.rest(ast) {
+            self.keep_pattern(ast, options, rest.argument(ast));
+        }
     }
 
     /// Records the name of a property key. Quoted names are kept with
@@ -189,12 +259,15 @@ impl PropertyRenames {
         // Whether the root of each property chain is an undeclared global:
         // 0 unknown, 1 no, 2 yes.
         let mut roots = vec![0u8; ast.node_count()];
+        // Whether the properties of `expr` are kept as properties of an
+        // undeclared global.
+        let mut kept_object =
+            |expr: Expr| !options.undeclared && undeclared_root(ast, expr, undeclared, &mut roots);
         for index in 0..ast.node_count() {
             let node = NodeId::from_usize(index);
             match ast.kind_data(node) {
                 NodeKindData::MemberExpression(member) => {
-                    let kept = !options.undeclared
-                        && undeclared_root(ast, member.object(ast), undeclared, &mut roots);
+                    let kept = kept_object(member.object(ast));
                     occurrences.key(ast, options, member.property(ast), kept, index);
                 }
                 NodeKindData::ObjectProperty(property) => {
@@ -215,13 +288,44 @@ impl PropertyRenames {
                     if let ExprData::StringLiteral(literal) = ast.expr_data(binary.left(ast))
                         && let Some(name) = ast.get_wtf8(literal.value(ast)).as_str()
                     {
-                        occurrences.add(name, index);
+                        let kept = kept_object(binary.right(ast));
+                        occurrences.name(name, kept, index);
                     }
                 }
                 NodeKindData::CallExpression(call) => {
-                    if let Some(name) = self.define_property_name(ast, call, undeclared) {
+                    if let Some((object, name)) = self.define_property_name(ast, call, undeclared) {
                         self.define_property_calls.insert(node);
-                        occurrences.add(name, index);
+                        let kept = kept_object(object);
+                        occurrences.name(name, kept, index);
+                    }
+                }
+                // The keys of a pattern that destructures a property of an
+                // undeclared global, as in `const { a } = window`.
+                NodeKindData::VariableDeclarator(declarator) => {
+                    if let Some(init) = declarator.init(ast)
+                        && kept_object(init)
+                    {
+                        occurrences.keep_pattern(ast, options, declarator.id(ast));
+                    }
+                }
+                NodeKindData::AssignmentPattern(pattern) => {
+                    if kept_object(pattern.right(ast)) {
+                        occurrences.keep_pattern(ast, options, pattern.left(ast));
+                    }
+                }
+                NodeKindData::AssignmentExpression(assignment) => {
+                    match ast.assignment_target_data(assignment.left(ast)) {
+                        AssignmentTargetData::ObjectAssignmentTarget(pattern) => {
+                            if kept_object(assignment.right(ast)) {
+                                occurrences.keep_object_pattern(ast, options, pattern);
+                            }
+                        }
+                        AssignmentTargetData::ArrayAssignmentTarget(pattern) => {
+                            if kept_object(assignment.right(ast)) {
+                                occurrences.keep_array_pattern(ast, options, pattern);
+                            }
+                        }
+                        AssignmentTargetData::SimpleAssignmentTarget(_) => {}
                     }
                 }
                 NodeKindData::StringLiteral(literal) => {
@@ -235,14 +339,14 @@ impl PropertyRenames {
         occurrences
     }
 
-    /// The property name that `Object.defineProperty(a, "b", c)` defines,
-    /// when `Object` is the global.
+    /// The object `a` and the property name `"b"` of
+    /// `Object.defineProperty(a, "b", c)`, when `Object` is the global.
     fn define_property_name<'a>(
         &self,
         ast: &Ast<'a>,
         call: CallExpression,
         undeclared: &IdSet<NodeId>,
-    ) -> Option<&'a str> {
+    ) -> Option<(Expr, &'a str)> {
         let ExprData::MemberExpression(member) = ast.expr_data(call.callee(ast)) else {
             return None;
         };
@@ -259,14 +363,18 @@ impl PropertyRenames {
         {
             return None;
         }
-        let argument = ast.get_node_in_sub_range(call.arguments(ast).iter().nth(1)?);
-        let ArgumentData::Expr(argument) = ast.argument_data(argument) else {
+        let mut arguments = call.arguments(ast).iter();
+        let object = ast.get_node_in_sub_range(arguments.next()?);
+        let argument = ast.get_node_in_sub_range(arguments.next()?);
+        let (ArgumentData::Expr(object), ArgumentData::Expr(argument)) =
+            (ast.argument_data(object), ast.argument_data(argument))
+        else {
             return None;
         };
         let ExprData::StringLiteral(literal) = ast.expr_data(argument) else {
             return None;
         };
-        ast.get_wtf8(literal.value(ast)).as_str()
+        Some((object, ast.get_wtf8(literal.value(ast)).as_str()?))
     }
 
     pub(crate) fn is_empty(&self) -> bool {
