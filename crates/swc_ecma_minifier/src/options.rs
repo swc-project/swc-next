@@ -150,7 +150,8 @@ pub struct CompressOptions {
     /// property chains on them, such as `DEBUG` or `process.env.NODE_ENV`.
     /// A read is replaced when the traversal visits it, so folding and
     /// dead-code removal see the constant in the same pass, as in terser's
-    /// `global_defs`. Writes, `delete` operands, and chains with an optional
+    /// `global_defs`. Writes, `delete` operands, the objects that they
+    /// access, such as `a.b` in `a.b.c = 1`, and chains with an optional
     /// link are kept. A definition of `undefined`, `Infinity`, or `NaN`
     /// takes precedence over `global_defs`. Empty by default.
     pub defines: BTreeMap<String, DefineValue>,
