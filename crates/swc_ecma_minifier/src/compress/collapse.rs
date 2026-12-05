@@ -1019,6 +1019,16 @@ impl Compressor {
             ExprData::UnaryExpression(unary) => match unary.operator(ast) {
                 UnaryOperator::Delete => return Walk::Dirty,
                 UnaryOperator::Typeof => {
+                    // `typeof` does not throw for an undeclared name, which
+                    // the value would read.
+                    if search.matches(ast, skip_parentheses(ast, unary.argument(ast)))
+                        && matches!(
+                            ast.expr_data(skip_parentheses(ast, search.value)),
+                            ExprData::IdentifierReference(_)
+                        )
+                    {
+                        return Walk::Fail;
+                    }
                     visit!(reference unary.argument(ast), new => unary.set_argument(ast, new));
                 }
                 UnaryOperator::Void | UnaryOperator::LogicalNot => {
