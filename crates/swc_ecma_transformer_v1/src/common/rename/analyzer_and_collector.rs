@@ -2,29 +2,35 @@ use std::{iter, mem};
 
 use rustc_hash::FxHashMap;
 use swc_next_allocator::{
+    Idx,
     hash_set::HashSet as ArenaHashSet,
     vec::{ArenaIndexVec, ArenaVec},
 };
 use swc_next_ecma_ast::*;
 
-use super::analyzer::scope::{Assignments, Scope, ScopeSymbolsBuilder};
+use super::analyzer::scope::{
+    Assignments, RESERVED_INFINITY, RESERVED_NAN, Scope, ScopeSymbolsBuilder,
+};
 use crate::common::resolver::context::Resolver;
 
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/analyzer_and_collector.rs#L565>.
-pub(super) fn analyzer_and_collect_unresolved(
-    ast: &Ast<'_>,
+pub(super) fn analyzer_and_collect_unresolved<'ast>(
+    ast: &'ast Ast<'ast>,
     resolver: &Resolver,
 ) -> FxHashMap<SymbolId, String> {
     let allocator = ast.allocator();
+    let symbol_count = resolver.symbol_count();
     let mut analyzer = AnalyzerAndCollector {
         ast,
         resolver,
-        scope: Scope::new(true, allocator),
+        scope: Scope::new(ScopeId::from_usize(0), true, allocator),
+        next_scope_id: 1,
         hoisted: allocator.vec(),
         symbols: ArenaIndexVec::from_iter_in(
-            iter::repeat_n(SymbolUsage::Unseen, resolver.symbol_count()),
+            iter::repeat_n(SymbolUsage::Unseen, symbol_count),
             allocator,
         ),
+        decl_scope: ArenaIndexVec::from_iter_in(iter::repeat_n(None, symbol_count), allocator),
         pattern: false,
         hoist: false,
     };
@@ -62,18 +68,22 @@ struct AnalyzerAndCollector<'visit, 'ast> {
     ast: &'visit Ast<'ast>,
     resolver: &'visit Resolver,
     scope: Scope<'ast>,
+    next_scope_id: usize,
     hoisted: ArenaVec<'ast, SymbolId>,
     symbols: ArenaIndexVec<'ast, SymbolId, SymbolUsage>,
+    decl_scope: ArenaIndexVec<'ast, SymbolId, Option<ScopeId>>,
     pattern: bool,
     hoist: bool,
 }
 
-impl AnalyzerAndCollector<'_, '_> {
+impl<'ast> AnalyzerAndCollector<'_, 'ast> {
     /// SWC scope entry: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/analyzer/mod.rs#L89>.
     /// SWC hoisted declarations: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/analyzer/mod.rs#L123>.
     fn with_scope(&mut self, function: bool, op: impl FnOnce(&mut Self)) {
         let allocator = self.ast.allocator();
-        let parent = mem::replace(&mut self.scope, Scope::new(function, allocator));
+        let scope_id = ScopeId::from_usize(self.next_scope_id);
+        self.next_scope_id += 1;
+        let parent = mem::replace(&mut self.scope, Scope::new(scope_id, function, allocator));
         let hoisted = mem::replace(&mut self.hoisted, allocator.vec());
         let flags = (self.pattern, self.hoist);
         self.hoist = false;
@@ -94,7 +104,7 @@ impl AnalyzerAndCollector<'_, '_> {
         if hoist && !self.scope.function {
             self.hoisted.push(id);
         } else {
-            self.scope.add_decl(id);
+            self.scope.add_decl(id, &mut self.decl_scope);
         }
     }
 
@@ -191,9 +201,10 @@ impl<'a> Visit<'a> for AnalyzerAndCollector<'_, 'a> {
         if !node.value(self.ast).is_finite()
             && let Some(raw) = node.raw(self.ast)
         {
-            let raw = self.ast.get_utf8(raw);
-            if matches!(raw, "NaN" | "Infinity") {
-                self.scope.reserved.insert(raw);
+            match self.ast.get_utf8(raw) {
+                "NaN" => self.scope.reserved |= RESERVED_NAN,
+                "Infinity" => self.scope.reserved |= RESERVED_INFINITY,
+                _ => {}
             }
         }
     }
