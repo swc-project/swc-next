@@ -124,7 +124,12 @@ impl Builder {
         ) {
             self.assignable.insert(symbol);
         }
-        if !is_initialized(flags) {
+        // A function declaration of a script is also a property of the
+        // global object, which other code can assign, so its reads are not
+        // stable.
+        if !is_initialized(flags)
+            || scope.kind == ScopeKind::Global && declaration.flags.contains(SymbolFlags::FUNCTION)
+        {
             return;
         }
         let initialized = if declaration
