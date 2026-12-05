@@ -1,6 +1,6 @@
 //! Legacy SWC TypeScript erasure, runtime lowering, and TSX import retention.
 
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use swc_next_ecma_ast::*;
 
@@ -43,7 +43,7 @@ pub(crate) fn typescript(
     if tsx {
         TypeScriptReact { typescript: pass }.process(ast, resolver, jsx_automatic, header_end)
     } else {
-        pass.process(ast, resolver, HashSet::new())
+        pass.process(ast, resolver, FxHashSet::default())
     }
 }
 
@@ -56,7 +56,7 @@ impl TypeScript<'_> {
         &self,
         ast: &mut Ast<'_>,
         resolver: &mut Resolver,
-        id_usage: HashSet<SymbolId>,
+        id_usage: FxHashSet<SymbolId>,
     ) -> Vec<Diagnostic> {
         let options = self.config;
         let last_module = self.get_last_module_span(ast);
@@ -134,7 +134,7 @@ impl TypeScriptReact<'_> {
         {
             jsx_usage(ast, options, resolver, jsx_automatic, header_end)
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
         self.typescript.process(ast, resolver, id_usage)
     }
@@ -161,7 +161,7 @@ fn jsx_usage(
     resolver: &Resolver,
     jsx_automatic: bool,
     header_end: u32,
-) -> HashSet<SymbolId> {
+) -> FxHashSet<SymbolId> {
     let jsx = &options.jsx;
     let directives = JsxDirectives::from_header_comments(ast, header_end, None);
     let automatic = match directives.runtime {
@@ -170,9 +170,9 @@ fn jsx_usage(
         Some(JsxRuntime::Preserve) | None => jsx_automatic,
     };
     if automatic {
-        return HashSet::new();
+        return FxHashSet::default();
     }
-    let mut id_usage = HashSet::new();
+    let mut id_usage = FxHashSet::default();
     let pragma = directives
         .pragma
         .as_ref()

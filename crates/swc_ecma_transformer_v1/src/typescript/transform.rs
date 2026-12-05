@@ -7,10 +7,8 @@ use super::{
     utils,
 };
 use crate::common::{constructor::inject_after_super, resolver::context::Resolver};
-use std::{
-    collections::{HashMap, HashSet},
-    mem,
-};
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::mem;
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::*;
 
@@ -24,10 +22,10 @@ pub(super) struct Transform<'a, 'ast> {
     pub(super) namespace_id: Option<SymbolId>,
     pub(super) is_lhs: bool,
     pub(super) rewrite: bool,
-    pub(super) decl_id_record: HashSet<SymbolId>,
+    pub(super) decl_id_record: FxHashSet<SymbolId>,
     pub(super) var_list: Vec<SymbolId>,
     pub(super) export_var_list: Vec<SymbolId>,
-    comment_moves: [HashMap<u32, u32>; 2],
+    comment_moves: [FxHashMap<u32, u32>; 2],
     statement_buffer: Vec<Stmt>,
 }
 
@@ -48,7 +46,7 @@ impl<'a, 'ast> Transform<'a, 'ast> {
             namespace_id: None,
             is_lhs: false,
             rewrite: true,
-            decl_id_record: HashSet::new(),
+            decl_id_record: FxHashSet::default(),
             var_list: Vec::new(),
             export_var_list: Vec::new(),
             comment_moves: Default::default(),
@@ -76,25 +74,29 @@ impl<'a, 'ast> Transform<'a, 'ast> {
         }
         let body = self.ast.add_sub_range(body);
         let body = self.visit_mut_stmts_impl(body, is_ts_module);
-        let mut body: Vec<_> = body
-            .iter()
-            .map(|slot| self.ast.get_node_in_sub_range(slot))
-            .collect();
-        if self.ast.is_module() && !self.export_var_list.is_empty() {
+        let body = if self.ast.is_module() && !self.export_var_list.is_empty() {
+            let mut body: Vec<_> = body
+                .iter()
+                .map(|slot| self.ast.get_node_in_sub_range(slot))
+                .collect();
             let ids = mem::take(&mut self.export_var_list);
             let declaration = self.variables(ids);
             body.push(utils::export(self.ast, declaration));
-        }
-        let body = self.ast.add_sub_range(body);
+            self.ast.add_sub_range(body)
+        } else {
+            body
+        };
         program.set_body(self.ast, body);
-        self.ast.retarget_comments(|position, offset| {
-            let moves = &self.comment_moves[position as usize];
-            let mut target = offset;
-            while let Some(&next) = moves.get(&target) {
-                target = next;
-            }
-            (target != offset).then_some(target)
-        });
+        if !self.comment_moves[0].is_empty() || !self.comment_moves[1].is_empty() {
+            self.ast.retarget_comments(|position, offset| {
+                let moves = &self.comment_moves[position as usize];
+                let mut target = offset;
+                while let Some(&next) = moves.get(&target) {
+                    target = next;
+                }
+                (target != offset).then_some(target)
+            });
+        }
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_typescript/src/transform.rs#L170>.
@@ -103,27 +105,45 @@ impl<'a, 'ast> Transform<'a, 'ast> {
         statements: SubRange<Stmt>,
         module: bool,
     ) -> SubRange<Stmt> {
+        if statements.is_empty() {
+            return statements;
+        }
         let saved = mem::take(&mut self.var_list);
         // Nested statement lists append after the caller's statements and
         // drain their own suffix before returning.
         let start = self.statement_buffer.len();
+        let mut changed = false;
         for slot in statements.iter() {
-            let statement = self.ast.get_node_in_sub_range(slot);
-            let original_empty = statement.is_empty_statement(self.ast);
-            if module && (original_empty || !self.should_retain_stmt(statement)) {
+            let original = self.ast.get_node_in_sub_range(slot);
+            let original_empty = original.is_empty_statement(self.ast);
+            if module && (original_empty || !self.should_retain_stmt(original)) {
+                changed = true;
                 continue;
             }
-            let statement = statement.visit_mut_with(self).unwrap_or(statement);
+            let replaced = original.visit_mut_with(self);
+            let statement = if let Some(next) = replaced {
+                changed = true;
+                next
+            } else {
+                original
+            };
             if !statement.is_empty_statement(self.ast)
                 || original_empty && (module || statement.span(self.ast) != DUMMY_SP)
             {
                 self.statement_buffer.push(statement);
+            } else {
+                changed = true;
             }
         }
         let variables = mem::replace(&mut self.var_list, saved);
         if !variables.is_empty() {
             let declaration = self.variables(variables);
             self.statement_buffer.push(Stmt::Declaration(declaration));
+            changed = true;
+        }
+        if !changed {
+            self.statement_buffer.truncate(start);
+            return statements;
         }
         self.ast.add_sub_range(self.statement_buffer.drain(start..))
     }

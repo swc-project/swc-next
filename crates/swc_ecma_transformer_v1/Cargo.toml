@@ -10,6 +10,7 @@ version               = "0.9.1"
 
 [dependencies]
 base64             = { workspace = true }
+bitflags           = { workspace = true }
 browserslist       = { workspace = true }
 convert_case       = { workspace = true }
 hashbrown          = { workspace = true }

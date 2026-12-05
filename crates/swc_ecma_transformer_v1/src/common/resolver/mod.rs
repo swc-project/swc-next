@@ -4,11 +4,11 @@
 
 pub(crate) mod context;
 
-use self::context::{NodeContext, Symbols};
-use std::{collections::HashSet, hash::BuildHasher};
+use self::context::{AstFeatures, NodeContext, Symbols};
+use std::hash::BuildHasher;
 
 use hashbrown::HashMap;
-use rustc_hash::{FxBuildHasher, FxHashMap};
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use swc_next_allocator::{Idx, IndexVec};
 
@@ -26,11 +26,14 @@ fn resolver<'ast>(ast: &'ast Ast<'ast>) -> JsNameResolver {
     let scopes = vec![Scope::new(top_level_scope_id, ScopeKind::Fn)];
     let label_scope_id = ScopeId::from_usize(ScopeId::MAX);
 
+    let node_count = ast.node_count();
     let mut resolver = Resolver {
         ast,
         scopes,
-        nodes: IndexVec::from_vec(vec![NodeContext::None; ast.node_count()]),
-        symbols: Symbols::default(),
+        nodes: IndexVec::from_vec(vec![NodeContext::NONE; node_count]),
+        symbols: Symbols::with_capacity((node_count / 16).max(64)),
+        unresolved_symbols: HashMap::default(),
+        features: AstFeatures::default(),
         top_level_scope_id,
         unresolved_scope_id,
         label_scope_id,
@@ -49,6 +52,7 @@ fn resolver<'ast>(ast: &'ast Ast<'ast>) -> JsNameResolver {
         next_scope: resolver.next_scope,
         nodes: resolver.nodes,
         symbols: resolver.symbols,
+        features: resolver.features,
     }
 }
 
@@ -57,6 +61,7 @@ struct JsNameResolver {
     unresolved_scope_id: ScopeId,
     nodes: IndexVec<NodeId, NodeContext>,
     symbols: Symbols,
+    features: AstFeatures,
     next_scope: usize,
 }
 
@@ -171,6 +176,8 @@ struct Resolver<'ast> {
     scopes: Vec<Scope<'ast>>,
     nodes: IndexVec<NodeId, NodeContext>,
     symbols: Symbols,
+    unresolved_symbols: HashMap<&'ast [u8], SymbolId, FxBuildHasher>,
+    features: AstFeatures,
     top_level_scope_id: ScopeId,
     unresolved_scope_id: ScopeId,
     label_scope_id: ScopeId,
@@ -280,27 +287,31 @@ impl<'ast> Resolver<'ast> {
 
     /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L427>.
     fn set_symbol_once(&mut self, node: NodeId, symbol: SymbolId) {
-        if matches!(self.nodes[node], NodeContext::None) {
-            self.nodes[node] = NodeContext::Symbol(symbol);
+        if self.nodes[node].is_none() {
+            self.nodes[node] = NodeContext::symbol(symbol);
         }
     }
 
     fn set_owner_scope_once(&mut self, owner: ScopeOwner, scope: ScopeId) {
         let slot = &mut self.nodes[owner.node_id()];
-        if matches!(slot, NodeContext::None) {
-            *slot = NodeContext::Scope(scope);
+        if slot.is_none() {
+            *slot = NodeContext::scope(scope);
         }
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L366>.
-    fn lookup_value(&self, name: &[u8], stop_at_fn_scope: bool) -> Option<(ScopeId, Binding)> {
-        // Every value map uses the same hasher, so ancestors can reuse this hash.
-        let hash = FxBuildHasher.hash_one(name);
+    fn lookup_value_hashed(
+        &self,
+        hash: u64,
+        name: &[u8],
+        stop_at_fn_scope: bool,
+    ) -> Option<(ScopeId, Binding)> {
         for scope in self.active_scopes().iter().rev() {
-            if let Some((_, &binding)) = scope
-                .declared_symbols
-                .raw_entry()
-                .from_key_hashed_nocheck(hash, name)
+            if !scope.declared_symbols.is_empty()
+                && let Some((_, &binding)) = scope
+                    .declared_symbols
+                    .raw_entry()
+                    .from_key_hashed_nocheck(hash, name)
             {
                 return Some((scope.id, binding));
             }
@@ -311,8 +322,14 @@ impl<'ast> Resolver<'ast> {
         None
     }
 
-    fn resolve_value(&self, name: &[u8]) -> Option<SymbolId> {
-        let (scope, binding) = self.lookup_value(name, false)?;
+    fn lookup_value(&self, name: &[u8], stop_at_fn_scope: bool) -> Option<(ScopeId, Binding)> {
+        // Every value map uses the same hasher, so ancestors can reuse this hash.
+        let hash = FxBuildHasher.hash_one(name);
+        self.lookup_value_hashed(hash, name, stop_at_fn_scope)
+    }
+
+    fn resolve_value_hashed(&self, hash: u64, name: &[u8]) -> Option<SymbolId> {
+        let (scope, binding) = self.lookup_value_hashed(hash, name, false)?;
         if scope == self.top_level_scope_id
             && !self.is_module
             && matches!(name, b"undefined" | b"NaN" | b"Infinity")
@@ -322,11 +339,32 @@ impl<'ast> Resolver<'ast> {
         binding.symbol
     }
 
+    fn resolve_value(&self, name: &[u8]) -> Option<SymbolId> {
+        let hash = FxBuildHasher.hash_one(name);
+        self.resolve_value_hashed(hash, name)
+    }
+
     fn resolve_ref(&mut self, name: AstUtf8) -> SymbolId {
-        self.resolve_value(self.name(name)).unwrap_or_else(|| {
-            self.symbols
-                .intern(self.ast, self.unresolved_scope_id, name)
-        })
+        let bytes = self.name(name);
+        let hash = FxBuildHasher.hash_one(bytes);
+        if let Some(symbol) = self.resolve_value_hashed(hash, bytes) {
+            return symbol;
+        }
+        if let Some((_, &symbol)) = self
+            .unresolved_symbols
+            .raw_entry()
+            .from_key_hashed_nocheck(hash, bytes)
+        {
+            return symbol;
+        }
+        let symbol = self
+            .symbols
+            .intern(self.ast, self.unresolved_scope_id, name);
+        self.unresolved_symbols
+            .raw_entry_mut()
+            .from_key_hashed_nocheck(hash, bytes)
+            .insert(bytes, symbol);
+        symbol
     }
 
     fn declare(&mut self, name: AstUtf8, kind: DeclKind) -> SymbolId {
@@ -345,12 +383,12 @@ impl<'ast> Resolver<'ast> {
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L427>.
     fn modify(&mut self, identifier: BindingIdentifier, kind: DeclKind) {
         let node_index = identifier.node_id();
-        if !matches!(self.nodes[node_index], NodeContext::None) {
+        if !self.nodes[node_index].is_none() {
             return;
         }
 
         let symbol = self.declare(identifier.name(self.ast), kind);
-        self.nodes[node_index] = NodeContext::Symbol(symbol);
+        self.nodes[node_index] = NodeContext::symbol(symbol);
     }
 
     /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1005>.
@@ -387,6 +425,9 @@ impl<'ast> Resolver<'ast> {
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1005>.
     fn visit_function_contents(&mut self, function: Function) {
+        if function.r#async(self.ast) {
+            self.features.insert(AstFeatures::ASYNC_FUNCTION);
+        }
         let parameters = function.params(self.ast);
         self.predeclare_parameters(parameters);
         let old_kind = self.decl_kind;
@@ -432,6 +473,9 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1296>.
     fn visit_stmts(&mut self, statements: SubRange<Stmt>) {
+        if statements.is_empty() {
+            return;
+        }
         {
             let kind = self.decl_kind;
             let mut hoister = Hoister {
@@ -439,8 +483,8 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
                 kind,
                 in_block: false,
                 in_catch_body: false,
-                excluded_from_catch: HashSet::default(),
-                catch_param_decls: HashSet::default(),
+                excluded_from_catch: FxHashSet::default(),
+                catch_param_decls: FxHashSet::default(),
             };
             statements.visit_with(&mut hoister);
         }
@@ -450,11 +494,11 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1072>.
     fn visit_identifier_reference(&mut self, reference: IdentifierReference) {
         let node_index = reference.node_id();
-        if !matches!(self.nodes[node_index], NodeContext::None) {
+        if !self.nodes[node_index].is_none() {
             return;
         }
         let symbol = self.resolve_ref(reference.name(self.ast));
-        self.nodes[node_index] = NodeContext::Symbol(symbol);
+        self.nodes[node_index] = NodeContext::symbol(symbol);
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L684>.
@@ -514,6 +558,9 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L712>.
     fn visit_catch_clause(&mut self, catch: CatchClause) {
+        if catch.param(self.ast).is_none() {
+            self.features.insert(AstFeatures::OPTIONAL_CATCH);
+        }
         let body = catch.body(self.ast);
         self.with_child(ScopeOwner::CatchClause(catch), |child| {
             child.set_owner_scope_once(ScopeOwner::BlockStatement(body), child.current());
@@ -552,6 +599,9 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L630>.
     fn visit_arrow_function_expression(&mut self, arrow: ArrowFunctionExpression) {
+        if arrow.r#async(self.ast) {
+            self.features.insert(AstFeatures::ASYNC_FUNCTION);
+        }
         self.with_child(ScopeOwner::ArrowFunctionExpression(arrow), |child| {
             let parameters = arrow.params(child.ast);
             child.predeclare_parameters(parameters);
@@ -577,6 +627,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L750>.
     fn visit_class(&mut self, class: Class) {
+        self.features.insert(AstFeatures::CLASS);
         match class.class_type(self.ast) {
             ClassType::ClassDeclaration => {
                 if let Some(identifier) = class.id(self.ast) {
@@ -630,6 +681,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
 
     /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L136>.
     fn visit_static_block(&mut self, block: StaticBlock) {
+        self.features.insert(AstFeatures::STATIC_BLOCK);
         self.with_child(ScopeOwner::StaticBlock(block), |child| {
             block.body(child.ast).visit_with(child);
         });
@@ -637,9 +689,74 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1229>.
     fn visit_object_expression(&mut self, object: ObjectExpression) {
+        if !self.features.object_rest_spread()
+            && object.properties(self.ast).iter().any(|slot| {
+                self.ast
+                    .get_node_in_sub_range(slot)
+                    .is_spread_element(self.ast)
+            })
+        {
+            self.features.insert(AstFeatures::OBJECT_REST_SPREAD);
+        }
         self.with_child(ScopeOwner::ObjectExpression(object), |child| {
             object.visit_children_with(child);
         });
+    }
+
+    fn visit_object_pattern(&mut self, pattern: ObjectPattern) {
+        if pattern.rest(self.ast).is_some() {
+            self.features.insert(AstFeatures::OBJECT_REST_SPREAD);
+        }
+        pattern.visit_children_with(self);
+    }
+
+    fn visit_chain_expression(&mut self, chain: ChainExpression) {
+        self.features.insert(AstFeatures::OPTIONAL_CHAIN);
+        chain.visit_children_with(self);
+    }
+
+    fn visit_export_all_declaration(&mut self, decl: ExportAllDeclaration) {
+        if decl.exported(self.ast).is_some() {
+            self.features.insert(AstFeatures::EXPORT_NS_FROM);
+        }
+        decl.visit_children_with(self);
+    }
+
+    fn visit_binary_expression(&mut self, expr: BinaryExpression) {
+        match expr.operator(self.ast) {
+            BinaryOperator::Exponent => self.features.insert(AstFeatures::EXPONENTIATION),
+            BinaryOperator::In if expr.left(self.ast).is_private_identifier(self.ast) => {
+                self.features.insert(AstFeatures::PRIVATE_IN);
+            }
+            _ => {}
+        }
+        expr.visit_children_with(self);
+    }
+
+    fn visit_logical_expression(&mut self, expr: LogicalExpression) {
+        if expr.operator(self.ast) == LogicalOperator::NullishCoalescing {
+            self.features.insert(AstFeatures::NULLISH_COALESCING);
+        }
+        expr.visit_children_with(self);
+    }
+
+    fn visit_assignment_expression(&mut self, expr: AssignmentExpression) {
+        match expr.operator(self.ast) {
+            AssignmentOperator::ExponentAssign => self.features.insert(AstFeatures::EXPONENTIATION),
+            AssignmentOperator::LogicalAndAssign | AssignmentOperator::LogicalOrAssign => {
+                self.features.insert(AstFeatures::LOGICAL_ASSIGNMENT);
+            }
+            AssignmentOperator::NullishAssign => {
+                self.features.insert(AstFeatures::LOGICAL_ASSIGNMENT);
+                self.features.insert(AstFeatures::NULLISH_COALESCING);
+            }
+            _ => {}
+        }
+        expr.visit_children_with(self);
+    }
+
+    fn visit_reg_exp_literal(&mut self, _: RegExpLiteral) {
+        self.features.insert(AstFeatures::REGEXP);
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1262>.
@@ -699,8 +816,8 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
                     kind,
                     in_block: false,
                     in_catch_body: false,
-                    excluded_from_catch: HashSet::default(),
-                    catch_param_decls: HashSet::default(),
+                    excluded_from_catch: FxHashSet::default(),
+                    catch_param_decls: FxHashSet::default(),
                 };
                 declaration.visit_with(&mut hoister);
             }
@@ -799,7 +916,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
                 expression.visit_with(self);
                 if let Some(id) = expression.as_identifier_reference(self.ast) {
                     let symbol = self.resolve_export(id.name(self.ast));
-                    self.nodes[id.node_id()] = NodeContext::Symbol(symbol);
+                    self.nodes[id.node_id()] = NodeContext::symbol(symbol);
                 }
             }
             ExportDefaultDeclarationKindData::Function(function) => {
@@ -813,6 +930,7 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
                 }
             }
             ExportDefaultDeclarationKindData::Class(class) => {
+                self.features.insert(AstFeatures::CLASS);
                 let old_strict_mode = self.strict_mode;
                 self.strict_mode = true;
                 class.decorators(self.ast).visit_with(self);
@@ -948,24 +1066,26 @@ struct Hoister<'resolver, 'ast> {
     kind: DeclKind,
     in_block: bool,
     in_catch_body: bool,
-    excluded_from_catch: HashSet<&'ast [u8]>,
-    catch_param_decls: HashSet<&'ast [u8]>,
+    excluded_from_catch: FxHashSet<&'ast [u8]>,
+    catch_param_decls: FxHashSet<&'ast [u8]>,
 }
 
 impl<'resolver, 'ast> Hoister<'resolver, 'ast> {
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1805>.
     fn add_binding(&mut self, identifier: BindingIdentifier) {
-        let name = self.resolver.name(identifier.name(self.resolver.ast));
         if self.in_catch_body {
-            if self.resolver.lookup_value(name, true).is_some()
-                && self.catch_param_decls.contains(name)
+            let name = self.resolver.name(identifier.name(self.resolver.ast));
+            if self.catch_param_decls.contains(name)
+                && self.resolver.lookup_value(name, true).is_some()
             {
                 return;
             }
             self.excluded_from_catch.insert(name);
-        } else if self.catch_param_decls.contains(name) && !self.excluded_from_catch.contains(name)
-        {
-            return;
+        } else if !self.catch_param_decls.is_empty() {
+            let name = self.resolver.name(identifier.name(self.resolver.ast));
+            if self.catch_param_decls.contains(name) && !self.excluded_from_catch.contains(name) {
+                return;
+            }
         }
         self.resolver.modify(identifier, self.kind);
     }

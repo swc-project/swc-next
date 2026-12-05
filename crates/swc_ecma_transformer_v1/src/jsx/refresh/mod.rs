@@ -100,15 +100,20 @@ impl Refresh<'_, '_> {
             }
         }
 
+        let comments = self.ast.comments();
+        if comments.is_empty() {
+            return false;
+        }
         let mut visitor = SpanVisitor {
             ast: self.ast,
             leading: FxHashSet::default(),
             trailing: FxHashSet::default(),
             should_reset: false,
         };
-        for comment in self.ast.comments() {
-            let text = comment.value(self.ast.source().as_bytes());
-            if self.ast.get_utf8(text).contains("@refresh reset") {
+        let source_bytes = self.ast.source().as_bytes();
+        for comment in comments {
+            let text = self.ast.get_utf8(comment.value(source_bytes));
+            if text.len() >= 14 && text.contains("@refresh reset") {
                 match comment.position {
                     CommentPosition::Leading => visitor.leading.insert(comment.attached_to),
                     CommentPosition::Trailing => visitor.trailing.insert(comment.attached_to),

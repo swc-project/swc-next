@@ -5,7 +5,7 @@
 use swc_next_ecma_ast::*;
 
 use crate::{
-    common::TraverseCtx,
+    common::{TraverseCtx, resolver::context::AstFeatures},
     es2016::ExponentiationOperatorPass,
     es2017::AsyncToGeneratorPass,
     es2018::ObjectRestSpreadPass,
@@ -18,6 +18,35 @@ use crate::{
 
 use super::EnvOptions;
 
+fn filter_hook_options(mut options: EnvOptions, features: AstFeatures) -> EnvOptions {
+    if !features.private_in() {
+        options.es2022.private_in_object = false;
+    }
+    if !features.logical_assignment() {
+        options.es2021.logical_assignments = false;
+    }
+    if !features.nullish_coalescing() {
+        options.es2020.nullish_coalescing = None;
+    }
+    if !features.optional_catch() {
+        options.es2019.optional_catch_binding = false;
+    }
+    if !features.object_rest_spread() {
+        options.es2018.object_rest_spread = None;
+    }
+    if !features.async_function() {
+        options.es2017.async_to_generator = None;
+        options.es2017.async_generator_functions = None;
+    }
+    if !features.exponentiation() {
+        options.es2016.exponentiation = false;
+    }
+    if !features.regexp() {
+        options.regexp = Default::default();
+    }
+    options
+}
+
 /// Runs ES2022–ES2016 and RegExp lowering in SWC's `preset_env` pass order:
 /// standalone class/optional-chaining passes first, followed by a single composed
 /// `TraverseMut` pass for all hook-based transforms.
@@ -27,17 +56,27 @@ pub(crate) fn transform(
     ctx: &mut TraverseMutCtx<'_, '_, TraverseCtx<'_>>,
     options: EnvOptions,
 ) -> Vec<Diagnostic> {
-    let diagnostics = es2022::transform_classes(ctx.ast, &mut ctx.state, options.es2022);
+    let diagnostics = if ctx.state.resolver.features().class() {
+        es2022::transform_classes(ctx.ast, &mut ctx.state, options.es2022)
+    } else {
+        Vec::new()
+    };
 
-    if let Some(config) = options.es2020.optional_chaining {
+    if let Some(config) = options.es2020.optional_chaining
+        && ctx.state.resolver.features().optional_chain()
+    {
         es2020::optional_chaining_impl(ctx.ast, ctx.state.resolver, config);
     }
 
-    if options.es2020.export_namespace_from && ctx.ast.is_module() {
+    if options.es2020.export_namespace_from
+        && ctx.ast.is_module()
+        && ctx.state.resolver.features().export_ns_from()
+    {
         es2020::export_namespace_from(ctx.ast, ctx.state.resolver);
     }
 
-    if let Some(mut hooks) = EnvHookPass::new(options) {
+    let hook_options = filter_hook_options(options, ctx.state.resolver.features());
+    if let Some(mut hooks) = EnvHookPass::new(hook_options) {
         let program = ctx.ast.root_program();
         let _ = program.traverse_mut_with(&mut hooks, ctx);
     }

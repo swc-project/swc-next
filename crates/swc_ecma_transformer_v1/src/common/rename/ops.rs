@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::*;
 
 use crate::common::{build::for_each_binding_ident, resolver::context::Resolver};
@@ -8,14 +8,17 @@ use crate::common::{build::for_each_binding_ident, resolver::context::Resolver};
 pub(crate) fn rename(
     ast: &mut Ast<'_>,
     resolver: &mut Resolver,
-    renames: &HashMap<SymbolId, AstUtf8>,
+    renames: &FxHashMap<SymbolId, AstUtf8>,
 ) {
+    if renames.is_empty() {
+        return;
+    }
     let program = ast.root_program();
     let mut hygiene = Operator {
         ast,
         resolver,
         renames,
-        exports: HashMap::new(),
+        exports: FxHashMap::default(),
     };
     let _ = program.visit_mut_with(&mut hygiene);
 }
@@ -23,8 +26,8 @@ pub(crate) fn rename(
 struct Operator<'visit, 'ast> {
     ast: &'visit mut Ast<'ast>,
     resolver: &'visit mut Resolver,
-    renames: &'visit HashMap<SymbolId, AstUtf8>,
-    exports: HashMap<NodeId, Vec<(BindingIdentifier, AstUtf8)>>,
+    renames: &'visit FxHashMap<SymbolId, AstUtf8>,
+    exports: FxHashMap<NodeId, Vec<(BindingIdentifier, AstUtf8)>>,
 }
 
 impl Operator<'_, '_> {

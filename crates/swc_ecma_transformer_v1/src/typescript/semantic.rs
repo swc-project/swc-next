@@ -5,24 +5,21 @@ use super::{
     utils,
 };
 use crate::common::resolver::context::Resolver;
-use std::{
-    collections::{HashMap, HashSet},
-    mem,
-};
-use swc_next_allocator::IndexVec;
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::{iter, mem};
+use swc_next_allocator::vec::ArenaIndexVec;
 use swc_next_ecma_ast::*;
 
-#[derive(Default)]
 pub(super) struct SemanticInfo<'ast> {
-    pub(super) symbols: IndexVec<SymbolId, SymbolFacts>,
+    pub(super) symbols: ArenaIndexVec<'ast, SymbolId, SymbolFacts>,
     pub(super) enum_record: TsEnumRecord<'ast>,
     pub(super) ambient_enum_record: TsEnumRecord<'ast>,
-    pub(super) const_enum: HashSet<SymbolId>,
-    pub(super) namespace_import_equals_usage: HashSet<NodeId>,
-    pub(super) const_vars: HashMap<SymbolId, TsEnumRecordValue>,
+    pub(super) const_enum: FxHashSet<SymbolId>,
+    pub(super) namespace_import_equals_usage: FxHashSet<NodeId>,
+    pub(super) const_vars: FxHashMap<SymbolId, TsEnumRecordValue>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct SymbolFacts {
     pub(super) used: bool,
     pub(super) is_type: bool,
@@ -53,9 +50,12 @@ pub(super) fn analyze_program<'ast>(
     ast: &mut Ast<'ast>,
     resolver: &Resolver,
     options: &TypeScriptOptions,
-    seed_usage: HashSet<SymbolId>,
+    seed_usage: FxHashSet<SymbolId>,
 ) -> SemanticInfo<'ast> {
-    let mut symbols = IndexVec::from_vec(vec![SymbolFacts::default(); resolver.symbol_count()]);
+    let mut symbols = ArenaIndexVec::from_iter_in(
+        iter::repeat_n(SymbolFacts::default(), resolver.symbol_count()),
+        ast.allocator(),
+    );
     for id in seed_usage {
         symbols[id].used = true;
     }
@@ -65,9 +65,13 @@ pub(super) fn analyze_program<'ast>(
         options,
         info: SemanticInfo {
             symbols,
-            ..Default::default()
+            enum_record: FxHashMap::default(),
+            ambient_enum_record: FxHashMap::default(),
+            const_enum: FxHashSet::default(),
+            namespace_import_equals_usage: FxHashSet::default(),
+            const_vars: FxHashMap::default(),
         },
-        import_chain: HashMap::new(),
+        import_chain: FxHashMap::default(),
         namespace_block_stack: Vec::new(),
         namespace_id: None,
         skip_transform_info: false,
@@ -75,28 +79,30 @@ pub(super) fn analyze_program<'ast>(
     };
     analyzer.collect_module();
     analyzer.ast.root_program().visit_with(&mut analyzer);
-    let usage = analyzer
-        .info
-        .symbols
-        .iter_enumerated()
-        .filter_map(|(id, facts)| facts.used.then_some(id));
-    for id in analyze_import_chain(usage, &mut analyzer.import_chain) {
-        analyzer.info.symbols[id].used = true;
+    if !analyzer.import_chain.is_empty() {
+        let usage = analyzer
+            .info
+            .symbols
+            .iter_enumerated()
+            .filter_map(|(id, facts)| facts.used.then_some(id));
+        for id in analyze_import_chain(usage, &mut analyzer.import_chain) {
+            analyzer.info.symbols[id].used = true;
+        }
     }
     analyzer.info
 }
 
 #[derive(Default)]
 struct NamespaceBlock {
-    usage: HashSet<SymbolId>,
-    import_chain: HashMap<SymbolId, SymbolId>,
+    usage: FxHashSet<SymbolId>,
+    import_chain: FxHashMap<SymbolId, SymbolId>,
     import_equals: Vec<(SymbolId, NodeId, bool, bool)>,
 }
 
 /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_typescript/src/semantic.rs#L100>.
 fn analyze_import_chain(
     usage: impl Iterator<Item = SymbolId>,
-    chain: &mut HashMap<SymbolId, SymbolId>,
+    chain: &mut FxHashMap<SymbolId, SymbolId>,
 ) -> Vec<SymbolId> {
     let mut new_usage = Vec::new();
     for id in usage {
@@ -117,7 +123,7 @@ struct SemanticAnalyzer<'a, 'ast> {
     resolver: &'a Resolver,
     options: &'a TypeScriptOptions,
     info: SemanticInfo<'ast>,
-    import_chain: HashMap<SymbolId, SymbolId>,
+    import_chain: FxHashMap<SymbolId, SymbolId>,
     namespace_block_stack: Vec<NamespaceBlock>,
     namespace_id: Option<SymbolId>,
     skip_transform_info: bool,

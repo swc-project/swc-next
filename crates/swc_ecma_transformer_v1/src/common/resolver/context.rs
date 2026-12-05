@@ -10,12 +10,56 @@ use swc_next_ecma_ast::*;
 use super::super::hygiene;
 use super::resolver;
 
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) enum NodeContext {
-    #[default]
-    None,
-    Symbol(SymbolId),
-    Scope(ScopeId),
+/// Packed 4-byte node context:
+/// - `0`: none
+/// - `1..=0x7fff_ffff`: `Symbol(SymbolId::from_usize((raw - 1) as usize))`
+/// - `0x8000_0000..=0xffff_ffff`: `Scope(ScopeId::from_usize((raw & 0x7fff_ffff) as usize))`
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[repr(transparent)]
+pub(super) struct NodeContext(u32);
+
+const _: () = assert!(size_of::<NodeContext>() == 4);
+
+impl NodeContext {
+    pub(super) const NONE: Self = Self(0);
+    const SCOPE_TAG: u32 = 1 << 31;
+
+    #[inline]
+    pub(super) fn symbol(symbol: SymbolId) -> Self {
+        let idx = symbol.index();
+        debug_assert!(idx < (Self::SCOPE_TAG - 1) as usize);
+        Self(idx as u32 + 1)
+    }
+
+    #[inline]
+    pub(super) fn scope(scope: ScopeId) -> Self {
+        let idx = scope.index();
+        debug_assert!(idx < Self::SCOPE_TAG as usize);
+        Self(Self::SCOPE_TAG | idx as u32)
+    }
+
+    #[inline]
+    pub(super) fn is_none(self) -> bool {
+        self.0 == 0
+    }
+
+    #[inline]
+    pub(super) fn as_symbol(self) -> Option<SymbolId> {
+        if self.0 != 0 && (self.0 & Self::SCOPE_TAG) == 0 {
+            Some(SymbolId::from_usize((self.0 - 1) as usize))
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    pub(super) fn as_scope(self) -> Option<ScopeId> {
+        if (self.0 & Self::SCOPE_TAG) != 0 {
+            Some(ScopeId::from_usize((self.0 & !Self::SCOPE_TAG) as usize))
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -33,6 +77,13 @@ pub(super) struct Symbols {
 }
 
 impl Symbols {
+    pub(super) fn with_capacity(capacity: usize) -> Self {
+        Self {
+            entries: IndexVec::with_capacity(capacity),
+            by_name: HashTable::with_capacity(capacity),
+        }
+    }
+
     fn hash(scope: ScopeId, name: &str) -> u64 {
         FxBuildHasher.hash_one((scope, name))
     }
@@ -70,10 +121,83 @@ impl Symbols {
     }
 }
 
+bitflags::bitflags! {
+    /// Bitflags recording ES2016+ syntax features present in the AST, collected
+    /// during name resolution so `env::transform` can skip passes whose target
+    /// syntax does not occur in the file.
+    #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+    pub(crate) struct AstFeatures: u16 {
+        const CLASS              = 1 << 0;
+        const STATIC_BLOCK       = 1 << 1;
+        const PRIVATE_IN         = 1 << 2;
+        const LOGICAL_ASSIGNMENT = 1 << 3;
+        const OPTIONAL_CHAIN     = 1 << 4;
+        const EXPORT_NS_FROM     = 1 << 5;
+        const NULLISH_COALESCING = 1 << 6;
+        const OPTIONAL_CATCH     = 1 << 7;
+        const OBJECT_REST_SPREAD = 1 << 8;
+        const ASYNC_FUNCTION     = 1 << 9;
+        const EXPONENTIATION     = 1 << 10;
+        const REGEXP             = 1 << 11;
+    }
+}
+
+impl AstFeatures {
+    #[inline]
+    pub(crate) fn class(self) -> bool {
+        self.contains(Self::CLASS)
+    }
+    #[inline]
+    pub(crate) fn static_block(self) -> bool {
+        self.contains(Self::STATIC_BLOCK)
+    }
+    #[inline]
+    pub(crate) fn private_in(self) -> bool {
+        self.contains(Self::PRIVATE_IN)
+    }
+    #[inline]
+    pub(crate) fn logical_assignment(self) -> bool {
+        self.contains(Self::LOGICAL_ASSIGNMENT)
+    }
+    #[inline]
+    pub(crate) fn optional_chain(self) -> bool {
+        self.contains(Self::OPTIONAL_CHAIN)
+    }
+    #[inline]
+    pub(crate) fn export_ns_from(self) -> bool {
+        self.contains(Self::EXPORT_NS_FROM)
+    }
+    #[inline]
+    pub(crate) fn nullish_coalescing(self) -> bool {
+        self.contains(Self::NULLISH_COALESCING)
+    }
+    #[inline]
+    pub(crate) fn optional_catch(self) -> bool {
+        self.contains(Self::OPTIONAL_CATCH)
+    }
+    #[inline]
+    pub(crate) fn object_rest_spread(self) -> bool {
+        self.contains(Self::OBJECT_REST_SPREAD)
+    }
+    #[inline]
+    pub(crate) fn async_function(self) -> bool {
+        self.contains(Self::ASYNC_FUNCTION)
+    }
+    #[inline]
+    pub(crate) fn exponentiation(self) -> bool {
+        self.contains(Self::EXPONENTIATION)
+    }
+    #[inline]
+    pub(crate) fn regexp(self) -> bool {
+        self.contains(Self::REGEXP)
+    }
+}
+
 /// Tracks the legacy resolver's identities as transforms move, copy and add nodes.
 pub(crate) struct Resolver {
     nodes: IndexVec<NodeId, NodeContext>,
     symbols: Symbols,
+    features: AstFeatures,
     top_level: ScopeId,
     unresolved: ScopeId,
     next_scope: usize,
@@ -89,7 +213,23 @@ impl Resolver {
             next_scope: resolved.next_scope,
             nodes: resolved.nodes,
             symbols: resolved.symbols,
+            features: resolved.features,
         }
+    }
+
+    #[inline]
+    pub(crate) fn features(&self) -> AstFeatures {
+        self.features
+    }
+
+    #[inline]
+    pub(crate) fn record_feature(&mut self, feature: AstFeatures) {
+        self.features.insert(feature);
+    }
+
+    #[inline]
+    pub(crate) fn mark_all_features(&mut self) {
+        self.features = AstFeatures::all();
     }
 
     fn context(&self, node: NodeId) -> NodeContext {
@@ -98,7 +238,7 @@ impl Resolver {
 
     fn set_context(&mut self, node: NodeId, context: NodeContext) {
         if node.index() >= self.nodes.len() {
-            self.nodes.resize(node.index() + 1, NodeContext::None);
+            self.nodes.resize(node.index() + 1, NodeContext::NONE);
         }
         self.nodes[node] = context;
     }
@@ -108,10 +248,7 @@ impl Resolver {
     }
 
     pub(crate) fn symbol(&self, node: NodeId) -> Option<SymbolId> {
-        match self.context(node) {
-            NodeContext::Symbol(symbol) => Some(symbol),
-            _ => None,
-        }
+        self.context(node).as_symbol()
     }
 
     pub(crate) fn symbol_of(&self, node: NodeId) -> SymbolId {
@@ -124,10 +261,11 @@ impl Resolver {
     }
 
     pub(crate) fn scope_of(&self, node: NodeId) -> Option<ScopeId> {
-        match self.context(node) {
-            NodeContext::None => None,
-            NodeContext::Scope(scope) => Some(scope),
-            NodeContext::Symbol(symbol) => Some(self.scope_of_symbol(symbol)),
+        let ctx = self.context(node);
+        if let Some(scope) = ctx.as_scope() {
+            Some(scope)
+        } else {
+            ctx.as_symbol().map(|symbol| self.scope_of_symbol(symbol))
         }
     }
 
@@ -148,7 +286,7 @@ impl Resolver {
     }
 
     pub(crate) fn set_symbol(&mut self, node: NodeId, symbol: SymbolId) {
-        self.set_context(node, NodeContext::Symbol(symbol));
+        self.set_context(node, NodeContext::symbol(symbol));
     }
 
     pub(crate) fn lookup(&self, ast: &Ast<'_>, scope: ScopeId, name: &str) -> Option<SymbolId> {

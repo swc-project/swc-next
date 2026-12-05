@@ -215,6 +215,7 @@ impl Transformer {
         };
         if let Some(decorators) = options.decorators {
             decorators::transform(context.ast, &mut context.state, decorators);
+            context.state.resolver.mark_all_features();
         }
         if let Some(mut typescript) = options.typescript {
             let jsx_enabled = match options.jsx.as_ref() {

@@ -1,7 +1,6 @@
 //! SWC's enum constant evaluator before #12455.
 use crate::common::{build::number_string, resolver::context::Resolver};
-use rustc_hash::FxHashMap;
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::wtf8::{Wtf8, Wtf8Buf};
 use swc_next_ecma_ast::*;
 
@@ -86,9 +85,9 @@ pub(super) struct EnumValueComputer<'a, 'ast> {
     pub(super) resolver: &'a Resolver,
     pub(super) record: &'a TsEnumRecord<'ast>,
     pub(super) ambient_record: &'a TsEnumRecord<'ast>,
-    pub(super) const_vars: &'a HashMap<SymbolId, TsEnumRecordValue>,
-    pub(super) const_enum_only: Option<&'a HashSet<SymbolId>>,
-    pub(super) ambient_const_enum_only: Option<&'a HashSet<SymbolId>>,
+    pub(super) const_vars: &'a FxHashMap<SymbolId, TsEnumRecordValue>,
+    pub(super) const_enum_only: Option<&'a FxHashSet<SymbolId>>,
+    pub(super) ambient_const_enum_only: Option<&'a FxHashSet<SymbolId>>,
 }
 
 /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_typescript/src/ts_enum.rs#L134>.
