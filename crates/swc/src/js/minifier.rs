@@ -100,14 +100,16 @@ pub struct JsCompressConfig {
     /// Join adjacent declarations of the same kind, and move uninitialized
     /// `var` declarations of a function to its first `var` declaration.
     pub join_vars: Option<bool>,
-    /// Keep the unused names of class expressions. Mangling still shortens
-    /// them unless `mangle.keepClassNames` is set too. Defaults to false.
+    /// Keep the unused names of class expressions, and keep anonymous classes
+    /// in the bindings that name them. Mangling still shortens these names
+    /// unless `mangle.keepClassNames` is set too. Defaults to false.
     pub keep_classnames: Option<bool>,
     /// Keep unused trailing parameters of functions that are not called
     /// immediately.
     pub keep_fargs: Option<bool>,
     /// Keep the unused names of function expressions and the names of
-    /// functions that move to their use. Mangling still shortens them unless
+    /// functions that move to their use, and keep anonymous functions in the
+    /// bindings that name them. Mangling still shortens these names unless
     /// `mangle.keepFnNames` is set too. Defaults to false.
     pub keep_fnames: Option<bool>,
     /// Shorten loops, such as `while (true)` to `for (;;)`, and move a
@@ -191,12 +193,14 @@ impl From<JsCompressConfig> for CompressOptions {
 #[derive(Clone, Debug, Default)]
 pub struct JsMangleConfig {
     /// Keep class names. Compression still removes the unused names of class
-    /// expressions unless `compress.keepClassnames` is set too. Defaults to
+    /// expressions, and moves anonymous classes out of the bindings that
+    /// name them, unless `compress.keepClassnames` is set too. Defaults to
     /// false.
     pub keep_class_names: Option<bool>,
     /// Keep function names. Compression still removes the unused names of
-    /// function expressions, and the names of functions that move to their
-    /// use, unless `compress.keepFnames` is set too. Defaults to false.
+    /// function expressions and the names of functions that move to their
+    /// use, and moves anonymous functions out of the bindings that name
+    /// them, unless `compress.keepFnames` is set too. Defaults to false.
     pub keep_fn_names: Option<bool>,
     /// Names that are never mangled and that mangled names never take.
     pub reserved: Option<Vec<String>>,

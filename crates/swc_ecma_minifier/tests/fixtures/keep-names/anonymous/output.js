@@ -1,0 +1,1 @@
+export function a(register){let arrow=()=>{};return register(arrow)}export function b(register){var expression=function(){};return register(expression)}export function c(register){let Class=class{};return register(Class)}

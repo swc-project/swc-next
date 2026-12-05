@@ -35,14 +35,16 @@ pub struct MangleOptions {
     /// Keep the names of classes, and of the bindings that give their names
     /// to anonymous classes, as in `const a = class {}`. A class's `name`
     /// property reads its name. Compression still removes the unused names
-    /// of class expressions unless `CompressOptions::keep_classnames` is set
-    /// too. Disabled by default.
+    /// of class expressions, and moves anonymous classes out of the bindings
+    /// that name them, unless `CompressOptions::keep_classnames` is set too.
+    /// Disabled by default.
     pub keep_classnames: bool,
     /// Keep the names of function declarations and expressions, and of the
     /// bindings that give their names to anonymous functions, as in
     /// `const a = () => {}`. A function's `name` property reads its name.
     /// Compression still removes the unused names of function expressions
-    /// and the names of function declarations that move to their use unless
+    /// and the names of function declarations that move to their use, and
+    /// moves anonymous functions out of the bindings that name them, unless
     /// `CompressOptions::keep_fnames` is set too. Disabled by default.
     pub keep_fnames: bool,
     /// Names that are never mangled and that mangled names never take.
@@ -219,6 +221,8 @@ pub struct CompressOptions {
     /// Enabled by default.
     pub join_vars: bool,
     /// Keep the unused names of class expressions, which `unused` removes
+    /// otherwise, and keep anonymous classes in the bindings that name them,
+    /// as in `const a = class {}`, which `collapse_vars` moves to their use
     /// otherwise. A class's `name` property reads its name. Mangling still
     /// shortens these names unless `MangleOptions::keep_classnames` is set
     /// too. Disabled by default, as in terser.
@@ -230,7 +234,10 @@ pub struct CompressOptions {
     pub keep_fargs: bool,
     /// Keep the unused names of function expressions, which `unused` removes
     /// otherwise, and the names of function declarations that `reduce_funcs`
-    /// moves to their use. A function's `name` property reads its name.
+    /// moves to their use. Anonymous functions stay in the bindings that
+    /// name them, as in `const a = () => {}`, which `reduce_funcs` and
+    /// `collapse_vars` move to their use otherwise. A function's `name`
+    /// property reads its name.
     /// Mangling still shortens these names unless `MangleOptions::keep_fnames`
     /// is set too. Disabled by default, as in terser.
     pub keep_fnames: bool,
