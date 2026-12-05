@@ -30,7 +30,12 @@ pub struct CompressOptions {
     /// block body of a `do` loop is kept. Enabled by default.
     pub blocks: bool,
     /// Shorten boolean expressions: `true` to `!0` and `false` to `!1`.
-    /// Enabled by default.
+    /// Where only the truthiness of a value is used, as in an `if` test,
+    /// `!!a` becomes `a`. Negations take their shortest form, such as
+    /// `!(a || b)` to `!a && !b` and `!a || b()` to `a && b()` for an unused
+    /// value, and a conditional expression with a boolean branch becomes a
+    /// logical expression, such as `a ? !1 : b` to `!a && b`. Enabled by
+    /// default.
     pub booleans: bool,
     /// Shorten comparisons: `===` to `==` when both operands have the same
     /// type, as in `typeof a === "b"` and `"a" === (b ? "c" : "d")`, and
@@ -44,7 +49,14 @@ pub struct CompressOptions {
     /// c()` to `a ? b() : c()`, and `if (a) return b; else return c` to
     /// `return a ? b : c`. Join the tests of nested `if` statements, remove
     /// empty branches, and shorten conditional expressions, such as
-    /// `!a ? b : c` to `a ? c : b`. Enabled by default.
+    /// `!a ? b : c` to `a ? c : b`, `a ? b : a` to `a && b` for a local
+    /// `a`, and `a ? b = c : b = d` to `b = a ? c : d` for a local `b`. An
+    /// anonymous function or class in `c` or `d` then gets no inferred
+    /// `name`. A test is negated when that prints shorter, as in
+    /// `if (!a || !b) c(); else d()` to `a && b ? d() : c()`. An `else`
+    /// after a branch that always jumps is removed, as in
+    /// `if (a) return; else b()` to `if (a) return; b()`. Enabled by
+    /// default.
     pub conditionals: bool,
     /// Remove code that a constant condition never runs, such as the
     /// branches of `if (0) a(); else b()` and `!0 ? a : b`, `!1 && a`, and
@@ -58,9 +70,16 @@ pub struct CompressOptions {
     /// Shorten unshadowed global constants. Enabled by default.
     pub global_defs: bool,
     /// Shorten returns: `if (a) return b; return c` to `return a ? b : c`,
-    /// remove a `return;` that ends a function, and move the statements
-    /// after `if (a) return;` at the end of a function into `if (!a)`.
-    /// Enabled by default.
+    /// and `return void 0` to `return`. Remove a `return;` that ends a
+    /// function and a `continue;` that ends a loop body, and move the
+    /// statements after `if (a) return;` at the end of a function into
+    /// `if (!a)`, and those after `if (a) { b(); continue; }` at the end of
+    /// a loop body into its `else` branch. At the end of a function,
+    /// `return a ? void 0 : b` becomes `if (!a) return b`, and
+    /// `if (a) return b; if (c) return d; e()` becomes
+    /// `return a ? b : c ? d : void e()`. An async generator awaits the
+    /// value of `return a` but not `return;`, so in an async generator a
+    /// `return` of `undefined` is not added or removed. Enabled by default.
     pub if_return: bool,
     /// Join adjacent `var`, `let`, or `const` declarations of the same kind,
     /// such as `var a; var b` to `var a, b`, and move `var` declarations into

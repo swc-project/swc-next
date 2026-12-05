@@ -5,15 +5,16 @@
 //! its parent is rewritten. Each rewrite inspects only nodes that are final.
 
 use swc_next_ecma_ast::{
-    Ast, ConditionalExpression, Expr, ExprData, GetSpan, LogicalOperator, Span, Stmt, StmtData,
-    SubRange, UnaryOperator,
+    AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast, ConditionalExpression, Expr,
+    ExprData, GetSpan, LogicalOperator, SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange,
+    UnaryOperator,
 };
 
 use super::{
     Compressor,
-    comparisons::negated_comparison,
-    statements,
-    types::{PrimitiveType, primitive_type},
+    booleans::{Branches, Context, guard, negate, negation_shortens, to_boolean},
+    effects::may_have_side_effects,
+    statements, undefined,
     value::{Value, skip_parentheses},
 };
 
@@ -48,10 +49,10 @@ impl Compressor {
             consequent = kept;
         }
         if let Some(kept) = alternate
-            && let Some(argument) = logical_not_argument(ast, test)
+            && negation_shortens(ast, test)
             && !statements::ends_in_open_if(ast, kept)
         {
-            test = argument;
+            test = negate(ast, test, true);
             // A block kept around an `if` without `else` is not needed in
             // the alternate.
             alternate = Some(statements::unwrap_block(ast, consequent));
@@ -76,14 +77,21 @@ impl Compressor {
             }
             (StmtData::ExpressionStatement(left), Some(StmtData::ExpressionStatement(right))) => {
                 let (left, right) = (left.expression(ast), right.expression(ast));
-                let expression = conditional(ast, span, test, left, right);
+                let expression = conditional(ast, self.branches(), span, test, left, right, true);
                 return Some(ast.stmt_expression_statement(span, expression));
             }
             (StmtData::ReturnStatement(left), Some(StmtData::ReturnStatement(right)))
-                if left.argument(ast).is_some() && right.argument(ast).is_some() =>
+                if match (left.argument(ast), right.argument(ast)) {
+                    (Some(_), Some(_)) => true,
+                    (None, None) => false,
+                    // See `Compressor::async_generator`.
+                    _ => !self.async_generator(),
+                } =>
             {
-                let (left, right) = (left.argument(ast)?, right.argument(ast)?);
-                let expression = conditional(ast, span, test, left, right);
+                let left = left.argument(ast).unwrap_or_else(|| undefined(ast, span));
+                let right = right.argument(ast).unwrap_or_else(|| undefined(ast, span));
+                let branches = self.branches();
+                let expression = conditional(ast, branches, span, test, left, right, false);
                 return Some(ast.stmt_return_statement(span, Some(expression)));
             }
             _ => {}
@@ -108,18 +116,21 @@ impl Compressor {
     }
 
     /// Shortens a conditional expression: `!a ? b : c` becomes `a ? c : b`,
-    /// and a choice between `true` and `false` becomes a negation.
+    /// a choice between `true` and `false` becomes a negation, and a
+    /// constant branch becomes a logical expression; see
+    /// `booleans::boolean_branch`.
     pub(super) fn compress_conditional(
         &self,
         ast: &mut Ast<'_>,
         node: Expr,
         conditional: ConditionalExpression,
+        context: Context,
     ) -> Option<Expr> {
         let test = conditional.test(ast);
         let consequent = conditional.consequent(ast);
         let alternate = conditional.alternate(ast);
         let span = node.span(ast);
-        if let Some(choice) = boolean_choice(ast, span, test, consequent, alternate) {
+        if let Some(choice) = boolean_choice(ast, test, consequent, alternate, context.truthy) {
             // Without dead-code removal, the test can be a constant.
             if let ExprData::UnaryExpression(unary) = ast.expr_data(choice) {
                 let argument = self.fold_built(ast, unary.argument(ast));
@@ -127,10 +138,22 @@ impl Compressor {
             }
             return Some(self.fold_built(ast, choice));
         }
-        let argument = logical_not_argument(ast, test)?;
-        Some(Expr::ConditionalExpression(ast.conditional_expression(
-            span, argument, alternate, consequent,
-        )))
+        simplify(
+            ast,
+            self.branches(),
+            span,
+            [test, consequent, alternate],
+            context.truthy,
+            // `drop_value` removes a constant branch whose value is unused.
+            context.unused && self.options.side_effects,
+        )
+    }
+
+    pub(super) fn branches(&self) -> Branches<'_> {
+        Branches {
+            booleans: self.options.booleans,
+            local_references: &self.candidates.local_references,
+        }
     }
 
     /// Folds an expression built from compressed operands, as the
@@ -141,109 +164,18 @@ impl Compressor {
         }
         self.fold(ast, expr).unwrap_or(expr)
     }
-
-    /// Removes returns that end a function body. A trailing `return;` is
-    /// removed, and the statements that follow `if (a) return;` move into
-    /// `if (!a) { ... }` when they declare no block-scoped names.
-    ///
-    /// Runs before the body list is compressed. The moved statements are
-    /// compressed once, as the body of the new block.
-    pub(super) fn compress_function_tail(
-        &mut self,
-        ast: &mut Ast<'_>,
-        list: SubRange<Stmt>,
-    ) -> Option<SubRange<Stmt>> {
-        let mut statements = std::mem::take(&mut self.function_tail);
-        statements.clear();
-        self.flatten_held_blocks(ast, list, &mut statements);
-        let mut changed = false;
-        if let Some(&last) = statements.last()
-            && matches!(ast.stmt_data(last), StmtData::ReturnStatement(statement)
-                if statement.argument(ast).is_none())
-        {
-            statements.pop();
-            changed = true;
-        }
-        let mut index = statements.len();
-        while index > 0 {
-            index -= 1;
-            let Some(test) = return_guard(ast, statements[index]) else {
-                continue;
-            };
-            let tail = &statements[index + 1..];
-            if tail
-                .iter()
-                .any(|statement| super::dead_code::is_lexical(ast, *statement))
-            {
-                continue;
-            }
-            let body = if tail.is_empty() {
-                None
-            } else {
-                Some(ast.add_sub_range(tail.iter().copied()))
-            };
-            // Consecutive guards join their tests, so the tail is rebuilt
-            // once for all of them.
-            let end = statements[index].span(ast).end;
-            let mut tests = vec![test];
-            while index > 0
-                && let Some(test) = return_guard(ast, statements[index - 1])
-            {
-                tests.push(test);
-                index -= 1;
-            }
-            let span = Span::new(statements[index].span(ast).start, end);
-            let test = tests
-                .into_iter()
-                .rev()
-                .reduce(|left, right| chain(ast, span, left, right, LogicalOperator::Or))
-                .unwrap_or(test);
-            let (test, body) = match body {
-                None => (test, ast.stmt_empty_statement(span)),
-                Some(body) => {
-                    let block = ast.block_statement(span, body);
-                    self.compress_held_block(ast, block);
-                    let body = statements::unwrap_block(ast, Stmt::BlockStatement(block));
-                    (negate(ast, test, true), body)
-                }
-            };
-            let replacement = ast.stmt_if_statement(span, test, body, None);
-            let replacement = self.compress_if(ast, replacement).unwrap_or(replacement);
-            let replacement = if self.options.side_effects || self.options.negate_iife {
-                self.drop_statement_values(ast, replacement)
-                    .unwrap_or(replacement)
-            } else {
-                replacement
-            };
-            statements.truncate(index);
-            statements.push(replacement);
-            changed = true;
-        }
-        let body = changed.then(|| ast.add_sub_range(statements.iter().copied()));
-        self.function_tail = statements;
-        body
-    }
-
-    /// Appends the statements of `list` to `statements`, with the
-    /// statements of blocks that the list would merge in their place.
-    fn flatten_held_blocks(&self, ast: &Ast<'_>, list: SubRange<Stmt>, statements: &mut Vec<Stmt>) {
-        for id in list.iter() {
-            let statement = ast.get_node_in_sub_range(id);
-            match ast.stmt_data(statement) {
-                StmtData::BlockStatement(block)
-                    if self.options.blocks && !statements::declares_lexical(ast, block) =>
-                {
-                    self.flatten_held_blocks(ast, block.body(ast), statements);
-                }
-                _ => statements.push(statement),
-            }
-        }
-    }
 }
 
 /// Joins `return b;` to a preceding `if (a) return c;` as
-/// `return a ? c : b;`.
-pub(super) fn join_returns(ast: &mut Ast<'_>, previous: Stmt, statement: Stmt) -> Option<Stmt> {
+/// `return a ? c : b;`. In an async generator, `return;` is not joined; see
+/// `Compressor::async_generator`.
+pub(super) fn join_returns(
+    ast: &mut Ast<'_>,
+    branches: Branches<'_>,
+    async_generator: bool,
+    previous: Stmt,
+    statement: Stmt,
+) -> Option<Stmt> {
     let StmtData::ReturnStatement(last) = ast.stmt_data(statement) else {
         return None;
     };
@@ -256,43 +188,105 @@ pub(super) fn join_returns(ast: &mut Ast<'_>, previous: Stmt, statement: Stmt) -
     let StmtData::ReturnStatement(first) = ast.stmt_data(branch.consequent(ast)) else {
         return None;
     };
-    let consequent = first.argument(ast)?;
-    let alternate = last.argument(ast)?;
     let span = Span::new(previous.span(ast).start, statement.span(ast).end);
+    // `return;` returns `undefined`.
+    let (consequent, alternate) = match (first.argument(ast), last.argument(ast)) {
+        (None, None) => return None,
+        (None, _) | (_, None) if async_generator => return None,
+        (consequent, alternate) => (
+            consequent.unwrap_or_else(|| undefined(ast, span)),
+            alternate.unwrap_or_else(|| undefined(ast, span)),
+        ),
+    };
     let test = branch.test(ast);
-    let expression = conditional(ast, span, test, consequent, alternate);
+    let expression = conditional(ast, branches, span, test, consequent, alternate, false);
     Some(ast.stmt_return_statement(span, Some(expression)))
 }
 
-/// The test of `if (test) return;`.
-fn return_guard(ast: &Ast<'_>, statement: Stmt) -> Option<Expr> {
-    let StmtData::IfStatement(branch) = ast.stmt_data(statement) else {
+/// Removes `undefined` from a `return`: `return void 0` becomes `return`, and
+/// `return a(), void 0` becomes `{ a(); return }`, which the enclosing list
+/// merges. Not for an async generator; see `Compressor::async_generator`.
+pub(super) fn return_undefined(ast: &mut Ast<'_>, node: Stmt) -> Option<Stmt> {
+    let StmtData::ReturnStatement(statement) = ast.stmt_data(node) else {
         return None;
     };
-    let returns = matches!(ast.stmt_data(branch.consequent(ast)),
-        StmtData::ReturnStatement(statement) if statement.argument(ast).is_none());
-    (branch.alternate(ast).is_none() && returns).then(|| branch.test(ast))
+    let argument = statement.argument(ast)?;
+    let is_undefined = |ast: &Ast<'_>, expr| Value::of(ast, expr) == Some(Value::Undefined);
+    if is_undefined(ast, argument) {
+        statement.set_argument(ast, None);
+        return None;
+    }
+    let ExprData::SequenceExpression(sequence) = ast.expr_data(argument) else {
+        return None;
+    };
+    let mut items: Vec<_> = sequence
+        .expressions(ast)
+        .iter()
+        .map(|id| ast.get_node_in_sub_range(id))
+        .collect();
+    if !is_undefined(ast, items.pop()?) {
+        return None;
+    }
+    let span = node.span(ast);
+    let effects = statements::sequence(ast, &items);
+    let effects = ast.stmt_expression_statement(effects.span(ast), effects);
+    let returned = ast.stmt_return_statement(span, None);
+    let body = ast.add_sub_range([effects, returned]);
+    Some(ast.stmt_block_statement(span, body))
 }
 
-/// Builds `test && expr`, or `test || expr` when `when` is false, removing a
-/// negation from `test` by switching the operator.
-fn guard(ast: &mut Ast<'_>, span: Span, test: Expr, expr: Expr, when: bool) -> Expr {
-    let (test, when) = match logical_not_argument(ast, test) {
-        Some(argument) => (argument, !when),
-        None => (test, when),
+/// Rewrites a `return` that ends a function body and returns `undefined`
+/// in one branch, such as `return a ? void 0 : b`, as `if (!a) return b`.
+/// The items of a sequence before the conditional expression join the
+/// test. Not for an async generator; see `Compressor::async_generator`.
+pub(super) fn conditional_tail(ast: &mut Ast<'_>, list: SubRange<Stmt>) -> Option<SubRange<Stmt>> {
+    let last = ast.get_node_in_sub_range(list.iter().next_back()?);
+    let StmtData::ReturnStatement(statement) = ast.stmt_data(last) else {
+        return None;
     };
-    let operator = if when {
-        LogicalOperator::And
-    } else {
-        LogicalOperator::Or
+    let argument = statement.argument(ast)?;
+    let value = match ast.expr_data(argument) {
+        ExprData::SequenceExpression(sequence) => {
+            ast.get_node_in_sub_range(sequence.expressions(ast).iter().next_back()?)
+        }
+        _ => argument,
     };
-    chain(ast, span, test, expr, operator)
+    let ExprData::ConditionalExpression(conditional) = ast.expr_data(skip_parentheses(ast, value))
+    else {
+        return None;
+    };
+    let is_undefined = |expr| Value::of(ast, expr) == Some(Value::Undefined);
+    let (test, value) = match (
+        is_undefined(conditional.consequent(ast)),
+        is_undefined(conditional.alternate(ast)),
+    ) {
+        (true, false) => {
+            let test = conditional.test(ast);
+            (negate(ast, test, true), conditional.alternate(ast))
+        }
+        (false, true) => (conditional.test(ast), conditional.consequent(ast)),
+        _ => return None,
+    };
+    let span = last.span(ast);
+    let mut items = Vec::new();
+    statements::push_expressions(ast, argument, &mut items);
+    *items.last_mut()? = test;
+    let test = statements::sequence(ast, &items);
+    let returned = ast.stmt_return_statement(span, Some(value));
+    let replacement = ast.stmt_if_statement(span, test, returned, None);
+    let statements: Vec<_> = list
+        .iter()
+        .map(|id| ast.get_node_in_sub_range(id))
+        .take(list.len() - 1)
+        .chain([replacement])
+        .collect();
+    Some(ast.add_sub_range(statements))
 }
 
 /// Builds `left && right` for `&&` or `||`. A right operand with the same
 /// operator is reassociated to the left, so `a && (b && c)` prints as
 /// `a && b && c`.
-fn chain(
+pub(super) fn chain(
     ast: &mut Ast<'_>,
     span: Span,
     left: Expr,
@@ -309,95 +303,170 @@ fn chain(
     Expr::LogicalExpression(ast.logical_expression(span, left, right, operator))
 }
 
-/// Builds `test ? consequent : alternate`, removing a negation from `test`
-/// by swapping the branches.
-fn conditional(
+/// Builds `test ? consequent : alternate`, negating `test` and swapping the
+/// branches when the negation prints shorter. With `truthy`, only the
+/// truthiness of the result is used.
+pub(super) fn conditional(
     ast: &mut Ast<'_>,
+    branches: Branches<'_>,
     span: Span,
     test: Expr,
     consequent: Expr,
     alternate: Expr,
+    truthy: bool,
 ) -> Expr {
-    if let Some(choice) = boolean_choice(ast, span, test, consequent, alternate) {
-        return choice;
+    simplify(
+        ast,
+        branches,
+        span,
+        [test, consequent, alternate],
+        truthy,
+        false,
+    )
+    .unwrap_or_else(|| {
+        Expr::ConditionalExpression(ast.conditional_expression(span, test, consequent, alternate))
+    })
+}
+
+/// Shortens `test ? consequent : alternate`, whose parts are final. Returns
+/// `None` when nothing changes. With `truthy`, only the truthiness of the
+/// result is used. With `keep_constant`, a constant branch is not rewritten,
+/// because the caller removes it.
+fn simplify(
+    ast: &mut Ast<'_>,
+    branches: Branches<'_>,
+    span: Span,
+    [test, consequent, alternate]: [Expr; 3],
+    truthy: bool,
+    keep_constant: bool,
+) -> Option<Expr> {
+    if let Some(choice) = boolean_choice(ast, test, consequent, alternate, truthy) {
+        return Some(choice);
     }
-    let (test, consequent, alternate) = match logical_not_argument(ast, test) {
-        Some(argument) => (argument, alternate, consequent),
-        None => (test, consequent, alternate),
+    // The value that `hoist_assignment` builds is used, so it keeps
+    // `branches`.
+    let outer = Branches {
+        booleans: branches.booleans && !keep_constant,
+        ..branches
     };
-    Expr::ConditionalExpression(ast.conditional_expression(span, test, consequent, alternate))
+    if let Some(expr) = outer.rewrite(ast, span, [test, consequent, alternate], truthy) {
+        return Some(expr);
+    }
+    if let Some(expr) = hoist_assignment(ast, branches, span, [test, consequent, alternate]) {
+        return Some(expr);
+    }
+    if !negation_shortens(ast, test) {
+        return None;
+    }
+    let test = negate(ast, test, true);
+    // The negated test can make a constant branch removable.
+    if let Some(expr) = outer.rewrite(ast, span, [test, alternate, consequent], truthy) {
+        return Some(expr);
+    }
+    Some(Expr::ConditionalExpression(
+        ast.conditional_expression(span, test, alternate, consequent),
+    ))
+}
+
+/// Rewrites `a ? b = c : b = d` as `b = a ? c : d` for a local binding `b`.
+/// A compound assignment such as `+=` reads `b` before `a` then, so `a`
+/// must have no side effects; a read of a local binding cannot assign `b`.
+/// A logical assignment such as `||=` is kept: it would evaluate `a` only
+/// when it assigns. An anonymous function or class in `c` or `d` loses its
+/// inferred `name`, which the `conditionals` option documents.
+fn hoist_assignment(
+    ast: &mut Ast<'_>,
+    branches: Branches<'_>,
+    span: Span,
+    [test, consequent, alternate]: [Expr; 3],
+) -> Option<Expr> {
+    let (ExprData::AssignmentExpression(left), ExprData::AssignmentExpression(right)) = (
+        ast.expr_data(skip_parentheses(ast, consequent)),
+        ast.expr_data(skip_parentheses(ast, alternate)),
+    ) else {
+        return None;
+    };
+    let operator = left.operator(ast);
+    if operator != right.operator(ast)
+        || matches!(
+            operator,
+            AssignmentOperator::LogicalAndAssign
+                | AssignmentOperator::LogicalOrAssign
+                | AssignmentOperator::NullishAssign
+        )
+        || operator != AssignmentOperator::Assign
+            && may_have_side_effects(ast, test)
+            && !branches
+                .local_references
+                .contains(skip_parentheses(ast, test).node_id())
+    {
+        return None;
+    }
+    let target = assigned_name(ast, branches, left.left(ast))?;
+    if target != assigned_name(ast, branches, right.left(ast))? {
+        return None;
+    }
+    let (first, second) = (left.right(ast), right.right(ast));
+    let value = conditional(ast, branches, span, test, first, second, false);
+    let target = left.left(ast);
+    Some(Expr::AssignmentExpression(
+        ast.assignment_expression(span, target, value, operator),
+    ))
+}
+
+/// The name that an assignment to a local binding assigns.
+fn assigned_name<'a>(
+    ast: &Ast<'a>,
+    branches: Branches<'_>,
+    target: AssignmentTarget,
+) -> Option<&'a str> {
+    let AssignmentTargetData::SimpleAssignmentTarget(target) = ast.assignment_target_data(target)
+    else {
+        return None;
+    };
+    let SimpleAssignmentTargetData::IdentifierReference(reference) =
+        ast.simple_assignment_target_data(target)
+    else {
+        return None;
+    };
+    branches
+        .local_references
+        .contains(reference.node_id())
+        .then(|| ast.get_utf8(reference.name(ast)))
 }
 
 /// Builds `test ? true : false` as `!!test`, or as `test` when it is a
-/// boolean, and `test ? false : true` as the negation of `test`.
+/// boolean, and `test ? false : true` as the negation of `test`. With
+/// `truthy`, only the truthiness of the result is used, so any constants
+/// with different truthiness choose, and `!!test` becomes `test`.
 fn boolean_choice(
     ast: &mut Ast<'_>,
-    span: Span,
     test: Expr,
     consequent: Expr,
     alternate: Expr,
+    truthy: bool,
 ) -> Option<Expr> {
-    let (Some(Value::Boolean(left)), Some(Value::Boolean(right))) =
-        (Value::of(ast, consequent), Value::of(ast, alternate))
-    else {
+    let constant = |ast: &Ast<'_>, expr: Expr| match Value::of(ast, expr)? {
+        Value::Boolean(value) => Some(value),
+        value if truthy => value.to_boolean(),
+        _ => None,
+    };
+    let (Some(left), Some(right)) = (constant(ast, consequent), constant(ast, alternate)) else {
         return None;
     };
     if left == right {
         return None;
     }
     if !left {
-        return Some(negate(ast, test, false));
+        return Some(negate(ast, test, truthy));
     }
-    if primitive_type(ast, test) == Some(PrimitiveType::Boolean) {
+    if truthy {
         return Some(test);
     }
-    let negated = not(ast, span, test);
-    Some(not(ast, span, negated))
+    Some(to_boolean(ast, test))
 }
 
-/// The operand of `!a`. Only the truthiness of the result may be used.
-fn logical_not_argument(ast: &Ast<'_>, expr: Expr) -> Option<Expr> {
-    match ast.expr_data(skip_parentheses(ast, expr)) {
-        ExprData::UnaryExpression(unary) if unary.operator(ast) == UnaryOperator::LogicalNot => {
-            Some(unary.argument(ast))
-        }
-        _ => None,
-    }
-}
-
-/// Builds the shortest negation of `expr`. With `truthy`, only the
-/// truthiness of the result is used, so `!a` negates to `a`.
-pub(super) fn negate(ast: &mut Ast<'_>, expr: Expr, truthy: bool) -> Expr {
-    let span = expr.span(ast);
-    match ast.expr_data(skip_parentheses(ast, expr)) {
-        ExprData::UnaryExpression(unary)
-            if truthy && unary.operator(ast) == UnaryOperator::LogicalNot =>
-        {
-            unary.argument(ast)
-        }
-        // Negated in place, so a recorded `typeof` comparison stays valid.
-        ExprData::BinaryExpression(binary) => match negated_comparison(ast, binary) {
-            Some(operator) => {
-                binary.set_operator(ast, operator);
-                Expr::BinaryExpression(binary)
-            }
-            None => not(ast, span, expr),
-        },
-        ExprData::SequenceExpression(sequence) => {
-            let mut items: Vec<_> = sequence
-                .expressions(ast)
-                .iter()
-                .map(|id| ast.get_node_in_sub_range(id))
-                .collect();
-            let last = items.len() - 1;
-            items[last] = negate(ast, items[last], truthy);
-            statements::sequence(ast, &items)
-        }
-        _ => not(ast, span, expr),
-    }
-}
-
-fn not(ast: &mut Ast<'_>, span: Span, expr: Expr) -> Expr {
+pub(super) fn not(ast: &mut Ast<'_>, span: Span, expr: Expr) -> Expr {
     Expr::UnaryExpression(ast.unary_expression(span, expr, UnaryOperator::LogicalNot))
 }
 

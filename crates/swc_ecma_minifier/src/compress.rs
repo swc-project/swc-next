@@ -23,6 +23,7 @@ use crate::{
     mangle::Renames,
 };
 
+mod booleans;
 mod builtins;
 mod comparisons;
 mod conditionals;
@@ -32,6 +33,7 @@ mod properties;
 mod reduce;
 mod side_effects;
 mod statements;
+mod tails;
 mod types;
 mod value;
 
@@ -60,6 +62,10 @@ struct Candidates {
     /// Reads that cannot throw and whose removal cannot make a declaration
     /// removable.
     pure_reads: IdSet<NodeId>,
+    /// References to bindings declared in functions and not visible to
+    /// dynamic lookup. Reading such a binding again right after a read
+    /// cannot throw or run code, and resolving it has no effects.
+    local_references: IdSet<NodeId>,
     /// Reads in `globals` or `inlined`, which most reads are not.
     replaced: IdSet<NodeId>,
     renames: Renames,
@@ -70,6 +76,7 @@ impl Candidates {
         let mut candidates = Self::default();
         if !options.global_defs
             && !options.comparisons
+            && !options.conditionals
             && !options.pristine_globals
             && !options.reduce_vars
             && !options.side_effects
@@ -174,6 +181,9 @@ impl Candidates {
                     if let Some(&binding) = local_vars.get(symbol) {
                         candidates.typeofs.insert(reference.node, binding);
                     }
+                    if options.conditionals && in_function.contains(symbol) {
+                        candidates.local_references.insert(reference.node);
+                    }
                 }
                 _ => {}
             }
@@ -274,6 +284,8 @@ pub(super) fn compress(ast: &mut AstCtx<'_>, options: CompressOptions, mangle: b
         statement_list: StatementList::default(),
         effects: Cell::default(),
         function_tail: Vec::new(),
+        contexts: FxHashMap::default(),
+        async_generators: Vec::new(),
     };
     let _ = program.traverse_mut_with(&mut compressor, &mut TraverseMutCtx::new(ast, ()));
 }
@@ -309,8 +321,15 @@ struct Compressor {
     statement_list: StatementList,
     /// Buffer of `drop_value`.
     effects: Cell<Vec<Expr>>,
-    /// Buffer of `compress_function_tail`.
+    /// Buffer of `compress_tail`.
     function_tail: Vec<Stmt>,
+    /// How open expressions use their values; see `booleans`. An entry is
+    /// added when the parent is entered and removed when the expression is
+    /// left, so the map holds few entries.
+    contexts: FxHashMap<NodeId, booleans::Flags>,
+    /// Whether each open function is an async generator; see
+    /// `async_generator`.
+    async_generators: Vec<bool>,
 }
 
 /// A `"u" < typeof a` comparison of a local `var` binding.
@@ -651,7 +670,23 @@ impl Compressor {
     }
 
     fn compress_list(&mut self, ast: &mut Ast<'_>, list: SubRange<Stmt>) -> Option<SubRange<Stmt>> {
-        self.statement_list.compress(ast, &self.options, list)
+        let async_generator = self.async_generator();
+        self.statement_list.compress(
+            ast,
+            &self.options,
+            &self.candidates.local_references,
+            async_generator,
+            list,
+        )
+    }
+
+    /// Whether the innermost open function is an async generator. An async
+    /// generator awaits the value of `return a`, even `undefined`, but
+    /// `return;` and the end of its body do not await, so a rewrite that
+    /// adds or removes a `return` of `undefined` changes when the code after
+    /// it runs.
+    fn async_generator(&self) -> bool {
+        self.async_generators.last() == Some(&true)
     }
 
     /// Compresses a block that `exit_block_statement` left to the node that
@@ -925,6 +960,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         if self.options.dead_code {
             self.enter_branch(ast, node);
         }
+        if self.options.booleans || self.options.conditionals {
+            self.mark_statement_contexts(ast, node);
+        }
         let StmtData::Declaration(declaration) = ast.stmt_data(node) else {
             return TraverseAction::Continue;
         };
@@ -995,10 +1033,19 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         {
             return TraverseAction::ReplaceSkip(replacement);
         }
+        if self.options.if_return
+            && !self.async_generator()
+            && let Some(replacement) = conditionals::return_undefined(ctx.ast, node)
+        {
+            return TraverseAction::ReplaceSkip(replacement);
+        }
         if (self.options.side_effects || self.options.negate_iife)
             && let Some(replacement) = self.drop_statement_values(ctx.ast, node)
         {
             return TraverseAction::ReplaceSkip(replacement);
+        }
+        if self.options.if_return {
+            self.compress_loop_tail(ctx.ast, node);
         }
         if self.options.blocks {
             self.compress_bodies(ctx.ast, node);
@@ -1040,11 +1087,22 @@ impl<'ast> TraverseMut<'ast> for Compressor {
     ) -> TraverseAction<FunctionBody> {
         let ast = &mut *ctx.ast;
         if self.options.if_return
-            && let Some(body) = self.compress_function_tail(ast, node.body(ast))
+            && let Some(body) = self.compress_tail(ast, node.body(ast), tails::Jump::Return)
         {
             node.set_body(ast, body);
         }
         if let Some(body) = self.compress_list(ast, node.body(ast)) {
+            node.set_body(ast, body);
+        }
+        if self.options.if_return
+            && let Some(body) = self.join_tail_returns(ast, node.body(ast))
+        {
+            node.set_body(ast, body);
+        }
+        if self.options.if_return
+            && !self.async_generator()
+            && let Some(body) = conditionals::conditional_tail(ast, node.body(ast))
+        {
             node.set_body(ast, body);
         }
         TraverseAction::Continue
@@ -1085,6 +1143,8 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             self.hoisted.push(Hoisted::Function);
         }
         self.enter_function_scope();
+        self.async_generators
+            .push(node.r#async(ctx.ast) && node.generator(ctx.ast));
         TraverseAction::Continue
     }
 
@@ -1094,6 +1154,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         _ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Function> {
         self.exit_function_scope();
+        self.async_generators.pop();
         TraverseAction::Continue
     }
 
@@ -1103,6 +1164,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         _ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<ArrowFunctionExpression> {
         self.enter_function_scope();
+        self.async_generators.push(false);
         TraverseAction::Continue
     }
 
@@ -1112,6 +1174,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         _ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<ArrowFunctionExpression> {
         self.exit_function_scope();
+        self.async_generators.pop();
         TraverseAction::Continue
     }
 
@@ -1269,12 +1332,24 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         TraverseAction::Continue
     }
 
+    fn enter_expr(
+        &mut self,
+        node: Expr,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<Expr> {
+        if self.options.booleans || self.options.conditionals {
+            self.mark_expression_contexts(ctx.ast, node);
+        }
+        TraverseAction::Continue
+    }
+
     fn exit_expr(
         &mut self,
         node: Expr,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Expr> {
         let ast = &mut *ctx.ast;
+        let context = self.exit_contexts(node);
         let replacement = match ast.expr_data(node) {
             ExprData::IdentifierReference(_) => self.global(ast, node),
             // Deleting a declared binding does nothing and returns false.
@@ -1309,12 +1384,28 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                 removed.or_else(|| {
                     self.options
                         .conditionals
-                        .then(|| self.compress_conditional(ast, node, conditional))
+                        .then(|| self.compress_conditional(ast, node, conditional, context))
                         .flatten()
                 })
             }
-            ExprData::LogicalExpression(logical) if self.options.dead_code => {
-                self.logical(ast, node, logical)
+            ExprData::LogicalExpression(logical) => {
+                let removed = if self.options.dead_code {
+                    self.logical(ast, node, logical)
+                } else {
+                    None
+                };
+                removed.or_else(|| {
+                    (self.options.booleans && context.unused)
+                        .then(|| booleans::flip_unused_logical(ast, node, logical))
+                        .flatten()
+                })
+            }
+            ExprData::UnaryExpression(unary)
+                if self.options.booleans
+                    && unary.operator(ast) == UnaryOperator::LogicalNot
+                    && let Some(replacement) = self.compress_not(ast, node, unary, context) =>
+            {
+                Some(replacement)
             }
             ExprData::UnaryExpression(unary)
                 if self.options.comparisons

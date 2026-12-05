@@ -12,12 +12,29 @@ use swc_next_ecma_ast::{
 };
 
 use super::{
-    Compressor, dead_code, number, statements,
+    Compressor, booleans, dead_code, number, statements,
     value::{self, Value},
 };
 use crate::CompressOptions;
 
 impl Compressor {
+    /// Builds `left operator right` whose value is unused. With `booleans`,
+    /// the operator is switched when negating `left` prints shorter; see
+    /// `booleans::flip_unused_logical`.
+    fn unused_logical(
+        &self,
+        ast: &mut Ast<'_>,
+        span: Span,
+        left: Expr,
+        right: Expr,
+        operator: LogicalOperator,
+    ) -> Expr {
+        if self.options.booleans && operator != LogicalOperator::NullishCoalescing {
+            return booleans::guard(ast, span, left, right, operator == LogicalOperator::And);
+        }
+        Expr::LogicalExpression(ast.logical_expression(span, left, right, operator))
+    }
+
     /// Returns an expression with the side effects of `expr`, for a position
     /// whose value is unused, or `None` when nothing observable remains.
     /// Returns `expr` itself when nothing can be removed.
@@ -224,7 +241,7 @@ impl Compressor {
                     Some(kept) => {
                         let span = expr.span(ast);
                         let operator = logical.operator(ast);
-                        effects.push(logical_expression(ast, span, left, kept, operator));
+                        effects.push(self.unused_logical(ast, span, left, kept, operator));
                     }
                 }
             }
@@ -239,7 +256,7 @@ impl Compressor {
                 ) {
                     (None, None) => self.collect_effects(ast, test, effects),
                     (Some(kept), None) => {
-                        effects.push(logical_expression(
+                        effects.push(self.unused_logical(
                             ast,
                             span,
                             test,
@@ -248,7 +265,7 @@ impl Compressor {
                         ));
                     }
                     (None, Some(kept)) => {
-                        effects.push(logical_expression(
+                        effects.push(self.unused_logical(
                             ast,
                             span,
                             test,
@@ -383,16 +400,6 @@ fn is_iife(ast: &Ast<'_>, expr: Expr) -> bool {
         ast.expr_data(value::skip_parentheses(ast, call.callee(ast))),
         ExprData::Function(_)
     ))
-}
-
-fn logical_expression(
-    ast: &mut Ast<'_>,
-    span: Span,
-    left: Expr,
-    right: Expr,
-    operator: LogicalOperator,
-) -> Expr {
-    Expr::LogicalExpression(ast.logical_expression(span, left, right, operator))
 }
 
 /// Whether `expr` evaluates, if it completes, to a primitive other than a
