@@ -56,6 +56,8 @@ pub struct JsCompressConfig {
     pub blocks: Option<bool>,
     /// Shorten boolean literals.
     pub booleans: Option<bool>,
+    /// Move single-use local values and assignments into their next read.
+    pub collapse_vars: Option<bool>,
     /// Shorten comparisons whose operand types permit it.
     pub comparisons: Option<bool>,
     /// Shorten conditional statements and expressions.
@@ -112,6 +114,7 @@ impl From<JsCompressConfig> for CompressOptions {
         Self {
             blocks: options.blocks.unwrap_or(defaults.blocks),
             booleans: options.booleans.unwrap_or(defaults.booleans),
+            collapse_vars: options.collapse_vars.unwrap_or(defaults.collapse_vars),
             comparisons: options.comparisons.unwrap_or(defaults.comparisons),
             conditionals: options.conditionals.unwrap_or(defaults.conditionals),
             const_to_let: options.const_to_let.unwrap_or(defaults.const_to_let),

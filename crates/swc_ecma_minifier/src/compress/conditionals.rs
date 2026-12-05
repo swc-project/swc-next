@@ -153,6 +153,7 @@ impl Compressor {
         Branches {
             booleans: self.options.booleans,
             local_references: &self.candidates.local_references,
+            removed_reads: &self.removed_reads,
         }
     }
 

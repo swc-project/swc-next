@@ -37,6 +37,20 @@ pub struct CompressOptions {
     /// logical expression, such as `a ? !1 : b` to `!a && b`. Enabled by
     /// default.
     pub booleans: bool,
+    /// Move the value of a local variable that is read once into the read,
+    /// and remove the declaration, as in `var a = f(); return a.b` to
+    /// `return f().b`. Move an assignment to a local variable into the read
+    /// that follows it, as in `a = f(), a.b()` to `(a = f()).b()`. Such a
+    /// value moves past statements and other code only when they cannot
+    /// observe or change the move, such as declarations without
+    /// initializers, function declarations, and reads of local variables
+    /// that nothing assigns. A value without side effects, such as an array
+    /// literal or a function expression, can also move past other code,
+    /// but not into a branch, a loop, or a function. An anonymous function
+    /// or class that moves loses the `name` it would take from the
+    /// variable, as in `var C = class {}; return new C()`, whose
+    /// `constructor.name` becomes `""`. Enabled by default.
+    pub collapse_vars: bool,
     /// Shorten comparisons: `===` to `==` when both operands have the same
     /// type, as in `typeof a === "b"` and `"a" === (b ? "c" : "d")`, and
     /// `!(a == b)` to `a != b`. `!(a < b)` becomes `a >= b` only when both
@@ -176,6 +190,7 @@ impl Default for CompressOptions {
         Self {
             blocks: true,
             booleans: true,
+            collapse_vars: true,
             comparisons: true,
             conditionals: true,
             const_to_let: true,
@@ -207,6 +222,7 @@ impl CompressOptions {
         Self {
             blocks: false,
             booleans: false,
+            collapse_vars: false,
             comparisons: false,
             conditionals: false,
             const_to_let: false,

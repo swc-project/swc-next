@@ -114,6 +114,7 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
             // option.
             blocks: true,
             booleans: option("booleans"),
+            collapse_vars: option("collapse_vars"),
             comparisons: option("comparisons"),
             conditionals: option("conditionals") && !expression,
             const_to_let: option("const_to_let"),

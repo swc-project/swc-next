@@ -6,8 +6,8 @@
 
 use swc_next_ecma_ast::{
     Ast, BindingIdentifier, BlockStatement, DeclData, Expr, ExprData, ForInStatement, ForStatement,
-    ForStatementInit, ForStatementInitData, ForStatementLeftData, GetSpan, IfStatement, NodeId,
-    SetSpan, Span, Stmt, StmtData, SubRange, VariableDeclaration, VariableDeclarator, VariableKind,
+    ForStatementInit, ForStatementInitData, ForStatementLeftData, GetSpan, IfStatement, SetSpan,
+    Span, Stmt, StmtData, SubRange, VariableDeclaration, VariableDeclarator, VariableKind,
 };
 
 use super::{
@@ -18,7 +18,7 @@ use super::{
     side_effects::iife_forms,
     vars,
 };
-use crate::{CompressOptions, id_set::IdSet};
+use crate::CompressOptions;
 
 /// Reusable buffers for rewriting one statement list at a time.
 #[derive(Default)]
@@ -67,9 +67,8 @@ impl StatementList {
     /// moved into a following `if`, `return`, `throw`, `switch`, `for`, or
     /// `for...in` statement. With `join_vars`, adjacent declarations of the same kind
     /// are joined, and `var` declarations move into a following `for` loop.
-    /// `local_references` are references to local bindings; see
-    /// `Branches`. `async_generator` is whether the list is in an async
-    /// generator.
+    /// `branches` rewrite the conditional expressions that joins build.
+    /// `async_generator` is whether the list is in an async generator.
     ///
     /// With `hoist_functions`, for the list of a function body, a program,
     /// or a class static block, a function declaration moves before the
@@ -93,7 +92,7 @@ impl StatementList {
         &mut self,
         ast: &mut Ast<'_>,
         options: &CompressOptions,
-        local_references: &IdSet<NodeId>,
+        branches: Branches<'_>,
         async_generator: bool,
         list: SubRange<Stmt>,
         hoist_functions: bool,
@@ -112,10 +111,6 @@ impl StatementList {
         }
         debug_assert!(self.statements.is_empty() && !self.changed);
         self.async_generator = async_generator;
-        let branches = Branches {
-            booleans: options.booleans,
-            local_references,
-        };
         for id in list.iter() {
             let statement = ast.get_node_in_sub_range(id);
             self.push(ast, options, branches, statement);

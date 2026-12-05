@@ -1,0 +1,1 @@
+export function sequenceCallee(e){return(0,e().m)()}export function optionalCallee(e){return(0,e().m)?.()}export function assignedCallee(e){var n;return(0,(n=e()).m)()}export function sequenceTag(e){return(0,e().m)``}export function typeofName(){let e=MissingClient;return typeof e}export function typeofSequence(){return typeof(0,MissingClient)}

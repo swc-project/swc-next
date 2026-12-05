@@ -1,0 +1,63 @@
+export function between(f) {
+  var a = f();
+  g();
+  return a;
+}
+export function global(f) {
+  var a = f();
+  return g(a);
+}
+export function getter(f, o) {
+  var a = f();
+  return o.m(a);
+}
+export function branch(f, c) {
+  var a = f();
+  return c ? a : 0;
+}
+export function loop(f) {
+  var a = f();
+  while (c()) g(a);
+}
+export function closure(f) {
+  var a = f();
+  return () => a;
+}
+export function callee(o) {
+  var m = o.m;
+  return m();
+}
+export function deleted(f) {
+  var a = f();
+  return delete a.b;
+}
+export function pureBranch(c) {
+  var m = [1];
+  return c && m;
+}
+export function memberTarget(b) {
+  var f;
+  f = b;
+  f[b] = 0;
+  return f;
+}
+export function forOfLexical(o) {
+  var a;
+  a = o.items;
+  for (let o of a) g(o);
+}
+export function forInLexical(o) {
+  var a = o.items;
+  for (let o in a) g(o);
+}
+export function forLexical(o) {
+  var a = o.n;
+  for (let o = a; o; o--) g(o);
+}
+export function* generatorVar() {
+  yield function (it) {
+    var a = it.next();
+    return [x, a.done];
+  };
+  var x = 1;
+}

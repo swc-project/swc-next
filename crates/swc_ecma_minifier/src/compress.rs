@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
@@ -25,6 +25,7 @@ use crate::{
 
 mod booleans;
 mod builtins;
+mod collapse;
 mod comparisons;
 mod conditionals;
 mod dead_code;
@@ -41,6 +42,8 @@ mod types;
 mod value;
 mod vars;
 
+use booleans::{Branches, Context};
+use collapse::Collapse;
 use dead_code::{Branch, Hoisted};
 use effects::may_have_side_effects;
 use reduce::{Constant, Reduction};
@@ -77,12 +80,14 @@ struct Candidates {
     /// The parameters that each function keeps, by function node.
     parameters: FxHashMap<NodeId, parameters::Kept>,
     renames: Renames,
+    collapse: Collapse,
 }
 
 impl Candidates {
     fn build(ast: &mut AstCtx<'_>, options: &CompressOptions, mangle: bool) -> Self {
         let mut candidates = Self::default();
         if !options.global_defs
+            && !options.collapse_vars
             && !options.comparisons
             && !options.conditionals
             && !options.const_to_let
@@ -110,6 +115,7 @@ impl Candidates {
         if options.const_to_let {
             candidates.kept_consts = declarations::kept_consts(ast, &semantic, &dynamic);
         }
+        let mut collapse = options.collapse_vars.then(collapse::Builder::default);
         let mut local_vars = IdMap::default();
         let mut in_function = IdSet::default();
         for entry in semantic.iter_symbols() {
@@ -124,6 +130,9 @@ impl Candidates {
             };
             if declarations.next().is_some() {
                 continue;
+            }
+            if let Some(collapse) = &mut collapse {
+                collapse.symbol(ast, &semantic, entry.id, entry.symbol.flags, declaration);
             }
             let scope = semantic.scope(declaration.scope);
             if options.typeofs
@@ -159,6 +168,9 @@ impl Candidates {
         let mut written_constructors = 0u16;
         for entry in semantic.iter_references() {
             let reference = entry.reference;
+            if let Some(collapse) = &mut collapse {
+                collapse.reference(ast, &semantic, &mut candidates.collapse, reference);
+            }
             if options.pristine_globals
                 && reference.resolution() == NameResolution::Unresolved
                 && let Some(index) = builtins::CONSTRUCTORS
@@ -205,6 +217,9 @@ impl Candidates {
         candidates
             .constructors
             .retain(|_, index| written_constructors & (1 << *index) == 0);
+        if let Some(collapse) = collapse {
+            collapse.finish(&mut candidates.collapse);
+        }
 
         let renames = &candidates.renames;
         let name_length = |ast: &Ast<'_>, node: NodeId| match renames.slot(node) {
@@ -237,6 +252,9 @@ impl Candidates {
             &mut candidates.inlined,
             &mut candidates.replaced,
         );
+        candidates
+            .collapse
+            .set_reads(reduction.collapse_reads, reduction.collapse_pairs);
 
         if options.side_effects {
             // A removed read could leave a declaration without uses, which
@@ -304,10 +322,13 @@ pub(super) fn compress(ast: &mut AstCtx<'_>, options: CompressOptions, mangle: b
         branches: Vec::new(),
         reference_positions: IdSet::default(),
         statement_list: StatementList::default(),
+        collapse_buffers: collapse::Buffers::default(),
+        collapse_pure: collapse::PureReads::default(),
         effects: Cell::default(),
         function_tail: Vec::new(),
         contexts: FxHashMap::default(),
         async_generators: Vec::new(),
+        removed_reads: RefCell::default(),
         bindings: Vec::new(),
         var_scopes: vec![None],
     };
@@ -343,6 +364,11 @@ struct Compressor {
     /// receiver.
     reference_positions: IdSet<NodeId>,
     statement_list: StatementList,
+    /// Buffers of `collapse_list`.
+    collapse_buffers: collapse::Buffers,
+    /// The values that the current `collapse_vars` walk for several reads
+    /// moves.
+    collapse_pure: collapse::PureReads,
     /// Buffer of `drop_value`.
     effects: Cell<Vec<Expr>>,
     /// Buffer of `compress_tail`.
@@ -354,6 +380,9 @@ struct Compressor {
     /// Whether each open function is an async generator; see
     /// `async_generator`.
     async_generators: Vec<bool>,
+    /// Repeated reads of local bindings that the conditionals rewrite
+    /// removed, for `collapse_vars`; see `Collapse::pairs`.
+    removed_reads: RefCell<Vec<NodeId>>,
     /// Buffer of binding identifiers.
     bindings: Vec<BindingIdentifier>,
     /// Each open scope of `var` declarations, or `None` where `hoist_vars`
@@ -504,7 +533,9 @@ impl Compressor {
             ExprData::ConditionalExpression(_) | ExprData::LogicalExpression(_) => {
                 self.options.dead_code
             }
-            ExprData::SequenceExpression(_) => self.options.side_effects,
+            ExprData::SequenceExpression(_) => {
+                self.options.side_effects || self.options.collapse_vars
+            }
             _ => false,
         };
         if marked {
@@ -784,18 +815,97 @@ impl Compressor {
     }
 
     fn compress_list(&mut self, ast: &mut Ast<'_>, list: SubRange<Stmt>) -> Option<SubRange<Stmt>> {
+        self.collapse_and_compress(ast, list, false)
+    }
+
+    /// Moves values into later reads of a statement list and compresses the
+    /// list. With `scope_list`, the list is the body of a program or a class
+    /// static block.
+    fn collapse_and_compress(
+        &mut self,
+        ast: &mut Ast<'_>,
+        list: SubRange<Stmt>,
+        scope_list: bool,
+    ) -> Option<SubRange<Stmt>> {
+        let hoist_functions = scope_list && self.options.hoist_funs;
+        let mut collapsed = self.collapse(ast, list, scope_list);
+        let mut result = None;
+        loop {
+            let removed = self.removed_reads.borrow().len();
+            let current = collapsed.or(result).unwrap_or(list);
+            result = self
+                .compress_statements(ast, current, hoist_functions)
+                .or(collapsed)
+                .or(result);
+            collapsed = self.collapse_again(ast, result.unwrap_or(list), scope_list, removed);
+            if collapsed.is_none() {
+                return result;
+            }
+        }
+    }
+
+    /// Moves values into later reads of a list again when its compression
+    /// removed repeated reads, as in `if (a) return a;` joined to
+    /// `return a || b`: a value can then move into the remaining read; see
+    /// `Collapse::pairs`. `removed` is the number of removed reads before
+    /// the compression. Each round that moves a value removes a declaration
+    /// or an assignment from the list, so the rounds end.
+    pub(super) fn collapse_again(
+        &mut self,
+        ast: &mut Ast<'_>,
+        list: SubRange<Stmt>,
+        scope_list: bool,
+        removed: usize,
+    ) -> Option<SubRange<Stmt>> {
+        if self.removed_reads.borrow().len() == removed {
+            return None;
+        }
+        self.collapse(ast, list, scope_list)
+    }
+
+    /// Moves values into later reads of a statement list; see `collapse`.
+    fn collapse(
+        &mut self,
+        ast: &mut Ast<'_>,
+        list: SubRange<Stmt>,
+        scope_list: bool,
+    ) -> Option<SubRange<Stmt>> {
+        if !self.options.collapse_vars {
+            return None;
+        }
+        self.collapse_list(ast, list, scope_list)
+    }
+
+    /// Compresses a statement list whose values have moved; see
+    /// `StatementList::compress`.
+    fn compress_statements(
+        &mut self,
+        ast: &mut Ast<'_>,
+        list: SubRange<Stmt>,
+        hoist_functions: bool,
+    ) -> Option<SubRange<Stmt>> {
         let async_generator = self.async_generator();
         let hoist_vars = self.set_var_target();
+        let branches = Branches {
+            booleans: self.options.booleans,
+            local_references: &self.candidates.local_references,
+            removed_reads: &self.removed_reads,
+        };
         let list = self.statement_list.compress(
             ast,
             &self.options,
-            &self.candidates.local_references,
+            branches,
             async_generator,
             list,
-            false,
+            hoist_functions,
             hoist_vars,
         );
         self.take_hoisted_names();
+        if self.options.collapse_vars
+            && let Some(list) = list
+        {
+            self.collapse_leading_sequences(ast, list);
+        }
         list
     }
 
@@ -836,19 +946,7 @@ impl Compressor {
         ast: &mut Ast<'_>,
         list: SubRange<Stmt>,
     ) -> Option<SubRange<Stmt>> {
-        let async_generator = self.async_generator();
-        let hoist_vars = self.set_var_target();
-        let list = self.statement_list.compress(
-            ast,
-            &self.options,
-            &self.candidates.local_references,
-            async_generator,
-            list,
-            self.options.hoist_funs,
-            hoist_vars,
-        );
-        self.take_hoisted_names();
-        list
+        self.collapse_and_compress(ast, list, true)
     }
 
     /// Whether the innermost open function is an async generator. An async
@@ -1277,24 +1375,23 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<FunctionBody> {
         let ast = &mut *ctx.ast;
+        // Values move first: the tail rewrite depends on the statements that
+        // remain.
+        if let Some(body) = self.collapse(ast, node.body(ast), true) {
+            node.set_body(ast, body);
+        }
+        let removed = self.removed_reads.borrow().len();
         if self.options.if_return
             && let Some(body) = self.compress_tail(ast, node.body(ast), tails::Jump::Return)
         {
             node.set_body(ast, body);
         }
-        if let Some(body) = self.compress_scope_list(ast, node.body(ast)) {
+        self.compress_function_statements(ast, node);
+        let mut removed = removed;
+        while let Some(body) = self.collapse_again(ast, node.body(ast), true, removed) {
             node.set_body(ast, body);
-        }
-        if self.options.if_return
-            && let Some(body) = self.join_tail_returns(ast, node.body(ast))
-        {
-            node.set_body(ast, body);
-        }
-        if self.options.if_return
-            && !self.async_generator()
-            && let Some(body) = conditionals::conditional_tail(ast, node.body(ast))
-        {
-            node.set_body(ast, body);
+            removed = self.removed_reads.borrow().len();
+            self.compress_function_statements(ast, node);
         }
         if let Some(Some(scope)) = self.var_scopes.last_mut() {
             vars::declare(ast, node, scope);
@@ -1552,13 +1649,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: BinaryExpression,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<BinaryExpression> {
-        if self.options.typeofs {
-            self.compress_typeof_undefined(ctx.ast, node);
-        }
-        if self.options.comparisons {
-            self.loosen_equality(ctx.ast, node);
-            comparisons::order_operands(ctx.ast, node);
-        }
+        self.compress_binary(ctx.ast, node);
         TraverseAction::Continue
     }
 
@@ -1578,9 +1669,48 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: Expr,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Expr> {
-        let ast = &mut *ctx.ast;
         let context = self.exit_contexts(node);
-        let replacement = match ast.expr_data(node) {
+        let replacement = self.compress_expr(ctx.ast, node, context);
+        replacement.map_or(TraverseAction::Continue, TraverseAction::ReplaceSkip)
+    }
+}
+
+impl Compressor {
+    /// Rewrites a comparison whose operands are final in place.
+    fn compress_binary(&mut self, ast: &mut Ast<'_>, node: BinaryExpression) {
+        if self.options.typeofs {
+            self.compress_typeof_undefined(ast, node);
+        }
+        if self.options.comparisons {
+            self.loosen_equality(ast, node);
+            comparisons::order_operands(ast, node);
+        }
+    }
+
+    /// Compresses the statement list of a function body, and joins the
+    /// returns that end it.
+    fn compress_function_statements(&mut self, ast: &mut Ast<'_>, node: FunctionBody) {
+        if let Some(body) = self.compress_statements(ast, node.body(ast), self.options.hoist_funs) {
+            node.set_body(ast, body);
+        }
+        if self.options.if_return
+            && let Some(body) = self.join_tail_returns(ast, node.body(ast))
+        {
+            node.set_body(ast, body);
+        }
+        if self.options.if_return
+            && !self.async_generator()
+            && let Some(body) = conditionals::conditional_tail(ast, node.body(ast))
+        {
+            node.set_body(ast, body);
+        }
+    }
+
+    /// Compresses an expression whose children are final, and whose value
+    /// is used as `context` says. Returns the expression that replaces it,
+    /// if any.
+    fn compress_expr(&mut self, ast: &mut Ast<'_>, node: Expr, context: Context) -> Option<Expr> {
+        match ast.expr_data(node) {
             ExprData::IdentifierReference(_) => self.global(ast, node),
             // Deleting a declared binding does nothing and returns false.
             ExprData::UnaryExpression(unary)
@@ -1592,8 +1722,24 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                 let span = node.span(ast);
                 self.value_expr(ast, span, Value::Boolean(false))
             }
-            ExprData::SequenceExpression(_) if self.options.side_effects => {
-                self.trim_sequence(ast, node)
+            ExprData::SequenceExpression(_)
+                if self.options.side_effects || self.options.collapse_vars =>
+            {
+                // A sequence that keeps a reference from being called or
+                // deleted as one keeps its items.
+                let reference_position = self.reference_positions.contains(node.node_id());
+                let trimmed = if self.options.side_effects {
+                    self.trim_sequence(ast, node)
+                } else {
+                    self.reference_positions.remove(node.node_id());
+                    None
+                };
+                if reference_position || !self.options.collapse_vars {
+                    trimmed
+                } else {
+                    self.collapse_sequence(ast, trimmed.unwrap_or(node), context)
+                        .or(trimmed)
+                }
             }
             ExprData::UnaryExpression(unary)
                 if self.options.side_effects && unary.operator(ast) == UnaryOperator::Void =>
@@ -1665,8 +1811,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                 )))
             }
             _ => None,
-        };
-        replacement.map_or(TraverseAction::Continue, TraverseAction::ReplaceSkip)
+        }
     }
 }
 

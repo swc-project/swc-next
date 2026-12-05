@@ -1,0 +1,1 @@
+export function first(t){return t().b}export function test(t,e){t()&&e()}export function member(t,e){return(t.events[e]||(t.events[e]=[])).push(e)}export function computed(t,e,r){t[e.reset?"reset":"set"](r)}export function shorthand(t){return{value:t()}}export function unused(){}
