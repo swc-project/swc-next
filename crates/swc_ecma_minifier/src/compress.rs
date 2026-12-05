@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArrowFunctionExpression, Ast, AstCtx, AstUtf8, BinaryExpression, BinaryOperator,
     BindingIdentifier, BindingPattern, BindingPatternData, BindingProperty, BlockStatement,
-    CallExpression, ConditionalExpression, DeclData, Expr, ExprData, ForStatement,
+    CallExpression, CatchClause, ConditionalExpression, DeclData, Expr, ExprData, ForStatement,
     ForStatementInitData, Function, FunctionBody, FunctionType, GetSpan, IdentifierReference,
     IfStatement, LogicalExpression, LogicalOperator, MemberExpression, NodeId, NodeKindData,
     ObjectProperty, Program, PropertyKey, PropertyKeyData, SimpleAssignmentTargetData, Span,
@@ -729,12 +729,13 @@ impl Compressor {
     }
 
     /// Records the first `var` statement or `for` initializer of the
-    /// innermost function, in source order, that the traversal keeps.
+    /// innermost function, in source order, that the traversal keeps and
+    /// that no enclosing block-scoped declaration can conflict with.
     fn record_var_target(&mut self, ast: &Ast<'_>, node: Stmt) {
         let Some(Some(scope)) = self.var_scopes.last() else {
             return;
         };
-        if scope.target.is_some() || scope.found {
+        if scope.target.is_some() || scope.found || !scope.lexical.is_empty() {
             return;
         }
         let Some(declaration) = vars::holder(ast, node) else {
@@ -751,6 +752,15 @@ impl Compressor {
         if let Some(Some(scope)) = self.var_scopes.last_mut() {
             scope.target = Some(declaration);
             scope.found = true;
+        }
+    }
+
+    /// Closes a statement or `catch` clause that `Scope::lexical` holds.
+    fn exit_lexical(&mut self, node: NodeId) {
+        if let Some(Some(scope)) = self.var_scopes.last_mut()
+            && scope.lexical.last() == Some(&node)
+        {
+            scope.lexical.pop();
         }
     }
 
@@ -1138,6 +1148,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             self.mark_statement_contexts(ast, node);
         }
         self.record_var_target(ast, node);
+        if let Some(Some(scope)) = self.var_scopes.last_mut()
+            && vars::declares_lexical(ast, node)
+        {
+            scope.lexical.push(node.node_id());
+        }
         let StmtData::Declaration(declaration) = ast.stmt_data(node) else {
             return TraverseAction::Continue;
         };
@@ -1203,6 +1218,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: Stmt,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Stmt> {
+        self.exit_lexical(node.node_id());
         if self.options.dead_code
             && let Some(replacement) = self.exit_branch(ctx.ast, node)
         {
@@ -1375,6 +1391,28 @@ impl<'ast> TraverseMut<'ast> for Compressor {
     ) -> TraverseAction<ArrowFunctionExpression> {
         self.exit_function_scope();
         self.async_generators.pop();
+        TraverseAction::Continue
+    }
+
+    fn enter_catch_clause(
+        &mut self,
+        node: CatchClause,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<CatchClause> {
+        if let Some(Some(scope)) = self.var_scopes.last_mut()
+            && node.param(ctx.ast).is_some()
+        {
+            scope.lexical.push(node.node_id());
+        }
+        TraverseAction::Continue
+    }
+
+    fn exit_catch_clause(
+        &mut self,
+        node: CatchClause,
+        _ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<CatchClause> {
+        self.exit_lexical(node.node_id());
         TraverseAction::Continue
     }
 

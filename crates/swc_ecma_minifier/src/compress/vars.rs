@@ -3,7 +3,10 @@
 //! A `var` binding belongs to its function wherever it is declared, so a
 //! declaration in the middle of a function can become an assignment, and its
 //! names can join the first `var` declaration of the function:
-//! `var a = 1; b(); var c = 2` becomes `var a = 1, c; b(), c = 2`. With
+//! `var a = 1; b(); var c = 2` becomes `var a = 1, c; b(), c = 2`. A
+//! declaration inside a block, a `switch`, a loop head, or a `catch` clause
+//! that declares block-scoped names is not used, because a moved name can
+//! conflict with them. With
 //! `join_vars`, only declarations without initializers move; `hoist_vars`
 //! also replaces initialized ones. Each decision depends only on the
 //! declaration itself, so a repeated pass sees the same declarations and
@@ -14,11 +17,11 @@
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
     AssignmentOperator, Ast, BindingIdentifier, BindingPatternData, DeclData, Expr, ForStatement,
-    ForStatementInitData, ForStatementLeft, ForStatementLeftData, FunctionBody, GetSpan, Stmt,
-    StmtData, VariableDeclaration, VariableDeclarator, VariableKind,
+    ForStatementInitData, ForStatementLeft, ForStatementLeftData, FunctionBody, GetSpan, NodeId,
+    Stmt, StmtData, VariableDeclaration, VariableDeclarator, VariableKind,
 };
 
-use super::dead_code;
+use super::{dead_code, statements};
 
 /// The `var` names of an open function that move to one declaration.
 #[derive(Default)]
@@ -31,6 +34,35 @@ pub(super) struct Scope {
     /// Whether the first declaration was found, so a later one does not
     /// replace a removed one.
     pub(super) found: bool,
+    /// The open statements and `catch` clauses of the function that declare
+    /// block-scoped names. A declaration inside one is not a target.
+    pub(super) lexical: Vec<NodeId>,
+}
+
+/// Whether a statement declares block-scoped names for the statements it
+/// holds: a block or a `switch` with a block-scoped declaration, or a loop
+/// whose head declares `let`, `const`, or `using` names.
+pub(super) fn declares_lexical(ast: &Ast<'_>, statement: Stmt) -> bool {
+    let left = match ast.stmt_data(statement) {
+        StmtData::BlockStatement(block) => return statements::declares_lexical(ast, block),
+        StmtData::SwitchStatement(statement) => {
+            return statement.cases(ast).iter().any(|id| {
+                let case = ast.get_node_in_sub_range(id);
+                case.consequent(ast)
+                    .iter()
+                    .any(|id| dead_code::is_lexical(ast, ast.get_node_in_sub_range(id)))
+            });
+        }
+        StmtData::ForStatement(statement) => {
+            return for_declaration(ast, statement)
+                .is_some_and(|declaration| declaration.kind(ast) != VariableKind::Var);
+        }
+        StmtData::ForInStatement(statement) => statement.left(ast),
+        StmtData::ForOfStatement(statement) => statement.left(ast),
+        _ => return false,
+    };
+    matches!(ast.for_statement_left_data(left), ForStatementLeftData::VariableDeclaration(declaration)
+        if declaration.kind(ast) != VariableKind::Var)
 }
 
 /// Whether replacing `declarators` with assignments and declaring their
