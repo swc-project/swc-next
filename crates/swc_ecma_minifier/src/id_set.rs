@@ -59,6 +59,11 @@ impl<I: Idx> IdSet<I> {
         }
     }
 
+    /// Removes all members.
+    pub(crate) fn clear(&mut self) {
+        self.words.fill(0);
+    }
+
     /// Iterates the members in ascending id order.
     pub(crate) fn iter(&self) -> impl Iterator<Item = I> + '_ {
         self.words.iter().enumerate().flat_map(|(index, &word)| {

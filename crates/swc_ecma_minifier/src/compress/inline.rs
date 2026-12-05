@@ -45,6 +45,8 @@ pub(super) enum LiveUses {
 pub(super) struct MovedFunctions {
     /// The function that replaces each moved reference.
     pub(super) uses: FxHashMap<NodeId, Expr>,
+    /// The keys of `uses`, which the traversal tests for each reference.
+    pub(super) use_nodes: IdSet<NodeId>,
     /// Function declarations that are removed, by function node.
     pub(super) declarations: IdSet<NodeId>,
     /// Bindings whose declarators are removed.
@@ -61,11 +63,14 @@ pub(super) struct MovedFunctions {
     pub(super) blockers: IdSet<NodeId>,
     candidates: Vec<Candidate>,
     /// Bindings that may name a function, until they have one use left
-    /// outside removed code.
-    pending: Vec<SymbolId>,
+    /// outside removed code. Each has a flag that is set when the binding
+    /// must be checked again on every update: a new binding, or one whose
+    /// check is not decided yet (`Found::NotYet`), such as an alias of a
+    /// binding with more than one use left, or a `var` declarator in a block
+    /// that can still join the top level. Without the flag, the binding had
+    /// more than one use left and is checked again only when it loses a use.
+    pending: Vec<(SymbolId, bool)>,
     loops: Loops,
-    /// Functions whose own `arguments` object is referenced.
-    own_arguments: IdSet<NodeId>,
     /// Start positions of the references and bindings named `await`,
     /// sorted.
     awaits: Vec<u32>,
@@ -82,20 +87,16 @@ impl MovedFunctions {
             .semantic
             .iter_symbols()
             .filter(|entry| may_name_function(ast, context, declarations, entry.id))
-            .map(|entry| entry.id)
+            .map(|entry| (entry.id, true))
             .collect();
-        let (own_arguments, awaits) = if pending.is_empty() {
-            (IdSet::default(), Vec::new())
+        let awaits = if pending.is_empty() {
+            Vec::new()
         } else {
-            (
-                own_arguments(ast, context.semantic),
-                await_names(ast, context.semantic, context.renames),
-            )
+            await_names(ast, context.semantic, context.renames)
         };
         Self {
             pending,
             loops: Loops::new(&declarations.loops),
-            own_arguments,
             awaits,
             ..Self::default()
         }
@@ -104,26 +105,37 @@ impl MovedFunctions {
     /// Adds the functions whose bindings have one use left outside removed
     /// code as candidates. Uses are only ever removed, so such a binding
     /// keeps that use or loses it.
+    ///
+    /// A binding that had more than one use left keeps them unless `lost`
+    /// accepts it, so only those, new bindings, and bindings whose check was
+    /// not decided yet are checked again.
     pub(super) fn update(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         live: &dyn Fn(SymbolId) -> LiveUses,
+        lost: &dyn Fn(SymbolId) -> bool,
     ) {
         let mut pending = std::mem::take(&mut self.pending);
-        pending.retain(|&symbol| {
+        pending.retain_mut(|(symbol, waits)| {
+            let symbol = *symbol;
+            if !*waits && !lost(symbol) {
+                return true;
+            }
             let use_id = match live(symbol) {
                 LiveUses::One(use_id) => use_id,
                 LiveUses::None => return false,
-                LiveUses::Many => return true,
+                LiveUses::Many => {
+                    *waits = false;
+                    return true;
+                }
             };
             let found = candidate(
                 ast,
                 context,
                 declarations,
                 &self.loops,
-                &self.own_arguments,
                 &self.awaits,
                 live,
                 symbol,
@@ -143,7 +155,10 @@ impl MovedFunctions {
                     false
                 }
                 Found::Never => false,
-                Found::NotYet => true,
+                Found::NotYet => {
+                    *waits = true;
+                    true
+                }
             }
         });
         self.pending = pending;
@@ -187,7 +202,7 @@ impl MovedFunctions {
         };
         let mut leaving = IdSet::default();
         let mut replaced_uses = IdSet::default();
-        let mut previous: Option<Vec<Option<SymbolId>>> = None;
+        let mut previous: Option<Vec<Option<Shadow>>> = None;
         let (shadowed, moving) = loop {
             let shadowed = shadowed(
                 ast,
@@ -229,11 +244,12 @@ impl MovedFunctions {
             }
         }
         self.uses.clear();
+        self.use_nodes = IdSet::default();
         self.declarations = IdSet::default();
         self.declarators = IdSet::default();
         self.blockers = IdSet::default();
-        for blocker in shadowed.into_iter().flatten() {
-            for declaration in semantic.declarations(blocker) {
+        for shadow in shadowed.into_iter().flatten() {
+            for declaration in semantic.declarations(shadow.blocker) {
                 self.blockers.insert(declaration.node);
             }
         }
@@ -252,7 +268,7 @@ impl MovedFunctions {
         semantic: &Semantic<'_>,
         removed: &dyn Fn(SymbolId) -> bool,
         candidates: &[Candidate],
-        shadowed: &[Option<SymbolId>],
+        shadowed: &[Option<Shadow>],
     ) -> Vec<usize> {
         let mut moving = Vec::new();
         let mut moved = IdSet::default();
@@ -309,8 +325,9 @@ impl MovedFunctions {
             Some(_) => self.declarators.insert(candidate.binding),
             None => self.declarations.insert(function.node_id()),
         };
-        self.uses
-            .insert(semantic.reference(candidate.use_id).node, function);
+        let node = semantic.reference(candidate.use_id).node;
+        self.uses.insert(node, function);
+        self.use_nodes.insert(node);
     }
 }
 
@@ -480,7 +497,7 @@ fn may_name_function(
     }
     declarations
         .statement(declaration.node)
-        .and_then(|(declarator, _)| declarator.init(ast))
+        .and_then(|declarator| declarator.init)
         .is_some_and(|init| {
             matches!(
                 ast.expr_data(folded(ast, context, init)),
@@ -509,7 +526,6 @@ fn candidate(
     context: &Context<'_, '_>,
     declarations: &Declarations,
     loops: &Loops,
-    own_arguments: &IdSet<NodeId>,
     awaits: &[u32],
     live: &dyn Fn(SymbolId) -> LiveUses,
     symbol: SymbolId,
@@ -546,16 +562,16 @@ fn candidate(
     // enclosing function. A function used as a value must stay in a
     // function that creates it once, and so must a called function that can
     // see its own identity through its name or `arguments.callee`.
-    let boundary = if callee && !arrow && !exposes_identity(ast, semantic, own_arguments, function)
-    {
-        Boundary::Any
-    } else if callee && !arrow {
-        Boundary::None
-    } else if callee {
-        Boundary::Arrow
-    } else {
-        Boundary::None
-    };
+    let boundary =
+        if callee && !arrow && !exposes_identity(ast, semantic, context.own_arguments, function) {
+            Boundary::Any
+        } else if callee && !arrow {
+            Boundary::None
+        } else if callee {
+            Boundary::Arrow
+        } else {
+            Boundary::None
+        };
     let Some(mut between) =
         scopes_between(ast, semantic, reference.scope, declaration.scope, boundary)
     else {
@@ -645,28 +661,6 @@ fn exposes_identity(
     named || function.generator(ast) || !strict && own_arguments.contains(function.node_id())
 }
 
-/// The functions whose own `arguments` object is referenced. Arrow
-/// functions do not have their own.
-fn own_arguments(ast: &Ast<'_>, semantic: &Semantic<'_>) -> IdSet<NodeId> {
-    let mut functions = IdSet::default();
-    for entry in semantic.iter_references() {
-        let reference = entry.reference;
-        if ast.get_utf8(reference.name).as_bytes() != b"arguments" {
-            continue;
-        }
-        let mut scope = Some(reference.scope);
-        while let Some(id) = scope {
-            let node = semantic.scope(id).node;
-            if ast.node_kind(node) == NodeKind::Function {
-                functions.insert(node);
-                break;
-            }
-            scope = semantic.scope(id).parent;
-        }
-    }
-    functions
-}
-
 /// The start positions of the references and bindings that are printed as
 /// `await`, sorted.
 fn await_names(ast: &Ast<'_>, semantic: &Semantic<'_>, renames: &Renames) -> Vec<u32> {
@@ -729,10 +723,10 @@ fn function_of(
         }
         return Ok((Expr::Function(function), None, None));
     }
-    let (declarator, holder) = declarations
+    let declarator = declarations
         .statement(declaration.node)
         .ok_or(Found::Never)?;
-    let init = declarator.init(ast).ok_or(Found::Never)?;
+    let init = declarator.init.ok_or(Found::Never)?;
     // An anonymous function takes its name from the binding, which it loses
     // when it moves.
     if crate::mangle::takes_name(ast, init, context.options.keep_fnames, false) {
@@ -741,9 +735,10 @@ fn function_of(
     let init = folded(ast, context, init);
     // The declarator must run before every statement that follows it. A
     // `var` declaration can join the top level when a branch is decided.
-    let dominates = match holder.kind(ast) {
-        VariableKind::Var if !declarations.top_level.contains(holder.node_id()) => {
-            return Err(if declarations.joinable(holder.node_id()) {
+    let holder = declarator.holder.node_id();
+    let dominates = match declarator.kind {
+        VariableKind::Var if !declarations.top_level.contains(holder) => {
+            return Err(if declarations.joinable(holder) {
                 Found::NotYet
             } else {
                 Found::Never
@@ -760,7 +755,7 @@ fn function_of(
     if !dominates {
         return Err(Found::Never);
     }
-    let declarator = Some(ast.span(declarator.node_id()));
+    let declarator = Some(declarator.span);
     match ast.expr_data(init) {
         ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
             Ok((init, declarator, None))
@@ -915,8 +910,10 @@ fn scopes_left(
 /// A function that moves into another function brings its free names
 /// along, so they count as free names of the enclosing function too. Every
 /// nested candidate counts, whether it moves or not, and `moves` tells
-/// whether a candidate, by index, moves. A candidate that `previous` does
-/// not shadow stays unshadowed, because a later round only removes shadows. A use that `replaced` accepts is
+/// whether a candidate, by index, moves. A later round only removes
+/// shadows, so a candidate that `previous` does not shadow stays
+/// unshadowed, and the search for a candidate that it shadows resumes at
+/// the reference that shadowed it. A use that `replaced` accepts is
 /// replaced, so a binding cannot shadow it, and a binding that `removed`
 /// accepts shadows nothing.
 #[expect(clippy::too_many_arguments)]
@@ -928,9 +925,9 @@ fn shadowed(
     replaced: &dyn Fn(ReferenceId) -> bool,
     moves: &dyn Fn(usize) -> bool,
     candidates: &[Candidate],
-    previous: Option<&[Option<SymbolId>]>,
+    previous: Option<&[Option<Shadow>]>,
     references: &mut Vec<(u32, ReferenceId)>,
-) -> Vec<Option<SymbolId>> {
+) -> Vec<Option<Shadow>> {
     let mut shadowed = vec![None; candidates.len()];
     if candidates
         .iter()
@@ -949,25 +946,21 @@ fn shadowed(
     let mut spans = Vec::new();
     let mut names: FxHashMap<&[u8], SymbolId> = FxHashMap::default();
     for (index, candidate) in candidates.iter().enumerate() {
-        if previous.is_some_and(|previous| previous[index].is_none()) {
-            continue;
-        }
-        names.clear();
-        for &scope in &candidate.between {
-            for symbol in semantic.bindings(scope) {
-                if removed(symbol) {
-                    continue;
-                }
-                let original = ast.get_wtf8(semantic.symbol(symbol).name).as_bytes();
-                let name = match semantic.declarations(symbol).next() {
-                    Some(declaration) => printed(renames, declaration.node, original),
-                    None => original,
-                };
-                names.entry(name).or_insert(symbol);
+        let resume = match previous {
+            Some(previous) => match previous[index] {
+                Some(shadow) => Some(shadow),
+                None => continue,
+            },
+            None => None,
+        };
+        // The binding that shadowed the candidate still shadows the name of
+        // the reference that the last round found, unless it is removed now.
+        let kept = resume.filter(|shadow| !removed(shadow.blocker));
+        if kept.is_none() {
+            collect_names(ast, semantic, renames, removed, candidate, &mut names);
+            if names.is_empty() {
+                continue;
             }
-        }
-        if names.is_empty() {
-            continue;
         }
         stack.clear();
         spans.clear();
@@ -990,34 +983,106 @@ fn shadowed(
                 }
             }
         }
-        shadowed[index] = spans.iter().find_map(|&(span, _)| {
-            let first = references.partition_point(|(start, _)| *start < span.start);
-            references[first..]
-                .iter()
-                .take_while(|(start, _)| *start < span.end)
-                .find_map(|&(_, id)| {
-                    let reference = semantic.reference(id);
-                    let name = ast.get_utf8(reference.name).as_bytes();
-                    // A moved reference is replaced, and a binding declared
-                    // in moved code moves with it. A reference in a nested
-                    // function that stays sees the bindings of that
-                    // function.
-                    let blocker = *names.get(printed(renames, reference.node, name))?;
-                    let position = ast.span(reference.node);
-                    (!replaced(id)
-                        && !reference.symbol.is_some_and(|symbol| {
-                            semantic.declarations(symbol).all(|declaration| {
-                                let declared = ast.span(declaration.node);
-                                spans.iter().any(|&(span, moving)| {
-                                    contains(span, declared) && (moving || contains(span, position))
-                                })
-                            })
-                        }))
-                    .then_some(blocker)
+        // Whether a reference with a shadowed name is shadowed. A moved
+        // reference is replaced, and a binding declared in moved code moves
+        // with it. A reference in a nested function that stays sees the
+        // bindings of that function.
+        let shadows = |id: ReferenceId| {
+            let reference = semantic.reference(id);
+            let position = ast.span(reference.node);
+            !replaced(id)
+                && !reference.symbol.is_some_and(|symbol| {
+                    semantic.declarations(symbol).all(|declaration| {
+                        let declared = ast.span(declaration.node);
+                        spans.iter().any(|&(span, moving)| {
+                            contains(span, declared) && (moving || contains(span, position))
+                        })
+                    })
                 })
-        });
+        };
+        if let Some(shadow) = kept {
+            if shadows(references[shadow.reference].1) {
+                shadowed[index] = Some(shadow);
+                continue;
+            }
+            collect_names(ast, semantic, renames, removed, candidate, &mut names);
+        }
+        // Spans are visited in the same order in each round.
+        let first_span = resume.map_or(0, |shadow| shadow.span);
+        shadowed[index] =
+            spans[first_span..]
+                .iter()
+                .enumerate()
+                .find_map(|(offset, &(span, _))| {
+                    let span_index = first_span + offset;
+                    let first = match resume {
+                        Some(shadow) if shadow.span == span_index => shadow.reference,
+                        _ => references.partition_point(|(start, _)| *start < span.start),
+                    };
+                    references[first..]
+                        .iter()
+                        .enumerate()
+                        .take_while(|(_, (start, _))| *start < span.end)
+                        .find_map(|(reference_offset, &(_, id))| {
+                            let reference = semantic.reference(id);
+                            // Only a resolved reference of a renamed symbol is
+                            // renamed, so its symbol has its slot.
+                            let name = match reference.resolution() {
+                                NameResolution::Resolved(symbol) => renames.symbol_slot(symbol),
+                                _ => None,
+                            }
+                            .map_or_else(
+                                || ast.get_utf8(reference.name).as_bytes(),
+                                |slot| renames.names[slot].as_bytes(),
+                            );
+                            let blocker = *names.get(name)?;
+                            shadows(id).then_some(Shadow {
+                                blocker,
+                                span: span_index,
+                                reference: first + reference_offset,
+                            })
+                        })
+                });
     }
     shadowed
+}
+
+/// A binding that shadows a free name of a candidate, and where the search
+/// found it.
+#[derive(Clone, Copy)]
+struct Shadow {
+    blocker: SymbolId,
+    /// The index of the span that holds the reference.
+    span: usize,
+    /// The index of the reference in the sorted references.
+    reference: usize,
+}
+
+/// Collects the printed names of the bindings of the scopes between the use
+/// and the declaration of a candidate, each with the first binding that has
+/// it. A binding that `removed` accepts shadows nothing.
+fn collect_names<'a>(
+    ast: &Ast<'a>,
+    semantic: &Semantic<'_>,
+    renames: &'a Renames,
+    removed: &dyn Fn(SymbolId) -> bool,
+    candidate: &Candidate,
+    names: &mut FxHashMap<&'a [u8], SymbolId>,
+) {
+    names.clear();
+    for &scope in &candidate.between {
+        for symbol in semantic.bindings(scope) {
+            if removed(symbol) {
+                continue;
+            }
+            let original = ast.get_wtf8(semantic.symbol(symbol).name).as_bytes();
+            let name = match semantic.declarations(symbol).next() {
+                Some(declaration) => printed(renames, declaration.node, original),
+                None => original,
+            };
+            names.entry(name).or_insert(symbol);
+        }
+    }
 }
 
 /// The name of a binding or reference node as it is printed.

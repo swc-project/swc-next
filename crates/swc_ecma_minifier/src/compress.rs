@@ -8,13 +8,13 @@ use swc_next_ecma_ast::{
     ForStatement, ForStatementInitData, Function, FunctionBody, FunctionType, GetSpan,
     IdentifierReference, IfStatement, LogicalExpression, MemberExpression, MethodDefinition,
     NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey,
-    PropertyKeyData, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData, SubRange,
-    SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
+    PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData,
+    SubRange, SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
     TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator,
     VariableKind, WhileStatement,
 };
 use swc_next_ecma_semantic::{
-    AnalyzeOptions, NameResolution, SymbolFlags, analyze, scope::ScopeKind,
+    AnalyzeOptions, NameResolution, Semantic, SymbolFlags, analyze, scope::ScopeKind,
 };
 
 use crate::{
@@ -151,6 +151,7 @@ impl Candidates {
             candidates.kept_consts = declarations::kept_consts(ast, &semantic, &dynamic);
         }
         let mut collapse = options.collapse_vars.then(collapse::Builder::default);
+        let mut starts = ParameterStarts::default();
         let mut local_vars = IdMap::default();
         let mut in_function = IdSet::default();
         for entry in semantic.iter_symbols() {
@@ -167,7 +168,14 @@ impl Candidates {
                 continue;
             }
             if let Some(collapse) = &mut collapse {
-                collapse.symbol(ast, &semantic, entry.id, entry.symbol.flags, declaration);
+                collapse.symbol(
+                    ast,
+                    &semantic,
+                    &mut starts,
+                    entry.id,
+                    entry.symbol.flags,
+                    declaration,
+                );
             }
             let scope = semantic.scope(declaration.scope);
             if options.unused
@@ -226,10 +234,19 @@ impl Candidates {
         let defines = Defines::new(ast, &options.defines);
         let mut console = IdSet::default();
         let mut chain_roots = IdSet::default();
+        // Functions whose own `arguments` object is referenced.
+        let mut own_arguments = IdSet::default();
+        let find_arguments = options.collapse_vars
+            || options.reduce_funcs
+            || options.iife_params
+            || !options.keep_fargs;
         for entry in semantic.iter_references() {
             let reference = entry.reference;
+            if find_arguments && ast.get_utf8(reference.name) == "arguments" {
+                add_own_arguments(ast, &semantic, reference.scope, &mut own_arguments);
+            }
             if let Some(collapse) = &mut collapse {
-                collapse.reference(ast, &semantic, &mut candidates.collapse, reference);
+                collapse.reference(ast, &mut candidates.collapse, reference);
             }
             if options.pristine_globals
                 && reference.resolution() == NameResolution::Unresolved
@@ -285,7 +302,7 @@ impl Candidates {
             .constructors
             .retain(|_, index| written_constructors & (1 << *index) == 0);
         if let Some(collapse) = collapse {
-            collapse.finish(&mut candidates.collapse);
+            collapse.finish(&semantic, &own_arguments, &mut candidates.collapse);
         }
 
         if !defines.chains.is_empty() {
@@ -334,6 +351,7 @@ impl Candidates {
             removed_code: &removed_spans,
             dropped_calls: &candidates.dropped_calls,
             dynamic: &dynamic,
+            own_arguments: &own_arguments,
         };
         let mut reduction = Reduction::build(ast, &context);
         candidates.moved = std::mem::take(&mut reduction.moved);
@@ -397,17 +415,19 @@ impl Candidates {
                         })
                 })
                 .filter_map(|entry| {
-                    let scope = semantic
-                        .declarations(entry.id)
-                        .find(|declaration| {
-                            declaration
-                                .flags
-                                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-                        })
-                        .map_or(ast.root_program().node_id(), |declaration| {
-                            semantic.scope(declaration.scope).node
-                        });
-                    Some((entry.id, initialized_from(ast, entry.symbol.flags, scope)?))
+                    let flags = entry.symbol.flags;
+                    let parameter = semantic.declarations(entry.id).find(|declaration| {
+                        declaration
+                            .flags
+                            .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+                    });
+                    let start = match parameter {
+                        Some(declaration) => {
+                            starts.get(ast, &semantic, flags, declaration.scope)?
+                        }
+                        None => initialized_from(ast, flags, ast.root_program().node_id())?,
+                    };
+                    Some((entry.id, start))
                 })
                 .collect();
             for entry in semantic.iter_references() {
@@ -532,6 +552,25 @@ struct TypeofRewrite {
     binding: NodeId,
 }
 
+/// Adds the function whose own `arguments` object a reference in `scope`
+/// names. Arrow functions do not have their own.
+fn add_own_arguments(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    scope: ScopeId,
+    functions: &mut IdSet<NodeId>,
+) {
+    let mut scope = Some(scope);
+    while let Some(id) = scope {
+        let node = semantic.scope(id).node;
+        if ast.node_kind(node) == NodeKind::Function {
+            functions.insert(node);
+            break;
+        }
+        scope = semantic.scope(id).parent;
+    }
+}
+
 /// Whether every declaration of a symbol initializes it before code can read
 /// it, so a read cannot throw. Lexical declarations have a temporal dead zone,
 /// and imports can be read before their module runs.
@@ -566,6 +605,11 @@ fn initialized_from(ast: &Ast<'_>, flags: SymbolFlags, scope: NodeId) -> Option<
     if !flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
         return Some(0);
     }
+    parameters_end(ast, scope)
+}
+
+/// The end of the parameters of a function or of a `catch` clause.
+fn parameters_end(ast: &Ast<'_>, scope: NodeId) -> Option<u32> {
     let pattern = match ast.kind_data(scope) {
         NodeKindData::Function(function) => function.params(ast).node_id(),
         NodeKindData::ArrowFunctionExpression(arrow) => arrow.params(ast).node_id(),
@@ -573,6 +617,33 @@ fn initialized_from(ast: &Ast<'_>, flags: SymbolFlags, scope: NodeId) -> Option<
         _ => return None,
     };
     Some(ast.span(pattern).end)
+}
+
+/// `initialized_from` for the parameters of each scope. The parameters of
+/// a function share their scope, so each scope is looked up once.
+#[derive(Default)]
+struct ParameterStarts(IdMap<ScopeId, Option<u32>>);
+
+impl ParameterStarts {
+    /// `initialized_from` for a symbol whose declaration with `flags` is in
+    /// `scope`.
+    fn get(
+        &mut self,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        flags: SymbolFlags,
+        scope: ScopeId,
+    ) -> Option<u32> {
+        if !flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
+            return Some(0);
+        }
+        if let Some(&start) = self.0.get(scope) {
+            return start;
+        }
+        let start = parameters_end(ast, semantic.scope(scope).node);
+        self.0.insert(scope, start);
+        start
+    }
 }
 
 /// Whether a declared binding starts with a known primitive value.
@@ -1884,7 +1955,8 @@ impl<'ast> TraverseMut<'ast> for Compressor {
     ) -> TraverseAction<Expr> {
         // The moved function is visited here, where it now is; its
         // declaration is removed without a visit.
-        if ctx.ast.node_kind(node.node_id()) == NodeKind::IdentifierReference
+        if self.candidates.moved.use_nodes.contains(node.node_id())
+            && ctx.ast.node_kind(node.node_id()) == NodeKind::IdentifierReference
             && let Some(function) = self.candidates.moved.uses.get(&node.node_id()).copied()
         {
             if let ExprData::Function(function) = ctx.ast.expr_data(function)

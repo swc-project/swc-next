@@ -32,10 +32,10 @@ use swc_next_ecma_semantic::{
 };
 
 use super::{
-    Compressor,
+    Compressor, ParameterStarts,
     booleans::{self, Context, Flags, TRUTHY, UNUSED},
     effects::may_have_side_effects,
-    initialized_from, is_global_var, is_initialized, statements,
+    is_global_var, is_initialized, statements,
     value::{Value, skip_parentheses},
 };
 use crate::id_set::{IdMap, IdSet};
@@ -50,6 +50,8 @@ pub(super) struct Collapse {
     /// The two reads of each binding whose initializer can move into the
     /// first read once the traversal removed the second, by binding.
     pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    /// The keys of `reads` and `pairs`. Most bindings are neither.
+    bindings: IdSet<NodeId>,
     /// Reads that cannot throw, of bindings that no code assigns. A value
     /// that moves past such a read does not change what it reads.
     stable: IdSet<NodeId>,
@@ -67,6 +69,9 @@ impl Collapse {
         reads: FxHashMap<NodeId, NodeId>,
         pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
     ) {
+        for &binding in reads.keys().chain(pairs.keys()) {
+            self.bindings.insert(binding);
+        }
         self.reads = reads;
         self.pairs = pairs;
     }
@@ -77,9 +82,6 @@ impl Collapse {
 pub(super) struct Builder {
     /// Symbols that a reference writes.
     written: IdSet<SymbolId>,
-    /// Functions whose parameters `arguments` aliases outside strict code,
-    /// so code that reaches it can write them.
-    aliased: IdSet<ScopeId>,
     /// Symbols that cannot be read before they are initialized, with the
     /// offset from which their reads are initialized, and the function of
     /// a parameter.
@@ -98,6 +100,7 @@ impl Builder {
         &mut self,
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
+        starts: &mut ParameterStarts,
         symbol: SymbolId,
         flags: SymbolFlags,
         declaration: Declaration,
@@ -141,7 +144,9 @@ impl Builder {
             .flags
             .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
         {
-            initialized_from(ast, flags, scope.node).map(|start| (start, Some(declaration.scope)))
+            starts
+                .get(ast, semantic, flags, declaration.scope)
+                .map(|start| (start, Some(declaration.scope)))
         } else {
             Some((0, None))
         };
@@ -154,24 +159,9 @@ impl Builder {
     pub(super) fn reference(
         &mut self,
         ast: &Ast<'_>,
-        semantic: &Semantic<'_>,
         collapse: &mut Collapse,
         reference: Reference,
     ) {
-        let name = ast.get_utf8(reference.name);
-        if name.len() == "arguments".len() && name == "arguments" {
-            let mut ancestor = Some(reference.scope);
-            while let Some(id) = ancestor {
-                let scope = semantic.scope(id);
-                if scope.kind == ScopeKind::Function
-                    && matches!(ast.kind_data(scope.node), NodeKindData::Function(_))
-                {
-                    self.aliased.insert(id);
-                    break;
-                }
-                ancestor = scope.parent;
-            }
-        }
         let NameResolution::Resolved(symbol) = reference.resolution() else {
             return;
         };
@@ -191,13 +181,22 @@ impl Builder {
     }
 
     /// Records the reads of symbols that nothing writes as stable.
-    pub(super) fn finish(self, collapse: &mut Collapse) {
+    ///
+    /// `arguments` aliases the parameters of the functions in
+    /// `own_arguments` outside strict code, so code that reaches it can
+    /// write them.
+    pub(super) fn finish(
+        self,
+        semantic: &Semantic<'_>,
+        own_arguments: &IdSet<NodeId>,
+        collapse: &mut Collapse,
+    ) {
         for (node, symbol) in self.reads {
             if self.written.contains(symbol) {
                 continue;
             }
             if let Some((_, Some(function))) = self.initialized.get(symbol)
-                && self.aliased.contains(*function)
+                && own_arguments.contains(semantic.scope(*function).node)
             {
                 continue;
             }
@@ -496,8 +495,7 @@ impl Compressor {
                         matches!(
                             ast.binding_pattern_data(ast.get_node_in_sub_range(id).id(ast)),
                             BindingPatternData::BindingIdentifier(binding)
-                                if self.candidates.collapse.reads.contains_key(&binding.node_id())
-                                    || self.candidates.collapse.pairs.contains_key(&binding.node_id())
+                                if self.candidates.collapse.bindings.contains(binding.node_id())
                         )
                     }))
                 }
@@ -886,6 +884,9 @@ impl Compressor {
             return None;
         }
         let collapse = &self.candidates.collapse;
+        if !collapse.bindings.contains(binding.node_id()) {
+            return None;
+        }
         let read = match collapse.reads.get(&binding.node_id()) {
             Some(&read) => read,
             // The second read is the repeated read of a conditional, which
