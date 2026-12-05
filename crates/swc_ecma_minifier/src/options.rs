@@ -38,15 +38,17 @@ pub struct CompressOptions {
     /// default.
     pub booleans: bool,
     /// Move the value of a local variable that is read once into the read,
-    /// and remove the declaration, when the read is in the next statement
-    /// and runs before any code that could observe the move, as in
-    /// `var a = f(); return a.b` to `return f().b`. Move an assignment to a
-    /// local variable into the read that follows it, as in `a = f(), a.b()`
-    /// to `(a = f()).b()`. A value without side effects, such as an array
-    /// literal or a function expression, can also move past other code in
-    /// the next statement, but not into a branch, a loop, or a function.
-    /// An anonymous function that moves loses the name it would take from
-    /// the variable. Enabled by default.
+    /// and remove the declaration, as in `var a = f(); return a.b` to
+    /// `return f().b`. Move an assignment to a local variable into the read
+    /// that follows it, as in `a = f(), a.b()` to `(a = f()).b()`. Such a
+    /// value moves past statements and other code only when they cannot
+    /// observe or change the move, such as declarations without
+    /// initializers, function declarations, and reads of local variables
+    /// that nothing assigns. A value without side effects, such as an array
+    /// literal or a function expression, can also move past other code,
+    /// but not into a branch, a loop, or a function. An anonymous function
+    /// that moves loses the name it would take from the variable. Enabled
+    /// by default.
     pub collapse_vars: bool,
     /// Shorten comparisons: `===` to `==` when both operands have the same
     /// type, as in `typeof a === "b"` and `"a" === (b ? "c" : "d")`, and
