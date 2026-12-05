@@ -75,7 +75,7 @@ struct Candidates {
     /// The constant that replaces each read of an inlined binding.
     inlined: FxHashMap<NodeId, Constant>,
     /// Removed bindings whose initializers are constants that are not
-    /// folded yet.
+    /// folded yet, or are in code that a decided branch skips.
     constant_bindings: IdSet<NodeId>,
     /// Reads that cannot throw and whose removal cannot make a declaration
     /// removable.
