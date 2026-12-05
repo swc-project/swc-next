@@ -4,3 +4,4 @@
 (function (first, second) { var second; use(first, second); })(1);
 (function (first, second, third) { use(first, second); })(1);
 (function (first, second) { eval("use(second)"); })(1);
+(function (first = second, second) { use(first); })();

@@ -19,15 +19,15 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, Expr, ExprData, FunctionType, LogicalOperator, NodeId, NodeKind, NodeKindData, ScopeId,
-    Span, SymbolId, VariableKind,
+    Ast, Expr, ExprData, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, Span, SymbolId,
+    VariableKind,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
 };
 
 use super::{
-    reduce::{Context, Declarations, contains, reads_follow, sorted_references},
+    reduce::{Context, Declarations, contains, keeps_left, reads_follow, sorted_references},
     value::{Value, skip_parentheses},
 };
 use crate::{id_set::IdSet, mangle::Renames};
@@ -153,6 +153,9 @@ impl MovedFunctions {
     /// reads are found. A removed binding does not shadow, a removed or
     /// replaced read is not shadowed, and a removed function does not move. An alias
     /// moves only when the function it names moves to it.
+    ///
+    /// When moves were decided before, the new decision applies only if
+    /// every function that moved still moves. Returns whether it applies.
     pub(super) fn decide(
         &mut self,
         ast: &Ast<'_>,
@@ -160,7 +163,7 @@ impl MovedFunctions {
         removed: &dyn Fn(SymbolId) -> bool,
         replaced: &dyn Fn(ReferenceId) -> bool,
         references: &mut Vec<(u32, ReferenceId)>,
-    ) {
+    ) -> bool {
         let semantic = context.semantic;
         let candidates = without_carried_private_names(std::mem::take(&mut self.candidates));
         // A function that moves leaves its scope, so its name shadows no
@@ -209,6 +212,26 @@ impl MovedFunctions {
             }
             previous = Some(shadowed);
         };
+        // A function that is removed now does not need to move.
+        if !self.uses.is_empty() {
+            let mut uses = IdSet::default();
+            for &index in &moving {
+                uses.insert(semantic.reference(candidates[index].use_id).node);
+            }
+            for candidate in &candidates {
+                if removed(candidate.symbol) {
+                    uses.insert(semantic.reference(candidate.use_id).node);
+                }
+            }
+            if !self.uses.keys().all(|node| uses.contains(*node)) {
+                self.candidates = candidates;
+                return false;
+            }
+        }
+        self.uses.clear();
+        self.declarations = IdSet::default();
+        self.declarators = IdSet::default();
+        self.blockers = IdSet::default();
         for blocker in shadowed.into_iter().flatten() {
             for declaration in semantic.declarations(blocker) {
                 self.blockers.insert(declaration.node);
@@ -217,6 +240,8 @@ impl MovedFunctions {
         for index in moving {
             self.insert(semantic, &candidates[index]);
         }
+        self.candidates = candidates;
+        true
     }
 
     /// The candidates that move, by index, given which ones a binding
@@ -405,7 +430,9 @@ struct Candidate {
     use_id: ReferenceId,
     /// The span of the only reference.
     use_span: Span,
-    /// Scopes between the reference and the declaration, innermost first.
+    /// Scopes between the reference and the declaration, innermost first,
+    /// then the scopes that the function leaves, such as a block that holds
+    /// a `var` declarator.
     between: Vec<ScopeId>,
     /// Whether one of `between` is a class.
     crosses_class: bool,
@@ -529,7 +556,8 @@ fn candidate(
     } else {
         Boundary::None
     };
-    let Some(between) = scopes_between(ast, semantic, reference.scope, declaration.scope, boundary)
+    let Some(mut between) =
+        scopes_between(ast, semantic, reference.scope, declaration.scope, boundary)
     else {
         return Found::Never;
     };
@@ -549,6 +577,7 @@ fn candidate(
             return Found::Never;
         }
     }
+    scopes_left(semantic, function, reference.scope, &mut between);
     // A private name resolves to the innermost class that declares it, so
     // the function must not move into another class.
     let crosses_class = between
@@ -710,9 +739,17 @@ fn function_of(
         return Err(Found::Never);
     }
     let init = folded(ast, context, init);
-    // The declarator must run before every statement that follows it.
+    // The declarator must run before every statement that follows it. A
+    // `var` declaration can join the top level when a branch is decided.
     let dominates = match holder.kind(ast) {
-        VariableKind::Var => declarations.top_level.contains(holder.node_id()),
+        VariableKind::Var if !declarations.top_level.contains(holder.node_id()) => {
+            return Err(if declarations.joinable(holder.node_id()) {
+                Found::NotYet
+            } else {
+                Found::Never
+            });
+        }
+        VariableKind::Var => true,
         // A `case` can jump past the declaration.
         VariableKind::Let | VariableKind::Const => {
             ast.node_kind(semantic.scope(scope).node) != NodeKind::SwitchStatement
@@ -770,14 +807,7 @@ fn folded(ast: &Ast<'_>, context: &Context<'_, '_>, expr: Expr) -> Expr {
             let Some(value) = constant(left) else {
                 return expr;
             };
-            let keep_left = match logical.operator(ast) {
-                LogicalOperator::And => value.to_boolean().map(|value| !value),
-                LogicalOperator::Or => value.to_boolean(),
-                LogicalOperator::NullishCoalescing => {
-                    Some(!matches!(value, Value::Undefined | Value::Null))
-                }
-            };
-            match keep_left {
+            match keeps_left(logical.operator(ast), value) {
                 Some(true) => left,
                 Some(false) => folded(ast, context, logical.right(ast)),
                 None => expr,
@@ -844,9 +874,40 @@ fn scopes_between(
     Some(scopes)
 }
 
+/// Adds to `scopes` the scopes that hold `function` but not the scope
+/// `use_scope`, innermost first. A function that moves to the use leaves
+/// them, so it can no longer read their bindings. A `var` declarator in a
+/// block that declares `let`, `const`, or `class` holds a function in such
+/// a scope.
+fn scopes_left(
+    semantic: &Semantic<'_>,
+    function: Expr,
+    use_scope: ScopeId,
+    scopes: &mut Vec<ScopeId>,
+) {
+    let Some(own) = semantic.scope_of(function.node_id()) else {
+        return;
+    };
+    let mut current = semantic.scope(own).parent;
+    while let Some(scope) = current {
+        let mut outer = Some(use_scope);
+        while let Some(id) = outer
+            && id != scope
+        {
+            outer = semantic.scope(id).parent;
+        }
+        if outer.is_some() {
+            return;
+        }
+        scopes.push(scope);
+        current = semantic.scope(scope).parent;
+    }
+}
+
 /// A binding of a scope between the use and the declaration of each
 /// candidate that shadows one of its free names, if the candidate would
-/// move to where one does.
+/// move to where one does, or that a free name reads, if the candidate
+/// would leave the scope of the binding.
 ///
 /// Names are compared as they are printed, which a repeated pass without
 /// mangling sees as the original names.

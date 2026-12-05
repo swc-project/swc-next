@@ -6,10 +6,10 @@ use swc_next_ecma_ast::{
     BindingIdentifier, BindingPattern, BindingPatternData, BindingProperty, BlockStatement,
     CallExpression, CatchClause, Class, ClassType, ConditionalExpression, DeclData, Expr, ExprData,
     ForStatement, ForStatementInitData, Function, FunctionBody, FunctionType, GetSpan,
-    IdentifierReference, IfStatement, LogicalExpression, LogicalOperator, MemberExpression,
-    MethodDefinition, NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition,
-    PropertyKey, PropertyKeyData, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData,
-    SubRange, SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
+    IdentifierReference, IfStatement, LogicalExpression, MemberExpression, MethodDefinition,
+    NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey,
+    PropertyKeyData, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData, SubRange,
+    SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
     TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator,
     VariableKind, WhileStatement,
 };
@@ -75,7 +75,7 @@ struct Candidates {
     /// The constant that replaces each read of an inlined binding.
     inlined: FxHashMap<NodeId, Constant>,
     /// Removed bindings whose initializers are constants that are not
-    /// folded yet.
+    /// folded yet, or are in code that a decided branch skips.
     constant_bindings: IdSet<NodeId>,
     /// Reads that cannot throw and whose removal cannot make a declaration
     /// removable.
@@ -94,6 +94,11 @@ struct Candidates {
     moved: MovedFunctions,
     /// Calls and chains that `drop_console` replaces with `void 0`.
     dropped_calls: IdSet<NodeId>,
+    /// Branches whose tests the analysis found constant, with whether the
+    /// first branch is kept; see `Reduction::branches`. The traversal
+    /// removes the other branch even when it cannot fold the test itself,
+    /// because the analysis already counts the reads there as removed.
+    branches: FxHashMap<NodeId, bool>,
     /// Reads that can be the root of a callee in `pure_funcs`: removing
     /// them cannot make a declaration removable.
     pure_roots: IdSet<NodeId>,
@@ -328,6 +333,7 @@ impl Candidates {
             renames,
             removed_code: &removed_spans,
             dropped_calls: &candidates.dropped_calls,
+            dynamic: &dynamic,
         };
         let mut reduction = Reduction::build(ast, &context);
         candidates.moved = std::mem::take(&mut reduction.moved);
@@ -338,15 +344,8 @@ impl Candidates {
         }
         candidates.inlined = reduction.inlined;
         candidates.constant_bindings = reduction.constant_bindings;
-        candidates.parameters = parameters::trailing_parameters(
-            ast,
-            reduction.iife_calls.as_deref(),
-            &candidates.moved.uses,
-            &context,
-            &dynamic,
-            &mut candidates.inlined,
-            &mut candidates.replaced,
-        );
+        candidates.branches = std::mem::take(&mut reduction.branches);
+        candidates.parameters = std::mem::take(&mut reduction.parameters);
         candidates
             .collapse
             .set_reads(reduction.collapse_reads, reduction.collapse_pairs);
@@ -644,9 +643,12 @@ impl Compressor {
         self.candidates.constant_bindings.contains(binding)
             || self.candidates.moved.declarators.contains(binding)
             || self.candidates.unused.contains(binding)
-                && declarator
-                    .init(ast)
-                    .is_none_or(|expr| !may_have_side_effects(ast, expr))
+                && declarator.init(ast).is_none_or(|expr| {
+                    // The analysis treats the reads that are replaced with
+                    // constants as constants too; see `Reduction::container`.
+                    let replaced = |node: NodeId| self.candidates.replaced.contains(node);
+                    !effects::may_have_side_effects_with(ast, expr, &replaced)
+                })
     }
 
     fn global(&mut self, ast: &mut Ast<'_>, node: Expr) -> Option<Expr> {
@@ -709,7 +711,7 @@ impl Compressor {
         node: Expr,
         conditional: ConditionalExpression,
     ) -> Option<Expr> {
-        let test = Value::of(ast, conditional.test(ast))?.to_boolean()?;
+        let test = self.branch_test(ast, node.node_id(), conditional.test(ast))?;
         let kept = if test {
             conditional.consequent(ast)
         } else {
@@ -724,11 +726,9 @@ impl Compressor {
         node: Expr,
         logical: LogicalExpression,
     ) -> Option<Expr> {
-        let left = Value::of(ast, logical.left(ast))?;
-        let keep_left = match logical.operator(ast) {
-            LogicalOperator::And => !left.to_boolean()?,
-            LogicalOperator::Or => left.to_boolean()?,
-            LogicalOperator::NullishCoalescing => !matches!(left, Value::Undefined | Value::Null),
+        let keep_left = match self.candidates.branches.get(&node.node_id()) {
+            Some(&keep_left) => keep_left,
+            None => reduce::keeps_left(logical.operator(ast), Value::of(ast, logical.left(ast))?)?,
         };
         let kept = if keep_left {
             logical.left(ast)
@@ -736,6 +736,15 @@ impl Compressor {
             logical.right(ast)
         };
         Some(self.kept_branch(ast, node, kept))
+    }
+
+    /// The boolean value of the test of the branch at `node`, as the
+    /// analysis decided it or as the compressed test shows it.
+    fn branch_test(&self, ast: &Ast<'_>, node: NodeId, test: Expr) -> Option<bool> {
+        match self.candidates.branches.get(&node) {
+            Some(&test) => Some(test),
+            None => Value::of(ast, test)?.to_boolean(),
+        }
     }
 
     /// Records where an `if`, `while`, or `for` statement starts, and where
@@ -787,7 +796,7 @@ impl Compressor {
         statement: IfStatement,
         branch: &Branch,
     ) -> Option<Stmt> {
-        let test = Value::of(ast, statement.test(ast))?.to_boolean()?;
+        let test = self.branch_test(ast, statement.node_id(), statement.test(ast))?;
         let end = self.hoisted.len();
         let (kept, removed) = if test {
             (Some(statement.consequent(ast)), branch.alternate(end))
@@ -805,7 +814,7 @@ impl Compressor {
         statement: WhileStatement,
         branch: &Branch,
     ) -> Option<Stmt> {
-        if Value::of(ast, statement.test(ast))?.to_boolean()? {
+        if self.branch_test(ast, statement.node_id(), statement.test(ast))? {
             return None;
         }
         let removed = branch.consequent(self.hoisted.len());
@@ -821,7 +830,7 @@ impl Compressor {
         statement: ForStatement,
         branch: &Branch,
     ) -> Option<Stmt> {
-        if Value::of(ast, statement.test(ast)?)?.to_boolean()? {
+        if self.branch_test(ast, statement.node_id(), statement.test(ast)?)? {
             return None;
         }
         let (init, declaration) = match statement

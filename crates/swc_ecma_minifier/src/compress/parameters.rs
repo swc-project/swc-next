@@ -51,8 +51,7 @@ pub(super) fn is_function(ast: &Ast<'_>, callee: Expr) -> bool {
 }
 
 /// Decides the parameters that each function keeps, by function node, and
-/// adds the reads of removed parameters that hold `undefined` to `inlined`
-/// and `replaced`.
+/// adds the reads of removed parameters that hold `undefined` to `inlined`.
 ///
 /// `iife_calls` lists the calls of function expressions when another scan
 /// of the arena found them. Otherwise, and for `keep_fargs`, the arena is
@@ -64,11 +63,10 @@ pub(super) fn trailing_parameters(
     iife_calls: Option<&[NodeId]>,
     moved: &FxHashMap<NodeId, Expr>,
     context: &reduce::Context<'_, '_>,
-    dynamic: &DynamicScopes,
     inlined: &mut FxHashMap<NodeId, Constant>,
-    replaced: &mut IdSet<NodeId>,
 ) -> FxHashMap<NodeId, Kept> {
     let semantic = context.semantic;
+    let dynamic = context.dynamic;
     let options = context.options;
     let mut decisions = FxHashMap::default();
     if !options.iife_params && options.keep_fargs {
@@ -148,9 +146,7 @@ pub(super) fn trailing_parameters(
     }
     for symbol in context.undefined {
         for id in semantic.uses(symbol) {
-            let node = semantic.reference(*id).node;
-            inlined.insert(node, Constant::Undefined);
-            replaced.insert(node);
+            inlined.insert(semantic.reference(*id).node, Constant::Undefined);
         }
     }
     decisions
@@ -241,7 +237,8 @@ impl Context<'_, '_> {
             }
             // Without an argument, a parameter that nothing assigns or
             // redeclares holds `undefined`. Its reads become `void 0`, and
-            // the name and a comma are removed from the list.
+            // the name and a comma are removed from the list. A read in the
+            // default of an earlier parameter throws instead.
             let name = (self.name_length)(ast, binding);
             let mut declarations = semantic.declarations(symbol);
             if count.is_some_and(|count| index >= count)
@@ -253,6 +250,7 @@ impl Context<'_, '_> {
                     let reference = semantic.reference(*id);
                     reference.flags.is_read_only()
                         && reference.resolution() == NameResolution::Resolved(symbol)
+                        && !reduce::contains(ast.span(params.node_id()), ast.span(reference.node))
                 })
                 && uses.len() * "void 0".len() + self.shorthand_cost(binding, name, uses)
                     <= uses.len() * name + name + 1
