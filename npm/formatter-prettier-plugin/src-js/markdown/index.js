@@ -97,7 +97,7 @@ function printableRangeEnd(requested, options) {
 function printDocument(node, options, doc, range) {
   const requested = options[requestedRange];
   return requested
-    ? printRange(requested.root.source, node.source.length, doc, range)
+    ? printRange(requested.root.source, node.source.length, doc, range, options)
     : doc;
 }
 

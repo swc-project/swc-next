@@ -161,6 +161,32 @@ describe("Prettier plugin range formatting", { skip }, () => {
     assert.equal(before.cursorOffset, 3);
   });
 
+  test("tab stops determine the available width without rewriting the source prefix", async () => {
+    const source = "function f( ){\n \tcall(first,second);\n}";
+    const start = source.indexOf("first");
+    const options = {
+      ...js,
+      rangeStart: start,
+      rangeEnd: start + 1,
+      tabWidth: 4,
+      useTabs: true,
+    };
+    const narrow = await prettier.formatWithCursor(source, {
+      ...options,
+      printWidth: 23,
+      cursorOffset: source.indexOf("second") + 2,
+    });
+    assert.equal(
+      narrow.formatted,
+      "function f( ){\n \tcall(\n\t\tfirst,\n\t\tsecond,\n\t);\n}",
+    );
+    assert.equal(narrow.cursorOffset, narrow.formatted.indexOf("second") + 2);
+    assert.equal(
+      await prettier.format(source, { ...options, printWidth: 24 }),
+      source.replace("first,second", "first, second"),
+    );
+  });
+
   test("range formatting respects ignored input and reports full-source errors", async () => {
     const source = "// prettier-ignore\nconst x={  value:1 };\nconst y=2;";
     const start = source.indexOf("value");

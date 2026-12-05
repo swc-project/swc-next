@@ -52,6 +52,7 @@ function print({ node }, options) {
           printableSource.length,
           doc,
           decodeRangeRecord(labelData, source.length),
+          options,
         )
       : doc;
   } catch (error) {

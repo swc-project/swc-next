@@ -279,6 +279,32 @@ fn range_blocks() {
 }
 
 #[test]
+fn range_indentation() {
+    let narrow = FormatOptions {
+        indent_width: IndentWidth::try_from(4).unwrap(),
+        line_width: 23,
+        ..FormatOptions::default()
+    };
+    let wide = FormatOptions {
+        line_width: 24,
+        ..narrow
+    };
+    let source = "function f( ){\n \tcall(first,second);\n}";
+    let start = source.find("first").unwrap();
+    let edit = range_edit(source, start..start + 1, narrow).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "function f( ){\n \tcall(\n\t\tfirst,\n\t\tsecond,\n\t);\n}"
+    );
+
+    let edit = range_edit(source, start..start + 1, wide).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        source.replace("first,second", "first, second")
+    );
+}
+
+#[test]
 fn range_statement_boundaries() {
     let options = FormatOptions {
         semicolons: Semicolons::AsNeeded,
