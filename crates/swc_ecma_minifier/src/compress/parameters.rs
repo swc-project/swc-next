@@ -14,7 +14,7 @@ use swc_next_ecma_ast::{
     FormalParameterKind, FormalParameterPattern, FormalParameterPatternData, FormalParameters,
     NodeId, NodeKind, NodeKindData, SymbolId,
 };
-use swc_next_ecma_semantic::{NameResolution, Semantic};
+use swc_next_ecma_semantic::{NameResolution, ReferenceId, Semantic};
 
 use super::{
     reduce::{self, Constant},
@@ -79,6 +79,7 @@ pub(super) fn trailing_parameters(
         options,
         name_length,
         arguments: None,
+        shorthand_values: None,
         undefined: Vec::new(),
     };
     let mut visit = |node: NodeId| match ast.kind_data(node) {
@@ -153,6 +154,8 @@ struct Context<'s, 'a> {
     /// Functions whose own `arguments` object is referenced, collected when
     /// first needed.
     arguments: Option<IdSet<NodeId>>,
+    /// The values of shorthand properties, collected when first needed.
+    shorthand_values: Option<IdSet<NodeId>>,
     /// Removed parameters whose reads are `undefined`.
     undefined: Vec<SymbolId>,
 }
@@ -239,6 +242,8 @@ impl Context<'_, '_> {
                     reference.flags.is_read_only()
                         && reference.resolution() == NameResolution::Resolved(symbol)
                 })
+                && uses.len() * "void 0".len() + self.shorthand_cost(binding, name, uses)
+                    <= uses.len() * name + name + 1
             {
                 self.undefined.push(symbol);
                 kept.items = index;
@@ -267,6 +272,40 @@ impl Context<'_, '_> {
         };
         let symbol = self.semantic.symbol_of(binding.node_id())?;
         (!self.dynamic.contains(self.semantic, symbol)).then_some((binding.node_id(), symbol))
+    }
+
+    /// The extra length of the reads of `binding` that are shorthand
+    /// property values when they become `void 0`: `{a}` becomes
+    /// `{a:void 0}`. A renamed binding already prints `{a:b}`.
+    fn shorthand_cost(&mut self, binding: NodeId, name: usize, uses: &[ReferenceId]) -> usize {
+        let ast = self.ast;
+        let semantic = self.semantic;
+        let NodeKindData::BindingIdentifier(identifier) = ast.kind_data(binding) else {
+            return 0;
+        };
+        if ast.get_utf8(identifier.name(ast)).len() != name {
+            return 0;
+        }
+        // Few parameters get here, so shorthand properties are found when
+        // first needed.
+        let values = self.shorthand_values.get_or_insert_with(|| {
+            let mut values = IdSet::default();
+            for index in 0..ast.node_count() {
+                let node = NodeId::from_usize(index);
+                if ast.node_kind(node) == NodeKind::ObjectProperty
+                    && let NodeKindData::ObjectProperty(property) = ast.kind_data(node)
+                    && property.shorthand(ast)
+                {
+                    values.insert(property.value(ast).node_id());
+                }
+            }
+            values
+        });
+        let count = uses
+            .iter()
+            .filter(|id| values.contains(semantic.reference(**id).node))
+            .count();
+        count * (name + 1)
     }
 
     fn uses_arguments(&mut self, function: NodeId) -> bool {
