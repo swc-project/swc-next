@@ -157,7 +157,9 @@ jobs:
       - name: Run conformance
         run: cargo run --locked -p testsuite --bin conformance --profile conformance
       - name: Run formatter conformance
-        run: cargo run --locked -p testsuite --bin formatter --profile conformance
+        run: |
+          cargo run --locked -p testsuite --bin formatter --profile conformance
+          cargo test --locked -p testsuite --profile conformance --lib formatter::embedded::tests -- --include-ignored
       - name: Check conformance snapshots
         run: git diff --exit-code -- tasks/testsuite/snapshots
 

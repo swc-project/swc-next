@@ -4,8 +4,8 @@ use swc_next_ecma_ast::{AstCtx, Span};
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{FormatContext, RangeDocument, RangeDocumentProducer};
 
-use super::{EcmaDocumentProducer, ast_to_writer};
-use crate::{FormatError, FormatOptions, SyntaxOptions, formatter::Formatter};
+use super::{EcmaDocumentProducer, prepare_document, program_formatter};
+use crate::{FormatError, SyntaxOptions, formatter::EmbeddedTemplates};
 
 /// An invalid source selection or a failure to format its program.
 #[derive(Debug)]
@@ -68,7 +68,7 @@ impl RangeDocumentProducer for EcmaDocumentProducer {
 }
 
 /// Build an unprinted range document in an existing program. The AST must
-/// retain the source, parentheses, and comments described by [`ast_to_writer`].
+/// retain the source, parentheses, and comments described by [`super::ast_to_writer`].
 pub fn ast_range_to_doc<'a>(
     ast: &'a AstCtx<'_>,
     requested: Range<usize>,
@@ -97,19 +97,94 @@ fn selected_document<'a>(
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
 ) -> Result<Option<RangeDocument<'a>>, FormatError> {
+    prepare_range(ast, span, context, syntax, context.embedding_enabled())?
+        .map(|selected| selected.resolve(context))
+        .transpose()
+}
+
+/// The selected source range, its replacement Doc, and any deferred template records.
+pub struct PluginRangeDocument<'a> {
+    selection: RangeDocument<'a>,
+    templates: Option<Box<EmbeddedTemplates<'a>>>,
+}
+
+impl<'a> From<RangeDocument<'a>> for PluginRangeDocument<'a> {
+    fn from(selection: RangeDocument<'a>) -> Self {
+        Self {
+            selection,
+            templates: None,
+        }
+    }
+}
+
+impl<'a> PluginRangeDocument<'a> {
+    pub fn source_range(&self) -> Range<usize> {
+        self.selection.source_range()
+    }
+
+    /// Append the host's UTF-16 bounds after the template records.
+    pub fn encode(self, range_record: [u8; 8]) -> Result<Vec<u8>, FormatError> {
+        super::encode_plugin_doc(
+            self.selection.into_document(),
+            self.templates.as_deref(),
+            Some(range_record),
+        )
+    }
+
+    fn resolve(self, context: FormatContext<'a, '_>) -> Result<RangeDocument<'a>, FormatError> {
+        let Some(templates) = self.templates.filter(|templates| !templates.is_empty()) else {
+            return Ok(self.selection);
+        };
+        self.selection
+            .try_map_document(|doc| templates.resolve(doc, context).map(Writer::finish))
+            .map_err(FormatError::Embedded)
+    }
+}
+
+fn prepare_range<'a>(
+    ast: &'a AstCtx<'_>,
+    span: Span,
+    context: FormatContext<'a, '_>,
+    syntax: SyntaxOptions,
+    collect: bool,
+) -> Result<Option<PluginRangeDocument<'a>>, FormatError> {
     let source = ast.source();
     if span.start == 0 && span.end as usize == source.len() {
-        let mut doc = ast_to_writer(ast, context, syntax)?.finish();
+        let prepared = prepare_document(ast, context, syntax, collect)?;
+        let mut doc = prepared.writer.finish();
         if source.starts_with('\u{feff}') {
             let mut writer = Writer::new(context.allocator());
             writer.text("\u{feff}");
             writer.write_doc(&doc);
             doc = writer.finish();
         }
-        return Ok(Some(RangeDocument::new(0..source.len(), "", "", doc)));
+        return Ok(Some(PluginRangeDocument {
+            selection: RangeDocument::new(0..source.len(), "", "", doc),
+            templates: prepared.templates,
+        }));
     }
-    // SAFETY: The formatter only reads handles obtained from this program.
-    let ast = unsafe { ast.ast() };
-    let options = FormatOptions::from_parts(context.print_options(), syntax);
-    Formatter::new(ast, options, context.allocator()).format_program_range(span)
+    let mut formatter = program_formatter(ast, context, syntax, collect);
+    let selected = formatter.format_program_range(span)?;
+    Ok(selected.map(|selection| PluginRangeDocument {
+        selection,
+        templates: formatter.embedded_templates,
+    }))
+}
+
+impl EcmaDocumentProducer {
+    /// Selects the same range as the native host and exports the templates inside that edit.
+    pub fn produce_range_for_plugin<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        requested: Range<usize>,
+        syntax: SyntaxOptions,
+        include_embeds: bool,
+    ) -> Result<Option<PluginRangeDocument<'a>>, FormatRangeError> {
+        let Some(span) = checked_span(source, requested)? else {
+            return Ok(None);
+        };
+        let ast = self.parse_in(context, source)?;
+        prepare_range(ast, span, context, syntax, include_embeds).map_err(Into::into)
+    }
 }

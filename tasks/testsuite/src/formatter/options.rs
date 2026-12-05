@@ -29,6 +29,35 @@ struct PrettierOptions {
     object_wrap: Option<JsObjectWrap>,
     experimental_operator_position: Option<JsOperatorPosition>,
     experimental_ternaries: Option<bool>,
+    embedded_language_formatting: Option<EmbeddedLanguageFormatting>,
+    // These settings are forwarded unchanged to the respective guest printer.
+    #[serde(rename = "htmlWhitespaceSensitivity")]
+    _html_whitespace: Option<HtmlWhitespace>,
+    #[serde(rename = "proseWrap")]
+    _prose_wrap: Option<GuestProseWrap>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum HtmlWhitespace {
+    Css,
+    Strict,
+    Ignore,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum GuestProseWrap {
+    Always,
+    Never,
+    Preserve,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum EmbeddedLanguageFormatting {
+    Auto,
+    Off,
 }
 
 #[derive(Debug, Deserialize)]
@@ -103,11 +132,22 @@ impl PrettierOptions {
     }
 }
 
-pub(super) fn format_options(spec: &OptionSet, source: &str) -> Result<FormatOptions, String> {
+pub(super) struct FixtureOptions {
+    pub js: FormatOptions,
+    pub embeds: bool,
+}
+
+pub(super) fn format_options(spec: &OptionSet, source: &str) -> Result<FixtureOptions, String> {
     let value = serde_json::to_value(spec).map_err(|error| error.to_string())?;
     let options: PrettierOptions =
         serde_json::from_value(value).map_err(|error| error.to_string())?;
-    FormatOptions::try_from(options.into_swc(source)).map_err(|error| error.to_string())
+    let embeds = !matches!(
+        options.embedded_language_formatting,
+        Some(EmbeddedLanguageFormatting::Off)
+    );
+    let js =
+        FormatOptions::try_from(options.into_swc(source)).map_err(|error| error.to_string())?;
+    Ok(FixtureOptions { js, embeds })
 }
 
 pub(super) fn unsupported_option_names(spec: &OptionSet) -> Vec<String> {

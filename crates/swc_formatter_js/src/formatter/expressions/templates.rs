@@ -8,7 +8,6 @@ use super::{
     AccessKind, ExpressionContext, ExpressionPosition, ExpressionTypeArguments, OperandIndent,
     TailOwner,
 };
-use crate::formatter::Formatter;
 use crate::formatter::comments::{
     CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
     PreparedCommentAdjacency,
@@ -17,7 +16,9 @@ use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::templates::{TemplateSlot, TemplateSlotLayout};
+use crate::formatter::{Formatter, embedded_templates::TemplateLanguage};
 use crate::{FormatError, document::Writer};
+use swc_next_formatter_core::LabelId;
 
 struct TemplateTagHead<'ast> {
     tag: Expr,
@@ -56,14 +57,64 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         template: TemplateLiteral,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
+        if self.embedded_templates.is_some()
+            && let Some(language) = self.plain_template_language(template)
+            && self.can_embed_template(template, language)
+        {
+            let (value, id) =
+                writer.record_with_value(|w| self.write_embedded_literal(template, language, w))?;
+            self.template_records().finish_template(template, id, value);
+            writer.write_fragment(value);
+            return Ok(());
+        }
+        self.write_ordinary_literal(template, writer)
+    }
+
+    fn write_embedded_literal(
+        &mut self,
+        template: TemplateLiteral,
+        language: TemplateLanguage,
+        writer: &mut Writer<'ast>,
+    ) -> Result<LabelId, FormatError> {
         let ast = self.ast;
-        self.format_template_shell(
+        let mut holes = Vec::with_capacity(template.expressions(ast).len());
+        let (fallback, ()) = writer.record_with_value(|w| {
+            w.text("`");
+            self.format_template_body(
+                template.span(ast),
+                template.quasis(ast),
+                template.expressions(ast),
+                Some(&mut holes),
+                Self::format_template_expression_slot,
+                w,
+            )?;
+            w.text("`");
+            Ok::<_, FormatError>(())
+        })?;
+        let id = self
+            .template_records()
+            .register(ast, template, language, holes);
+        writer.label(id, |w| w.write_fragment(fallback));
+        Ok(id)
+    }
+
+    fn write_ordinary_literal(
+        &mut self,
+        template: TemplateLiteral,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        let ast = self.ast;
+        writer.text("`");
+        self.format_template_body(
             template.span(ast),
             template.quasis(ast),
             template.expressions(ast),
+            None,
             Self::format_template_expression_slot,
             writer,
-        )
+        )?;
+        writer.text("`");
+        Ok(())
     }
 
     fn format_template_expression_slot(
@@ -348,6 +399,42 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         let head = self.prepare_template_tag(node)?;
+        let ast = self.ast;
+        let quasi = head.quasi;
+        let quasi_mode = head.quasi_mode;
+        if self.embedded_templates.is_some()
+            && quasi_mode == ContentMode::Formatted
+            && let Some(language) = self.tagged_template_language(head.tag, quasi)
+            && self.can_embed_template(quasi, language)
+        {
+            let (value, id) = writer.record_with_value(|w| {
+                self.format_tag_head(head, context, w)?;
+                self.write_embedded_literal(quasi, language, w)
+            })?;
+            self.template_records().finish_template(quasi, id, value);
+            writer.write_fragment(value);
+        } else {
+            self.format_tag_head(head, context, writer)?;
+            if quasi_mode == ContentMode::Verbatim {
+                let span = quasi.span(ast);
+                self.format_verbatim_with_comments(
+                    span,
+                    self.source_comments_in_range(span),
+                    writer,
+                )?;
+            } else {
+                self.write_ordinary_literal(quasi, writer)?;
+            }
+        }
+        Ok(None)
+    }
+
+    fn format_tag_head(
+        &mut self,
+        head: TemplateTagHead<'ast>,
+        context: ExpressionContext<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
         let tail = self.format_expression(head.tag, context.template_tag(head.tag_mode), writer)?;
         let mut gap = head.gap;
         let mut starts_line = false;
@@ -407,14 +494,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .write(writer, FlatSeparator::Empty, |_| {});
             }
         }
-        let quasi = head.quasi;
-        if head.quasi_mode == ContentMode::Verbatim {
-            let span = quasi.span(self.ast);
-            self.format_verbatim_with_comments(span, self.source_comments_in_range(span), writer)?;
-        } else {
-            self.format_template_literal(quasi, writer)?;
-        }
-        Ok(None)
+        Ok(())
     }
 }
 
