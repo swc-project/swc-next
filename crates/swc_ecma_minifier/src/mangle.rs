@@ -491,26 +491,6 @@ fn named_bindings(
     if !options.keep_fnames && !options.keep_classnames {
         return named;
     }
-    // Whether a value takes its name from the binding that it is assigned to.
-    let takes_name = |mut value: Expr| {
-        while let ExprData::ParenthesizedExpression(parenthesized) = ast.expr_data(value) {
-            value = parenthesized.expression(ast);
-        }
-        match ast.expr_data(value) {
-            ExprData::ArrowFunctionExpression(_) => options.keep_fnames,
-            ExprData::Function(function) => {
-                options.keep_fnames
-                    && function.function_type(ast) == FunctionType::FunctionExpression
-                    && function.id(ast).is_none()
-            }
-            ExprData::Class(class) => {
-                options.keep_classnames
-                    && class.class_type(ast) == ClassType::ClassExpression
-                    && class.id(ast).is_none()
-            }
-            _ => false,
-        }
-    };
     for index in 0..ast.node_count() {
         let (target, value) = match ast.kind_data(NodeId::from_usize(index)) {
             NodeKindData::VariableDeclarator(declarator) => {
@@ -541,7 +521,7 @@ fn named_bindings(
             }
             _ => continue,
         };
-        if !takes_name(value) {
+        if !takes_name(ast, value, options.keep_fnames, options.keep_classnames) {
             continue;
         }
         let symbol = match ast.node_kind(target) {
@@ -554,6 +534,29 @@ fn named_bindings(
         named.extend(symbol);
     }
     named
+}
+
+/// Whether `value` takes its name from the binding that it is assigned to:
+/// an anonymous function or arrow when `functions` is set, or an anonymous
+/// class when `classes` is set.
+pub(crate) fn takes_name(ast: &Ast<'_>, mut value: Expr, functions: bool, classes: bool) -> bool {
+    while let ExprData::ParenthesizedExpression(parenthesized) = ast.expr_data(value) {
+        value = parenthesized.expression(ast);
+    }
+    match ast.expr_data(value) {
+        ExprData::ArrowFunctionExpression(_) => functions,
+        ExprData::Function(function) => {
+            functions
+                && function.function_type(ast) == FunctionType::FunctionExpression
+                && function.id(ast).is_none()
+        }
+        ExprData::Class(class) => {
+            classes
+                && class.class_type(ast) == ClassType::ClassExpression
+                && class.id(ast).is_none()
+        }
+        _ => false,
+    }
 }
 
 /// Records the scopes that the declarations and uses of a symbol occur in and

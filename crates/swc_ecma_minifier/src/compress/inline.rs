@@ -703,7 +703,13 @@ fn function_of(
     let (declarator, holder) = declarations
         .statement(declaration.node)
         .ok_or(Found::Never)?;
-    let init = folded(ast, context, declarator.init(ast).ok_or(Found::Never)?);
+    let init = declarator.init(ast).ok_or(Found::Never)?;
+    // An anonymous function takes its name from the binding, which it loses
+    // when it moves.
+    if crate::mangle::takes_name(ast, init, context.options.keep_fnames, false) {
+        return Err(Found::Never);
+    }
+    let init = folded(ast, context, init);
     // The declarator must run before every statement that follows it.
     let dominates = match holder.kind(ast) {
         VariableKind::Var => declarations.top_level.contains(holder.node_id()),
