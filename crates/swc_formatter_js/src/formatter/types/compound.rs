@@ -7,8 +7,8 @@ use swc_next_ecma_ast::{
 
 use super::context::{TypeContext, TypeFrame};
 use super::{
-    Formatter, PreparedType, PreparedTypeParentheses, SourceTypeOperator, TupleCheckOpening,
-    TypeBoundaryLayout, TypeBoundaryTail, TypeLayout, TypeOutput, TypeSuppressionTarget,
+    Formatter, PreparedType, PreparedTypeParentheses, SourceTypeOperator, TypeBoundaryLayout,
+    TypeBoundaryTail, TypeLayout, TypeOutput, TypeSuppressionTarget,
 };
 use crate::formatter::comments::{
     CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRoles, CommentRunLayout,
@@ -18,7 +18,7 @@ use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
     FormatError,
-    document::{BodyOpening, ConditionTarget, Fragment, Writer, record},
+    document::{BodyOpening, Fragment, Writer},
 };
 
 #[derive(Clone, Copy)]
@@ -220,6 +220,10 @@ impl UnionHug {
 }
 
 impl<'ast> PreparedUnion<'ast> {
+    pub(super) fn has_indented_opening(&self) -> bool {
+        !self.hug && !self.preserve_lines
+    }
+
     pub(super) fn hug_head_start(&self) -> Option<u32> {
         self.hug.then_some(self.first_start)
     }
@@ -1628,13 +1632,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             preserve_lines,
             ..
         } = union;
-        let tuple_opening = if layout == TypeLayout::TupleCheckOpening && !hug && !preserve_lines {
-            let check = self.tuple_check.as_mut().expect("scoped tuple check");
-            check.indented = true;
-            Some(check.opening)
-        } else {
-            None
-        };
         // Optional parentheses cannot insert a line between a directive and its target.
         let tuple_element = layout == TypeLayout::MultipleTupleElement && !preserve_lines;
         let content = |writer: &mut Writer<'ast>| {
@@ -1729,25 +1726,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             | TypeLayout::ConditionalTest
             | TypeLayout::ConditionalConsequent
             | TypeLayout::ConditionalAlternate => content(writer),
-            TypeLayout::Root
-            | TypeLayout::SignatureParameter
-            | TypeLayout::OpeningProvided
-            | TypeLayout::TupleCheckOpening => writer.group(false, |writer| {
-                writer.indent(|writer| {
-                    match layout {
-                        TypeLayout::OpeningProvided => {}
-                        TypeLayout::TupleCheckOpening if !preserve_lines => {
-                            if let Some(TupleCheckOpening::Group(tuple)) = tuple_opening {
-                                let empty = record(writer, |_| {});
-                                let line = record(writer, Writer::soft_line);
-                                writer.if_break_doc(ConditionTarget::Group(tuple), empty, line);
-                            }
+            TypeLayout::Root | TypeLayout::SignatureParameter | TypeLayout::OpeningProvided => {
+                writer.group(false, |writer| {
+                    writer.indent(|writer| {
+                        if layout != TypeLayout::OpeningProvided {
+                            opening.write_breakable(writer, FlatSeparator::Empty);
                         }
-                        _ => opening.write_breakable(writer, FlatSeparator::Empty),
-                    }
-                    content(writer)
+                        content(writer)
+                    })
                 })
-            }),
+            }
         }
     }
 

@@ -13,6 +13,10 @@ type AuthoredBlank = [
 ];
 
 type FlatCheck = [VeryLongFirstThatMustBreakThisTuple, A | B extends C ? D : E];
+
+type ObjectCheck = [A,
+
+  | { a: A } | null extends Target ? Yes : No];
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
@@ -20,6 +24,7 @@ type Later = [A, B, V1 | V2 extends null ? Map<K, V> : undefined];
 type Parenthesized = [A, V1 | V2 extends null ? Map<K, V> : undefined];
 type Long = [
   A,
+
     | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere
     | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null
     ? Map<K, V>
@@ -30,12 +35,15 @@ type AuthoredBlank = [A, V1 | V2 extends null ? Map<K, V> : undefined];
 
 type FlatCheck = [VeryLongFirstThatMustBreakThisTuple, A | B extends C ? D : E];
 
+type ObjectCheck = [A, { a: A } | null extends Target ? Yes : No];
+
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 type Later = [
   A,
   B,
+
     | V1
     | V2 extends null
     ? Map<K, V>
@@ -44,6 +52,7 @@ type Later = [
 type Parenthesized =
   [
     A,
+
       | V1
       | V2 extends null
       ? Map<K, V>
@@ -51,6 +60,7 @@ type Parenthesized =
   ];
 type Long = [
   A,
+
     | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere
     | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null
     ? Map<K, V>
@@ -60,6 +70,7 @@ type Long = [
 type AuthoredBlank =
   [
     A,
+
 
       | V1
       | V2 extends null
@@ -74,6 +85,16 @@ type FlatCheck = [
     : E,
 ];
 
+type ObjectCheck = [
+  A,
+
+  {
+    a: A;
+  } | null extends Target
+    ? Yes
+    : No,
+];
+
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
@@ -81,6 +102,7 @@ type Later =
   [
     A,
     B,
+
       | V1
       | V2 extends null
       ? Map<
@@ -92,6 +114,7 @@ type Later =
 type Parenthesized =
   [
     A,
+
       | V1
       | V2 extends null
       ? Map<
@@ -103,6 +126,7 @@ type Parenthesized =
 type Long =
   [
     A,
+
       | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere
       | VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null
       ? Map<
@@ -116,6 +140,7 @@ type AuthoredBlank =
   [
     A,
 
+
       | V1
       | V2 extends null
       ? Map<
@@ -128,10 +153,22 @@ type AuthoredBlank =
 type FlatCheck =
   [
     VeryLongFirstThatMustBreakThisTuple,
+
       | A
       | B extends C
       ? D
       : E,
+  ]
+
+type ObjectCheck =
+  [
+    A,
+
+    {
+      a: A
+    } | null extends Target
+      ? Yes
+      : No,
   ]
 
 ---------- Options ----------
@@ -140,6 +177,7 @@ type FlatCheck =
 type Later = [
 	A,
 	B,
+
 		| V1
 		| V2 extends null
 		? Map<K, V>
@@ -148,6 +186,7 @@ type Later = [
 type Parenthesized =
 	[
 		A,
+
 			| V1
 			| V2 extends null
 			? Map<K, V>
@@ -155,6 +194,7 @@ type Parenthesized =
 	];
 type Long = [
 	A,
+
 		| VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere
 		| VeryLongIdentifierNameForTypesHereVeryLongIdentifierNameForTypesHere extends null
 		? Map<K, V>
@@ -164,6 +204,7 @@ type Long = [
 type AuthoredBlank =
 	[
 		A,
+
 
 			| V1
 			| V2 extends null
@@ -176,4 +217,14 @@ type FlatCheck = [
 	A | B extends C
 		? D
 		: E
+];
+
+type ObjectCheck = [
+	A,
+
+	{
+		a: A;
+	} | null extends Target
+		? Yes
+		: No
 ];

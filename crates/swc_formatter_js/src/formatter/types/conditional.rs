@@ -8,17 +8,14 @@ use super::compound::{PendingTypeHead, PreparedTypeContent};
 use super::context::{TypeContext, type_without_parentheses};
 use super::{
     Formatter, PreparedPrecedingTypePacket, PreparedType, RhsLayout, SuppressedTypeHead,
-    SuppressedTypeHeadRole, TupleCheckFit, TypeLayout, TypeOperatorSlot, TypeOutput,
+    SuppressedTypeHeadRole, TypeLayout, TypeOperatorSlot, TypeOutput,
 };
 use crate::formatter::comments::{CommentBinding, CommentBoundary};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::SourceKeywordSpacing;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::ternary::{TernaryBranch, TernaryLayout, parentheses_on_break};
-use crate::{
-    FormatError, IndentStyle,
-    document::{Writer, record},
-};
+use crate::{FormatError, IndentStyle, document::Writer};
 
 #[derive(Clone, Copy)]
 enum ConditionalTypeSeparator {
@@ -93,7 +90,7 @@ struct ConditionalBody<'ast> {
 
 enum ConditionalCheck<'ast> {
     Type(PreparedType),
-    Prepared(Box<PreparedTypeContent<'ast>>),
+    Prepared(Box<PreparedTypeContent<'ast>>, TypeLayout),
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
@@ -179,9 +176,40 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_movable_type_head(check, pending, TypeContext::ConditionalCheck, writer)?;
         let check = match content {
             PreparedTypeContent::Type(node) => ConditionalCheck::Type(node),
-            content => ConditionalCheck::Prepared(Box::new(content)),
+            content => {
+                let layout = self
+                    .continuation_type_layout(check.node.span(self.ast), content.opening_layout());
+                ConditionalCheck::Prepared(Box::new(content), layout)
+            }
         };
         Ok(PreparedConditionalType { check, body })
+    }
+
+    /// Prepare an explicitly barred check once, so its actual union layout also
+    /// determines whether the preceding source newline belongs to the member.
+    pub(super) fn prepare_conditional_union_opening(
+        &self,
+        node: TsConditionalType,
+    ) -> Result<(PreparedConditionalType<'ast>, bool), FormatError> {
+        let (check, body) = self.prepare_conditional_type(node)?;
+        let (check, owns_line) = match check.data {
+            TsTypeData::TsUnionType(union)
+                if check.source_owner.is_none()
+                    && check.source_head.is_none()
+                    && union.types(self.ast).len() > 1 =>
+            {
+                let layout =
+                    self.continuation_type_layout(check.node.span(self.ast), TypeLayout::Root);
+                let union = self.prepare_union(check, union.types(self.ast))?;
+                let owns_line = layout == TypeLayout::Root && union.has_indented_opening();
+                (
+                    ConditionalCheck::Prepared(Box::new(PreparedTypeContent::Union(union)), layout),
+                    owns_line,
+                )
+            }
+            _ => (ConditionalCheck::Type(check), false),
+        };
+        Ok((PreparedConditionalType { check, body }, owns_line))
     }
 
     pub(super) fn format_conditional_type_body(
@@ -299,19 +327,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if !options.experimental_ternaries && layout == TypeLayout::ConditionalConsequent {
                 writer.if_flat("(");
             }
-            let print_check = |formatter: &mut Self, writer: &mut Writer<'ast>| {
-                let span = node.check_type(formatter.ast).span(formatter.ast);
-                let output = formatter.format_type_body_before_continuation(
+            let print_head = |writer: &mut Writer<'ast>| {
+                let span = node.check_type(self.ast).span(self.ast);
+                let output = self.format_type_body_before_continuation(
                     span,
                     writer,
                     |formatter, writer| match check {
                         ConditionalCheck::Type(check) => {
                             let check_layout =
                                 formatter.continuation_type_layout(span, TypeLayout::Root);
-                            let check_layout = match (check_layout, layout) {
-                                (TypeLayout::Root, TypeLayout::TupleCheckOpening) => layout,
-                                _ => check_layout,
-                            };
                             formatter.format_prepared_type_body(
                                 check,
                                 TypeContext::ConditionalCheck,
@@ -319,61 +343,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 writer,
                             )
                         }
-                        ConditionalCheck::Prepared(check) => {
-                            let layout =
-                                formatter.continuation_type_layout(span, check.opening_layout());
-                            formatter.format_prepared_type_content_body(
+                        ConditionalCheck::Prepared(check, layout) => formatter
+                            .format_prepared_type_content_body(
                                 *check,
                                 TypeContext::ConditionalCheck,
                                 layout,
                                 writer,
-                            )
-                        }
+                            ),
                     },
                 )?;
-                formatter.format_expression_tail(output.pending, writer)
+                self.format_expression_tail(output.pending, writer)?;
+                let extends =
+                    self.format_conditional_type_extends(head, extends, &mut question, writer)?;
+                self.format_expression_tail(extends.pending, writer)
             };
-            let print_extends = |formatter: &mut Self, writer: &mut Writer<'ast>| {
-                let extends = formatter.format_conditional_type_extends(
-                    head,
-                    extends,
-                    &mut question,
-                    writer,
-                )?;
-                formatter.format_expression_tail(extends.pending, writer)
-            };
-            if layout == TypeLayout::TupleCheckOpening {
-                let (left, ()) =
-                    writer.record_at_current_indent(|writer| print_check(self, writer))?;
-                let (right, ()) =
-                    writer.record_at_current_indent(|writer| print_extends(self, writer))?;
-                writer.write_fragment(left);
-                writer.write_fragment(right);
-                if let Some(check) = &mut self.tuple_check
-                    && check.indented
-                {
-                    // The union tries its flat contents while its continuation
-                    // can already break, e.g. at the start of a function type.
-                    check.head = Some(if left.preferred_breaks() {
-                        TupleCheckFit::Broken
-                    } else {
-                        TupleCheckFit::Measure(record(writer, |writer| {
-                            writer.write_inline_fragment(left);
-                            writer.write_fragment(right);
-                            writer.soft_line();
-                        }))
-                    });
-                }
+            if !options.experimental_ternaries && layout == TypeLayout::ConditionalAlternate {
+                writer.align(2, print_head)?;
             } else {
-                let print_head = |writer: &mut Writer<'ast>| {
-                    print_check(self, writer)?;
-                    print_extends(self, writer)
-                };
-                if !options.experimental_ternaries && layout == TypeLayout::ConditionalAlternate {
-                    writer.align(2, print_head)?;
-                } else {
-                    print_head(writer)?;
-                }
+                print_head(writer)?;
             }
             let branches = |writer: &mut Writer<'ast>| {
                 let (question_layout, colon_layout) = groups.unzip();

@@ -1167,24 +1167,41 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         } else {
                             None
                         };
-                        separator.write(self, member_span.start, source_line, writer)?;
+                        separator.write(
+                            self,
+                            member_span.start,
+                            member_span.start,
+                            source_line,
+                            writer,
+                        )?;
                     }
                     let next = members.peek().map(|member| member.span(ast));
+                    let selected_child = matches!(&prepared, PreparedGenericMember::Type(node) if node.source_owner.is_some_and(|owner| owner != node.node));
+                    let mode = if leading.is_some() && !selected_child {
+                        ContentMode::Verbatim
+                    } else {
+                        ContentMode::Formatted
+                    };
                     let mut item = match first_packet.take() {
                         Some((mut item, head)) => {
                             writer.write_fragment(head);
                             item.set_trailing_comma(tail);
+                            item.set_leading_mode(mode);
                             item
                         }
-                        None => sequence.prepare_item(self, member_span, next, tail, writer)?,
+                        None => {
+                            let (item, comments) =
+                                sequence.prepare_item(self, member_span, next, tail, mode);
+                            self.write_delimited_item_comments(
+                                &item,
+                                member_span.start,
+                                comments,
+                                writer,
+                            )?;
+                            item
+                        }
                     };
                     item.set_canonical_separator_spacing();
-                    let selected_child = matches!(&prepared, PreparedGenericMember::Type(node) if node.source_owner.is_some_and(|owner| owner != node.node));
-                    item.set_leading_mode(if leading.is_some() && !selected_child {
-                        ContentMode::Verbatim
-                    } else {
-                        ContentMode::Formatted
-                    });
                     let pending = match prepared {
                         PreparedGenericMember::Type(mut node) => {
                             if item.mode == ContentMode::Verbatim {

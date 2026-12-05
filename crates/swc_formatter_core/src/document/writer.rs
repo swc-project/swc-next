@@ -481,20 +481,6 @@ impl<'a> Writer<'a> {
         )
     }
 
-    /// Applies a conditional indent to the last line of a separator and returns
-    /// the group to bind before it. Earlier lines keep their original indent.
-    pub fn indent_trailing_line_if_break(&mut self) -> Option<GroupId> {
-        let Some(&line @ (Instruction::NormalLine | Instruction::SoftLine | Instruction::HardLine)) =
-            self.elements.last()
-        else {
-            return None;
-        };
-        let group = self.next_group_id();
-        self.elements.pop();
-        self.indent_if_break(group, |writer| writer.elements.push(line));
-        Some(group)
-    }
-
     /// Indents the scope when the selected group mode matches the options.
     pub fn indent_if_break_with_options<T>(
         &mut self,
@@ -700,40 +686,6 @@ impl<'a> Writer<'a> {
         let value = write(&mut child)?;
         self.group_count = child.group_count;
         Ok((child.finish_fragment(), value))
-    }
-
-    /// Records content that will be printed at the current nesting level.
-    /// Syntax rules that consult the writing scope see its original indentation.
-    pub fn record_at_current_indent<T, E>(
-        &mut self,
-        write: impl FnOnce(&mut Self) -> Result<T, E>,
-    ) -> Result<(Fragment<'a>, T), E> {
-        let indent = self.indent_levels;
-        self.record_with_value(|child| {
-            child.indent_levels = indent;
-            write(child)
-        })
-    }
-
-    /// Writes the contents in place. If their result includes a prefix value,
-    /// calls `write_prefix` to insert its output before the completed contents.
-    /// An error from `write_contents` leaves any partial output in place.
-    pub fn write_with_optional_prefix<T, P, E>(
-        &mut self,
-        write_contents: impl FnOnce(&mut Self) -> Result<(T, Option<P>), E>,
-        write_prefix: impl FnOnce(&mut Self, P),
-    ) -> Result<T, E> {
-        let start = self.elements.len();
-        let (value, prefix) = write_contents(self)?;
-        if let Some(prefix) = prefix {
-            // A nested body stays in its fragment when an outer scope also requests a prefix.
-            let mut body = self.elements.split_off(start);
-            let summary = transform::summarize_elements(&mut body);
-            self.last_unmeasured_group_end = self.last_unmeasured_group_end.min(start);
-            write_prefix(self, prefix);
-            self.write_fragment(Fragment::new(body.into_bump_slice(), summary));
-        }
-        Ok(value)
     }
 
     fn finish_fragment(self) -> Fragment<'a> {

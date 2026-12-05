@@ -103,7 +103,8 @@ test("reflows tuple indentation after a Prettier Doc round trip", () => {
   const { doc } = decodeDoc(native);
   assert.equal(utils.willBreak(utils.stripTrailingHardline(doc)), false);
   const returned = encodeDoc(doc).buffer;
-  function checkLine(printWidth) {
+  const flat = encodeDoc(utils.removeLines(doc)).buffer;
+  function printAt(printWidth) {
     const options = {
       lineWidth: printWidth,
       indentWidth: 2,
@@ -116,10 +117,11 @@ test("reflows tuple indentation after a Prettier Doc round trip", () => {
         .formatted,
       output,
     );
-    return output.split("\n")[2];
+    assert.equal(printDocBufferSync(flat, options), source + "\n");
+    return output.split("\n");
   }
-  assert.equal(checkLine(14), "\t\t| Ref<");
-  assert.equal(checkLine(30), "\tRef<A, B> | AB extends null");
+  assert.deepEqual(printAt(14).slice(2, 4), ["", "\t\t| Ref<"]);
+  assert.equal(printAt(30)[2], "\tRef<A, B> | AB extends null");
 });
 
 test("Prettier forwards JavaScript and TypeScript layout options", async () => {
