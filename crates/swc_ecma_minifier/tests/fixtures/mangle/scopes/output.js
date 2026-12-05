@@ -1,1 +1,1 @@
-function outer(d,c){function e(b){return d+b+a}function f(b){return b}return e(c)+f(c)}
+function outer(n,r){function t(r){return n+r+a}function u(n){return n}return t(r)+u(r)}

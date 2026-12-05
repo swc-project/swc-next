@@ -1,1 +1,1 @@
-function f(){use(a);var a=2;return a}
+function f(){use(n);var n=2;return n}

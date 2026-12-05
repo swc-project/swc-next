@@ -13,8 +13,10 @@
 //! comparisons and property names. It also joins adjacent expression
 //! statements and declarations, and removes empty statements and unneeded
 //! blocks.
-//! Mangling shortens the names of local bindings. Enabled semantic
-//! optimizations and mangling share one analysis and one traversal.
+//! Mangling shortens the names of local bindings, reuses names across scopes,
+//! and builds names from the characters the rest of the code uses most.
+//! Enabled semantic optimizations and mangling share one analysis and one
+//! traversal.
 
 #![deny(clippy::all)]
 #![deny(unused)]

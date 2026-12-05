@@ -1,1 +1,1 @@
-function choose(a){return a?[!0]:{flag:!1}}
+function choose(e){return e?[!0]:{flag:!1}}

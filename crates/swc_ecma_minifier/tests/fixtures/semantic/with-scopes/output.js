@@ -1,1 +1,1 @@
-function f(x){with(source)use(x,undefined,function(a){var b=read();return[b,a]})}function g(){var a=read();return[a,a,void 0]}
+function f(x){with(source)use(x,undefined,function(n){var e=read();return[e,n]})}function g(){var e=read();return[e,e,void 0]}

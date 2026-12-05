@@ -1,1 +1,1 @@
-function f(){var a=1}
+function f(){var n=1}

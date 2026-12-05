@@ -1,1 +1,1 @@
-function f(){class b{}}
+function f(){class c{}}

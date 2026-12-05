@@ -1,1 +1,1 @@
-function f(a){switch(a){case 0:const b=1;case 1:return b}}
+function f(c){switch(c){case 0:const c=1;case 1:return c}}

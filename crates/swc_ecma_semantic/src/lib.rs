@@ -467,6 +467,24 @@ impl<'a> Semantic<'a> {
         }
     }
 
+    /// The `var` declarations that hoist through `scope` to an outer scope,
+    /// one for each name: the first such declaration in `scope`.
+    ///
+    /// ## Example
+    /// ```ts
+    /// function f() { { var a; } }
+    /// //               ^ the block yields the declaration of `a`
+    /// ```
+    pub fn hoisting_declarations(
+        &self,
+        scope_id: ScopeId,
+    ) -> impl Iterator<Item = DeclarationId> + '_ {
+        self.hoisting_variables[scope_id]
+            .as_deref()
+            .into_iter()
+            .flat_map(|declarations| declarations.values().copied())
+    }
+
     /// The nearest name-resolution candidate for `name` visible in `space`
     /// from `scope`. At each lexical layer, body-local binding candidates are
     /// considered before TypeScript container member views. A candidate

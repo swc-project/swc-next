@@ -1,1 +1,1 @@
-function f(a,b){const{key:c,alias:d=1,...e}=a;return{target:b}=a,{key:c,alias:d,rest:e,target:b}}
+function f(n,t){const{key:c,alias:o=1,...r}=n;return{target:t}=n,{key:c,alias:o,rest:r,target:t}}
