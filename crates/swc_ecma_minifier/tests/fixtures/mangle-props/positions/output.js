@@ -1,0 +1,1 @@
+let object={h:1,i:2,method(){return this.h}};object.h=object.i+object.method();const{h:firstItem,i:alias}=object;class Widget{j=1;get value(){return this.j}}Object.defineProperty(object,"k",{value:"h"in object});export{firstItem,alias,Widget};

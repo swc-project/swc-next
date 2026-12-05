@@ -1,0 +1,531 @@
+//! Property name mangling.
+//!
+//! The names are planned before the traversal from every property name in the
+//! program, and the traversal renames property keys by name when it exits
+//! them. A key that compression creates, as when `a["b"]` becomes `a.b` or an
+//! inlined string becomes a key, is renamed like the other occurrences of its
+//! name.
+//!
+//! Names that a property of an undeclared global reads, such as `b` in
+//! `window.b`, `const { b } = window`, or `"b" in window`, are kept, unless
+//! `undeclared` is set. So are the names of DOM
+//! and JavaScript builtins and the names that the options reserve. Generated
+//! names avoid every kept name, every mangled name, and every string literal
+//! value, so a renamed property never takes the name of another one.
+//!
+//! Like terser's property mangling, this assumes that the program reads and
+//! writes properties only through static names: a computed key such as
+//! `a[name]` is not renamed.
+
+use std::sync::OnceLock;
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use swc_next_allocator::wtf8::Wtf8;
+use swc_next_ecma_ast::{
+    ArgumentData, ArrayPattern, AssignmentTargetData, Ast, AstUtf8, AstWtf8, BinaryOperator,
+    BindingPattern, BindingPatternData, CallExpression, Expr, ExprData, NodeId, NodeKindData,
+    ObjectPattern, PropertyKey, PropertyKeyData,
+};
+use swc_next_ecma_semantic::{NameResolution, Semantic};
+
+use crate::{PropertyMangleOptions, id_set::IdSet, mangle};
+
+/// Property names of builtins and protocols, one per line.
+const BUILTINS: &str = include_str!("mangle_props/builtins.txt");
+
+fn builtins() -> &'static FxHashSet<&'static str> {
+    static SET: OnceLock<FxHashSet<&'static str>> = OnceLock::new();
+    SET.get_or_init(|| {
+        BUILTINS
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .collect()
+    })
+}
+
+/// New names of mangled property names.
+#[derive(Default)]
+pub(crate) struct PropertyRenames {
+    names: FxHashMap<Box<str>, (AstUtf8, AstWtf8)>,
+    /// Calls such as `Object.defineProperty(a, "b", c)`, whose second
+    /// argument is a property name.
+    property_name_calls: IdSet<NodeId>,
+}
+
+/// Occurrences of the property names of a program.
+#[derive(Default)]
+struct Occurrences<'a> {
+    /// Use count and first position of each name in a mangled position.
+    counts: FxHashMap<&'a str, (u32, usize)>,
+    /// Names that are kept.
+    kept: FxHashSet<&'a str>,
+    /// String literal values, which generated names avoid.
+    strings: FxHashSet<&'a str>,
+}
+
+impl<'a> Occurrences<'a> {
+    fn add(&mut self, name: &'a str, position: usize) {
+        let entry = self.counts.entry(name).or_insert((0, position));
+        entry.0 += 1;
+    }
+
+    /// Records a name, which is kept if `kept`.
+    fn name(&mut self, name: &'a str, kept: bool, position: usize) {
+        if kept {
+            self.kept.insert(name);
+        } else {
+            self.add(name, position);
+        }
+    }
+
+    /// Keeps the names of the property keys that `pattern` reads, as in
+    /// `const { a: { b } } = window`, where the value is a property of an
+    /// undeclared global.
+    fn keep_pattern(
+        &mut self,
+        ast: &Ast<'a>,
+        options: &PropertyMangleOptions,
+        pattern: BindingPattern,
+    ) {
+        match ast.binding_pattern_data(pattern) {
+            BindingPatternData::AssignmentPattern(pattern) => {
+                self.keep_pattern(ast, options, pattern.left(ast));
+            }
+            BindingPatternData::BindingRestElement(rest) => {
+                self.keep_pattern(ast, options, rest.argument(ast));
+            }
+            BindingPatternData::ArrayPattern(pattern) => {
+                self.keep_array_pattern(ast, options, pattern);
+            }
+            BindingPatternData::ObjectPattern(pattern) => {
+                self.keep_object_pattern(ast, options, pattern);
+            }
+            BindingPatternData::BindingIdentifier(_)
+            | BindingPatternData::SimpleAssignmentTarget(_) => {}
+        }
+    }
+
+    fn keep_array_pattern(
+        &mut self,
+        ast: &Ast<'a>,
+        options: &PropertyMangleOptions,
+        pattern: ArrayPattern,
+    ) {
+        for id in pattern.elements(ast).iter() {
+            if let Some(element) = ast.get_node_in_sub_range(id) {
+                self.keep_pattern(ast, options, element);
+            }
+        }
+        if let Some(rest) = pattern.rest(ast) {
+            self.keep_pattern(ast, options, rest.argument(ast));
+        }
+    }
+
+    fn keep_object_pattern(
+        &mut self,
+        ast: &Ast<'a>,
+        options: &PropertyMangleOptions,
+        pattern: ObjectPattern,
+    ) {
+        for id in pattern.properties(ast).iter() {
+            let property = ast.get_node_in_sub_range(id);
+            self.key(ast, options, property.key(ast), true, 0);
+            self.keep_pattern(ast, options, property.value(ast));
+        }
+        if let Some(rest) = pattern.rest(ast) {
+            self.keep_pattern(ast, options, rest.argument(ast));
+        }
+    }
+
+    /// Records the name of a property key. Quoted names are kept with
+    /// `keep_quoted`.
+    fn key(
+        &mut self,
+        ast: &Ast<'a>,
+        options: &PropertyMangleOptions,
+        key: PropertyKey,
+        kept: bool,
+        position: usize,
+    ) {
+        match ast.property_key_data(key) {
+            PropertyKeyData::IdentifierName(name) => {
+                self.name(ast.get_utf8(name.name(ast)), kept, position);
+            }
+            PropertyKeyData::Expr(expr) => {
+                self.strings(ast, expr, kept || options.keep_quoted, position);
+            }
+        }
+    }
+
+    /// Records the names that the string expression `expr` can evaluate to,
+    /// as `"a"` and `"b"` in `c ? "a" : "b"`. A constant template is not
+    /// renamed, so its name is kept.
+    fn strings(&mut self, ast: &Ast<'a>, expr: Expr, kept: bool, position: usize) {
+        match ast.expr_data(expr) {
+            ExprData::StringLiteral(literal) => {
+                if let Some(name) = ast.get_wtf8(literal.value(ast)).as_str() {
+                    self.name(name, kept, position);
+                }
+            }
+            ExprData::TemplateLiteral(template) if template.expressions(ast).is_empty() => {
+                if let Some(quasi) = template.quasis(ast).iter().next() {
+                    let quasi = ast.get_node_in_sub_range(quasi);
+                    if !quasi.is_cooked_undefined(ast)
+                        && let Some(name) = ast.get_wtf8(quasi.cooked(ast)).as_str()
+                    {
+                        self.kept.insert(name);
+                    }
+                }
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                self.strings(ast, conditional.consequent(ast), kept, position);
+                self.strings(ast, conditional.alternate(ast), kept, position);
+            }
+            ExprData::SequenceExpression(sequence) => {
+                if let Some(last) = sequence.expressions(ast).iter().next_back() {
+                    let last = ast.get_node_in_sub_range(last);
+                    self.strings(ast, last, kept, position);
+                }
+            }
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                self.strings(ast, parenthesized.expression(ast), kept, position);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether `name` has a meaning in syntax, as a class `constructor` or the
+/// `__proto__` key of an object literal, and is never mangled, even with
+/// `builtins`.
+fn is_syntax_name(name: &str) -> bool {
+    matches!(name, "constructor" | "__proto__")
+}
+
+/// Whether `name` spells a number, which is never mangled.
+fn is_numeric(name: &str) -> bool {
+    let digits = name.strip_prefix('-').unwrap_or(name);
+    digits.starts_with(|c: char| c.is_ascii_digit()) && digits.parse::<f64>().is_ok()
+}
+
+impl PropertyRenames {
+    /// Plans new names for the property names of the program. An invalid
+    /// `regex` mangles nothing.
+    pub(crate) fn build(
+        ast: &mut Ast<'_>,
+        semantic: &Semantic<'_>,
+        options: &PropertyMangleOptions,
+    ) -> Self {
+        let regex = match options.regex.as_deref().map(regex::Regex::new) {
+            None => None,
+            Some(Ok(regex)) => Some(regex),
+            Some(Err(_)) => return Self::default(),
+        };
+        let mut undeclared = IdSet::default();
+        for entry in semantic.iter_references() {
+            if entry.reference.resolution() == NameResolution::Unresolved {
+                undeclared.insert(entry.reference.node);
+            }
+        }
+        let mut renames = Self::default();
+        let occurrences = renames.scan(ast, options, &undeclared);
+
+        let builtins = builtins();
+        let mangled = |name: &str| {
+            !occurrences.kept.contains(name)
+                && !is_syntax_name(name)
+                && (options.builtins || !builtins.contains(name))
+                && !options.reserved.iter().any(|reserved| reserved == name)
+                && !name.is_empty()
+                && !is_numeric(name)
+                && regex.as_ref().is_none_or(|regex| regex.is_match(name))
+        };
+        let mut names: Vec<_> = occurrences
+            .counts
+            .iter()
+            .filter(|(name, _)| mangled(name))
+            .map(|(&name, &(count, position))| (std::cmp::Reverse(count), position, name))
+            .collect();
+        names.sort_unstable();
+        let mut generated = (0..).map(mangle::name).filter(|name| {
+            !builtins.contains(name.as_str())
+                && !occurrences.kept.contains(name.as_str())
+                && !occurrences.counts.contains_key(name.as_str())
+                && !occurrences.strings.contains(name.as_str())
+                && !options.reserved.iter().any(|reserved| reserved == name)
+        });
+        for (_, _, name) in names {
+            let new_name = generated.next().unwrap();
+            let utf8 = ast.add_utf8(&new_name);
+            let wtf8 = ast.add_wtf8(Wtf8::from_str(&new_name));
+            renames.names.insert(name.into(), (utf8, wtf8));
+        }
+        renames
+    }
+
+    /// Records the property names of the AST, scanning the arena once without
+    /// walking the tree.
+    fn scan<'a>(
+        &mut self,
+        ast: &Ast<'a>,
+        options: &PropertyMangleOptions,
+        undeclared: &IdSet<NodeId>,
+    ) -> Occurrences<'a> {
+        let mut occurrences = Occurrences::default();
+        // Whether the root of each property chain is an undeclared global:
+        // 0 unknown, 1 no, 2 yes.
+        let mut roots = vec![0u8; ast.node_count()];
+        // Whether the properties of `expr` are kept as properties of an
+        // undeclared global.
+        let mut kept_object =
+            |expr: Expr| !options.undeclared && undeclared_root(ast, expr, undeclared, &mut roots);
+        for index in 0..ast.node_count() {
+            let node = NodeId::from_usize(index);
+            match ast.kind_data(node) {
+                NodeKindData::MemberExpression(member) => {
+                    let kept = kept_object(member.object(ast));
+                    occurrences.key(ast, options, member.property(ast), kept, index);
+                }
+                NodeKindData::ObjectProperty(property) => {
+                    occurrences.key(ast, options, property.key(ast), false, index);
+                }
+                NodeKindData::BindingProperty(property) => {
+                    occurrences.key(ast, options, property.key(ast), false, index);
+                }
+                NodeKindData::MethodDefinition(method) => {
+                    occurrences.key(ast, options, method.key(ast), false, index);
+                }
+                NodeKindData::PropertyDefinition(property) => {
+                    occurrences.key(ast, options, property.key(ast), false, index);
+                }
+                NodeKindData::BinaryExpression(binary)
+                    if binary.operator(ast) == BinaryOperator::In =>
+                {
+                    let kept = options.keep_quoted || kept_object(binary.right(ast));
+                    occurrences.strings(ast, binary.left(ast), kept, index);
+                }
+                NodeKindData::CallExpression(call) => {
+                    if let Some((object, name)) = property_name_arguments(ast, call, undeclared) {
+                        self.property_name_calls.insert(node);
+                        let kept = options.keep_quoted || kept_object(object);
+                        occurrences.strings(ast, name, kept, index);
+                    }
+                }
+                // The keys of a pattern that destructures a property of an
+                // undeclared global, as in `const { a } = window`.
+                NodeKindData::VariableDeclarator(declarator) => {
+                    if let Some(init) = declarator.init(ast)
+                        && kept_object(init)
+                    {
+                        occurrences.keep_pattern(ast, options, declarator.id(ast));
+                    }
+                }
+                NodeKindData::AssignmentPattern(pattern) => {
+                    if kept_object(pattern.right(ast)) {
+                        occurrences.keep_pattern(ast, options, pattern.left(ast));
+                    }
+                }
+                NodeKindData::AssignmentExpression(assignment) => {
+                    match ast.assignment_target_data(assignment.left(ast)) {
+                        AssignmentTargetData::ObjectAssignmentTarget(pattern) => {
+                            if kept_object(assignment.right(ast)) {
+                                occurrences.keep_object_pattern(ast, options, pattern);
+                            }
+                        }
+                        AssignmentTargetData::ArrayAssignmentTarget(pattern) => {
+                            if kept_object(assignment.right(ast)) {
+                                occurrences.keep_array_pattern(ast, options, pattern);
+                            }
+                        }
+                        AssignmentTargetData::SimpleAssignmentTarget(_) => {}
+                    }
+                }
+                NodeKindData::StringLiteral(literal) => {
+                    if let Some(value) = ast.get_wtf8(literal.value(ast)).as_str() {
+                        occurrences.strings.insert(value);
+                    }
+                }
+                // The names of named groups are properties of a match's
+                // `groups`, as `a` in `/(?<a>.)/.exec(b).groups.a`.
+                NodeKindData::RegExpLiteral(regex) => {
+                    let pattern = ast.get_utf8(regex.pattern(ast));
+                    for (start, _) in pattern.match_indices("(?<") {
+                        let rest = &pattern[start + 3..];
+                        if !rest.starts_with(['=', '!'])
+                            && let Some(end) = rest.find('>')
+                        {
+                            occurrences.kept.insert(&rest[..end]);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        occurrences
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.names.is_empty()
+    }
+
+    /// Renames a property key whose name is mangled.
+    pub(crate) fn rename_key(&self, ast: &mut Ast<'_>, key: PropertyKey) {
+        match ast.property_key_data(key) {
+            PropertyKeyData::IdentifierName(name) => {
+                if let Some(&(new_name, _)) = self.names.get(ast.get_utf8(name.name(ast))) {
+                    name.set_name(ast, new_name);
+                }
+            }
+            PropertyKeyData::Expr(expr) => self.rename_string(ast, expr),
+        }
+    }
+
+    /// Renames the string literals whose value is a mangled name and that
+    /// the string expression `expr` can evaluate to, as `"a"` and `"b"` in
+    /// `c ? "a" : "b"`.
+    pub(crate) fn rename_string(&self, ast: &mut Ast<'_>, expr: Expr) {
+        match ast.expr_data(expr) {
+            ExprData::StringLiteral(literal) => {
+                let Some(name) = ast.get_wtf8(literal.value(ast)).as_str() else {
+                    return;
+                };
+                if let Some(&(_, new_name)) = self.names.get(name) {
+                    literal.set_value(ast, new_name);
+                    let raw = ast.empty_utf8();
+                    literal.set_raw(ast, raw);
+                }
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                self.rename_string(ast, conditional.consequent(ast));
+                self.rename_string(ast, conditional.alternate(ast));
+            }
+            ExprData::SequenceExpression(sequence) => {
+                if let Some(last) = sequence.expressions(ast).iter().next_back() {
+                    let last = ast.get_node_in_sub_range(last);
+                    self.rename_string(ast, last);
+                }
+            }
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                self.rename_string(ast, parenthesized.expression(ast));
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether `node` is a call such as `Object.defineProperty(a, "b", c)`,
+    /// whose second argument names a property.
+    pub(crate) fn is_property_name_call(&self, node: NodeId) -> bool {
+        self.property_name_calls.contains(node)
+    }
+}
+
+/// The object `a` and the property name `"b"` of a call such as
+/// `Object.defineProperty(a, "b", c)` or `Reflect.get(a, "b")`, when `Object`
+/// or `Reflect` is the global. The callee may be written `Object["b"]` too.
+fn property_name_arguments(
+    ast: &Ast<'_>,
+    call: CallExpression,
+    undeclared: &IdSet<NodeId>,
+) -> Option<(Expr, Expr)> {
+    let ExprData::MemberExpression(member) = ast.expr_data(call.callee(ast)) else {
+        return None;
+    };
+    let ExprData::IdentifierReference(object) = ast.expr_data(member.object(ast)) else {
+        return None;
+    };
+    let function = match ast.property_key_data(member.property(ast)) {
+        PropertyKeyData::IdentifierName(property) => ast.get_utf8(property.name(ast)),
+        PropertyKeyData::Expr(expr) => match ast.expr_data(expr) {
+            ExprData::StringLiteral(literal) => ast.get_wtf8(literal.value(ast)).as_str()?,
+            _ => return None,
+        },
+    };
+    let names_property = match ast.get_utf8(object.name(ast)) {
+        "Object" => matches!(
+            function,
+            "defineProperty" | "getOwnPropertyDescriptor" | "hasOwn"
+        ),
+        "Reflect" => matches!(
+            function,
+            "defineProperty"
+                | "deleteProperty"
+                | "get"
+                | "getOwnPropertyDescriptor"
+                | "has"
+                | "set"
+        ),
+        _ => false,
+    };
+    if !names_property || !undeclared.contains(object.node_id()) {
+        return None;
+    }
+    let mut arguments = call.arguments(ast).iter();
+    let object = ast.get_node_in_sub_range(arguments.next()?);
+    let name = ast.get_node_in_sub_range(arguments.next()?);
+    let (ArgumentData::Expr(object), ArgumentData::Expr(name)) =
+        (ast.argument_data(object), ast.argument_data(name))
+    else {
+        return None;
+    };
+    Some((object, name))
+}
+
+/// Whether the chain of property reads and calls that `expr` starts from an
+/// undeclared global, as `window` in `window.a.b()`, or from `import.meta`. `roots` memoizes the
+/// answer for each node of a chain.
+fn undeclared_root(
+    ast: &Ast<'_>,
+    expr: Expr,
+    undeclared: &IdSet<NodeId>,
+    roots: &mut [u8],
+) -> bool {
+    let mut chain = Vec::new();
+    let mut expr = expr;
+    let answer = loop {
+        let known = roots.get(expr.node_id().index()).copied().unwrap_or(0);
+        if known != 0 {
+            break known == 2;
+        }
+        chain.push(expr.node_id());
+        expr = match ast.expr_data(expr) {
+            ExprData::MemberExpression(member) => member.object(ast),
+            ExprData::CallExpression(call) => call.callee(ast),
+            ExprData::NewExpression(new) => new.callee(ast),
+            ExprData::TaggedTemplateExpression(tagged) => tagged.tag(ast),
+            ExprData::ChainExpression(chain) => chain.expression(ast),
+            ExprData::ParenthesizedExpression(parenthesized) => parenthesized.expression(ast),
+            ExprData::IdentifierReference(_) => break undeclared.contains(expr.node_id()),
+            // The host creates `import.meta` and its properties.
+            ExprData::MetaProperty(meta) => {
+                break ast.get_utf8(meta.meta(ast).name(ast)) == "import";
+            }
+            _ => break false,
+        };
+    };
+    for node in chain {
+        if let Some(root) = roots.get_mut(node.index()) {
+            *root = if answer { 2 } else { 1 };
+        }
+    }
+    answer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{builtins, is_numeric};
+
+    #[test]
+    fn names() {
+        assert!(is_numeric("0"));
+
+        assert!(is_numeric("-1.5e3"));
+
+        assert!(!is_numeric("a1"));
+
+        assert!(!is_numeric("Infinity"));
+
+        assert!(builtins().contains("prototype"));
+
+        assert!(builtins().contains("enumerable"));
+    }
+}
