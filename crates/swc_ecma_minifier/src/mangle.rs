@@ -15,9 +15,7 @@ use std::cmp::Reverse;
 use rustc_hash::FxHashSet;
 use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{Ast, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId};
-use swc_next_ecma_semantic::{
-    Declaration, NameResolution, Semantic, SymbolFlags, scope::ScopeKind,
-};
+use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags, scope::ScopeKind};
 
 use crate::dynamic::DynamicScopes;
 
@@ -132,7 +130,10 @@ impl Renames {
             .split_ascii_whitespace()
             .map(str::as_bytes)
             .collect();
-        let scopes = ScopeTree::build(ast, semantic);
+        let parents: Vec<Option<ScopeId>> = semantic
+            .iter_scopes()
+            .map(|entry| entry.scope.parent)
+            .collect();
         let symbol_count = semantic
             .iter_symbols()
             .last()
@@ -145,14 +146,14 @@ impl Renames {
 
         // The symbol of each renamed node.
         let mut nodes = vec![KEPT; ast.node_count()];
-        let mut symbols = Lists::new(scopes.parents.len());
+        let mut symbols = Lists::new(parents.len());
         // The mangled symbols that occur in each scope or its descendants but
         // belong to an ancestor. A symbol of the scope must not take their
         // slots, or it would capture their references.
         let mut enclosing = Enclosing {
-            parents: &scopes.parents,
-            marks: vec![KEPT; scopes.parents.len()],
-            symbols: Lists::new(scopes.parents.len()),
+            parents: &parents,
+            marks: vec![KEPT; parents.len()],
+            symbols: Lists::new(parents.len()),
         };
         // The characters of the mangled names in the source text.
         let mut renamed_chars = [0i64; 256];
@@ -163,7 +164,7 @@ impl Renames {
             let count = if keeps_name(semantic, dynamic, id, home, name, program) {
                 None
             } else {
-                mark_occurrences(ast, semantic, &scopes, &mut enclosing, &mut nodes, id, home)
+                mark_occurrences(ast, semantic, &mut enclosing, &mut nodes, id, home)
             };
             let Some(count) = count else {
                 reserved.insert(name);
@@ -179,6 +180,19 @@ impl Renames {
                 .flags
                 .contains(SymbolFlags::FUNCTION_EXPRESSION);
             symbols.push(home, (last, id, count));
+        }
+        // A `var` declaration in a block also occurs in the blocks it hoists
+        // through, where it conflicts with their bindings, as in
+        // `{ let a; var a }`.
+        for entry in semantic.iter_scopes() {
+            for declaration in semantic.hoisting_declarations(entry.id) {
+                let declaration = semantic.declaration(declaration);
+                let id = declaration.symbol;
+                if nodes[declaration.node.index()] == id.index() as u32 {
+                    let marked = enclosing.mark(entry.id, semantic.scope_of_symbol(id), id);
+                    debug_assert!(marked, "a `var` hoists to an enclosing scope");
+                }
+            }
         }
 
         // Each symbol takes the lowest slot that no symbol of its scope and no
@@ -408,82 +422,6 @@ impl<T: Copy> Lists<T> {
     }
 }
 
-/// The parent of each scope, and the source range of its node.
-struct ScopeTree {
-    parents: Vec<Option<ScopeId>>,
-    ranges: Vec<(u32, u32)>,
-    /// The id after the last descendant of each scope. Scopes are created
-    /// before their descendants, in id order.
-    ends: Vec<u32>,
-    /// Whether the ranges start in id order.
-    sorted: bool,
-}
-
-impl ScopeTree {
-    fn build(ast: &Ast<'_>, semantic: &Semantic<'_>) -> Self {
-        let mut parents = Vec::new();
-        let mut ranges: Vec<(u32, u32)> = Vec::new();
-        let mut sorted = true;
-        for entry in semantic.iter_scopes() {
-            parents.push(entry.scope.parent);
-            let span = ast.span(entry.scope.node);
-            sorted &= ranges.last().is_none_or(|&(start, _)| start <= span.start);
-            ranges.push((span.start, span.end));
-        }
-        let mut ends: Vec<u32> = (1..=parents.len() as u32).collect();
-        for (index, parent) in parents.iter().enumerate().rev() {
-            if let Some(parent) = parent {
-                ends[parent.index()] = ends[parent.index()].max(ends[index]);
-            }
-        }
-        Self {
-            parents,
-            ranges,
-            ends,
-            sorted,
-        }
-    }
-
-    /// The innermost scope that contains a declaration. A `var` declaration
-    /// belongs to the enclosing function, but can be nested in blocks.
-    fn lexical_scope(&self, ast: &Ast<'_>, declaration: Declaration) -> ScopeId {
-        let home = declaration.scope;
-        if !declaration.flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
-            || declaration
-                .flags
-                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-        {
-            return home;
-        }
-        let position = ast.span(declaration.node).start;
-        let contains = |scope: usize| {
-            let (start, end) = self.ranges[scope];
-            start <= position && position < end
-        };
-        // Ranges nest, so the innermost descendant that contains the position
-        // is the last one in id order.
-        let descendants = home.index() + 1..self.ends[home.index()] as usize;
-        let innermost = if self.sorted {
-            // The innermost scope is the last descendant that starts before
-            // the position or one of its ancestors.
-            let ranges = &self.ranges[descendants.clone()];
-            let count = ranges.partition_point(|&(start, _)| start <= position);
-            let mut scope = count.checked_sub(1).map(|count| descendants.start + count);
-            while let Some(current) = scope
-                && !contains(current)
-            {
-                scope = self.parents[current]
-                    .filter(|&parent| parent != home)
-                    .map(ScopeId::index);
-            }
-            scope
-        } else {
-            descendants.rev().find(|&scope| contains(scope))
-        };
-        innermost.map_or(home, ScopeId::from_usize)
-    }
-}
-
 /// Whether a symbol must keep its name for a reason other than its
 /// occurrences.
 fn keeps_name(
@@ -511,7 +449,6 @@ fn keeps_name(
 fn mark_occurrences(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
-    scopes: &ScopeTree,
     enclosing: &mut Enclosing<'_>,
     nodes: &mut [u32],
     id: SymbolId,
@@ -520,11 +457,8 @@ fn mark_occurrences(
     let mut count = 0;
     let mut renamable = true;
     for declaration in semantic.declarations(id) {
-        // A `var` declaration in a block also conflicts with the block's
-        // bindings, as in `{ let a; var a }`.
-        let scope = scopes.lexical_scope(ast, declaration);
         if ast.node_kind(declaration.node) != NodeKind::BindingIdentifier
-            || !enclosing.mark(scope, home, id)
+            || !enclosing.mark(declaration.scope, home, id)
         {
             renamable = false;
             break;
@@ -563,7 +497,79 @@ fn mark_occurrences(
 
 #[cfg(test)]
 mod tests {
+    use swc_next_allocator::Allocator;
+    use swc_next_ecma_ast::{
+        Ast, BindingIdentifier, DUMMY_SP, NodeId, NodeKindData, SetSpan, Severity,
+    };
+    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+    use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
+    use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
+
     use super::Alphabet;
+    use crate::{Minifier, MinifierOptions};
+
+    /// Minifies `source` without compression after the binding named
+    /// `spanless` loses its source span, as in an AST from a transform.
+    fn mangle_spanless(source: &str, spanless: &str) -> String {
+        let allocator = Allocator::new();
+        let result =
+            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
+        let mut ast = result.ast;
+        // SAFETY: The handles below come from this AST.
+        let tree: &mut Ast<'_> = unsafe { ast.ast_mut() };
+        let binding = (0..tree.node_count())
+            .map(NodeId::from_usize)
+            .find_map(|node| match tree.kind_data(node) {
+                NodeKindData::BindingIdentifier(binding)
+                    if tree.get_utf8(binding.name(tree)) == spanless =>
+                {
+                    Some(binding)
+                }
+                _ => None,
+            })
+            .unwrap();
+        BindingIdentifier::set_span(binding, tree, DUMMY_SP);
+        let options = MinifierOptions {
+            compress: None,
+            ..MinifierOptions::default()
+        };
+        Minifier::minify(&mut ast, options);
+        generate(
+            &ast,
+            GeneratorOptions {
+                minify: true,
+                ..GeneratorOptions::default()
+            },
+        )
+        .code
+    }
+
+    /// Whether `source` parses and passes the semantic syntax checks.
+    fn is_valid(source: &str) -> bool {
+        let allocator = Allocator::new();
+        let result =
+            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
+        let analysis = analyze(
+            &result.ast,
+            AnalyzeOptions {
+                check_syntax: SyntaxChecks::all(),
+            },
+        );
+        result
+            .diagnostics
+            .iter()
+            .chain(&analysis.diagnostics)
+            .all(|diagnostic| diagnostic.severity != Severity::Error)
+    }
+
+    #[test]
+    fn spanless_declarations() {
+        let output = mangle_spanless(
+            "function f() { { let block = 1; var hoisted = 2; use(block); } return hoisted; }",
+            "hoisted",
+        );
+        assert!(is_valid(&output), "{output}");
+    }
 
     #[test]
     fn names() {
