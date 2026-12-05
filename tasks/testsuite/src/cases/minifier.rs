@@ -152,11 +152,8 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
             properties: option("properties"),
             pure_funcs: strings(config.get("pure_funcs")),
             // Terser moves single-use functions as part of `reduce_vars`
-            // when `unused` is enabled. A moved function loses its name,
-            // which `keep_fnames` keeps; `defaults` does not enable it.
-            reduce_funcs: option("reduce_vars")
-                && option("unused")
-                && config.get("keep_fnames").and_then(Value::as_bool) != Some(true),
+            // when `unused` is enabled; `defaults` does not enable it.
+            reduce_funcs: option("reduce_vars") && option("unused"),
             reduce_vars: option("reduce_vars"),
             sequences: option("sequences"),
             side_effects: option("side_effects"),
