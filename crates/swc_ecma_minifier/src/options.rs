@@ -94,8 +94,8 @@ pub struct PropertyMangleOptions {
     /// Property names that are never mangled. Empty by default.
     pub reserved: Vec<String>,
     /// Mangle the names that properties of undeclared globals read too, such
-    /// as `b` in `window.b`, `const { b } = window`, and `"b" in window`.
-    /// Disabled by default.
+    /// as `b` in `window.b`, `const { b } = window`, and `"b" in window`,
+    /// and of `import.meta`. Disabled by default.
     pub undeclared: bool,
 }
 
