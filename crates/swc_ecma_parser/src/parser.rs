@@ -2495,26 +2495,44 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_let(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Let);
-        if !self.is_let_identifier()? {
-            let start = self.current_token.start();
-            self.advance()?;
+        let token = self.current_token;
+        let permits_declaration = self.statement_context.permits_declaration();
+        // In a single statement, ASI can end `let` before a binding name
+        // (`if (false) let\nvalue = 1`). Only `let [` rules out an expression.
+        self.advance_if_next_without_escape_check(|_| true)?;
+        let next = self.current_token.tag();
+        if (permits_declaration || next == TokenTag::LeftBracket) && can_start_binding_pattern(next)
+        {
             return self
-                .parse_variable_declaration(VariableKind::Let, false, start)
+                .parse_variable_declaration(VariableKind::Let, false, token.start())
                 .map(|declaration| Stmt::Declaration(Decl::VariableDeclaration(declaration)));
         }
-        self.parse_expression_or_labeled_statement()
+        self.parse_contextual_identifier_statement(token)
     }
 
     fn parse_using_or_expression(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Using);
-        if !self.is_using_identifier()? {
-            let start = self.current_token.start();
-            self.advance()?;
+        let token = self.current_token;
+        self.advance_if_next_without_escape_check(|_| true)?;
+        if is_using_binding(self.current_token) {
+            self.check_escaped_keyword(token);
             return self
-                .parse_variable_declaration(VariableKind::Using, false, start)
+                .parse_variable_declaration(VariableKind::Using, false, token.start())
                 .map(|declaration| Stmt::Declaration(Decl::VariableDeclaration(declaration)));
         }
-        self.parse_expression_or_labeled_statement()
+        self.parse_contextual_identifier_statement(token)
+    }
+
+    #[cold]
+    fn parse_contextual_identifier_statement(&mut self, token: Token) -> Option<Stmt> {
+        self.validate_identifier(token, IdentifierRole::Reference);
+        let name = self.identifier_name(token);
+        let left = self.ast.expr_identifier_reference(token.span(), name);
+        if self.current_token.tag() == TokenTag::Colon {
+            return self.parse_labeled_statement(left);
+        }
+        let expression = self.parse_expr_from_left(left, Precedence::Lowest)?;
+        self.parse_expression_statement_with_expression(token.start(), expression)
     }
 
     fn parse_await_using_or_expression(&mut self) -> Option<Stmt> {
@@ -2589,23 +2607,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             return self.parse_import_declaration_from(start);
         }
         self.parse_expression_statement()
-    }
-
-    fn is_let_identifier(&mut self) -> Option<bool> {
-        debug_assert_eq!(self.current_token.tag(), TokenTag::Let);
-        let next = self.peek_ahead()?;
-
-        // Lexical declarations cannot be single statements. In this context,
-        // `let` therefore starts an ExpressionStatement unless the
-        // ExpressionStatement lookahead restriction `let [` applies.
-        //
-        // This also lets ASI terminate `let` before a binding-looking token:
-        // `if (false) let\nvalue = 1`.
-        if !self.statement_context.permits_declaration() && next.tag() != TokenTag::LeftBracket {
-            return Some(true);
-        }
-
-        Some(!can_start_binding_pattern(next.tag()))
     }
 
     fn is_using_identifier(&mut self) -> Option<bool> {
@@ -14897,6 +14898,11 @@ fn can_start_using_binding(tag: TokenTag) -> bool {
 }
 
 #[inline]
+fn is_using_binding(next: Token) -> bool {
+    !next.has_line_terminator_before() && can_start_using_binding(next.tag())
+}
+
+#[inline]
 fn is_parameter_property_modifier_tag(tag: TokenTag) -> bool {
     matches!(
         tag,
@@ -15366,6 +15372,23 @@ mod tests {
             "type F = ( { [ x as ( { [ y as U ] : A } ) ] : a } ) => void ;"
         );
         assert_eq!(parsed.ast.comments().len(), 1);
+
+        let source = "using /* keep */ (x);";
+        let parsed = parse_tokens(&allocator, source);
+        assert!(parsed.diagnostics.is_empty());
+        assert_eq!(
+            token_texts(source, &parsed.tokens),
+            ["using", "(", "x", ")", ";"]
+        );
+        assert_eq!(
+            parsed.ast.comments(),
+            [Comment {
+                span: Span::new(6, 16),
+                attached_to: 17,
+                kind: CommentKind::Block,
+                position: CommentPosition::Leading,
+            }]
+        );
     }
 
     #[test]
