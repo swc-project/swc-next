@@ -34,6 +34,10 @@ pub(super) struct Scope {
     /// Whether the first declaration was found, so a later one does not
     /// replace a removed one.
     pub(super) found: bool,
+    /// `for (var a in b)` and `for (var a of b)` loops whose names are in
+    /// `names`. Their declarations are replaced with the names only when the
+    /// function keeps or gets a `var` declaration for other reasons.
+    pub(super) loop_heads: Vec<Stmt>,
     /// The open statements and `catch` clauses of the function that declare
     /// block-scoped names. A declaration inside one is not a target.
     pub(super) lexical: Vec<NodeId>,
@@ -219,6 +223,10 @@ fn for_declaration(ast: &Ast<'_>, statement: ForStatement) -> Option<VariableDec
 /// or in a new `var` statement after its leading function declarations.
 /// Each moved declaration stays a declaration, so a name that more than one
 /// declaration binds is declared more than once.
+///
+/// The `var` of a loop head is removed only when the names join a `var`
+/// declaration that the function has or needs for other names: a new
+/// `var` statement for loop heads alone is longer.
 pub(super) fn declare(ast: &mut Ast<'_>, body: FunctionBody, scope: &mut Scope) {
     let names = &mut scope.names;
     if names.is_empty() {
@@ -234,6 +242,15 @@ pub(super) fn declare(ast: &mut Ast<'_>, body: FunctionBody, scope: &mut Scope) 
             .iter()
             .find_map(|statement| holder(ast, *statement))
     });
+    // Each loop head adds one name.
+    if target.is_none() && names.len() == scope.loop_heads.len() {
+        names.clear();
+        scope.loop_heads.clear();
+        return;
+    }
+    for statement in scope.loop_heads.drain(..) {
+        replace_loop_head(ast, statement);
+    }
     // A binding can be both moved and in removed code. Distinct declarations
     // of a name are kept: analyses count them.
     let mut seen = FxHashSet::default();
@@ -263,6 +280,29 @@ pub(super) fn declare(ast: &mut Ast<'_>, body: FunctionBody, scope: &mut Scope) 
             let list = ast.add_sub_range(statements);
             body.set_body(ast, list);
         }
+    }
+}
+
+/// Replaces the `var` declaration of a loop head that `loop_head` accepts
+/// with its name.
+fn replace_loop_head(ast: &mut Ast<'_>, statement: Stmt) {
+    let left = match ast.stmt_data(statement) {
+        StmtData::ForInStatement(statement) => statement.left(ast),
+        StmtData::ForOfStatement(statement) => statement.left(ast),
+        _ => unreachable!(),
+    };
+    let Some(binding) = loop_head(ast, left) else {
+        return;
+    };
+    let target = ast
+        .for_statement_left_assignment_target_simple_assignment_target_identifier_reference(
+            binding.span(ast),
+            binding.name(ast),
+        );
+    match ast.stmt_data(statement) {
+        StmtData::ForInStatement(statement) => statement.set_left(ast, target),
+        StmtData::ForOfStatement(statement) => statement.set_left(ast, target),
+        _ => unreachable!(),
     }
 }
 

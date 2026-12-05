@@ -765,10 +765,10 @@ impl Compressor {
         }
     }
 
-    /// Replaces the `var` declaration of a `for (var a in b)` or
-    /// `for (var a of b)` head with its name, which the function body
-    /// declares, when that is shorter.
-    fn hoist_loop_head(&mut self, ast: &mut Ast<'_>, node: Stmt) {
+    /// Records a `for (var a in b)` or `for (var a of b)` head whose
+    /// declaration can be replaced with its name, which the function body
+    /// declares; see `vars::declare`.
+    fn hoist_loop_head(&mut self, ast: &Ast<'_>, node: Stmt) {
         let left = match ast.stmt_data(node) {
             StmtData::ForInStatement(statement) => statement.left(ast),
             StmtData::ForOfStatement(statement) => statement.left(ast),
@@ -777,18 +777,9 @@ impl Compressor {
         let Some(binding) = vars::loop_head(ast, left) else {
             return;
         };
-        let target = ast
-            .for_statement_left_assignment_target_simple_assignment_target_identifier_reference(
-                binding.span(ast),
-                binding.name(ast),
-            );
-        match ast.stmt_data(node) {
-            StmtData::ForInStatement(statement) => statement.set_left(ast, target),
-            StmtData::ForOfStatement(statement) => statement.set_left(ast, target),
-            _ => unreachable!(),
-        }
         if let Some(Some(scope)) = self.var_scopes.last_mut() {
             scope.names.push(binding);
+            scope.loop_heads.push(node);
         }
     }
 
