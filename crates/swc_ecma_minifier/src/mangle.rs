@@ -4,10 +4,11 @@
 //! slot except those of the other symbols of its scope and of the outer
 //! symbols that occur in its scope, so an inner name never captures a
 //! reference to an outer one, while inner scopes reuse the names of outer
-//! bindings they do not reference. The most frequently used slots get the
-//! shortest names, made of the characters that the rest of the output uses
-//! most. Generated names avoid every name that is not mangled, so they never
-//! capture a global or an unmangled binding either.
+//! bindings they do not reference. A sloppy block function also avoids the
+//! names that its Annex B `var` binding could overwrite or shadow. The most
+//! frequently used slots get the shortest names, made of the characters that
+//! the rest of the output uses most. Generated names avoid every name that is
+//! not mangled, so they never capture a global or an unmangled binding either.
 
 use std::cmp::Reverse;
 
@@ -187,6 +188,8 @@ impl Renames {
         let mut blocked: Vec<u32> = Vec::new();
         let mut frequencies: Vec<u32> = Vec::new();
         let mut own = Vec::new();
+        // The slots that the names visible in an Annex B hoist target use.
+        let mut hoisted: Option<(ScopeId, Vec<u32>)> = None;
         for entry in semantic.iter_scopes() {
             let scope = entry.id.index();
             let stamp = scope as u32;
@@ -219,17 +222,49 @@ impl Renames {
             own.clear();
             own.extend(symbols.iter(entry.id));
             own.sort_unstable();
+            let taken = |blocked: &[u32], slot: usize| blocked.get(slot) == Some(&stamp);
             let mut slot = 0;
             for &(_, id, count) in &own {
-                while blocked.get(slot).is_some_and(|&mark| mark == stamp) {
+                while taken(&blocked, slot) {
                     slot += 1;
                 }
-                if frequencies.len() <= slot {
-                    frequencies.push(0);
+                let mut chosen = slot;
+                // A sloppy block function that a lexical name keeps from
+                // Annex B hoisting can lose that name. Its new name must then
+                // be unused where it would hoist to, or the hoisted `var`
+                // would overwrite or shadow a binding there.
+                if let Some(target) = annex_b_target(semantic, id) {
+                    let avoided = match &mut hoisted {
+                        Some((scope, avoided)) if *scope == target => avoided,
+                        hoisted => {
+                            let mut avoided: Vec<u32> = symbols
+                                .iter(target)
+                                .map(|(_, id, _)| id)
+                                .chain(enclosing.symbols.iter(target))
+                                .map(|id| slots[id.index()])
+                                .collect();
+                            avoided.sort_unstable();
+                            &mut hoisted.insert((target, avoided)).1
+                        }
+                    };
+                    while taken(&blocked, chosen) || avoided.binary_search(&(chosen as u32)).is_ok()
+                    {
+                        chosen += 1;
+                    }
                 }
-                frequencies[slot] += count;
-                slots[id.index()] = slot as u32;
-                slot += 1;
+                if frequencies.len() <= chosen {
+                    frequencies.resize(chosen + 1, 0);
+                }
+                frequencies[chosen] += count;
+                slots[id.index()] = chosen as u32;
+                if chosen == slot {
+                    slot += 1;
+                } else {
+                    if blocked.len() <= chosen {
+                        blocked.resize(chosen + 1, KEPT);
+                    }
+                    blocked[chosen] = stamp;
+                }
             }
         }
 
@@ -287,6 +322,29 @@ fn separates_parameters(
         },
         _ => false,
     }
+}
+
+/// The scope that the `var` binding of a function declaration would hoist to
+/// under Annex B if no lexical declaration of its name prevented it: the
+/// function scope of an ordinary sloppy function declared in a block or as the
+/// body of an `if` statement.
+fn annex_b_target(semantic: &Semantic<'_>, id: SymbolId) -> Option<ScopeId> {
+    let flags = semantic.symbol(id).flags;
+    if !flags.contains(SymbolFlags::FUNCTION)
+        || flags.intersects(SymbolFlags::FUNCTION_EXPRESSION | SymbolFlags::NON_ANNEX_B_FUNCTION)
+    {
+        return None;
+    }
+    let home = semantic.scope(semantic.scope_of_symbol(id));
+    // The name of an `if` statement body is local to the function's own scope.
+    let block = if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) {
+        semantic.scope(home.parent?)
+    } else if home.kind.is_hoist_target() || home.flags.strict {
+        return None;
+    } else {
+        home
+    };
+    Some(block.hoist_target)
 }
 
 /// Records the scopes that each mangled symbol occurs in, between an
