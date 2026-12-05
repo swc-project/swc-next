@@ -85,13 +85,13 @@ pub struct CompressOptions {
     /// such as `var a; var b` to `var a, b`, and move `var` declarations into
     /// the initializer of a following `for` loop. Enabled by default.
     pub join_vars: bool,
-    /// Shorten loops: `while (a)` to `for (; a;)`, so preceding statements
-    /// can move into its initializer, `while (true)` to `for (;;)`, and `do
-    /// a; while (true)` to `for (;;) a`. Move a leading `if (b) break;` into
-    /// the test of a `for` loop, as `for (; a && !b;)`, and turn `for (;;)
-    /// { a; if (b) break; }` into `do { a } while (!b)`. Replace `do a;
-    /// while (false)` with `a` when `a` has no labeled `break` or `continue`,
-    /// and no unlabeled one that targets the loop. Enabled by default.
+    /// Shorten loops: `while (true)` to `for (;;)`, and `do a; while (true)`
+    /// to `for (;;) a`. Move a leading `if (b) break;` into the loop test, as
+    /// `while (a && !b)`, and turn `for (;;) { a; if (b) break; }` into `do {
+    /// a } while (!b)`. Replace `do a; while (false)` with `a` when `a` has no
+    /// labeled `break` or `continue`, and no unlabeled one that targets the
+    /// loop. `while (a)` is kept, because it compresses better with gzip than
+    /// `for (; a;)`. Enabled by default.
     pub loops: bool,
     /// Negate a function expression that an expression statement calls, so
     /// `(function(){})()` prints as `!function(){}()`. Enabled by default.
