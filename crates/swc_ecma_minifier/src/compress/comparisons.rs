@@ -4,7 +4,7 @@
 
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
-    Ast, BinaryExpression, BinaryOperator, Expr, ExprData, GetSpan, UnaryOperator,
+    Ast, BinaryExpression, BinaryOperator, Expr, ExprData, GetSpan, SetSpan, Span, UnaryOperator,
 };
 
 use super::{
@@ -47,12 +47,17 @@ impl Compressor {
         if !matches!(ast.expr_data(string), ExprData::StringLiteral(literal)
             if ast.get_wtf8(literal.value(ast)).as_bytes() == b"u")
         {
-            let span = string.span(ast);
+            let span = if left == string {
+                string.span(ast)
+            } else {
+                start_of(ast, typeof_operand)
+            };
             let value = ast.add_wtf8(Wtf8::from_str("u"));
             let raw = ast.empty_utf8();
             let u = Expr::StringLiteral(ast.string_literal(span, value, raw));
             binary.set_left(ast, u);
         } else if left != string {
+            move_before(ast, string, typeof_operand);
             binary.set_left(ast, string);
         }
         if right != typeof_operand {
@@ -110,8 +115,44 @@ pub(super) fn order_operands(ast: &mut Ast<'_>, binary: BinaryExpression) {
     }
     let (left, right) = (binary.left(ast), binary.right(ast));
     if is_typeof(ast, left) && Value::of(ast, right).is_some() {
+        move_before(ast, right, left);
         binary.set_left(ast, right);
         binary.set_right(ast, left);
+    }
+}
+
+/// Gives a constant that moves in front of `operand` an empty span at the
+/// start of `operand`.
+///
+/// The code generator prints each comment before the first node that starts
+/// after the comment. If the constant kept its span, the comments in
+/// `operand` would move in front of the constant, and a `/* #__PURE__ */`
+/// annotation would no longer mark its call.
+fn move_before(ast: &mut Ast<'_>, constant: Expr, operand: Expr) {
+    let span = start_of(ast, operand);
+    set_constant_span(ast, constant, span);
+}
+
+/// An empty span at the start of `expr`.
+fn start_of(ast: &Ast<'_>, expr: Expr) -> Span {
+    let start = expr.span(ast).start;
+    Span::new(start, start)
+}
+
+/// Sets the span of a constant that `Value::of` accepts and of its operands.
+fn set_constant_span(ast: &mut Ast<'_>, expr: Expr, span: Span) {
+    expr.set_span(ast, span);
+    match ast.expr_data(expr) {
+        ExprData::ParenthesizedExpression(parenthesized) => {
+            set_constant_span(ast, parenthesized.expression(ast), span);
+        }
+        ExprData::UnaryExpression(unary) => set_constant_span(ast, unary.argument(ast), span),
+        ExprData::BinaryExpression(binary) => {
+            let (left, right) = (binary.left(ast), binary.right(ast));
+            set_constant_span(ast, left, span);
+            set_constant_span(ast, right, span);
+        }
+        _ => {}
     }
 }
 

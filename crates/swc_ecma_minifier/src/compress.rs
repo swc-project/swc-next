@@ -1353,6 +1353,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
 mod tests {
     use swc_next_allocator::Allocator;
     use swc_next_ecma_ast::{Ast, Expr, ExprData, GetSpan, StmtData, UnaryOperator};
+    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
     use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
 
     use crate::{CompressOptions, Minifier, MinifierOptions};
@@ -1413,5 +1414,31 @@ mod tests {
             panic!();
         };
         assert_eq!(unary.operator(&ast), UnaryOperator::Typeof);
+    }
+
+    fn minify_with_comments(source: &str) -> String {
+        let allocator = Allocator::new();
+        let result =
+            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
+        let mut ast = result.ast;
+        Minifier::minify(&mut ast, MinifierOptions::default());
+        let options = GeneratorOptions {
+            minify: true,
+            comments: true,
+            ..GeneratorOptions::default()
+        };
+        generate(&ast, options).code
+    }
+
+    #[test]
+    fn moved_operand_comments() {
+        let output = minify_with_comments("x = typeof /*#__PURE__*/ f() === \"string\";");
+        assert_eq!(output, "x=\"string\"==typeof /* #__PURE__ */ f();");
+
+        let output = minify_with_comments("x = typeof /*#__PURE__*/ f() === \"undefined\";");
+        assert_eq!(output, "x=\"u\"<typeof /* #__PURE__ */ f();");
+
+        let output = minify_with_comments("x = typeof /*#__PURE__*/ f() > \"u\";");
+        assert_eq!(output, "x=\"u\"<typeof /* #__PURE__ */ f();");
     }
 }
